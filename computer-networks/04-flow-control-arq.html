@@ -1,0 +1,1980 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>04 · Flow Control &amp; ARQ — GATE CSE Computer Networks</title>
+<script>(function(){try{var t=localStorage.getItem('cn-theme');if(!t)t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.setAttribute('data-theme',t);}catch(e){}})();</script>
+<link rel="stylesheet" href="assets/cn.css">
+<style>
+  /* Chapter 04 only: widget SVGs fill the width; compact legend swatches */
+  #sim-strip svg, #sim-ladder svg { display: block; width: 100%; height: auto; margin-top: 8px; background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px; }
+  .legend i.box-plain { background: var(--surface-2); border: 1px solid var(--border-strong); }
+</style>
+</head>
+<body data-page="04">
+<svg class="svg-defs" aria-hidden="true" focusable="false"><defs>
+  <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c1" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c2" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c3" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c4" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c5" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c6" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c6" d="M0,0 L10,5 L0,10 z"/></marker>
+</defs></svg>
+<div class="app">
+<nav id="sidebar" aria-label="Chapters"></nav>
+<main class="content">
+
+<header class="chapter-hero">
+  <div class="eyebrow">Chapter 04 · Data Link Layer</div>
+  <h1>Flow Control &amp; ARQ: Stop-and-Wait, Go-Back-N, Selective Repeat</h1>
+  <p class="lede">Error detection (Chapter 03) only tells the receiver that a frame is bad. To get the data through anyway, the
+  sender keeps a copy, waits for an acknowledgement and retransmits on a timeout: <strong>Automatic Repeat reQuest (ARQ)</strong>.
+  This chapter builds the three ARQ protocols, derives their efficiency from the ratio a = T<sub>p</sub>/T<sub>t</sub>, works out how
+  large the window must be and how many sequence-number bits that needs, and counts retransmissions when every k-th frame is lost:
+  the exact calculations GATE sets nearly every year, under the data link layer and again under TCP.</p>
+  <div class="meta-row">
+    <span class="chip c1"><b>Syllabus</b> Data link layer (flow and error control); basis of TCP flow control</span>
+    <span class="chip c4"><b>GATE weight</b> ≈ 1–2 questions / year, mostly NAT</span>
+    <span class="chip c2"><b>Reading</b> ~80 min</span>
+  </div>
+</header>
+
+<div class="radar">
+  <div class="radar-title">🎯 Exam radar: how GATE tests this chapter</div>
+  <ul>
+    <li><span class="r-topic">Stop-and-wait efficiency and throughput</span><span class="r-bar" style="--v:85%"></span><span class="r-note">η = 1/(1 + 2a); frame size for a target efficiency; with ACK and processing time; throughput = η·B.</span></li>
+    <li><span class="r-topic">Window for full utilisation, sequence-number bits</span><span class="r-bar" style="--v:85%"></span><span class="r-note">W = 1 + 2a; k = ⌈log<sub>2</sub>(W + 1)⌉ for GBN, ⌈log<sub>2</sub>(2W)⌉ for SR; "maximally packed in transit".</span></li>
+    <li><span class="r-topic">Window limits 2<sup>k</sup> − 1 and 2<sup>k−1</sup></span><span class="r-bar" style="--v:65%"></span><span class="r-note">Why bigger windows break; W<sub>s</sub> + W<sub>r</sub> ≤ 2<sup>k</sup>; receiver window sizes.</span></li>
+    <li><span class="r-topic">Counting transmissions with losses</span><span class="r-bar" style="--v:60%"></span><span class="r-note">Every k-th frame lost, or given frames lost: GBN resends the whole window, SR only the lost frame.</span></li>
+    <li><span class="r-topic">Protocol properties (MSQ)</span><span class="r-bar" style="--v:50%"></span><span class="r-note">Cumulative vs individual ACKs, timers, receiver buffers, NAK, in-order delivery, piggybacking.</span></li>
+    <li><span class="r-topic">Throughput with error probability</span><span class="r-bar" style="--v:25%"></span><span class="r-note">Expected transmissions 1/(1 − p); η = (1 − p)/(1 + 2a) for stop-and-wait.</span></li>
+  </ul>
+</div>
+
+<!-- ============================================================ -->
+<section id="why-arq">
+<h2>Flow control, error control and ARQ</h2>
+
+<p>Two different problems are solved by the same machinery:</p>
+<div class="grid-2">
+  <div class="card c1">
+    <h4>Flow control</h4>
+    <p>Stop a fast sender from <strong>overrunning a slow receiver</strong>. The receiver has finite buffer space and finite processing
+    speed; the sender must not send more than the receiver can absorb. Tool: the receiver grants permission (an ACK, or a window) before
+    the sender may send more.</p>
+  </div>
+  <div class="card c5">
+    <h4>Error control</h4>
+    <p>Recover from <strong>lost, damaged, duplicated or reordered</strong> frames. Tools: error detection (CRC), acknowledgements,
+    timers, sequence numbers, retransmission. When recovery is by retransmission, the scheme is called <strong>ARQ</strong>
+    (Automatic Repeat reQuest); the alternative, forward error correction, was covered in Chapter 03.</p>
+  </div>
+</div>
+
+<p>Every ARQ protocol is built from the same five parts:</p>
+<ol class="steps">
+  <li><strong>Error detection</strong>: the receiver silently discards a frame whose CRC fails. A corrupted frame therefore looks to the
+  protocol exactly like a lost frame.</li>
+  <li><strong>Positive acknowledgement (ACK)</strong>: the receiver confirms frames that arrived correctly.</li>
+  <li><strong>Retransmission timer</strong>: the sender keeps a copy of each unacknowledged frame and resends it if no ACK arrives in time.</li>
+  <li><strong>Sequence numbers</strong>: on frames, so the receiver can tell a new frame from a retransmitted duplicate; on ACKs, so the
+  sender can tell which frame is being acknowledged.</li>
+  <li>Optionally a <strong>negative acknowledgement (NAK)</strong>: the receiver asks for a specific frame early instead of waiting for
+  the sender's timer.</li>
+</ol>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Protocol</th><th>Sender window W<sub>s</sub></th><th>Receiver window W<sub>r</sub></th><th>On a lost frame</th><th>Where you meet it</th></tr></thead>
+<tbody>
+<tr><td><b>Stop-and-wait ARQ</b></td><td>1</td><td>1</td><td>resend that frame after the timeout</td><td>Simple links, Bluetooth-style links, every textbook's starting point</td></tr>
+<tr><td><b>Go-Back-N (GBN)</b></td><td>N ≤ 2<sup>k</sup> − 1</td><td>1</td><td>resend the lost frame <em>and every frame sent after it</em></td><td>HDLC with REJ, the base idea of TCP's cumulative ACK</td></tr>
+<tr><td><b>Selective Repeat (SR)</b></td><td>N ≤ 2<sup>k−1</sup></td><td>N (same as sender)</td><td>resend only the lost frame</td><td>HDLC with SREJ, TCP with SACK, Wi-Fi block ACK</td></tr>
+</tbody></table></div>
+
+<div class="callout note">
+<div class="callout-title">Where this lives in the stack</div>
+<p>Classic ARQ is a data-link-layer mechanism (HDLC, and the textbooks' "protocols 1–6"). Most modern links (Ethernet) do no
+retransmission at all and leave reliability to <strong>TCP</strong>, which runs the same ideas end to end with byte-numbered windows
+(<a href="09-transport-tcp-udp.html">Chapter 09</a>). Wireless links (802.11) still use stop-and-wait ARQ per frame because their error
+rates are high. The numericals are identical whichever layer the question puts them in.</p>
+</div>
+
+<h3 id="timing-terms">Timing quantities used throughout</h3>
+<div class="formula-grid">
+  <div class="formula">
+    <div class="f-name">Transmission and propagation time</div>
+    <div class="f-expr">T<sub>t</sub> = <span class="frac"><span>L</span><span>B</span></span> ,&nbsp;&nbsp; T<sub>p</sub> = <span class="frac"><span>d</span><span>v</span></span></div>
+    <div class="f-where">L = frame size (bits), B = bandwidth (bps), d = link length (m), v = signal speed (≈ 2 × 10<sup>8</sup> m/s in cable or
+    fibre). T<sub>t</sub> is how long the sender is busy pushing the frame out; T<sub>p</sub> is how long one bit takes to cross the link.</div>
+  </div>
+  <div class="formula">
+    <div class="f-name">The ratio a</div>
+    <div class="f-expr">a = <span class="frac"><span>T<sub>p</sub></span><span>T<sub>t</sub></span></span> = <span class="frac"><span>B·d / v</span><span>L</span></span></div>
+    <div class="f-where">a = how many frame-lengths fit on the link (the bandwidth-delay product in units of frames). a &lt; 1: short link or
+    long frames; a ≫ 1: long, fast links (satellite, gigabit WAN), where stop-and-wait is hopeless. Use: L = 1000 bits, B = 1 Mbps,
+    T<sub>p</sub> = 25 ms → T<sub>t</sub> = 1 ms, a = 25.</div>
+  </div>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="stop-and-wait">
+<h2>Stop-and-wait ARQ</h2>
+
+<p>The sender transmits one frame, starts a timer and waits. The receiver checks the frame and, if it is good and new, delivers it and
+returns an ACK. Only when the ACK arrives may the sender transmit the next frame. If the timer expires first, the sender transmits the
+same frame again.</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 315" role="img" aria-label="Stop-and-wait timeline showing transmission time, propagation time and one cycle">
+<text class="txt bold mid" x="250" y="38">Sender</text>
+<text class="txt bold mid" x="560" y="38">Receiver</text>
+<line class="ln thick faint" x1="250" y1="48" x2="250" y2="293.6" marker-end="url(#arr)"/>
+<line class="ln thick faint" x1="560" y1="48" x2="560" y2="293.6" marker-end="url(#arr)"/>
+<text class="txt small muted mid" x="250" y="309.6">time</text>
+<polygon class="box c1" points="250,56 560,100 560,122 250,78"/>
+<text class="txt small bold c1 mid" x="405" y="93">Frame 0</text>
+<line class="ln c2" x1="560" y1="122" x2="250" y2="166" marker-end="url(#arr-c2)"/>
+<text class="txt small bold c2 end" x="462" y="131.2">ACK 1</text>
+<polygon class="box c1" points="250,166 560,210 560,232 250,188"/>
+<text class="txt small bold c1 mid" x="405" y="203">Frame 1</text>
+<line class="ln c2" x1="560" y1="232" x2="250" y2="276" marker-end="url(#arr-c2)"/>
+<text class="txt small bold c2 end" x="462" y="241.2">ACK 0</text>
+<path class="ln" d="M242,56 H236 V78 H242"/>
+<text class="txt small bold c1 end" x="229" y="71">Tt</text>
+<path class="ln" d="M242,78 H236 V166 H242"/>
+<text class="txt small muted end" x="229" y="119.5">waiting</text>
+<text class="txt small muted end" x="229" y="132.5">2Tp</text>
+<path class="ln c4" d="M126,56 H120 V166 H126"/>
+<text class="txt small bold c4 end" x="113" y="108.5">one cycle</text>
+<text class="txt small bold c4 end" x="113" y="121.5">Tt + 2Tp</text>
+<path class="ln c3" d="M568,56 H574 V100 H568"/>
+<text class="txt small bold c3" x="581" y="82">Tp (first bit)</text>
+<path class="ln c1" d="M568,100 H574 V122 H568"/>
+<text class="txt small bold c1" x="581" y="115">Tt</text>
+<text class="txt small" x="582" y="138">last bit in:</text>
+<text class="txt small" x="582" y="151">send ACK 1</text>
+<text class="txt small c2 end" x="228" y="178">ACK 1 in: send Frame 1</text>
+<text class="txt small" x="572" y="236">Frame 1 in: send ACK 0</text>
+<text class="txt small c2 end" x="228" y="280">ACK 0 in: send next frame (seq 0)</text>
+</svg>
+<figcaption><b>Figure 4.1</b> Stop-and-wait without errors (ACK transmission time neglected). The sender is busy for T<sub>t</sub> and
+then idles for 2T<sub>p</sub> while the last bit travels out and the ACK travels back. One cycle is T<sub>t</sub> + 2T<sub>p</sub>; ACK n
+means "I now expect frame n".</figcaption>
+</figure>
+
+<h3 id="sw-why-numbers">Why one sequence bit is needed, and enough</h3>
+<p>The three failure cases below show which information the protocol must carry. A lost data frame is easy (Figure 4.2): the receiver
+sees nothing, the sender times out and resends. A lost ACK is the interesting case (Figure 4.3): the receiver already has the frame, so
+when the copy arrives it must recognise it as a <em>duplicate</em>, discard it, and acknowledge it again. Without a sequence number a
+duplicate is indistinguishable from a new frame and would be delivered twice. Because only one frame is ever outstanding, the receiver
+only has to tell "the frame I expect" from "the one before it": numbers 0 and 1, alternating, are enough. Stop-and-wait ARQ is therefore
+also called the <strong>alternating-bit protocol</strong>.</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 420" role="img" aria-label="Stop-and-wait: data frame lost, recovered by timeout">
+<text class="txt bold mid" x="250" y="38">Sender</text>
+<text class="txt bold mid" x="560" y="38">Receiver</text>
+<line class="ln thick faint" x1="250" y1="48" x2="250" y2="392" marker-end="url(#arr)"/>
+<line class="ln thick faint" x1="560" y1="48" x2="560" y2="392" marker-end="url(#arr)"/>
+<text class="txt small muted mid" x="250" y="408">time</text>
+<line class="ln c1" x1="250" y1="56" x2="560" y2="116" marker-end="url(#arr-c1)"/>
+<text class="txt small bold c1" x="317" y="64">F0</text>
+<text class="txt small" x="572" y="120">F0 ok: deliver, send ACK 1</text>
+<line class="ln c2" x1="560" y1="116" x2="250" y2="156" marker-end="url(#arr-c2)"/>
+<text class="txt small bold c2 end" x="462" y="124">ACK 1</text>
+<text class="txt small c2 end" x="228" y="160">ACK 1 in: send F1, start timer</text>
+<line class="ln c1" x1="250" y1="156" x2="405" y2="186"/>
+<path class="ln c5 thick" d="M400,181 L410,191 M410,181 L400,191"/>
+<text class="txt small bold c5" x="414" y="190">lost</text>
+<text class="txt small bold c1" x="317" y="164">F1</text>
+<line class="ln c3 dash" x1="243" y1="156" x2="243" y2="276"/>
+<path class="ln c3" d="M239,156 h8 M239,276 h8"/>
+<text class="txt small c3 end" x="228" y="220">timer running</text>
+<text class="txt small muted" x="572" y="220">nothing arrives, nothing sent</text>
+<text class="txt small bold c5 end" x="228" y="280">timeout: resend F1</text>
+<line class="ln c3" x1="250" y1="276" x2="560" y2="336" marker-end="url(#arr-c3)"/>
+<text class="txt small bold c3" x="317" y="284">F1 (resent)</text>
+<text class="txt small" x="572" y="340">F1 ok: deliver, send ACK 0</text>
+<line class="ln c2" x1="560" y1="336" x2="250" y2="376" marker-end="url(#arr-c2)"/>
+<text class="txt small bold c2 end" x="462" y="344">ACK 0</text>
+<text class="txt small c2 end" x="228" y="380">ACK 0 in: next frame</text>
+</svg>
+<figcaption><b>Figure 4.2</b> Lost data frame. Nothing reaches the receiver, so it sends nothing; the sender's timer expires and it
+retransmits F1. The cost of a loss is the timeout interval plus one more T<sub>t</sub>.</figcaption>
+</figure>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 420" role="img" aria-label="Stop-and-wait: acknowledgement lost, duplicate frame detected by its sequence number">
+<text class="txt bold mid" x="250" y="38">Sender</text>
+<text class="txt bold mid" x="560" y="38">Receiver</text>
+<line class="ln thick faint" x1="250" y1="48" x2="250" y2="392" marker-end="url(#arr)"/>
+<line class="ln thick faint" x1="560" y1="48" x2="560" y2="392" marker-end="url(#arr)"/>
+<text class="txt small muted mid" x="250" y="408">time</text>
+<line class="ln c1" x1="250" y1="56" x2="560" y2="116" marker-end="url(#arr-c1)"/>
+<text class="txt small bold c1" x="317" y="64">F0</text>
+<text class="txt small" x="572" y="120">F0 ok: deliver, send ACK 1</text>
+<line class="ln c2" x1="560" y1="116" x2="250" y2="156" marker-end="url(#arr-c2)"/>
+<text class="txt small bold c2 end" x="462" y="124">ACK 1</text>
+<text class="txt small c2 end" x="228" y="160">ACK 1 in: send F1, start timer</text>
+<line class="ln c1" x1="250" y1="156" x2="560" y2="216" marker-end="url(#arr-c1)"/>
+<text class="txt small bold c1" x="317" y="164">F1</text>
+<text class="txt small" x="572" y="220">F1 ok: deliver, send ACK 0</text>
+<line class="ln c2" x1="560" y1="216" x2="405" y2="236"/>
+<path class="ln c5 thick" d="M400,231 L410,241 M410,231 L400,241"/>
+<text class="txt small bold c5 end" x="396" y="240">lost</text>
+<text class="txt small bold c2 end" x="462" y="224">ACK 0</text>
+<line class="ln c3 dash" x1="243" y1="156" x2="243" y2="276"/>
+<path class="ln c3" d="M239,156 h8 M239,276 h8"/>
+<text class="txt small bold c5 end" x="228" y="280">timeout: resend F1</text>
+<line class="ln c3" x1="250" y1="276" x2="560" y2="336" marker-end="url(#arr-c3)"/>
+<text class="txt small bold c3" x="317" y="284">F1 (resent)</text>
+<text class="txt small c5" x="572" y="340">duplicate F1 (expecting 0):</text>
+<text class="txt small c5" x="572" y="353">discard it, re-send ACK 0</text>
+<line class="ln c2" x1="560" y1="336" x2="250" y2="376" marker-end="url(#arr-c2)"/>
+<text class="txt small bold c2 end" x="462" y="344">ACK 0</text>
+<text class="txt small c2 end" x="228" y="380">ACK 0 in: next frame (seq 0)</text>
+</svg>
+<figcaption><b>Figure 4.3</b> Lost ACK. The receiver gets F1 twice. Because it now expects 0, it recognises the second F1 as a duplicate,
+discards it and re-sends ACK 0, which lets the sender move on. Without sequence numbers the data would be delivered twice.</figcaption>
+</figure>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 400" role="img" aria-label="Stop-and-wait: delayed acknowledgement causes a premature timeout and a duplicate">
+<text class="txt bold mid" x="250" y="38">Sender</text>
+<text class="txt bold mid" x="560" y="38">Receiver</text>
+<line class="ln thick faint" x1="250" y1="48" x2="250" y2="368" marker-end="url(#arr)"/>
+<line class="ln thick faint" x1="560" y1="48" x2="560" y2="368" marker-end="url(#arr)"/>
+<text class="txt small muted mid" x="250" y="384">time</text>
+<line class="ln c1" x1="250" y1="56" x2="560" y2="128" marker-end="url(#arr-c1)"/>
+<text class="txt small bold c1" x="317" y="66.4">F0</text>
+<line class="ln c3 dash" x1="243" y1="56" x2="243" y2="200"/>
+<path class="ln c3" d="M239,56 h8 M239,200 h8"/>
+<text class="txt small" x="572" y="132">F0 ok: deliver, send ACK 1</text>
+<line class="ln c2" x1="560" y1="128" x2="250" y2="224" marker-end="url(#arr-c2)"/>
+<text class="txt small bold c2 end" x="462" y="152.8">ACK 1 (delayed)</text>
+<text class="txt small bold c5 end" x="228" y="204">premature timeout: resend F0</text>
+<line class="ln c3" x1="250" y1="200" x2="560" y2="272" marker-end="url(#arr-c3)"/>
+<text class="txt small c2 end" x="228" y="228">ACK 1 in: send F1</text>
+<line class="ln c1" x1="250" y1="224" x2="560" y2="296" marker-end="url(#arr-c1)"/>
+<text class="txt small bold c1" x="301.5" y="230.8">F1</text>
+<text class="txt small c5" x="572" y="276">duplicate F0: discard,</text>
+<text class="txt small c5" x="572" y="289">send ACK 1 again</text>
+<line class="ln c2 dash" x1="560" y1="272" x2="250" y2="320" marker-end="url(#arr-c2)"/>
+<text class="txt small" x="572" y="306">F1 ok: deliver, send ACK 0</text>
+<line class="ln c2" x1="560" y1="296" x2="250" y2="344" marker-end="url(#arr-c2)"/>
+<text class="txt small c3 end" x="228" y="324">stale ACK 1: ignored</text>
+<text class="txt small c3 end" x="228" y="337">(sender is waiting for ACK 0)</text>
+<text class="txt small c2 end" x="228" y="358">ACK 0 in: send next frame</text>
+</svg>
+<figcaption><b>Figure 4.4</b> A premature timeout: the ACK is only late, not lost. The sender resends F0, the receiver discards the
+duplicate and re-ACKs it, and a stale "ACK 1" later reaches a sender that is already waiting for ACK 0. Numbering the ACKs is what lets
+the sender ignore it; with unnumbered ACKs the stale ACK could be taken as confirming the next frame.</figcaption>
+</figure>
+
+<div class="grid-3">
+  <div class="card c1"><h4>Sender</h4><p>Keeps a copy of the outstanding frame; one timer; alternates 0, 1, 0, … ; ignores ACKs that do not
+  match what it is waiting for.</p></div>
+  <div class="card c2"><h4>Receiver</h4><p>Holds R = number expected. Good frame with seq = R: deliver, R ← 1 − R, send ACK R. Good frame
+  with seq ≠ R: duplicate, discard, re-send ACK R. Damaged frame: discard silently.</p></div>
+  <div class="card c3"><h4>Timer</h4><p>Must exceed the round trip T<sub>t</sub> + 2T<sub>p</sub> + T<sub>ack</sub> + processing. Too
+  short: needless duplicates (Figure 4.4). Too long: slow recovery after a real loss.</p></div>
+</div>
+
+<div class="callout trap">
+<div class="callout-title">Trap · ACK numbering conventions</div>
+<p>Forouzan, Tanenbaum and these notes use <strong>ACK n = "next frame expected is n"</strong> (so frame 0 is acknowledged with ACK 1).
+Kurose's rdt3.0 instead sends <strong>ACK n = "I received frame n"</strong>. The protocols are equivalent; only the labels in a timeline
+change. If a question shows a timeline, read which convention it uses before answering "what ACK number is sent".</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="sw-efficiency">
+<h2>Efficiency of stop-and-wait</h2>
+
+<p>Efficiency (utilisation) η is the fraction of time the sender spends usefully transmitting. In one cycle the sender transmits for
+T<sub>t</sub> and the cycle lasts T<sub>t</sub> + 2T<sub>p</sub> (plus ACK transmission and processing, if given).</p>
+
+<div class="formula-grid">
+  <div class="formula">
+    <div class="f-name">Stop-and-wait efficiency</div>
+    <div class="f-expr">η = <span class="frac"><span>T<sub>t</sub></span><span>T<sub>t</sub> + 2T<sub>p</sub></span></span> = <span class="frac"><span>1</span><span>1 + 2a</span></span></div>
+    <div class="f-where">Assumes ACK size, processing and queueing are negligible and no errors. a = T<sub>p</sub>/T<sub>t</sub>. Use:
+    1000-byte frames, 1 Mbps, T<sub>p</sub> = 20 ms → T<sub>t</sub> = 8 ms, η = 8 / (8 + 40) = 16.7 %.</div>
+  </div>
+  <div class="formula">
+    <div class="f-name">General cycle (everything included)</div>
+    <div class="f-expr">η = <span class="frac"><span>T<sub>t</sub></span><span>T<sub>t</sub> + T<sub>ack</sub> + 2T<sub>p</sub> + T<sub>proc</sub> + T<sub>q</sub></span></span></div>
+    <div class="f-where">T<sub>ack</sub> = ACK size / B. Include only the terms the question gives. Use: frame 1000 B, ACK 100 B, 1 Mbps,
+    T<sub>p</sub> = 1 ms → η = 8 / (8 + 0.8 + 2) = 74.1 %.</div>
+  </div>
+  <div class="formula">
+    <div class="f-name">Throughput (effective bandwidth)</div>
+    <div class="f-expr">throughput = η · B = <span class="frac"><span>L</span><span>cycle time</span></span></div>
+    <div class="f-where">Useful bits delivered per second. Use: L = 8000 bits, cycle = 48 ms → 166.7 kbps out of 1 Mbps.</div>
+  </div>
+  <div class="formula">
+    <div class="f-name">Frame size for a target efficiency</div>
+    <div class="f-expr">η ≥ η<sub>0</sub> ⇔ L ≥ <span class="frac"><span>2·B·T<sub>p</sub>·η<sub>0</sub></span><span>1 − η<sub>0</sub></span></span></div>
+    <div class="f-where">From T<sub>t</sub>/(T<sub>t</sub> + 2T<sub>p</sub>) ≥ η<sub>0</sub>. For η<sub>0</sub> = 50 %: L ≥ 2·B·T<sub>p</sub>, i.e.
+    T<sub>t</sub> ≥ 2T<sub>p</sub>. Use: 4 kbps, T<sub>p</sub> = 20 ms → L ≥ 160 bits.</div>
+  </div>
+</div>
+
+<h3 id="sw-errors">Stop-and-wait with errors</h3>
+<p>Let p be the probability that a transmission fails (the frame or its ACK is lost or damaged), independently each time. The number of
+transmissions until the first success is geometric:</p>
+<div class="formula-grid">
+  <div class="formula">
+    <div class="f-name">Expected number of transmissions</div>
+    <div class="f-expr">E[N<sub>tx</sub>] = <span class="frac"><span>1</span><span>1 − p</span></span> ,&nbsp;&nbsp; E[retransmissions] = <span class="frac"><span>p</span><span>1 − p</span></span></div>
+    <div class="f-where">Use: p = 0.2 → 1.25 transmissions per frame; 1000 frames need 1250 transmissions on average. If a frame of n bits
+    fails when any bit fails (bit error rate q): p = 1 − (1 − q)<sup>n</sup>.</div>
+  </div>
+  <div class="formula">
+    <div class="f-name">Efficiency with errors (timeout ≈ 2T<sub>p</sub>)</div>
+    <div class="f-expr">η = <span class="frac"><span>1 − p</span><span>1 + 2a</span></span></div>
+    <div class="f-where">Stallings' form: each attempt costs one cycle, so a frame costs on average 1/(1 − p) cycles. With an explicit timeout
+    T<sub>o</sub> measured from the end of transmission, a failed attempt costs T<sub>t</sub> + T<sub>o</sub> instead: expected time per
+    frame = (T<sub>t</sub> + 2T<sub>p</sub>) + <span class="frac"><span>p</span><span>1 − p</span></span>(T<sub>t</sub> + T<sub>o</sub>).</div>
+  </div>
+</div>
+
+<div class="q nat" data-answer="400" data-tol="0.5">
+  <div class="q-head"><span class="q-num">Worked</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>A stop-and-wait link runs at 1 Mbps with T<sub>p</sub> = 10 ms. Frames are 2500 bytes and ACKs are negligible. 20 % of transmissions are
+  lost and the sender's timeout equals the round trip, so a failed attempt costs one full cycle. What is the expected throughput in kbps?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <ol class="steps">
+      <li>T<sub>t</sub> = 20 000 bits / 10<sup>6</sup> bps = 20 ms; a = 10/20 = 0.5; cycle = T<sub>t</sub> + 2T<sub>p</sub> = 40 ms.</li>
+      <li>Error-free η = 1/(1 + 2a) = 0.5. Each frame needs 1/(1 − 0.2) = 1.25 attempts, i.e. 1.25 × 40 = 50 ms on average.</li>
+      <li>η = (1 − p)/(1 + 2a) = 0.8 / 2 = 0.4. Check by time: 20 000 bits every 50 ms = 400 kbps = 0.4 × 1 Mbps ✓.</li>
+    </ol>
+    <p><span class="ans">Answer: 400 kbps</span></p>
+  </div></details>
+</div>
+
+<p>A design consequence: stop-and-wait is acceptable only when a is small. On a 1 Gbps link 1000 km long with 1500-byte frames,
+T<sub>t</sub> = 12 µs and T<sub>p</sub> = 5 ms, so a ≈ 417 and η ≈ 0.12 %: the sender spends 99.9 % of its time waiting. The cure is to
+keep sending while waiting: a <strong>sliding window</strong>.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="sliding-window">
+<h2>Sliding windows and pipelining</h2>
+
+<p>A <strong>sliding-window</strong> sender may have up to W frames sent but not yet acknowledged. It transmits them back to back; each ACK
+that arrives frees space for one more frame, and the window "slides" forward over the sequence of frames. If W is large enough, the
+first ACK returns before the window is used up and the sender never stops.</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 330" role="img" aria-label="Sliding window with W = 1 + 2a keeps the link continuously busy">
+<text class="txt bold mid" x="250" y="38">Sender</text>
+<text class="txt bold mid" x="560" y="38">Receiver</text>
+<line class="ln thick faint" x1="250" y1="48" x2="250" y2="280.4" marker-end="url(#arr)"/>
+<line class="ln thick faint" x1="560" y1="48" x2="560" y2="280.4" marker-end="url(#arr)"/>
+<text class="txt small muted mid" x="250" y="296.4">time</text>
+<polygon class="box c1" points="250,56 560,100 560,122 250,78"/>
+<polygon class="box c1" points="250,78 560,122 560,144 250,100"/>
+<polygon class="box c1" points="250,100 560,144 560,166 250,122"/>
+<polygon class="box c1" points="250,122 560,166 560,188 250,144"/>
+<polygon class="box c1" points="250,144 560,188 560,210 250,166"/>
+<polygon class="box c6" points="250,166 560,210 560,232 250,188"/>
+<polygon class="box c6" points="250,188 560,232 560,254 250,210"/>
+<polygon class="box c6" points="250,210 560,254 560,276 250,232"/>
+<text class="txt small bold mono c1 end" x="240" y="71">F0</text>
+<text class="txt small bold mono c1 end" x="240" y="93">F1</text>
+<text class="txt small bold mono c1 end" x="240" y="115">F2</text>
+<text class="txt small bold mono c1 end" x="240" y="137">F3</text>
+<text class="txt small bold mono c1 end" x="240" y="159">F4</text>
+<text class="txt small bold mono c6 end" x="240" y="181">F5</text>
+<text class="txt small bold mono c6 end" x="240" y="203">F6</text>
+<text class="txt small bold mono c6 end" x="240" y="225">F7</text>
+<line class="ln c2" x1="560" y1="122" x2="250" y2="166" marker-end="url(#arr-c2)"/>
+<text class="txt small" x="572" y="126">F0 fully in → ACK 1</text>
+<line class="ln c2" x1="560" y1="144" x2="250" y2="188" marker-end="url(#arr-c2)"/>
+<text class="txt small" x="572" y="148">F1 fully in → ACK 2</text>
+<line class="ln c2" x1="560" y1="166" x2="250" y2="210" marker-end="url(#arr-c2)"/>
+<text class="txt small" x="572" y="170">F2 fully in → ACK 3</text>
+<line class="ln c2" x1="560" y1="188" x2="250" y2="232" marker-end="url(#arr-c2)"/>
+<text class="txt small" x="572" y="192">F3 fully in → ACK 4</text>
+<line class="ln c2" x1="560" y1="210" x2="250" y2="254" marker-end="url(#arr-c2)"/>
+<text class="txt small" x="572" y="214">F4 fully in → ACK 5</text>
+<path class="ln c4" d="M218,56 H212 V166 H218"/>
+<text class="txt small bold c4 end" x="205" y="95.5">window W = 5</text>
+<text class="txt small bold c4 end" x="205" y="108.5">= 1 + 2a frames</text>
+<text class="txt small bold c4 end" x="205" y="121.5">sent before the</text>
+<text class="txt small bold c4 end" x="205" y="134.5">first ACK returns</text>
+<path class="ln c6" d="M218,166 H212 V232 H218"/>
+<text class="txt small c6 end" x="205" y="190">each ACK</text>
+<text class="txt small c6 end" x="205" y="203">releases one</text>
+<text class="txt small c6 end" x="205" y="216">new frame</text>
+<text class="txt small bold c2 mid" x="405" y="314.4">ACK 1 arrives at t = Tt + 2Tp, exactly when the window is used up: the sender never idles (η = 100%).</text>
+</svg>
+<figcaption><b>Figure 4.5</b> With a = 2 the first ACK returns at T<sub>t</sub> + 2T<sub>p</sub> = 5 frame times. A window of
+W = 1 + 2a = 5 lets the sender fill exactly that gap; from then on every arriving ACK releases one new frame, and the link is busy 100 %
+of the time.</figcaption>
+</figure>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 262" role="img" aria-label="Snapshot of the link: frames in flight one way and ACKs returning">
+<text class="txt bold mid" x="380" y="22">Snapshot at t = Tt + 2Tp (here a = 2): the instant the first ACK reaches the sender</text>
+<rect class="box c1" x="20" y="56" width="110" height="130" rx="8"/>
+<text class="txt bold mid" x="75" y="80">Sender</text>
+<text class="txt small mid" x="75" y="102">now sending F5</text>
+<text class="txt small mid" x="75" y="120">window F1–F5</text>
+<text class="txt small c2 bold mid" x="75" y="138">ACK 1 just in</text>
+<rect class="box c2" x="630" y="56" width="110" height="130" rx="8"/>
+<text class="txt bold mid" x="685" y="80">Receiver</text>
+<text class="txt small mid" x="685" y="102">has F0, F1, F2</text>
+<text class="txt small mid" x="685" y="120">F3 starting</text>
+<text class="txt small mid" x="685" y="136">to arrive</text>
+<text class="txt small muted mid" x="380" y="54">forward lane (data) →</text>
+<rect class="box plain" x="130" y="62" width="500" height="44"/>
+<rect class="box c3" x="134" y="68" width="242" height="32" rx="4"/>
+<text class="txt small bold c3 mid" x="255" y="89">F4 (all bits in flight)</text>
+<rect class="box c3" x="384" y="68" width="242" height="32" rx="4"/>
+<text class="txt small bold c3 mid" x="505" y="89">F3 (all bits in flight)</text>
+<rect class="box plain" x="130" y="136" width="500" height="44"/>
+<text class="txt small muted mid" x="380" y="198">← return lane (ACKs, negligible length)</text>
+<rect class="box c2" x="134" y="145" width="44" height="26" rx="4"/>
+<text class="txt small bold c2 mid" x="156" y="162">ACK 1</text>
+<rect class="box c2" x="358" y="145" width="44" height="26" rx="4"/>
+<text class="txt small bold c2 mid" x="380" y="162">ACK 2</text>
+<rect class="box c2" x="582" y="145" width="44" height="26" rx="4"/>
+<text class="txt small bold c2 mid" x="604" y="162">ACK 3</text>
+<text class="txt small muted mid" x="256" y="162">← half-way</text>
+<text class="txt small muted mid" x="480" y="162">← just sent</text>
+<text class="txt small mid" x="380" y="228">Outstanding (sent but not yet ACKed): F1, F2 (ACKs on the way) + F3, F4 (in the pipe) + F5 (being sent)</text>
+<text class="txt small bold c4 mid" x="380" y="248">= a + a + 1 = 1 + 2a = 5 frames, so the window must be at least 1 + 2a to keep the sender busy</text>
+</svg>
+<figcaption><b>Figure 4.6</b> Where the 1 + 2a frames are at the moment the first ACK arrives: a frames in flight forward, a frames
+whose ACKs are flying back, and 1 being transmitted. This picture is the bandwidth-delay product: B × RTT bits must be "in the pipe".</figcaption>
+</figure>
+
+<div class="formula-grid">
+  <div class="formula">
+    <div class="f-name">Efficiency with window W</div>
+    <div class="f-expr">η = min(1, <span class="frac"><span>W</span><span>1 + 2a</span></span>)</div>
+    <div class="f-where">Error-free. In one cycle T<sub>t</sub> + 2T<sub>p</sub> the sender can push at most W frames. With ACK and processing
+    times, replace 1 + 2a by the cycle measured in frame times: (T<sub>t</sub> + T<sub>ack</sub> + 2T<sub>p</sub> + T<sub>proc</sub>)/T<sub>t</sub>.</div>
+  </div>
+  <div class="formula">
+    <div class="f-name">Window for 100 % utilisation</div>
+    <div class="f-expr">W<sub>opt</sub> = ⌈1 + 2a⌉ = ⌈<span class="frac"><span>T<sub>t</sub> + 2T<sub>p</sub></span><span>T<sub>t</sub></span></span>⌉</div>
+    <div class="f-where">Equivalently W·L ≥ B × (T<sub>t</sub> + 2T<sub>p</sub>), the bandwidth × round-trip product in bits. When the question
+    gives only an RTT and a bottleneck bandwidth (frame time ignored), W = B·RTT / L.</div>
+  </div>
+  <div class="formula">
+    <div class="f-name">Throughput with window W</div>
+    <div class="f-expr">throughput = min(B, <span class="frac"><span>W · L</span><span>T<sub>t</sub> + 2T<sub>p</sub></span></span>)</div>
+    <div class="f-where">"Window per round trip". This is also the TCP rule throughput ≈ W/RTT (Chapter 09).</div>
+  </div>
+  <div class="formula">
+    <div class="f-name">Sequence-number bits k</div>
+    <div class="f-expr">GBN: 2<sup>k</sup> ≥ W + 1 ,&nbsp; SR: 2<sup>k</sup> ≥ 2W</div>
+    <div class="f-where">From W<sub>s</sub> ≤ 2<sup>k</sup> − 1 (GBN) and W<sub>s</sub> = W<sub>r</sub> ≤ 2<sup>k−1</sup> (SR), proved in the next
+    sections. Stop-and-wait (W<sub>s</sub> = W<sub>r</sub> = 1): k = 1.</div>
+  </div>
+</div>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 300" role="img" aria-label="Efficiency against a for window sizes 1, 4 and 8">
+<line class="ln faint dot thin" x1="80" y1="197.5" x2="700" y2="197.5"/>
+<line class="ln faint dot thin" x1="80" y1="145" x2="700" y2="145"/>
+<line class="ln faint dot thin" x1="80" y1="92.5" x2="700" y2="92.5"/>
+<line class="ln faint dot thin" x1="80" y1="40" x2="700" y2="40"/>
+<line class="ln" x1="80" y1="250" x2="710" y2="250" marker-end="url(#arr)"/>
+<line class="ln" x1="80" y1="250" x2="80" y2="26" marker-end="url(#arr)"/>
+<text class="txt small muted mid" x="80" y="266">0</text>
+<text class="txt small muted mid" x="204" y="266">2</text>
+<text class="txt small muted mid" x="328" y="266">4</text>
+<text class="txt small muted mid" x="452" y="266">6</text>
+<text class="txt small muted mid" x="576" y="266">8</text>
+<text class="txt small muted mid" x="700" y="266">10</text>
+<text class="txt small muted end" x="72" y="254">0%</text>
+<text class="txt small muted end" x="72" y="201.5">25%</text>
+<text class="txt small muted end" x="72" y="149">50%</text>
+<text class="txt small muted end" x="72" y="96.5">75%</text>
+<text class="txt small muted end" x="72" y="44">100%</text>
+<text class="txt small bold mid" x="390" y="286">a = Tp / Tt  (propagation delay measured in frame times)</text>
+<text class="txt small bold" x="88" y="22">efficiency η</text>
+<polyline class="ln thick c2" points="80,40 83.1,40 86.2,40 89.3,40 92.4,40 95.5,40 98.6,40 101.7,40 104.8,40 107.9,40 111,40 114.1,40 117.2,40 120.3,40 123.4,40 126.5,40 129.6,40 132.7,40 135.8,40 138.9,40 142,40 145.1,40 148.2,40 151.3,40 154.4,40 157.5,40 160.6,40 163.7,40 166.8,40 169.9,40 173,40 176.1,40 179.2,40 182.3,40 185.4,40 188.5,40 191.6,40 194.7,40 197.8,40 200.9,40 204,40 207.1,40 210.2,40 213.3,40 216.4,40 219.5,40 222.6,40 225.7,40 228.8,40 231.9,40 235,40 238.1,40 241.2,40 244.3,40 247.4,40 250.5,40 253.6,40 256.7,40 259.8,40 262.9,40 266,40 269.1,40 272.2,40 275.3,40 278.4,40 281.5,40 284.6,40 287.7,40 290.8,40 293.9,40 297,40 300.1,42.6 303.2,45.1 306.3,47.6 309.4,50 312.5,52.4 315.6,54.7 318.7,56.9 321.8,59.1 324.9,61.2 328,63.3 331.1,65.4 334.2,67.4 337.3,69.4 340.4,71.3 343.5,73.2 346.6,75 349.7,76.8 352.8,78.6 355.9,80.3 359,82 362.1,83.7 365.2,85.3 368.3,86.9 371.4,88.5 374.5,90 377.6,91.5 380.7,93 383.8,94.4 386.9,95.9 390,97.3 393.1,98.6 396.2,100 399.3,101.3 402.4,102.6 405.5,103.9 408.6,105.2 411.7,106.4 414.8,107.6 417.9,108.8 421,110 424.1,111.2 427.2,112.3 430.3,113.4 433.4,114.5 436.5,115.6 439.6,116.7 442.7,117.7 445.8,118.7 448.9,119.8 452,120.8 455.1,121.8 458.2,122.7 461.3,123.7 464.4,124.6 467.5,125.6 470.6,126.5 473.7,127.4 476.8,128.3 479.9,129.1 483,130 486.1,130.9 489.2,131.7 492.3,132.5 495.4,133.3 498.5,134.1 501.6,134.9 504.7,135.7 507.8,136.5 510.9,137.2 514,138 517.1,138.7 520.2,139.5 523.3,140.2 526.4,140.9 529.5,141.6 532.6,142.3 535.7,143 538.8,143.7 541.9,144.3 545,145 548.1,145.7 551.2,146.3 554.3,146.9 557.4,147.6 560.5,148.2 563.6,148.8 566.7,149.4 569.8,150 572.9,150.6 576,151.2 579.1,151.8 582.2,152.3 585.3,152.9 588.4,153.4 591.5,154 594.6,154.5 597.7,155.1 600.8,155.6 603.9,156.1 607,156.7 610.1,157.2 613.2,157.7 616.3,158.2 619.4,158.7 622.5,159.2 625.6,159.7 628.7,160.2 631.8,160.6 634.9,161.1 638,161.6 641.1,162 644.2,162.5 647.3,163 650.4,163.4 653.5,163.8 656.6,164.3 659.7,164.7 662.8,165.2 665.9,165.6 669,166 672.1,166.4 675.2,166.8 678.3,167.2 681.4,167.6 684.5,168 687.6,168.4 690.7,168.8 693.8,169.2 696.9,169.6 700,170"/>
+<polyline class="ln thick c3" points="80,40 83.1,40 86.2,40 89.3,40 92.4,40 95.5,40 98.6,40 101.7,40 104.8,40 107.9,40 111,40 114.1,40 117.2,40 120.3,40 123.4,40 126.5,40 129.6,40 132.7,40 135.8,40 138.9,40 142,40 145.1,40 148.2,40 151.3,40 154.4,40 157.5,40 160.6,40 163.7,40 166.8,40 169.9,40 173,40 176.1,45.1 179.2,50 182.3,54.7 185.4,59.1 188.5,63.3 191.6,67.4 194.7,71.3 197.8,75 200.9,78.6 204,82 207.1,85.3 210.2,88.5 213.3,91.5 216.4,94.4 219.5,97.3 222.6,100 225.7,102.6 228.8,105.2 231.9,107.6 235,110 238.1,112.3 241.2,114.5 244.3,116.7 247.4,118.7 250.5,120.8 253.6,122.7 256.7,124.6 259.8,126.5 262.9,128.3 266,130 269.1,131.7 272.2,133.3 275.3,134.9 278.4,136.5 281.5,138 284.6,139.5 287.7,140.9 290.8,142.3 293.9,143.7 297,145 300.1,146.3 303.2,147.6 306.3,148.8 309.4,150 312.5,151.2 315.6,152.3 318.7,153.4 321.8,154.5 324.9,155.6 328,156.7 331.1,157.7 334.2,158.7 337.3,159.7 340.4,160.6 343.5,161.6 346.6,162.5 349.7,163.4 352.8,164.3 355.9,165.2 359,166 362.1,166.8 365.2,167.6 368.3,168.4 371.4,169.2 374.5,170 377.6,170.8 380.7,171.5 383.8,172.2 386.9,172.9 390,173.6 393.1,174.3 396.2,175 399.3,175.7 402.4,176.3 405.5,177 408.6,177.6 411.7,178.2 414.8,178.8 417.9,179.4 421,180 424.1,180.6 427.2,181.1 430.3,181.7 433.4,182.3 436.5,182.8 439.6,183.3 442.7,183.9 445.8,184.4 448.9,184.9 452,185.4 455.1,185.9 458.2,186.4 461.3,186.8 464.4,187.3 467.5,187.8 470.6,188.2 473.7,188.7 476.8,189.1 479.9,189.6 483,190 486.1,190.4 489.2,190.8 492.3,191.3 495.4,191.7 498.5,192.1 501.6,192.5 504.7,192.9 507.8,193.2 510.9,193.6 514,194 517.1,194.4 520.2,194.7 523.3,195.1 526.4,195.5 529.5,195.8 532.6,196.2 535.7,196.5 538.8,196.8 541.9,197.2 545,197.5 548.1,197.8 551.2,198.1 554.3,198.5 557.4,198.8 560.5,199.1 563.6,199.4 566.7,199.7 569.8,200 572.9,200.3 576,200.6 579.1,200.9 582.2,201.2 585.3,201.4 588.4,201.7 591.5,202 594.6,202.3 597.7,202.5 600.8,202.8 603.9,203.1 607,203.3 610.1,203.6 613.2,203.8 616.3,204.1 619.4,204.3 622.5,204.6 625.6,204.8 628.7,205.1 631.8,205.3 634.9,205.6 638,205.8 641.1,206 644.2,206.2 647.3,206.5 650.4,206.7 653.5,206.9 656.6,207.1 659.7,207.4 662.8,207.6 665.9,207.8 669,208 672.1,208.2 675.2,208.4 678.3,208.6 681.4,208.8 684.5,209 687.6,209.2 690.7,209.4 693.8,209.6 696.9,209.8 700,210"/>
+<polyline class="ln thick c5" points="80,40 83.1,59.1 86.2,75 89.3,88.5 92.4,100 95.5,110 98.6,118.8 101.7,126.5 104.8,133.3 107.9,139.5 111,145 114.1,150 117.2,154.5 120.3,158.7 123.4,162.5 126.5,166 129.6,169.2 132.7,172.2 135.8,175 138.9,177.6 142,180 145.1,182.3 148.2,184.4 151.3,186.4 154.4,188.2 157.5,190 160.6,191.7 163.7,193.2 166.8,194.7 169.9,196.2 173,197.5 176.1,198.8 179.2,200 182.3,201.2 185.4,202.3 188.5,203.3 191.6,204.3 194.7,205.3 197.8,206.3 200.9,207.1 204,208 207.1,208.8 210.2,209.6 213.3,210.4 216.4,211.1 219.5,211.8 222.6,212.5 225.7,213.2 228.8,213.8 231.9,214.4 235,215 238.1,215.6 241.2,216.1 244.3,216.7 247.4,217.2 250.5,217.7 253.6,218.2 256.7,218.7 259.8,219.1 262.9,219.6 266,220 269.1,220.4 272.2,220.8 275.3,221.2 278.4,221.6 281.5,222 284.6,222.4 287.7,222.7 290.8,223.1 293.9,223.4 297,223.7 300.1,224.1 303.2,224.4 306.3,224.7 309.4,225 312.5,225.3 315.6,225.6 318.7,225.9 321.8,226.1 324.9,226.4 328,226.7 331.1,226.9 334.2,227.2 337.3,227.4 340.4,227.7 343.5,227.9 346.6,228.1 349.7,228.4 352.8,228.6 355.9,228.8 359,229 362.1,229.2 365.2,229.4 368.3,229.6 371.4,229.8 374.5,230 377.6,230.2 380.7,230.4 383.8,230.6 386.9,230.7 390,230.9 393.1,231.1 396.2,231.2 399.3,231.4 402.4,231.6 405.5,231.7 408.6,231.9 411.7,232.1 414.8,232.2 417.9,232.4 421,232.5 424.1,232.6 427.2,232.8 430.3,232.9 433.4,233.1 436.5,233.2 439.6,233.3 442.7,233.5 445.8,233.6 448.9,233.7 452,233.8 455.1,234 458.2,234.1 461.3,234.2 464.4,234.3 467.5,234.4 470.6,234.6 473.7,234.7 476.8,234.8 479.9,234.9 483,235 486.1,235.1 489.2,235.2 492.3,235.3 495.4,235.4 498.5,235.5 501.6,235.6 504.7,235.7 507.8,235.8 510.9,235.9 514,236 517.1,236.1 520.2,236.2 523.3,236.3 526.4,236.4 529.5,236.5 532.6,236.5 535.7,236.6 538.8,236.7 541.9,236.8 545,236.9 548.1,237 551.2,237 554.3,237.1 557.4,237.2 560.5,237.3 563.6,237.3 566.7,237.4 569.8,237.5 572.9,237.6 576,237.6 579.1,237.7 582.2,237.8 585.3,237.9 588.4,237.9 591.5,238 594.6,238.1 597.7,238.1 600.8,238.2 603.9,238.3 607,238.3 610.1,238.4 613.2,238.5 616.3,238.5 619.4,238.6 622.5,238.6 625.6,238.7 628.7,238.8 631.8,238.8 634.9,238.9 638,238.9 641.1,239 644.2,239.1 647.3,239.1 650.4,239.2 653.5,239.2 656.6,239.3 659.7,239.3 662.8,239.4 665.9,239.4 669,239.5 672.1,239.6 675.2,239.6 678.3,239.7 681.4,239.7 684.5,239.8 687.6,239.8 690.7,239.9 693.8,239.9 696.9,240 700,240"/>
+<text class="txt small bold c2" x="458" y="114.8">W = 8</text>
+<text class="txt small bold c3" x="458" y="179.4">W = 4</text>
+<text class="txt small bold c5" x="458" y="227.8">W = 1 (stop-and-wait)</text>
+<circle class="dotm c3" cx="173" cy="40" r="4"/>
+<circle class="dotm c2" cx="297" cy="40" r="4"/>
+<text class="txt small c3 end" x="167" y="56">1 + 2a = 4</text>
+<text class="txt small c2 end" x="291" y="56">1 + 2a = 8</text>
+</svg>
+<figcaption><b>Figure 4.7</b> Efficiency against a. Each curve is flat at 100 % until 1 + 2a reaches the window, then falls as W/(1 + 2a).
+Stop-and-wait (W = 1) is already down to 50 % at a = 0.5.</figcaption>
+</figure>
+
+<div class="callout exam">
+<div class="callout-title">GATE focus · which "number of bits" does the question want?</div>
+<p>Questions phrase the sequence-number calculation in three ways. Decide which before computing:</p>
+<ul>
+  <li><b>"to achieve 100 % utilisation with GBN / SR"</b>: W = ⌈1 + 2a⌉ (use the full cycle, including any ACK time), then
+  k = ⌈log<sub>2</sub>(W + 1)⌉ for GBN or ⌈log<sub>2</sub>(2W)⌉ for SR.</li>
+  <li><b>"frames maximally packed in transit (within the link)"</b>: only the frames on the wire one way count,
+  n = T<sub>p</sub>/T<sub>t</sub> = a, and k = ⌈log<sub>2</sub> n⌉ so that every frame in transit has a distinct number. Example: 1000-bit
+  frames, 1 Mbps, T<sub>p</sub> = 25 ms → 25 frames → k = 5.</li>
+  <li><b>"sender window size W is given; how many bits"</b> with no protocol: the usual key takes 2<sup>k</sup> ≥ W (distinct numbers for the
+  window); if GBN or SR is named, apply its rule.</li>
+</ul>
+</div>
+
+<div class="widget" id="eff-calc">
+  <div class="widget-head">Interactive · Efficiency, window size and sequence-number bits</div>
+  <div class="widget-body">
+    <div class="w-row">
+      <label class="w-field">Frame size L<input type="number" id="ec-L" value="1000" min="1" step="any" style="width:100px"></label>
+      <label class="w-field">unit<select id="ec-Lu"><option value="1" selected>bits</option><option value="8">bytes</option><option value="8000">KB (1000 B)</option><option value="8192">KB (1024 B)</option></select></label>
+      <label class="w-field">Bandwidth B<input type="number" id="ec-B" value="1" min="0" step="any" style="width:90px"></label>
+      <label class="w-field">unit<select id="ec-Bu"><option value="1">bps</option><option value="1000">kbps</option><option value="1000000" selected>Mbps</option><option value="1000000000">Gbps</option></select></label>
+    </div>
+    <div class="w-row">
+      <label class="w-field">Propagation given as<select id="ec-pm"><option value="tp" selected>delay T<sub>p</sub></option><option value="dist">distance ÷ speed</option></select></label>
+      <label class="w-field">T<sub>p</sub> (ms)<input type="number" id="ec-tp" value="25" min="0" step="any" style="width:90px"></label>
+      <label class="w-field">distance (km)<input type="number" id="ec-d" value="5000" min="0" step="any" style="width:90px"></label>
+      <label class="w-field">speed (m/s)<input type="number" id="ec-v" value="200000000" min="1" step="any" style="width:120px"></label>
+    </div>
+    <div class="w-row">
+      <label class="w-field">ACK size (bytes)<input type="number" id="ec-ack" value="0" min="0" step="any" style="width:80px"></label>
+      <label class="w-field">Processing (ms)<input type="number" id="ec-proc" value="0" min="0" step="any" style="width:80px"></label>
+      <label class="w-field">Given window W (0 = none)<input type="number" id="ec-W" value="0" min="0" step="1" style="width:80px"></label>
+      <label class="w-field">Loss probability p<input type="number" id="ec-p" value="0" min="0" max="0.99" step="0.01" style="width:80px"></label>
+    </div>
+    <div class="w-out" id="ec-out"></div>
+    <div class="w-note">Defaults: 1000-bit frames on a 1 Mbps link with T<sub>p</sub> = 25 ms. Note the three different answers for "bits":
+    6 for GBN (W = 51), 7 for SR, and 5 for "maximally packed in transit" (25 frames on the wire). Loss formulas are Stallings'
+    approximations.</div>
+  </div>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="go-back-n">
+<h2>Go-Back-N ARQ</h2>
+
+<p>Go-Back-N (GBN) is the simplest sliding-window ARQ: a large sender window, a receiver window of one.</p>
+<div class="grid-2">
+  <div class="card c1">
+    <h4>Sender</h4>
+    <ul>
+      <li>Variables S<sub>f</sub> (oldest unacknowledged frame) and S<sub>n</sub> (next frame to send); may send while S<sub>n</sub> − S<sub>f</sub> &lt; W<sub>s</sub>.</li>
+      <li>One timer, for the oldest outstanding frame.</li>
+      <li>ACK n is <strong>cumulative</strong>: every frame before n arrived. S<sub>f</sub> jumps to n, even past frames whose own ACKs were lost.</li>
+      <li>On timeout: <strong>go back</strong> to S<sub>f</sub> and resend every outstanding frame.</li>
+    </ul>
+  </div>
+  <div class="card c2">
+    <h4>Receiver</h4>
+    <ul>
+      <li>One variable R<sub>n</sub>: the only frame it will accept. W<sub>r</sub> = 1, so no buffering.</li>
+      <li>Frame R<sub>n</sub> arrives intact: deliver it, R<sub>n</sub> ← R<sub>n</sub> + 1, send ACK R<sub>n</sub> (may be delayed and
+      cumulative).</li>
+      <li>Any other frame (out of order or duplicate): <strong>discard</strong> it and re-send ACK R<sub>n</sub>.</li>
+      <li>Delivers in order automatically.</li>
+    </ul>
+  </div>
+</div>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 378" role="img" aria-label="Go-Back-N send and receive windows over 3-bit sequence numbers">
+<text class="txt small bold" x="60" y="18">Sender, k = 3 bits (sequence numbers 0–7, then wrap), Ws = 7</text>
+<rect class="box c2" x="60" y="52" width="40" height="30" rx="3"/>
+<text class="txt mono mid" x="80" y="72">0</text>
+<rect class="box c2" x="100" y="52" width="40" height="30" rx="3"/>
+<text class="txt mono mid" x="120" y="72">1</text>
+<rect class="box c3" x="140" y="52" width="40" height="30" rx="3"/>
+<text class="txt mono mid" x="160" y="72">2</text>
+<rect class="box c3" x="180" y="52" width="40" height="30" rx="3"/>
+<text class="txt mono mid" x="200" y="72">3</text>
+<rect class="box c3" x="220" y="52" width="40" height="30" rx="3"/>
+<text class="txt mono mid" x="240" y="72">4</text>
+<rect class="box c1" x="260" y="52" width="40" height="30" rx="3"/>
+<text class="txt mono mid" x="280" y="72">5</text>
+<rect class="box c1" x="300" y="52" width="40" height="30" rx="3"/>
+<text class="txt mono mid" x="320" y="72">6</text>
+<rect class="box c1" x="340" y="52" width="40" height="30" rx="3"/>
+<text class="txt mono mid" x="360" y="72">7</text>
+<rect class="box c1" x="380" y="52" width="40" height="30" rx="3"/>
+<text class="txt mono mid" x="400" y="72">0</text>
+<rect class="box plain" x="420" y="52" width="40" height="30" rx="3"/>
+<text class="txt mono mid" x="440" y="72">1</text>
+<rect class="box plain" x="460" y="52" width="40" height="30" rx="3"/>
+<text class="txt mono mid" x="480" y="72">2</text>
+<rect class="box plain" x="500" y="52" width="40" height="30" rx="3"/>
+<text class="txt mono mid" x="520" y="72">3</text>
+<rect class="box plain" x="540" y="52" width="40" height="30" rx="3"/>
+<text class="txt mono mid" x="560" y="72">4</text>
+<rect class="box plain" x="580" y="52" width="40" height="30" rx="3"/>
+<text class="txt mono mid" x="600" y="72">5</text>
+<rect class="box plain" x="620" y="52" width="40" height="30" rx="3"/>
+<text class="txt mono mid" x="640" y="72">6</text>
+<rect class="box plain" x="660" y="52" width="40" height="30" rx="3"/>
+<text class="txt mono mid" x="680" y="72">7</text>
+<path class="ln c4 thick" d="M140,48 V40 H420 V48"/>
+<text class="txt small bold c4 mid" x="280" y="34">send window (7 frames)</text>
+<line class="ln c5" x1="160" y1="110" x2="160" y2="88" marker-end="url(#arr-c5)"/>
+<text class="txt small bold c5 end" x="154" y="114">Sf: oldest unACKed</text>
+<line class="ln c1" x1="280" y1="110" x2="280" y2="88" marker-end="url(#arr-c1)"/>
+<text class="txt small bold c1" x="286" y="114">Sn: next to send</text>
+<rect class="box c2" x="60" y="134" width="14" height="14" rx="2"/>
+<text class="txt small" x="80" y="145">ACKed</text>
+<rect class="box c3" x="190" y="134" width="14" height="14" rx="2"/>
+<text class="txt small" x="210" y="145">sent, not ACKed</text>
+<rect class="box c1" x="360" y="134" width="14" height="14" rx="2"/>
+<text class="txt small" x="380" y="145">may be sent now</text>
+<rect class="box plain" x="540" y="134" width="14" height="14" rx="2"/>
+<text class="txt small" x="560" y="145">outside the window</text>
+<text class="txt small bold" x="60" y="180">After ACK 5 arrives (cumulative: frames 2, 3, 4 are ACKed together) the window slides 3 places</text>
+<rect class="box c2" x="60" y="196" width="40" height="30" rx="3"/>
+<text class="txt mono mid" x="80" y="216">0</text>
+<rect class="box c2" x="100" y="196" width="40" height="30" rx="3"/>
+<text class="txt mono mid" x="120" y="216">1</text>
+<rect class="box c2" x="140" y="196" width="40" height="30" rx="3"/>
+<text class="txt mono mid" x="160" y="216">2</text>
+<rect class="box c2" x="180" y="196" width="40" height="30" rx="3"/>
+<text class="txt mono mid" x="200" y="216">3</text>
+<rect class="box c2" x="220" y="196" width="40" height="30" rx="3"/>
+<text class="txt mono mid" x="240" y="216">4</text>
+<rect class="box c1" x="260" y="196" width="40" height="30" rx="3"/>
+<text class="txt mono mid" x="280" y="216">5</text>
+<rect class="box c1" x="300" y="196" width="40" height="30" rx="3"/>
+<text class="txt mono mid" x="320" y="216">6</text>
+<rect class="box c1" x="340" y="196" width="40" height="30" rx="3"/>
+<text class="txt mono mid" x="360" y="216">7</text>
+<rect class="box c1" x="380" y="196" width="40" height="30" rx="3"/>
+<text class="txt mono mid" x="400" y="216">0</text>
+<rect class="box c1" x="420" y="196" width="40" height="30" rx="3"/>
+<text class="txt mono mid" x="440" y="216">1</text>
+<rect class="box c1" x="460" y="196" width="40" height="30" rx="3"/>
+<text class="txt mono mid" x="480" y="216">2</text>
+<rect class="box c1" x="500" y="196" width="40" height="30" rx="3"/>
+<text class="txt mono mid" x="520" y="216">3</text>
+<rect class="box plain" x="540" y="196" width="40" height="30" rx="3"/>
+<text class="txt mono mid" x="560" y="216">4</text>
+<rect class="box plain" x="580" y="196" width="40" height="30" rx="3"/>
+<text class="txt mono mid" x="600" y="216">5</text>
+<rect class="box plain" x="620" y="196" width="40" height="30" rx="3"/>
+<text class="txt mono mid" x="640" y="216">6</text>
+<rect class="box plain" x="660" y="196" width="40" height="30" rx="3"/>
+<text class="txt mono mid" x="680" y="216">7</text>
+<path class="ln c4 thick" d="M260,192 V186 H540 V192"/>
+<line class="ln c1" x1="280" y1="254" x2="280" y2="232" marker-end="url(#arr-c1)"/>
+<text class="txt small bold c1" x="286" y="258">Sf = Sn = 5 (nothing outstanding; 7 new frames may go)</text>
+<text class="txt small bold" x="60" y="290">Receiver (GBN): window of exactly one slot, Rn = 5 = next frame expected</text>
+<rect class="box c2" x="60" y="304" width="40" height="30" rx="3"/>
+<text class="txt mono mid" x="80" y="324">0</text>
+<rect class="box c2" x="100" y="304" width="40" height="30" rx="3"/>
+<text class="txt mono mid" x="120" y="324">1</text>
+<rect class="box c2" x="140" y="304" width="40" height="30" rx="3"/>
+<text class="txt mono mid" x="160" y="324">2</text>
+<rect class="box c2" x="180" y="304" width="40" height="30" rx="3"/>
+<text class="txt mono mid" x="200" y="324">3</text>
+<rect class="box c2" x="220" y="304" width="40" height="30" rx="3"/>
+<text class="txt mono mid" x="240" y="324">4</text>
+<rect class="box c1" x="260" y="304" width="40" height="30" rx="3"/>
+<text class="txt mono mid" x="280" y="324">5</text>
+<rect class="box plain" x="300" y="304" width="40" height="30" rx="3"/>
+<text class="txt mono mid" x="320" y="324">6</text>
+<rect class="box plain" x="340" y="304" width="40" height="30" rx="3"/>
+<text class="txt mono mid" x="360" y="324">7</text>
+<rect class="box plain" x="380" y="304" width="40" height="30" rx="3"/>
+<text class="txt mono mid" x="400" y="324">0</text>
+<rect class="box plain" x="420" y="304" width="40" height="30" rx="3"/>
+<text class="txt mono mid" x="440" y="324">1</text>
+<rect class="box plain" x="460" y="304" width="40" height="30" rx="3"/>
+<text class="txt mono mid" x="480" y="324">2</text>
+<rect class="box plain" x="500" y="304" width="40" height="30" rx="3"/>
+<text class="txt mono mid" x="520" y="324">3</text>
+<rect class="box plain" x="540" y="304" width="40" height="30" rx="3"/>
+<text class="txt mono mid" x="560" y="324">4</text>
+<rect class="box plain" x="580" y="304" width="40" height="30" rx="3"/>
+<text class="txt mono mid" x="600" y="324">5</text>
+<rect class="box plain" x="620" y="304" width="40" height="30" rx="3"/>
+<text class="txt mono mid" x="640" y="324">6</text>
+<rect class="box plain" x="660" y="304" width="40" height="30" rx="3"/>
+<text class="txt mono mid" x="680" y="324">7</text>
+<line class="ln c1" x1="280" y1="362" x2="280" y2="340" marker-end="url(#arr-c1)"/>
+<text class="txt small bold c1" x="286" y="366">Rn: only this number is accepted; anything else is discarded</text>
+</svg>
+<figcaption><b>Figure 4.8</b> Go-Back-N windows on 3-bit sequence numbers (W<sub>s</sub> = 7). A single cumulative ACK 5 confirms frames
+2, 3 and 4 together and slides the send window three places. The receiver's window is a single slot.</figcaption>
+</figure>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 440" role="img" aria-label="Go-Back-N timeline with frame 2 lost">
+<text class="txt bold mid" x="270" y="38">Sender</text>
+<text class="txt bold mid" x="520" y="38">Receiver</text>
+<line class="ln thick faint" x1="270" y1="48" x2="270" y2="394.8" marker-end="url(#arr)"/>
+<line class="ln thick faint" x1="520" y1="48" x2="520" y2="394.8" marker-end="url(#arr)"/>
+<text class="txt small muted mid" x="270" y="410.8">time</text>
+<line class="ln c1" x1="270" y1="56" x2="520" y2="111" marker-end="url(#arr-c1)"/>
+<text class="txt small bold mono c1 end" x="258" y="60">F0</text>
+<line class="ln c1" x1="270" y1="78" x2="520" y2="133" marker-end="url(#arr-c1)"/>
+<text class="txt small bold mono c1 end" x="258" y="82">F1</text>
+<line class="ln c5" x1="270" y1="100" x2="395" y2="127.5"/>
+<path class="ln c5 thick" d="M390,122.5 L400,132.5 M400,122.5 L390,132.5"/>
+<text class="txt small bold mono c5 end" x="258" y="104">F2 ✗</text>
+<line class="ln c1" x1="270" y1="122" x2="520" y2="177" marker-end="url(#arr-c1)"/>
+<text class="txt small bold mono c1 end" x="258" y="126">F3</text>
+<line class="ln c1" x1="270" y1="144" x2="520" y2="199" marker-end="url(#arr-c1)"/>
+<text class="txt small bold mono c1 end" x="258" y="148">F4</text>
+<line class="ln c1" x1="270" y1="166" x2="520" y2="221" marker-end="url(#arr-c1)"/>
+<text class="txt small bold mono c1 end" x="258" y="170">F5</text>
+<text class="txt small" x="8" y="60">window F0–F3: send all 4</text>
+<line class="ln c2" x1="520" y1="111" x2="270" y2="144" marker-end="url(#arr-c2)"/>
+<text class="txt small" x="530" y="115">F0 ✓ deliver → ACK 1</text>
+<line class="ln c2" x1="520" y1="133" x2="270" y2="166" marker-end="url(#arr-c2)"/>
+<text class="txt small" x="530" y="137">F1 ✓ deliver → ACK 2</text>
+<text class="txt small c2" x="8" y="148">ACK 1 → slide, send F4</text>
+<text class="txt small c2" x="8" y="170">ACK 2 → slide, send F5</text>
+<line class="ln c3 dash" x1="265" y1="100" x2="265" y2="210"/>
+<path class="ln c3" d="M261,100 h8 M261,210 h8"/>
+<line class="ln faint dot" x1="520" y1="177" x2="270" y2="210" marker-end="url(#arr)"/>
+<text class="txt small c5" x="530" y="181">F3 out of order: discard → ACK 2</text>
+<line class="ln faint dot" x1="520" y1="199" x2="270" y2="232" marker-end="url(#arr)"/>
+<text class="txt small c5" x="530" y="203">F4 out of order: discard → ACK 2</text>
+<line class="ln faint dot" x1="520" y1="221" x2="270" y2="254" marker-end="url(#arr)"/>
+<text class="txt small c5" x="530" y="225">F5 out of order: discard → ACK 2</text>
+<text class="txt small bold c5" x="8" y="214">timeout (F2): go back to F2</text>
+<text class="txt small c3" x="8" y="236">resend F2, F3, F4, F5</text>
+<text class="txt small muted" x="8" y="258">(duplicate ACK 2s ignored)</text>
+<line class="ln c3" x1="270" y1="210" x2="520" y2="265" marker-end="url(#arr-c3)"/>
+<text class="txt small bold mono c3 end" x="258" y="214">F2 again</text>
+<line class="ln c3" x1="270" y1="232" x2="520" y2="287" marker-end="url(#arr-c3)"/>
+<text class="txt small bold mono c3 end" x="258" y="236">F3 again</text>
+<line class="ln c3" x1="270" y1="254" x2="520" y2="309" marker-end="url(#arr-c3)"/>
+<text class="txt small bold mono c3 end" x="258" y="258">F4 again</text>
+<line class="ln c3" x1="270" y1="276" x2="520" y2="331" marker-end="url(#arr-c3)"/>
+<text class="txt small bold mono c3 end" x="258" y="280">F5 again</text>
+<line class="ln c2" x1="520" y1="265" x2="270" y2="298" marker-end="url(#arr-c2)"/>
+<text class="txt small" x="530" y="269">F2 ✓ deliver → ACK 3</text>
+<line class="ln c2" x1="520" y1="287" x2="270" y2="320" marker-end="url(#arr-c2)"/>
+<text class="txt small" x="530" y="291">F3 ✓ deliver → ACK 4</text>
+<line class="ln c2" x1="520" y1="309" x2="270" y2="342" marker-end="url(#arr-c2)"/>
+<text class="txt small" x="530" y="313">F4 ✓ deliver → ACK 5</text>
+<line class="ln c2" x1="520" y1="331" x2="270" y2="364" marker-end="url(#arr-c2)"/>
+<text class="txt small" x="530" y="335">F5 ✓ deliver → ACK 6</text>
+<line class="ln c1" x1="270" y1="298" x2="520" y2="353" marker-end="url(#arr-c1)"/>
+<text class="txt small bold mono c1 end" x="258" y="302">F6</text>
+<text class="txt small c2" x="8" y="302">ACK 3 → slide, send F6</text>
+<text class="txt small c2" x="8" y="346">ACK 4, 5, 6, 7 → done</text>
+<line class="ln c2" x1="520" y1="353" x2="270" y2="386" marker-end="url(#arr-c2)"/>
+<text class="txt small" x="530" y="357">F6 ✓ deliver → ACK 7</text>
+<text class="txt small bold c5 mid" x="395" y="428.8">11 transmissions for 7 frames: one loss cost 4 retransmissions (F2, F3, F4, F5).</text>
+</svg>
+<figcaption><b>Figure 4.9</b> Go-Back-N with W = 4 and frame F2 lost. F3, F4 and F5 arrive intact but out of order and are thrown away;
+when F2's timer expires the sender resends F2 <em>and everything after it</em>. Seven frames cost 11 transmissions.</figcaption>
+</figure>
+
+<h3 id="gbn-window-limit">Why W<sub>s</sub> ≤ 2<sup>k</sup> − 1</h3>
+<p>With k-bit sequence numbers the numbers run 0 … 2<sup>k</sup> − 1 and then wrap. Suppose the sender sends a full window and
+<em>every ACK is lost</em>. The receiver has accepted all W<sub>s</sub> frames and now expects number W<sub>s</sub> mod 2<sup>k</sup>. The
+sender times out and resends the first frame of the old window, numbered 0. The receiver must reject it, which it can only do if 0 is not
+the number it expects, i.e. W<sub>s</sub> mod 2<sup>k</sup> ≠ 0, i.e. W<sub>s</sub> &lt; 2<sup>k</sup>.</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 345" role="img" aria-label="Why Go-Back-N needs a window of at most 2 to the k minus 1">
+<text class="txt bold c5 mid" x="190" y="22">GBN with Ws = 4 = 2<tspan class="txt tiny c5" baseline-shift="super">k</tspan>: fails</text>
+<text class="txt small muted mid" x="190" y="40">k = 2: sequence numbers 0, 1, 2, 3</text>
+<text class="txt bold c2 mid" x="570" y="22">GBN with Ws = 3 = 2<tspan class="txt tiny c2" baseline-shift="super">k</tspan> − 1: works</text>
+<text class="txt small muted mid" x="570" y="40">same channel, same lost ACKs</text>
+<line class="ln faint dash" x1="385" y1="10" x2="385" y2="330"/>
+<text class="txt bold mid" x="70" y="68">Sender</text>
+<text class="txt bold mid" x="250" y="68">Receiver</text>
+<line class="ln thick faint" x1="70" y1="78" x2="70" y2="306" marker-end="url(#arr)"/>
+<line class="ln thick faint" x1="250" y1="78" x2="250" y2="306" marker-end="url(#arr)"/>
+<text class="txt small muted mid" x="70" y="322">time</text>
+<line class="ln c1" x1="70" y1="86" x2="250" y2="126" marker-end="url(#arr-c1)"/>
+<text class="txt small bold mono c1 end" x="62" y="90">F0</text>
+<line class="ln c2" x1="250" y1="126" x2="151" y2="137"/>
+<path class="ln c5 thick" d="M146,132 L156,142 M156,132 L146,142"/>
+<text class="txt small c2" x="258" y="130">✓ expects 1</text>
+<line class="ln c1" x1="70" y1="106" x2="250" y2="146" marker-end="url(#arr-c1)"/>
+<text class="txt small bold mono c1 end" x="62" y="110">F1</text>
+<line class="ln c2" x1="250" y1="146" x2="151" y2="157"/>
+<path class="ln c5 thick" d="M146,152 L156,162 M156,152 L146,162"/>
+<text class="txt small c2" x="258" y="150">✓ expects 2</text>
+<line class="ln c1" x1="70" y1="126" x2="250" y2="166" marker-end="url(#arr-c1)"/>
+<text class="txt small bold mono c1 end" x="62" y="130">F2</text>
+<line class="ln c2" x1="250" y1="166" x2="151" y2="177"/>
+<path class="ln c5 thick" d="M146,172 L156,182 M156,172 L146,182"/>
+<text class="txt small c2" x="258" y="170">✓ expects 3</text>
+<line class="ln c1" x1="70" y1="146" x2="250" y2="186" marker-end="url(#arr-c1)"/>
+<text class="txt small bold mono c1 end" x="62" y="150">F3</text>
+<line class="ln c2" x1="250" y1="186" x2="151" y2="197"/>
+<path class="ln c5 thick" d="M146,192 L156,202 M156,192 L146,202"/>
+<text class="txt small c2" x="258" y="190">✓ expects 0</text>
+<text class="txt small bold c5 mid" x="151" y="216">all ACKs lost</text>
+<text class="txt small bold c5" x="76" y="240">timeout</text>
+<line class="ln c3" x1="70" y1="246" x2="250" y2="286" marker-end="url(#arr-c3)"/>
+<text class="txt small bold mono c3 end" x="62" y="250">F0</text>
+<text class="txt small bold c5" x="258" y="290">0 = expected:</text>
+<text class="txt small bold c5" x="258" y="303">old F0 taken</text>
+<text class="txt small bold c5" x="258" y="316">as a NEW frame ✗</text>
+<text class="txt bold mid" x="460" y="68">Sender</text>
+<text class="txt bold mid" x="640" y="68">Receiver</text>
+<line class="ln thick faint" x1="460" y1="78" x2="460" y2="286" marker-end="url(#arr)"/>
+<line class="ln thick faint" x1="640" y1="78" x2="640" y2="286" marker-end="url(#arr)"/>
+<text class="txt small muted mid" x="460" y="302">time</text>
+<line class="ln c1" x1="460" y1="86" x2="640" y2="126" marker-end="url(#arr-c1)"/>
+<text class="txt small bold mono c1 end" x="452" y="90">F0</text>
+<line class="ln c2" x1="640" y1="126" x2="541" y2="137"/>
+<path class="ln c5 thick" d="M536,132 L546,142 M546,132 L536,142"/>
+<text class="txt small c2" x="648" y="130">✓ expects 1</text>
+<line class="ln c1" x1="460" y1="106" x2="640" y2="146" marker-end="url(#arr-c1)"/>
+<text class="txt small bold mono c1 end" x="452" y="110">F1</text>
+<line class="ln c2" x1="640" y1="146" x2="541" y2="157"/>
+<path class="ln c5 thick" d="M536,152 L546,162 M546,152 L536,162"/>
+<text class="txt small c2" x="648" y="150">✓ expects 2</text>
+<line class="ln c1" x1="460" y1="126" x2="640" y2="166" marker-end="url(#arr-c1)"/>
+<text class="txt small bold mono c1 end" x="452" y="130">F2</text>
+<line class="ln c2" x1="640" y1="166" x2="541" y2="177"/>
+<path class="ln c5 thick" d="M536,172 L546,182 M546,172 L536,182"/>
+<text class="txt small c2" x="648" y="170">✓ expects 3</text>
+<text class="txt small bold c5 mid" x="541" y="196">all ACKs lost</text>
+<text class="txt small bold c5" x="466" y="220">timeout</text>
+<line class="ln c3" x1="460" y1="226" x2="640" y2="266" marker-end="url(#arr-c3)"/>
+<text class="txt small bold mono c3 end" x="452" y="230">F0</text>
+<text class="txt small bold c2" x="648" y="270">F0 ≠ 3: discard,</text>
+<text class="txt small bold c2" x="648" y="283">re-send ACK ✓</text>
+</svg>
+<figcaption><b>Figure 4.10</b> k = 2 (numbers 0–3). With W<sub>s</sub> = 4 the receiver, after accepting F0–F3, expects 0 again and
+wrongly accepts the old retransmitted F0 as new data. With W<sub>s</sub> = 3 it expects 3, so the old F0 is recognised and discarded.</figcaption>
+</figure>
+
+<div class="formula-grid">
+  <div class="formula">
+    <div class="f-name">Go-Back-N window limits</div>
+    <div class="f-expr">W<sub>s</sub> ≤ 2<sup>k</sup> − 1 ,&nbsp;&nbsp; W<sub>r</sub> = 1</div>
+    <div class="f-where">k = bits in the sequence-number field. k = 3 → W<sub>s</sub> ≤ 7 (HDLC normal mode); k = 7 → 127 (HDLC extended mode).
+    Minimum bits for a window W: k = ⌈log<sub>2</sub>(W + 1)⌉.</div>
+  </div>
+  <div class="formula">
+    <div class="f-name">GBN efficiency with frame-loss probability p (Stallings)</div>
+    <div class="f-expr">η = <span class="frac"><span>1 − p</span><span>1 + 2ap</span></span> &nbsp;(W ≥ 1 + 2a)</div>
+    <div class="f-where">Otherwise η = W(1 − p) / [(1 + 2a)(1 − p + Wp)]. Each loss costs a whole window of retransmissions, which is why GBN
+    degrades fast on noisy, long links.</div>
+  </div>
+</div>
+
+<div class="callout trap">
+<div class="callout-title">Trap · how many frames does one loss cost in GBN?</div>
+<p>The lost frame plus every frame sent after it before the timeout: in the usual hand count (the whole window goes out before the timer
+fires), <strong>W frames are resent</strong> for one loss, or fewer if the message runs out. The receiver's discarding is what forces this,
+not the sender's laziness: the out-of-order frames really were thrown away.</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="selective-repeat">
+<h2>Selective Repeat ARQ</h2>
+
+<p>Selective Repeat (SR) gives the receiver a window too, so that frames arriving after a gap are <strong>buffered</strong> instead of
+discarded, and only the missing frame is resent.</p>
+<div class="grid-2">
+  <div class="card c1">
+    <h4>Sender</h4>
+    <ul>
+      <li>Window of W<sub>s</sub> frames starting at the oldest unacknowledged one.</li>
+      <li>A <strong>timer per frame</strong>; when frame i times out, resend frame i only.</li>
+      <li>ACKs are <strong>individual</strong> (ACK i confirms frame i alone); the window slides when its first frame is acknowledged.</li>
+      <li>A NAK i (if used) triggers an early retransmission of frame i.</li>
+    </ul>
+  </div>
+  <div class="card c4">
+    <h4>Receiver</h4>
+    <ul>
+      <li>Window of W<sub>r</sub> = W<sub>s</sub> slots starting at R<sub>n</sub>, the first frame not yet received.</li>
+      <li>Accepts and buffers any frame inside its window; delivers a run of frames to the network layer, in order, once the gap at
+      R<sub>n</sub> is filled.</li>
+      <li>Sends ACK i for every good frame i in its window, and also <strong>re-ACKs frames below the window</strong> (old duplicates),
+      otherwise the sender could be stuck after a lost ACK.</li>
+      <li>Typically sends one NAK for the first missing frame.</li>
+    </ul>
+  </div>
+</div>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 440" role="img" aria-label="Selective Repeat timeline with frame 2 lost">
+<text class="txt bold mid" x="270" y="38">Sender</text>
+<text class="txt bold mid" x="520" y="38">Receiver</text>
+<line class="ln thick faint" x1="270" y1="48" x2="270" y2="394.8" marker-end="url(#arr)"/>
+<line class="ln thick faint" x1="520" y1="48" x2="520" y2="394.8" marker-end="url(#arr)"/>
+<text class="txt small muted mid" x="270" y="410.8">time</text>
+<line class="ln c1" x1="270" y1="56" x2="520" y2="111" marker-end="url(#arr-c1)"/>
+<text class="txt small bold mono c1 end" x="258" y="60">F0</text>
+<line class="ln c1" x1="270" y1="78" x2="520" y2="133" marker-end="url(#arr-c1)"/>
+<text class="txt small bold mono c1 end" x="258" y="82">F1</text>
+<line class="ln c5" x1="270" y1="100" x2="395" y2="127.5"/>
+<path class="ln c5 thick" d="M390,122.5 L400,132.5 M400,122.5 L390,132.5"/>
+<text class="txt small bold mono c5 end" x="258" y="104">F2 ✗</text>
+<line class="ln c1" x1="270" y1="122" x2="520" y2="177" marker-end="url(#arr-c1)"/>
+<text class="txt small bold mono c1 end" x="258" y="126">F3</text>
+<line class="ln c1" x1="270" y1="144" x2="520" y2="199" marker-end="url(#arr-c1)"/>
+<text class="txt small bold mono c1 end" x="258" y="148">F4</text>
+<line class="ln c1" x1="270" y1="166" x2="520" y2="221" marker-end="url(#arr-c1)"/>
+<text class="txt small bold mono c1 end" x="258" y="170">F5</text>
+<text class="txt small" x="8" y="60">window F0–F3: send all 4</text>
+<line class="ln c2" x1="520" y1="111" x2="270" y2="144" marker-end="url(#arr-c2)"/>
+<text class="txt small" x="530" y="115">F0 ✓ deliver → ACK 0</text>
+<line class="ln c2" x1="520" y1="133" x2="270" y2="166" marker-end="url(#arr-c2)"/>
+<text class="txt small" x="530" y="137">F1 ✓ deliver → ACK 1</text>
+<text class="txt small c2" x="8" y="148">ACK 0 → slide, send F4</text>
+<text class="txt small c2" x="8" y="170">ACK 1 → slide, send F5</text>
+<line class="ln c3 dash" x1="265" y1="100" x2="265" y2="210"/>
+<path class="ln c3" d="M261,100 h8 M261,210 h8"/>
+<text class="txt small c4" x="530" y="181">F3 buffered → ACK 3 (and NAK 2)</text>
+<line class="ln c2" x1="520" y1="177" x2="270" y2="210" marker-end="url(#arr-c2)"/>
+<text class="txt small c4" x="530" y="203">F4 buffered → ACK 4</text>
+<line class="ln c2" x1="520" y1="199" x2="270" y2="232" marker-end="url(#arr-c2)"/>
+<text class="txt small c4" x="530" y="225">F5 buffered → ACK 5</text>
+<line class="ln c2" x1="520" y1="221" x2="270" y2="254" marker-end="url(#arr-c2)"/>
+<text class="txt small bold c5" x="8" y="214">timeout F2 (or NAK 2 arrives):</text>
+<text class="txt small c3" x="8" y="236">resend F2 only</text>
+<text class="txt small muted" x="8" y="258">ACK 3, 4, 5 marked; base</text>
+<text class="txt small muted" x="8" y="280">stuck at F2, window F2–F5</text>
+<line class="ln c3" x1="270" y1="210" x2="520" y2="265" marker-end="url(#arr-c3)"/>
+<text class="txt small bold mono c3 end" x="258" y="214">F2 again</text>
+<line class="ln c2" x1="520" y1="265" x2="270" y2="298" marker-end="url(#arr-c2)"/>
+<text class="txt small" x="530" y="269">F2 ✓ deliver F2, F3, F4, F5 → ACK 2</text>
+<text class="txt small c2" x="8" y="302">ACK 2 → window jumps to F6</text>
+<line class="ln c1" x1="270" y1="298" x2="520" y2="353" marker-end="url(#arr-c1)"/>
+<text class="txt small bold mono c1 end" x="258" y="302">F6</text>
+<line class="ln c2" x1="520" y1="353" x2="270" y2="386" marker-end="url(#arr-c2)"/>
+<text class="txt small" x="530" y="357">F6 ✓ deliver → ACK 6</text>
+<text class="txt small bold c2 mid" x="395" y="428.8">8 transmissions for 7 frames: only the lost frame is sent again.</text>
+</svg>
+<figcaption><b>Figure 4.11</b> Selective Repeat with the same loss as Figure 4.9. F3, F4 and F5 are buffered; only F2 is resent, after
+which the receiver delivers F2–F5 together. Seven frames cost 8 transmissions. (ACK i here names the frame received.)</figcaption>
+</figure>
+
+<h3 id="sr-window-limit">Why W ≤ 2<sup>k−1</sup></h3>
+<p>Again send a full window and lose every ACK. The receiver has accepted frames 0 … W − 1 and its window has moved on to
+W … 2W − 1 (mod 2<sup>k</sup>). The sender resends old frame 0. It must not fall inside the receiver's new window, so the old window and
+the new window must not share any number: W + W ≤ 2<sup>k</sup>. In general a sliding window protocol is safe when
+<strong>W<sub>s</sub> + W<sub>r</sub> ≤ 2<sup>k</sup></strong>; GBN (W<sub>r</sub> = 1) and stop-and-wait (1 + 1 ≤ 2) are special cases.</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 335" role="img" aria-label="Why Selective Repeat needs a window of at most 2 to the k minus 1">
+<text class="txt bold c5 mid" x="190" y="22">SR with Ws = Wr = 3 &gt; 2<tspan class="txt tiny c5" baseline-shift="super">k−1</tspan>: fails</text>
+<text class="txt small muted mid" x="190" y="40">k = 2: sequence numbers 0, 1, 2, 3</text>
+<text class="txt bold c2 mid" x="575" y="22">SR with Ws = Wr = 2 = 2<tspan class="txt tiny c2" baseline-shift="super">k−1</tspan>: works</text>
+<text class="txt small muted mid" x="575" y="40">same channel, same lost ACKs</text>
+<line class="ln faint dash" x1="385" y1="10" x2="385" y2="320"/>
+<text class="txt bold mid" x="60" y="68">Sender</text>
+<text class="txt bold mid" x="230" y="68">Receiver</text>
+<line class="ln thick faint" x1="60" y1="78" x2="60" y2="286" marker-end="url(#arr)"/>
+<line class="ln thick faint" x1="230" y1="78" x2="230" y2="286" marker-end="url(#arr)"/>
+<text class="txt small muted mid" x="60" y="302">time</text>
+<line class="ln c1" x1="60" y1="86" x2="230" y2="126" marker-end="url(#arr-c1)"/>
+<text class="txt small bold mono c1 end" x="52" y="90">F0</text>
+<line class="ln c2" x1="230" y1="126" x2="136.5" y2="137"/>
+<path class="ln c5 thick" d="M131.5,132 L141.5,142 M141.5,132 L131.5,142"/>
+<text class="txt small c2" x="238" y="130">✓ window {1, 2, 3}</text>
+<line class="ln c1" x1="60" y1="106" x2="230" y2="146" marker-end="url(#arr-c1)"/>
+<text class="txt small bold mono c1 end" x="52" y="110">F1</text>
+<line class="ln c2" x1="230" y1="146" x2="136.5" y2="157"/>
+<path class="ln c5 thick" d="M131.5,152 L141.5,162 M141.5,152 L131.5,162"/>
+<text class="txt small c2" x="238" y="150">✓ window {2, 3, 0}</text>
+<line class="ln c1" x1="60" y1="126" x2="230" y2="166" marker-end="url(#arr-c1)"/>
+<text class="txt small bold mono c1 end" x="52" y="130">F2</text>
+<line class="ln c2" x1="230" y1="166" x2="136.5" y2="177"/>
+<path class="ln c5 thick" d="M131.5,172 L141.5,182 M141.5,172 L131.5,182"/>
+<text class="txt small c2" x="238" y="170">✓ window {3, 0, 1}</text>
+<text class="txt small bold c5 mid" x="136.5" y="196">all ACKs lost</text>
+<text class="txt small bold c5" x="66" y="220">timeout</text>
+<line class="ln c3" x1="60" y1="226" x2="230" y2="266" marker-end="url(#arr-c3)"/>
+<text class="txt small bold mono c3 end" x="52" y="230">F0</text>
+<text class="txt small bold c5" x="238" y="270">0 is inside {3, 0, 1}:</text>
+<text class="txt small bold c5" x="238" y="283">old F0 accepted</text>
+<text class="txt small bold c5" x="238" y="296">as a NEW frame ✗</text>
+<text class="txt bold mid" x="450" y="68">Sender</text>
+<text class="txt bold mid" x="620" y="68">Receiver</text>
+<line class="ln thick faint" x1="450" y1="78" x2="450" y2="266" marker-end="url(#arr)"/>
+<line class="ln thick faint" x1="620" y1="78" x2="620" y2="266" marker-end="url(#arr)"/>
+<text class="txt small muted mid" x="450" y="282">time</text>
+<line class="ln c1" x1="450" y1="86" x2="620" y2="126" marker-end="url(#arr-c1)"/>
+<text class="txt small bold mono c1 end" x="442" y="90">F0</text>
+<line class="ln c2" x1="620" y1="126" x2="526.5" y2="137"/>
+<path class="ln c5 thick" d="M521.5,132 L531.5,142 M531.5,132 L521.5,142"/>
+<text class="txt small c2" x="628" y="130">✓ window {1, 2}</text>
+<line class="ln c1" x1="450" y1="106" x2="620" y2="146" marker-end="url(#arr-c1)"/>
+<text class="txt small bold mono c1 end" x="442" y="110">F1</text>
+<line class="ln c2" x1="620" y1="146" x2="526.5" y2="157"/>
+<path class="ln c5 thick" d="M521.5,152 L531.5,162 M531.5,152 L521.5,162"/>
+<text class="txt small c2" x="628" y="150">✓ window {2, 3}</text>
+<text class="txt small bold c5 mid" x="526.5" y="176">all ACKs lost</text>
+<text class="txt small bold c5" x="456" y="200">timeout</text>
+<line class="ln c3" x1="450" y1="206" x2="620" y2="246" marker-end="url(#arr-c3)"/>
+<text class="txt small bold mono c3 end" x="442" y="210">F0</text>
+<text class="txt small bold c2" x="628" y="250">0 is not in {2, 3}:</text>
+<text class="txt small bold c2" x="628" y="263">discard, re-ACK ✓</text>
+</svg>
+<figcaption><b>Figure 4.12</b> k = 2. With W = 3 the receiver's window after F0–F2 is {3, 0, 1}, which contains the number 0 of the old
+retransmitted frame: it is accepted as new data, a silent error. With W = 2 = 2<sup>k−1</sup> the new window is {2, 3} and the old F0 is
+rejected.</figcaption>
+</figure>
+
+<div class="formula-grid">
+  <div class="formula">
+    <div class="f-name">Selective Repeat window limits</div>
+    <div class="f-expr">W<sub>s</sub> = W<sub>r</sub> ≤ 2<sup>k−1</sup></div>
+    <div class="f-where">k = 3 → at most 4. Minimum bits for window W: k = ⌈log<sub>2</sub>(2W)⌉ = 1 + ⌈log<sub>2</sub> W⌉. General rule
+    W<sub>s</sub> + W<sub>r</sub> ≤ 2<sup>k</sup>.</div>
+  </div>
+  <div class="formula">
+    <div class="f-name">SR efficiency with frame-loss probability p (Stallings)</div>
+    <div class="f-expr">η = 1 − p &nbsp;(W ≥ 1 + 2a),&nbsp;&nbsp; η = <span class="frac"><span>W(1 − p)</span><span>1 + 2a</span></span> otherwise</div>
+    <div class="f-where">Each loss costs only the lost frame, so the window keeps the pipe full and only the failed fraction p is wasted.</div>
+  </div>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="compare">
+<h2>Stop-and-wait vs Go-Back-N vs Selective Repeat</h2>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Property</th><th>Stop-and-wait</th><th>Go-Back-N</th><th>Selective Repeat</th></tr></thead>
+<tbody>
+<tr><td><b>Sender window</b></td><td>1</td><td>≤ 2<sup>k</sup> − 1</td><td>≤ 2<sup>k−1</sup></td></tr>
+<tr><td><b>Receiver window</b></td><td>1</td><td>1</td><td>= sender window</td></tr>
+<tr><td><b>Sequence bits for window W</b></td><td>1</td><td>⌈log<sub>2</sub>(W + 1)⌉</td><td>⌈log<sub>2</sub>(2W)⌉</td></tr>
+<tr><td><b>ACK type</b></td><td>one per frame</td><td>cumulative (may be delayed)</td><td>individual (selective)</td></tr>
+<tr><td><b>Timers</b></td><td>1</td><td>1 (oldest outstanding frame)</td><td>one per outstanding frame</td></tr>
+<tr><td><b>Out-of-order frames at receiver</b></td><td>cannot happen</td><td>discarded</td><td>buffered</td></tr>
+<tr><td><b>Retransmitted on one loss</b></td><td>that frame</td><td>that frame and all later outstanding frames</td><td>that frame only</td></tr>
+<tr><td><b>Receiver buffer</b></td><td>1 frame</td><td>1 frame</td><td>W frames</td></tr>
+<tr><td><b>Delivery to upper layer</b></td><td>in order</td><td>in order</td><td>in order (after reordering in the buffer)</td></tr>
+<tr><td><b>Efficiency, error-free</b></td><td>1/(1 + 2a)</td><td>min(1, W/(1 + 2a))</td><td>min(1, W/(1 + 2a))</td></tr>
+<tr><td><b>Best for</b></td><td>a ≪ 1</td><td>low error rate, simple receiver</td><td>high error rate or large a</td></tr>
+<tr><td><b>Complexity</b></td><td>lowest</td><td>simple receiver, moderate sender</td><td>highest (buffers, timers, reordering)</td></tr>
+</tbody></table></div>
+
+<div class="callout remember">
+<div class="callout-title">Must remember</div>
+<ul>
+  <li>Stop-and-wait is the sliding window with W<sub>s</sub> = W<sub>r</sub> = 1. With no errors, GBN and SR have the same efficiency; they
+  differ only in what a loss costs.</li>
+  <li>GBN wastes bandwidth (resends good frames); SR wastes memory and complexity (buffers, per-frame timers).</li>
+  <li>Both GBN and SR deliver data to the network layer in order. Only SR's receiver ever <em>holds</em> out-of-order frames.</li>
+  <li>The window limits come from sequence-number wrap-around, not from buffer sizes.</li>
+</ul>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="counting">
+<h2>Counting transmissions when frames are lost</h2>
+
+<p>A favourite GATE numerical: "N packets, window W, every k-th packet <em>transmitted</em> is lost (ACKs never lost). How many
+transmissions in total?" Answer by hand-simulating with the standard exam assumptions:</p>
+<ol class="steps">
+  <li>All packets are ready; the sender transmits its whole window back to back. Count every transmission, including retransmissions;
+  every k-th transmission (the k-th, 2k-th, …) is lost.</li>
+  <li>Each in-order arrival returns an ACK that slides the window by one and releases one new packet.</li>
+  <li>A loss is noticed only by timeout, after the sender has sent everything the window allows. Then:
+  <strong>GBN</strong> resends the lost packet and all later packets in the window; <strong>SR</strong> (and stop-and-wait) resends only
+  the lost packet.</li>
+</ol>
+
+<div class="grid-2">
+  <div class="card c3">
+    <h4>GBN, W = 3, 9 packets, every 5th transmission lost</h4>
+    <p class="mono small">1 2 3 4 <b class="c5">5✗</b> 6 7 | 5 6 <b class="c5">7✗</b> 8 9 | 7 8 <b class="c5">9✗</b> | 9</p>
+    <p>Transmissions 5, 10 and 15 are lost. After each loss the window's remaining packets were discarded, so the go-back resends them.
+    <strong>Total = 16.</strong></p>
+  </div>
+  <div class="card c4">
+    <h4>SR, same case</h4>
+    <p class="mono small">1 2 3 4 <b class="c5">5✗</b> 6 7 | 5 8 <b class="c5">9✗</b> | 9</p>
+    <p>Only the lost packet is repeated. Transmissions 5 and 10 are lost. <strong>Total = 11</strong>, the same as stop-and-wait.</p>
+  </div>
+</div>
+
+<div class="formula-grid">
+  <div class="formula">
+    <div class="f-name">Shortcut for SR and stop-and-wait</div>
+    <div class="f-expr">smallest T with T − ⌊T / k⌋ ≥ N</div>
+    <div class="f-where">Every transmission except each k-th delivers one new packet. N = 9, k = 5: T = 11 gives 11 − 2 = 9 ✓. GBN has no such
+    shortcut because a loss also wastes the frames behind it: simulate.</div>
+  </div>
+  <div class="formula">
+    <div class="f-name">Specific packets lost once</div>
+    <div class="f-expr">SR / SW: N + (number of losses) ,&nbsp; GBN: simulate</div>
+    <div class="f-where">GBN with W = 4, 10 packets, first copies of packets 3 and 7 lost: 1 2 3✗ 4 5 6 | 3 4 5 6 7✗ 8 9 10 | 7 8 9 10 = 18.
+    SR: 10 + 2 = 12.</div>
+  </div>
+</div>
+
+<div class="callout trap">
+<div class="callout-title">Trap · a GBN run that never ends</div>
+<p>If every k-th transmission is lost and k ≤ W, Go-Back-N can loop forever: with W = 3 and every 3rd transmission lost, the go-back always
+puts the same packet into a lost slot (try the preset below). GATE questions avoid this, but it is a quick way to sanity-check an answer.</p>
+</div>
+
+<div class="widget" id="arq-sim">
+  <div class="widget-head">Interactive · Sliding-window simulator: stop-and-wait, Go-Back-N, Selective Repeat</div>
+  <div class="widget-body">
+    <div class="w-row">
+      <label class="w-field">Textbook case<select id="sim-preset">
+        <option value="">(choose a preset)</option>
+        <option value="GBN|3|9|5|">GBN, W = 3, 9 packets, every 5th lost → 16</option>
+        <option value="SR|3|9|5|">SR, W = 3, 9 packets, every 5th lost → 11</option>
+        <option value="SW|1|9|5|">Stop-and-wait, 9 packets, every 5th lost → 11</option>
+        <option value="GBN|4|10|6|">GBN, W = 4, 10 packets, every 6th lost → 17</option>
+        <option value="SR|4|10|6|">SR, W = 4, 10 packets, every 6th lost → 11</option>
+        <option value="GBN|4|7|0|3">GBN, W = 4, packet 3 lost once (Figure 4.9)</option>
+        <option value="SR|4|7|0|3">SR, W = 4, packet 3 lost once (Figure 4.11)</option>
+        <option value="GBN|4|10|0|3,7">GBN, W = 4, packets 3 and 7 lost → 18</option>
+        <option value="GBN|3|6|3|">GBN, W = 3, every 3rd lost: never finishes</option>
+      </select></label>
+    </div>
+    <div class="w-row">
+      <label class="w-field">Protocol<select id="sim-proto"><option value="SW">Stop-and-wait</option><option value="GBN" selected>Go-Back-N</option><option value="SR">Selective Repeat</option></select></label>
+      <label class="w-field">Window W (1–8)<input type="number" id="sim-w" value="3" min="1" max="8" style="width:70px"></label>
+      <label class="w-field">Packets N (1–30)<input type="number" id="sim-n" value="9" min="1" max="30" style="width:70px"></label>
+      <label class="w-field">Lose every k-th transmission (0 = never)<input type="number" id="sim-k" value="5" min="0" max="99" style="width:70px"></label>
+      <label class="w-field">Lose first copy of packets<input type="text" id="sim-lost" value="" placeholder="e.g. 3, 7" style="width:110px"></label>
+    </div>
+    <div class="w-row">
+      <button class="btn" type="button" id="sim-run">Run</button>
+      <button class="btn ghost" type="button" id="sim-reset">Back to t = 0</button>
+      <button class="btn ghost" type="button" id="sim-step">Step ▸</button>
+      <button class="btn ghost" type="button" id="sim-play">Play ▶</button>
+    </div>
+    <div class="legend">
+      <span><i class="seg-c2"></i>ACKed / delivered</span><span><i class="seg-c3"></i>sent, not ACKed</span>
+      <span><i class="seg-c5"></i>to be resent</span><span><i class="seg-c1"></i>inside the window</span>
+      <span><i class="seg-c4"></i>buffered (SR receiver)</span><span><i class="box-plain"></i>outside the window</span>
+    </div>
+    <div id="sim-strip"></div>
+    <div id="sim-ladder"></div>
+    <div class="w-out" id="sim-out"></div>
+    <div class="w-note">Time runs in slots of one frame time; an ACK returns max(W, 2) slots after its frame starts (so the window is exactly used up),
+    and a timeout fires half a slot after the ACK would have arrived. This reproduces the exam hand count. Step moves from event to event; Play animates. The strip
+    shows both windows at the current time (purple brackets).</div>
+  </div>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="piggybacking">
+<h2>Piggybacking and bidirectional links</h2>
+
+<p>When both stations send data, a separate ACK frame for every data frame wastes a header, a trailer and a frame time. With
+<strong>piggybacking</strong> the receiver delays its ACK briefly and puts it in the header of its next outgoing data frame: each frame
+carries a sequence number for its own data <em>and</em> an acknowledgement number for the other direction. If no reverse data turns up
+before a short <strong>ACK timer</strong> expires, a pure ACK frame is sent so the other side does not time out.</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 418" role="img" aria-label="Piggybacking acknowledgements on reverse data frames, with an ACK timer">
+<text class="txt bold mid" x="250" y="38">Station A</text>
+<text class="txt bold mid" x="520" y="38">Station B</text>
+<line class="ln thick faint" x1="250" y1="48" x2="250" y2="322" marker-end="url(#arr)"/>
+<line class="ln thick faint" x1="520" y1="48" x2="520" y2="322" marker-end="url(#arr)"/>
+<text class="txt small muted mid" x="250" y="338">time</text>
+<line class="ln c1" x1="250" y1="56" x2="520" y2="116" marker-end="url(#arr-c1)"/>
+<text class="txt small bold c1" x="295.5" y="61">I-frame: seq 0, ack 0</text>
+<text class="txt small" x="534" y="120">A's frame 0 in; B has data,</text>
+<text class="txt small" x="534" y="133">so its ACK rides on B's frame</text>
+<line class="ln c4" x1="520" y1="116" x2="250" y2="176" marker-end="url(#arr-c4)"/>
+<text class="txt small bold c4 end" x="474.5" y="121">I-frame: seq 0, ack 1</text>
+<text class="txt small c4 end" x="228" y="180">B's frame 0 in; ack 1 confirms</text>
+<text class="txt small c4 end" x="228" y="193">A's frame 0; reply carries ack 1</text>
+<line class="ln c1" x1="250" y1="176" x2="520" y2="236" marker-end="url(#arr-c1)"/>
+<text class="txt small bold c1" x="295.5" y="181">I-frame: seq 1, ack 1</text>
+<text class="txt small" x="534" y="240">A's frame 1 in; B has no data:</text>
+<text class="txt small" x="534" y="253">start the ACK timer</text>
+<line class="ln c3 dash" x1="527" y1="236" x2="527" y2="266"/>
+<path class="ln c3" d="M523,236 h8 M523,266 h8"/>
+<text class="txt small bold c3" x="534" y="284">ACK timer expires: pure ACK</text>
+<line class="ln c2" x1="520" y1="266" x2="250" y2="306" marker-end="url(#arr-c2)"/>
+<text class="txt small bold c2 end" x="461" y="270">ACK 2 (no data)</text>
+<text class="txt small c2 end" x="228" y="310">ACK 2 in: A's frame 1 confirmed</text>
+<text class="txt small bold mid" x="405" y="362">HDLC-style I-frame: the acknowledgement rides in the control field of a data frame</text>
+<rect class="box" x="90" y="372" width="60" height="32"/>
+<text class="txt small bold mid" x="120" y="392">Flag</text>
+<rect class="box" x="150" y="372" width="90" height="32"/>
+<text class="txt small bold mid" x="195" y="392">Address</text>
+<rect class="box c4" x="240" y="372" width="190" height="32"/>
+<text class="txt small bold c4 mid" x="335" y="392">Control: seq N(S) · ack N(R)</text>
+<rect class="box c1" x="430" y="372" width="170" height="32"/>
+<text class="txt small bold c1 mid" x="515" y="392">Data</text>
+<rect class="box" x="600" y="372" width="60" height="32"/>
+<text class="txt small bold mid" x="630" y="392">FCS</text>
+<rect class="box" x="660" y="372" width="60" height="32"/>
+<text class="txt small bold mid" x="690" y="392">Flag</text>
+</svg>
+<figcaption><b>Figure 4.13</b> Piggybacking between stations A and B. HDLC carries N(S) (send sequence number) and N(R) (receive number,
+the next frame expected) in the control field of every information frame; a supervisory frame (RR) carries N(R) alone when there is no data.</figcaption>
+</figure>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>HDLC frame</th><th>Purpose</th><th>ARQ role</th></tr></thead>
+<tbody>
+<tr><td><b>I-frame</b> (information)</td><td>user data + N(S) + piggybacked N(R)</td><td>data with piggybacked ACK</td></tr>
+<tr><td><b>S-frame RR</b> (receive ready)</td><td>positive ACK: "expecting N(R)"</td><td>ACK</td></tr>
+<tr><td><b>S-frame RNR</b> (receive not ready)</td><td>ACK up to N(R) − 1, but stop sending</td><td>flow control (pause)</td></tr>
+<tr><td><b>S-frame REJ</b> (reject)</td><td>resend from N(R) onward</td><td>Go-Back-N NAK</td></tr>
+<tr><td><b>S-frame SREJ</b> (selective reject)</td><td>resend frame N(R) only</td><td>Selective Repeat NAK</td></tr>
+<tr><td><b>U-frames</b> (unnumbered)</td><td>link set-up and tear-down (SABM, DISC, UA, …)</td><td>control</td></tr>
+</tbody></table></div>
+
+<div class="callout tip">
+<div class="callout-title">Numericals with piggybacking</div>
+<p>If ACKs are piggybacked, T<sub>ack</sub> disappears from the cycle (the ACK costs nothing extra); if a question says ACKs are sent as
+separate frames of size A, add A/B to the cycle. For a full-duplex link carrying data both ways, each direction is analysed separately
+with its own window.</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="dll-vs-tcp">
+<h2>From link ARQ to TCP</h2>
+<p>TCP's reliability is a sliding-window ARQ running end to end over the whole path. Knowing which parts it borrows from GBN and which from
+SR answers several MSQ options directly:</p>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Feature</th><th>Link-layer ARQ (textbook)</th><th>TCP</th></tr></thead>
+<tbody>
+<tr><td>Numbering</td><td>frames, modulo 2<sup>k</sup></td><td>bytes, 32-bit sequence numbers</td></tr>
+<tr><td>ACK</td><td>GBN cumulative / SR individual</td><td>cumulative (next byte expected), like GBN; SACK option adds selective ACKs</td></tr>
+<tr><td>Out-of-order data</td><td>GBN discards, SR buffers</td><td>buffered by most implementations, like SR</td></tr>
+<tr><td>Timers</td><td>GBN one, SR per frame</td><td>one retransmission timer, like GBN; resends only the oldest segment on timeout</td></tr>
+<tr><td>Window size</td><td>fixed W</td><td>min(rwnd, cwnd), changes over time (flow + congestion control)</td></tr>
+<tr><td>Early retransmission</td><td>NAK (REJ / SREJ)</td><td>fast retransmit after 3 duplicate ACKs</td></tr>
+<tr><td>Timeout</td><td>fixed, ≥ RTT</td><td>adaptive: RTO = SRTT + 4·RTTVAR</td></tr>
+</tbody></table></div>
+<p>So TCP is often described as a <strong>hybrid of GBN and SR</strong>. The full treatment is in <a href="09-transport-tcp-udp.html">Chapter 09</a>.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="worked">
+<h2>Worked GATE-style problems</h2>
+<p class="muted small">Original problems in the patterns GATE uses. Try each before opening the solution; MCQs check on click, MSQs need
+the Check button, NAT boxes accept a number.</p>
+
+<div class="q nat" data-answer="5">
+  <div class="q-head"><span class="q-num">W1</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Frames of 1000 bits are sent over a 10<sup>6</sup> bps duplex link between two hosts with a propagation time of 25 ms. Frames are
+  transmitted so as to pack them maximally in transit (within the link), with no gap between frames. What is the minimum number of bits
+  needed to give every frame in transit a distinct sequence number?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <ol class="steps">
+      <li>T<sub>t</sub> = 1000 / 10<sup>6</sup> = 1 ms. In 25 ms of propagation, 25 / 1 = 25 frames are on the wire at once.</li>
+      <li>Distinct numbers for 25 frames: 2<sup>k</sup> ≥ 25 → k = 5.</li>
+    </ol>
+    <p><span class="ans">Answer: 5</span> The phrase "in transit (within the link)" counts only the one-way pipe. Had the question asked for
+    100 % utilisation with ACKs, the window would be 1 + 2a = 51 and GBN would need 6 bits.</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="160">
+  <div class="q-head"><span class="q-num">W2</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>A channel has a bit rate of 4 kbps and a one-way propagation delay of 20 ms. For what minimum frame size (in bits) does stop-and-wait
+  give an efficiency of at least 50 %? ACKs are negligible.</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>η = T<sub>t</sub>/(T<sub>t</sub> + 2T<sub>p</sub>) ≥ 1/2 ⇔ T<sub>t</sub> ≥ 2T<sub>p</sub> = 40 ms ⇔ L ≥ 4000 × 0.040 = 160 bits.
+    <span class="ans">Answer: 160 bits</span></p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">W3</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>1000-bit frames are sent on a 1 Mbps satellite channel with a one-way propagation delay of 270 ms. ACKs are always piggybacked on
+  data frames (their cost is negligible) and the sequence-number field is 3 bits. What is the maximum channel utilisation achievable with
+  stop-and-wait, Go-Back-N and Selective Repeat respectively?</p>
+  <ol class="opts">
+    <li>0.18 %, 1.29 %, 0.74 %</li>
+    <li>0.18 %, 1.29 %, 1.29 %</li>
+    <li>0.37 %, 2.58 %, 1.48 %</li>
+    <li>0.18 %, 1.48 %, 0.74 %</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <ol class="steps">
+      <li>T<sub>t</sub> = 1 ms; cycle = T<sub>t</sub> + 2T<sub>p</sub> = 541 ms, i.e. 541 frame times.</li>
+      <li>Largest windows with k = 3: stop-and-wait 1, GBN 2<sup>3</sup> − 1 = 7, SR 2<sup>2</sup> = 4. All far below 541, so η = W/541.</li>
+      <li>1/541 = 0.18 %, 7/541 = 1.29 %, 4/541 = 0.74 %.</li>
+    </ol>
+    <p><span class="ans">Answer: A</span> Option C forgets the return trip (uses T<sub>t</sub> + T<sub>p</sub>); option B gives SR the GBN window.</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="4">
+  <div class="q-head"><span class="q-num">W4</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p><span class="chip c3">PYQ pattern</span> A 128 × 10<sup>3</sup> bps satellite link has a one-way propagation delay of 150 ms. Selective
+  Repeat is used with 1 KB frames; ACK transmission time is negligible. What is the minimum number of sequence-number bits that allows 100 %
+  utilisation?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <ol class="steps">
+      <li>T<sub>t</sub> = 8192 / 128 000 = 64 ms (with 1 KB = 1000 B: 62.5 ms; the answer is the same).</li>
+      <li>Window for a full pipe: (T<sub>t</sub> + 2T<sub>p</sub>)/T<sub>t</sub> = (64 + 300)/64 = 5.69 → W = 6.</li>
+      <li>SR needs 2<sup>k</sup> ≥ 2W = 12 → k = 4.</li>
+    </ol>
+    <p><span class="ans">Answer: 4</span> (GBN would need 2<sup>k</sup> ≥ 7 → 3 bits.)</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="40">
+  <div class="q-head"><span class="q-num">W5</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Station A sends 32-byte packets to station B with a sliding-window protocol. The round-trip delay is 80 ms and the bottleneck bandwidth
+  on the path is 128 kbps. What is the optimal window size, in packets?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Bits needed in flight = bandwidth × RTT = 128 000 × 0.08 = 10 240 bits = 1280 bytes. 1280 / 32 = 40 packets.
+    <span class="ans">Answer: 40</span> (Here the RTT already contains everything, so no "1 +" term is added.)</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="16">
+  <div class="q-head"><span class="q-num">W6</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p><span class="chip c3">PYQ pattern</span> Station A must send 9 packets to station B with a sliding window of size 3 and Go-Back-N error
+  control. All packets are ready immediately. Every 5th packet that A transmits is lost; no ACK is lost. How many packets does A transmit in
+  total?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <ol class="steps">
+      <li>Send 1 2 3; ACKs release 4, then 5 (transmission #5, lost), 6, 7. 6 and 7 are discarded by the receiver.</li>
+      <li>Timeout on 5: resend 5 6 7 (#8, #9, #10; #10 = packet 7 is lost). ACKs for 5, 6 release 8 and 9 (#11, #12), discarded.</li>
+      <li>Timeout on 7: resend 7 8 9 (#13, #14, #15; #15 = packet 9 is lost). Timeout on 9: resend 9 (#16).</li>
+    </ol>
+    <p class="mono small">1 2 3 4 5✗ 6 7 · 5 6 7✗ 8 9 · 7 8 9✗ · 9</p>
+    <p><span class="ans">Answer: 16</span> With Selective Repeat it would be 11. Load the first preset in the simulator to watch it.</p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="A,C">
+  <div class="q-head"><span class="q-num">W7</span><span class="q-tag msq">MSQ</span><span class="q-marks">1 mark</span></div>
+  <p>Which statements are correct?</p>
+  <ol class="opts">
+    <li>In Go-Back-N the receiver window size is 1.</li>
+    <li>With 3-bit sequence numbers, Selective Repeat can use a sender window of 5.</li>
+    <li>Go-Back-N can work with cumulative acknowledgements and a single timer.</li>
+    <li>Selective Repeat delivers frames to the network layer out of order.</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>A ✓. B ✗: SR allows at most 2<sup>3−1</sup> = 4. C ✓: the timer runs for the oldest outstanding frame. D ✗: SR <em>receives</em> out of
+    order but buffers and delivers in order. <span class="ans">Answer: A, C</span></p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="19.6" data-tol="0.1">
+  <div class="q-head"><span class="q-num">W8</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>A 1 Mbps link carries 1000-bit frames; the one-way propagation delay is 25 ms. A sliding-window protocol with window size 10 is used,
+  ACKs are negligible and there are no errors. What is the link utilisation in percent?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>T<sub>t</sub> = 1 ms, a = 25, 1 + 2a = 51 &gt; 10, so η = 10/51 = 19.6 % (throughput 196 kbps). <span class="ans">Answer: 19.6</span></p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">W9</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>A sliding-window protocol uses 5-bit sequence numbers. The maximum sender window sizes for Go-Back-N and for Selective Repeat are</p>
+  <ol class="opts">
+    <li>31 and 16</li>
+    <li>32 and 16</li>
+    <li>31 and 31</li>
+    <li>16 and 31</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>GBN: 2<sup>5</sup> − 1 = 31. SR: 2<sup>4</sup> = 16. <span class="ans">Answer: A</span></p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="2500">
+  <div class="q-head"><span class="q-num">W10</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Two stations 2000 km apart are joined by a 1 Mbps fibre (signal speed 2 × 10<sup>8</sup> m/s) and use stop-and-wait. What is the
+  smallest frame size in bytes that gives at least 50 % efficiency?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>T<sub>p</sub> = 2 × 10<sup>6</sup> / 2 × 10<sup>8</sup> = 10 ms. Need T<sub>t</sub> ≥ 2T<sub>p</sub> = 20 ms → L ≥ 10<sup>6</sup> × 0.02 =
+    20 000 bits = 2500 bytes. <span class="ans">Answer: 2500</span></p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="1000">
+  <div class="q-head"><span class="q-num">W11</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>A stop-and-wait protocol runs on a 2 Mbps link with one-way propagation delay 2 ms. Data frames are 1250 bytes, ACK frames are
+  125 bytes, and the receiver needs 0.5 ms to process each data frame before sending its ACK. What is the throughput in kbps?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <ol class="steps">
+      <li>T<sub>t</sub> = 10 000 / (2 × 10<sup>6</sup>) = 5 ms; T<sub>ack</sub> = 1000 / (2 × 10<sup>6</sup>) = 0.5 ms.</li>
+      <li>Cycle = 5 + 2 + 0.5 + 0.5 + 2 = 10 ms (frame out, propagate, process, ACK out, ACK propagates).</li>
+      <li>Throughput = 10 000 bits / 10 ms = 1 Mbps; η = 50 %.</li>
+    </ol>
+    <p><span class="ans">Answer: 1000 kbps</span></p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="1.105" data-tol="0.005">
+  <div class="q-head"><span class="q-num">W12</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>Frames are 1000 bits long and the bit error rate is 10<sup>−4</sup>, with bit errors independent. A frame with any bit in error is
+  retransmitted; ACKs are never lost. What is the expected number of transmissions per frame (to 3 decimal places)?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <ol class="steps">
+      <li>P(frame correct) = (1 − 10<sup>−4</sup>)<sup>1000</sup> ≈ e<sup>−0.1</sup> = 0.9048, so p = 0.0952.</li>
+      <li>E[transmissions] = 1/(1 − p) = 1/0.9048 = 1.105.</li>
+    </ol>
+    <p><span class="ans">Answer: 1.105</span></p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">W13</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>A Go-Back-N sender with 3-bit sequence numbers and window 7 has sent frames 0 to 6. It receives ACK 4 (meaning "next expected is 4")
+  and then the timer expires. Which frames does it retransmit?</p>
+  <ol class="opts">
+    <li>4, 5, 6</li>
+    <li>0, 1, 2, 3, 4, 5, 6</li>
+    <li>4 only</li>
+    <li>3, 4, 5, 6</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>ACK 4 is cumulative: frames 0–3 are confirmed and S<sub>f</sub> = 4. On timeout GBN resends every outstanding frame: 4, 5, 6.
+    <span class="ans">Answer: A</span></p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="5">
+  <div class="q-head"><span class="q-num">W14</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>A Selective Repeat receiver (window 4, sequence numbers mod 8) currently has the window {2, 3, 4, 5}. Frames 3 and 4 arrive intact,
+  then frame 2 arrives intact. What sequence number does the receiver window start at afterwards?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>3 and 4 are buffered (2 is missing). When 2 arrives, 2, 3, 4 are delivered in order and the window slides to {5, 6, 7, 0}.
+    <span class="ans">Answer: 5</span></p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="112">
+  <div class="q-head"><span class="q-num">W15</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>Stop-and-wait sends 10 frames. T<sub>t</sub> = 1 ms, T<sub>p</sub> = 4 ms, ACKs are negligible, and the timeout is 10 ms counted from
+  the end of a frame's transmission. The first transmissions of frames 3 and 7 are lost; nothing else is lost. How many ms after the first
+  frame starts does the sender receive the last ACK?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <ol class="steps">
+      <li>A successful attempt takes T<sub>t</sub> + 2T<sub>p</sub> = 9 ms.</li>
+      <li>A failed attempt takes T<sub>t</sub> + timeout = 1 + 10 = 11 ms before the retransmission starts.</li>
+      <li>Total = 10 × 9 + 2 × 11 = 112 ms.</li>
+    </ol>
+    <p><span class="ans">Answer: 112</span></p>
+  </div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="practice">
+<h2>Practice set</h2>
+<p class="muted small">Click an option to check an MCQ; MSQs need the Check button; NAT boxes accept a number.</p>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P1</span><span class="q-tag">MCQ</span></div>
+  <p>The minimum number of sequence-number bits that stop-and-wait ARQ needs is</p>
+  <ol class="opts"><li>1</li><li>2</li><li>it depends on the link's bandwidth-delay product</li><li>0, because only one frame is outstanding</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>W<sub>s</sub> + W<sub>r</sub> = 2 ≤ 2<sup>k</sup> → k = 1 (alternating bit). Zero bits fail on a lost ACK (Figure 4.3). <span class="ans">Answer: A</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="0.12" data-tol="0.01">
+  <div class="q-head"><span class="q-num">P2</span><span class="q-tag nat">NAT</span></div>
+  <p>A 1 Gbps link is 1000 km of fibre (2 × 10<sup>8</sup> m/s). With 1500-byte frames and stop-and-wait, what is the efficiency in percent
+  (2 decimal places)?</p>
+  <details class="solution"><summary>Solution</summary><div><p>T<sub>t</sub> = 12 µs, T<sub>p</sub> = 5 ms; η = 12 / (12 + 10 000) = 0.12 %. <span class="ans">Answer: 0.12</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="835">
+  <div class="q-head"><span class="q-num">P3</span><span class="q-tag nat">NAT</span></div>
+  <p>For the link of P2, what is the smallest window (in frames) that gives 100 % utilisation?</p>
+  <details class="solution"><summary>Solution</summary><div><p>(T<sub>t</sub> + 2T<sub>p</sub>)/T<sub>t</sub> = 10 012/12 = 834.33 → 835. <span class="ans">Answer: 835</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="11">
+  <div class="q-head"><span class="q-num">P4</span><span class="q-tag nat">NAT</span></div>
+  <p>How many sequence-number bits does Selective Repeat need to use the window of P3?</p>
+  <details class="solution"><summary>Solution</summary><div><p>2<sup>k</sup> ≥ 2 × 835 = 1670 → k = 11 (2<sup>11</sup> = 2048). GBN would need 2<sup>k</sup> ≥ 836 → 10. <span class="ans">Answer: 11</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P5</span><span class="q-tag">MCQ</span></div>
+  <p>With a 4-bit sequence-number field, the largest Go-Back-N sender window is</p>
+  <ol class="opts"><li>16</li><li>15</li><li>8</li><li>7</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>2<sup>4</sup> − 1 = 15. <span class="ans">Answer: B</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P6</span><span class="q-tag">MCQ</span></div>
+  <p>With a 4-bit sequence-number field, the largest Selective Repeat window is</p>
+  <ol class="opts"><li>16</li><li>15</li><li>8</li><li>7</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>2<sup>4−1</sup> = 8 (sender and receiver). <span class="ans">Answer: C</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="17">
+  <div class="q-head"><span class="q-num">P7</span><span class="q-tag nat">NAT</span></div>
+  <p>Go-Back-N with window 4 sends 10 packets; every 6th transmission is lost and no ACK is lost. How many transmissions in total?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p class="mono small">1 2 3 4 5 6✗ 7 8 9 · 6 7 8✗ 9 10 · 8 9 10</p>
+    <p>Losses at #6 and #12. <span class="ans">Answer: 17</span></p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="11">
+  <div class="q-head"><span class="q-num">P8</span><span class="q-tag nat">NAT</span></div>
+  <p>Repeat P7 with Selective Repeat.</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p class="mono small">1 2 3 4 5 6✗ 7 8 9 · 6 10</p>
+    <p>Smallest T with T − ⌊T/6⌋ ≥ 10 is 11. <span class="ans">Answer: 11</span></p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="13">
+  <div class="q-head"><span class="q-num">P9</span><span class="q-tag nat">NAT</span></div>
+  <p>Stop-and-wait sends 10 packets; every 4th transmission is lost. How many transmissions in total?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Smallest T with T − ⌊T/4⌋ ≥ 10: T = 13 (13 − 3 = 10). <span class="ans">Answer: 13</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A,B,D">
+  <div class="q-head"><span class="q-num">P10</span><span class="q-tag msq">MSQ</span></div>
+  <p>Which statements about Selective Repeat are correct?</p>
+  <ol class="opts">
+    <li>The receiver buffers correctly received out-of-order frames.</li>
+    <li>The sender needs a (logical) timer for each outstanding frame.</li>
+    <li>With k-bit sequence numbers the sender window may be 2<sup>k</sup> − 1.</li>
+    <li>Each correctly received frame can be acknowledged individually.</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div><p>C is the GBN limit; SR allows only 2<sup>k−1</sup>. <span class="ans">Answer: A, B, D</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="1.6" data-tol="0.01">
+  <div class="q-head"><span class="q-num">P11</span><span class="q-tag nat">NAT</span></div>
+  <p>A sender uses a window of 8 frames of 1000 bytes over a 10 Mbps path with an RTT of 40 ms (frame transmission time negligible). What
+  is the throughput in Mbps?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Window per RTT: 64 000 bits / 0.04 s = 1.6 Mbps, below the 10 Mbps capacity (B·RTT = 400 000 bits &gt; 64 000). <span class="ans">Answer: 1.6</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="34560">
+  <div class="q-head"><span class="q-num">P12</span><span class="q-tag nat">NAT</span></div>
+  <p>A 64 kbps satellite channel has a one-way delay of 270 ms. What is the minimum frame size in bits for stop-and-wait to reach 50 %
+  efficiency?</p>
+  <details class="solution"><summary>Solution</summary><div><p>L ≥ 2·B·T<sub>p</sub> = 2 × 64 000 × 0.27 = 34 560 bits. <span class="ans">Answer: 34560</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P13</span><span class="q-tag">MCQ</span></div>
+  <p>Piggybacking is used to</p>
+  <ol class="opts">
+    <li>increase the window size beyond 2<sup>k</sup> − 1</li>
+    <li>avoid sequence numbers on acknowledgements</li>
+    <li>save bandwidth by carrying acknowledgements inside reverse data frames</li>
+    <li>let the receiver buffer out-of-order frames</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div><p>The ACK rides in the header of a data frame going the other way, saving a separate frame. <span class="ans">Answer: C</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="4">
+  <div class="q-head"><span class="q-num">P14</span><span class="q-tag nat">NAT</span></div>
+  <p>A Go-Back-N sender (ACK n = next expected) has sent frames 0–6 and has received ACK 3 when its timer expires. How many frames does it
+  retransmit?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Outstanding: 3, 4, 5, 6 → 4 frames. <span class="ans">Answer: 4</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="6">
+  <div class="q-head"><span class="q-num">P15</span><span class="q-tag nat">NAT</span></div>
+  <p>2000-bit frames are sent at 2 Mbps over a link with 50 ms propagation delay, packed maximally in transit. How many bits are needed for
+  sequence numbers so that every frame in transit is distinct?</p>
+  <details class="solution"><summary>Solution</summary><div><p>T<sub>t</sub> = 1 ms → 50 frames on the link → 2<sup>k</sup> ≥ 50 → k = 6. <span class="ans">Answer: 6</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="1.667" data-tol="0.005">
+  <div class="q-head"><span class="q-num">P16</span><span class="q-tag nat">NAT</span></div>
+  <p>Each transmission of a frame fails with probability 0.4, independently. What is the expected number of transmissions per frame?</p>
+  <details class="solution"><summary>Solution</summary><div><p>1/(1 − 0.4) = 1.667. <span class="ans">Answer: 1.667</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P17</span><span class="q-tag">MCQ</span></div>
+  <p>Go-Back-N limits the sender window to 2<sup>k</sup> − 1 rather than 2<sup>k</sup> because</p>
+  <ol class="opts">
+    <li>with 2<sup>k</sup> outstanding frames and all ACKs lost, the receiver cannot tell a retransmitted old frame from a new one</li>
+    <li>the receiver can buffer at most 2<sup>k</sup> − 1 frames</li>
+    <li>the CRC cannot protect the last sequence number</li>
+    <li>one sequence number is reserved for NAKs</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div><p>See Figure 4.10. <span class="ans">Answer: A</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A,C">
+  <div class="q-head"><span class="q-num">P18</span><span class="q-tag msq">MSQ</span></div>
+  <p>A sliding-window protocol uses equal sender and receiver windows W (Selective Repeat) with k-bit sequence numbers. Which (k, W) pairs
+  are safe?</p>
+  <ol class="opts"><li>k = 3, W = 4</li><li>k = 3, W = 5</li><li>k = 4, W = 8</li><li>k = 2, W = 3</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Need 2W ≤ 2<sup>k</sup>: 8 ≤ 8 ✓, 10 &gt; 8 ✗, 16 ≤ 16 ✓, 6 &gt; 4 ✗. <span class="ans">Answer: A, C</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="60">
+  <div class="q-head"><span class="q-num">P19</span><span class="q-tag nat">NAT</span></div>
+  <p>A 1 Mbps link carries 1000-byte frames with a one-way propagation delay of 16 ms. A sliding window of 3 frames is used and ACKs are
+  negligible. What is the utilisation in percent?</p>
+  <details class="solution"><summary>Solution</summary><div><p>T<sub>t</sub> = 8 ms; cycle = 8 + 32 = 40 ms = 5 frame times; η = 3/5 = 60 %. <span class="ans">Answer: 60</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="100">
+  <div class="q-head"><span class="q-num">P20</span><span class="q-tag nat">NAT</span></div>
+  <p>Stop-and-wait on a 1 Mbps link with 1000-bit frames and T<sub>p</sub> = 2 ms. Half of all transmissions fail, and the timeout equals the
+  round trip. What is the throughput in kbps?</p>
+  <details class="solution"><summary>Solution</summary><div><p>a = 2, 1 + 2a = 5; η = (1 − 0.5)/5 = 0.1 → 100 kbps. <span class="ans">Answer: 100</span></p></div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="revision" class="no-num">
+<h2>Quick revision</h2>
+<div class="quick-rev">
+  <h3>One-liners for the night before</h3>
+  <ol>
+    <li>ARQ = error detection + ACK + timer + sequence numbers + retransmission. A corrupted frame is discarded, so it behaves as lost.</li>
+    <li>T<sub>t</sub> = L/B, T<sub>p</sub> = d/v, a = T<sub>p</sub>/T<sub>t</sub>. v ≈ 2 × 10<sup>8</sup> m/s unless stated.</li>
+    <li>Stop-and-wait: η = 1/(1 + 2a); with everything: T<sub>t</sub>/(T<sub>t</sub> + T<sub>ack</sub> + 2T<sub>p</sub> + T<sub>proc</sub>).</li>
+    <li>η ≥ 50 % ⇔ T<sub>t</sub> ≥ 2T<sub>p</sub> ⇔ L ≥ 2BT<sub>p</sub>.</li>
+    <li>Throughput = η·B = useful bits per cycle time.</li>
+    <li>With failure probability p: 1/(1 − p) transmissions per frame; stop-and-wait η = (1 − p)/(1 + 2a).</li>
+    <li>Stop-and-wait needs 1 sequence bit (alternating bit); ACKs must be numbered too (delayed-ACK case).</li>
+    <li>Sliding window: η = min(1, W/(1 + 2a)); full pipe at W = ⌈1 + 2a⌉ = bandwidth × RTT / L.</li>
+    <li>GBN: W<sub>s</sub> ≤ 2<sup>k</sup> − 1, W<sub>r</sub> = 1, cumulative ACK, one timer, resend all outstanding, receiver discards out-of-order.</li>
+    <li>SR: W<sub>s</sub> = W<sub>r</sub> ≤ 2<sup>k−1</sup>, individual ACKs, timer per frame, buffers out-of-order, resend only the lost frame, NAK.</li>
+    <li>General safety rule: W<sub>s</sub> + W<sub>r</sub> ≤ 2<sup>k</sup>.</li>
+    <li>Bits: GBN ⌈log<sub>2</sub>(W + 1)⌉; SR ⌈log<sub>2</sub>(2W)⌉; "maximally packed in transit": ⌈log<sub>2</sub>(T<sub>p</sub>/T<sub>t</sub>)⌉.</li>
+    <li>Every k-th transmission lost: SR and stop-and-wait → smallest T with T − ⌊T/k⌋ ≥ N; GBN → hand-simulate (window resent).</li>
+    <li>Error-free, GBN and SR have the same efficiency; they differ only in what a loss costs.</li>
+    <li>Stallings with loss p, W ≥ 1 + 2a: SR η = 1 − p; GBN η = (1 − p)/(1 + 2ap).</li>
+    <li>Piggybacking: ACK number carried in reverse data frames; ACK timer sends a pure ACK if no data appears. HDLC: N(S), N(R); RR, RNR, REJ (GBN), SREJ (SR).</li>
+    <li>HDLC windows: 7 (3-bit, normal) and 127 (7-bit, extended).</li>
+    <li>TCP = cumulative ACK and one timer (GBN-like) + buffering out-of-order data (SR-like) + fast retransmit + adaptive RTO.</li>
+  </ol>
+  <h3>Traps that cost marks</h3>
+  <ol>
+    <li>Using T<sub>t</sub> + T<sub>p</sub> instead of T<sub>t</sub> + 2T<sub>p</sub>: the ACK must come back.</li>
+    <li>Giving SR the GBN window (2<sup>k</sup> − 1) or vice versa.</li>
+    <li>Forgetting to round W up before taking log<sub>2</sub>, or applying the GBN/SR rule when the question asks only for frames "in transit".</li>
+    <li>Mixing bytes and bits, or KB = 1000 vs 1024 B: compute T<sub>t</sub> in bits per bps.</li>
+    <li>Counting "every k-th packet lost" over packets instead of over transmissions (retransmissions count too).</li>
+    <li>Reading ACK numbers with the wrong convention (next expected vs last received).</li>
+  </ol>
+</div>
+</section>
+
+<p class="footer-note">GATE CSE · Computer Networks notes · Chapter 04</p>
+</main>
+
+<aside id="toc" aria-label="On this page"></aside>
+</div>
+
+<script src="assets/cn.js"></script>
+<script>
+/* ---------- Sliding-window simulator (SW / GBN / SR) ---------- */
+(function () {
+  var g = function (id) { return document.getElementById(id); };
+  if (!g("arq-sim")) return;
+  /*SIM-CORE*/
+  function txt(x, y, s, cls, anchor) {
+    return '<text class="txt ' + cls + (anchor ? " " + anchor : "") + '" x="' + Math.round(x * 10) / 10 + '" y="' + Math.round(y * 10) / 10 + '">' + s + "</text>";
+  }
+  function arqSimulate(proto, W, N, lostList, kth) {
+    if (proto === "SW") W = 1;
+    var R = Math.max(W, 2), tp = (R - 1) / 2, TO = R + 0.5;   /* Tt = 1 slot; ACK returns R slots after a frame starts */
+    var Wr = proto === "SR" ? W : 1;
+    var base = 1, next = 1, tx = 0, expected = 1, freeAt = 0, T = 0, nLost = 0, stuck = false;
+    var acked = {}, deadline = {}, sent = {}, buf = {}, inQ = {}, lostSet = {};
+    var retxQ = [], pend = [], sends = [], acks = [], rx = [], touts = [], snaps = [];
+    lostList.forEach(function (i) { lostSet[i] = 1; });
+    function snap(t, msg) {
+      var s = { t: t, base: base, next: next, expected: expected, msg: msg, st: [], rv: [] };
+      for (var i = 1; i <= N; i++) {
+        var k;
+        if (acked[i] || i < base) k = "a";
+        else if (inQ[i] || (proto !== "SR" && sent[i] && i >= next && i < base + W)) k = "r";
+        else if (sent[i] && (proto === "SR" || i < next)) k = "o";
+        else if (i < base + W) k = "u";
+        else k = "x";
+        s.st.push(k);
+        s.rv.push(i < expected ? "d" : buf[i] ? "b" : i < expected + Wr ? "w" : "x");
+      }
+      snaps.push(s);
+    }
+    snap(-1, "ready: nothing sent yet");
+    for (T = 0; T < 5000; T += 0.5) {
+      var msg = [], due = [], rest = [], j;
+      pend.forEach(function (e) { (e.t === T ? due : rest).push(e); });
+      pend = rest;
+      due.forEach(function (e) {
+        if (e.type === "F") {
+          var i = e.i, res, v, kind = "new", from = expected;
+          if (proto === "SR") {
+            if (i >= expected && i < expected + Wr) {
+              if (buf[i]) { res = "dup"; kind = "dup"; } else { buf[i] = 1; res = "buf"; }
+              while (buf[expected]) { delete buf[expected]; expected++; }
+              if (expected > from) res = "del";
+            } else { res = "old"; kind = "dup"; }
+            v = i;
+          } else {
+            if (i === expected) { expected++; res = "del"; } else { res = "disc"; kind = "dup"; }
+            v = expected;
+          }
+          rx.push({ i: i, t: T, res: res, v: v, from: from, to: expected - 1 });
+          acks.push({ v: v, t0: T, t1: T + tp, kind: kind });
+          pend.push({ t: T + tp, type: "A", v: v });
+          msg.push("receiver: P" + i + " " + ({ del: "accepted", buf: "buffered", disc: "discarded (out of order)", dup: "duplicate", old: "old duplicate" })[res] + ", ACK " + v);
+        } else if (proto === "SR") {
+          if (e.v >= base && !acked[e.v]) acked[e.v] = 1;
+          var b0 = base;
+          while (acked[base]) base++;
+          msg.push("ACK " + e.v + " in" + (base > b0 ? ", window slides to P" + base : ""));
+        } else if (e.v > base) {
+          base = e.v; if (next < base) next = base;
+          msg.push("ACK " + e.v + " in, window slides to P" + base);
+        } else msg.push("duplicate ACK " + e.v + " ignored");
+      });
+      if (base <= N) {
+        if (proto === "SR") {
+          for (j = base; j < next; j++) if (!acked[j] && !inQ[j] && deadline[j] <= T) {
+            inQ[j] = 1; retxQ.push(j); deadline[j] = Infinity; touts.push({ t: T, i: j }); msg.push("timeout P" + j);
+          }
+        } else if (base < next && deadline[base] <= T) {
+          touts.push({ t: T, i: base }); msg.push("timeout P" + base + ": go back to P" + base);
+          for (j = base; j < next; j++) deadline[j] = Infinity;
+          next = base;
+        }
+      }
+      if (T >= freeAt && base <= N) {
+        var s = null;
+        if (proto === "SR" && retxQ.length) { s = retxQ.shift(); inQ[s] = 0; }
+        else if (next < base + W && next <= N) s = next++;
+        if (s !== null) {
+          tx++;
+          var lost = (kth > 0 && tx % kth === 0) || (!!lostSet[s] && !sent[s]);
+          var re = !!sent[s];
+          sent[s] = 1; deadline[s] = T + TO; freeAt = T + 1;
+          if (lost) nLost++;
+          sends.push({ i: s, t: T, n: tx, lost: lost, re: re });
+          if (!lost) pend.push({ t: T + 1 + tp, type: "F", i: s });
+          msg.push("send P" + s + (re ? " again" : "") + " (transmission #" + tx + (lost ? ", lost" : "") + ")");
+        }
+      }
+      if (msg.length) snap(T, msg.join(" · "));
+      if (base > N && !pend.length) break;
+      if (tx >= 400) { stuck = true; break; }
+    }
+    return { proto: proto, W: W, Wr: Wr, N: N, R: R, tp: tp, sends: sends, acks: acks, rx: rx, touts: touts, snaps: snaps, end: T, total: tx, nLost: nLost, stuck: stuck };
+  }
+  function arqLadder(sim, Tc) {
+    var xs = 260, xr = 510, top = 46, u = 18;
+    var Y = function (t) { return top + u * t; };
+    var H = Math.round(Y(sim.end + 1.5) + 22);
+    var o = ['<svg viewBox="0 0 760 ' + H + '" role="img" aria-label="Simulated sender and receiver timeline">'];
+    o.push(txt(xs, 18, "Sender", "bold", "mid"), txt(xr, 18, "Receiver", "bold", "mid"));
+    o.push(txt(xs - 84, 34, "tx #", "small muted", "end"), txt(xs - 10, 34, "frame", "small muted", "end"));
+    o.push('<line class="ln thick faint" x1="' + xs + '" y1="' + (top - 6) + '" x2="' + xs + '" y2="' + (H - 10) + '"/>');
+    o.push('<line class="ln thick faint" x1="' + xr + '" y1="' + (top - 6) + '" x2="' + xr + '" y2="' + (H - 10) + '"/>');
+    function seg(x0, y0, x1, y1, ta, tb, cls, mk) {
+      if (Tc < ta) return "";
+      var f = tb > ta ? Math.min(1, (Tc - ta) / (tb - ta)) : 1;
+      var xe = x0 + f * (x1 - x0), ye = y0 + f * (y1 - y0);
+      return '<line class="' + cls + '" x1="' + x0 + '" y1="' + Math.round(y0 * 10) / 10 + '" x2="' + Math.round(xe * 10) / 10 + '" y2="' + Math.round(ye * 10) / 10 + '"' + (f >= 1 && mk ? ' marker-end="' + mk + '"' : "") + "/>";
+    }
+    var d = 1 + sim.tp;
+    sim.sends.forEach(function (s) {
+      if (Tc < s.t) return;
+      var c = s.lost ? "c5" : s.re ? "c3" : "c1";
+      if (s.lost) {
+        var tm = s.t + d / 2, xm = (xs + xr) / 2;
+        o.push(seg(xs, Y(s.t), xm, Y(tm), s.t, tm, "ln c5", null));
+        if (Tc >= tm) o.push('<path class="ln c5 thick" d="M' + (xm - 5) + "," + (Y(tm) - 5) + " l10,10 m0,-10 l-10,10" + '"/>');
+      } else o.push(seg(xs, Y(s.t), xr, Y(s.t + d), s.t, s.t + d, "ln " + c, "url(" + "#arr-" + c + ")"));
+      o.push(txt(xs - 10, Y(s.t) + 4, "P" + s.i + (s.re ? " re" : "") + (s.lost ? " ✗" : ""), "small bold mono " + c, "end"));
+      o.push(txt(xs - 84, Y(s.t) + 4, "#" + s.n, "small mono " + (s.lost ? "c5" : "muted"), "end"));
+    });
+    sim.touts.forEach(function (t) {
+      if (Tc >= t.t) o.push(txt(xs - 124, Y(t.t) + 4, "timeout P" + t.i, "small bold c5", "end"));
+    });
+    sim.acks.forEach(function (a) {
+      var dup = a.kind === "dup";
+      o.push(seg(xr, Y(a.t0), xs, Y(a.t1), a.t0, a.t1, dup ? "ln faint dot" : "ln c2", dup ? "url(#arr)" : "url(#arr-c2)"));
+    });
+    sim.rx.forEach(function (r) {
+      if (Tc < r.t) return;
+      var s, c;
+      if (r.res === "del") { s = "P" + r.i + " ✓ " + (r.to > r.from ? "deliver P" + r.from + "–P" + r.to : "deliver"); c = "c2"; }
+      else if (r.res === "buf") { s = "P" + r.i + " buffered"; c = "c4"; }
+      else if (r.res === "disc") { s = "P" + r.i + " discard (want P" + r.from + ")"; c = "c5"; }
+      else { s = "P" + r.i + " duplicate"; c = "c3"; }
+      o.push(txt(xr + 10, Y(r.t) + 4, s + " → ACK " + r.v, "small " + c, ""));
+    });
+    if (Tc >= 0 && Tc < sim.end) {
+      o.push('<line class="ln c4 dash thin" x1="0" y1="' + Y(Tc) + '" x2="760" y2="' + Y(Tc) + '"/>');
+      o.push(txt(4, Y(Tc) - 4, "t = " + Tc + " slots", "small bold c4", ""));
+    }
+    o.push(txt(xs, H - 2, "time ↓  (1 slot = Tt)", "small muted", "mid"));
+    o.push("</svg>");
+    return o.join("");
+  }
+  function arqStrip(sn, sim) {
+    var N = sim.N, bw = Math.max(8, Math.min(34, Math.floor(640 / N))), x0 = 100, i;
+    var sc = { a: "c2", o: "c3", r: "c5", u: "c1", x: "plain" }, rc = { d: "c2", b: "c4", w: "c1", x: "plain" };
+    var o = ['<svg viewBox="0 0 760 100" role="img" aria-label="Sender and receiver window state">'];
+    o.push(txt(92, 35, "Sender", "small bold", "end"), txt(92, 83, "Receiver", "small bold", "end"));
+    for (i = 0; i < N; i++) {
+      var x = x0 + i * bw;
+      o.push('<rect class="box ' + sc[sn.st[i]] + '" x="' + x + '" y="18" width="' + (bw - 3) + '" height="26" rx="3"/>');
+      o.push('<rect class="box ' + rc[sn.rv[i]] + '" x="' + x + '" y="66" width="' + (bw - 3) + '" height="26" rx="3"/>');
+      if (bw >= 20) o.push(txt(x + (bw - 3) / 2, 35, String(i + 1), "small mono", "mid"), txt(x + (bw - 3) / 2, 83, String(i + 1), "small mono", "mid"));
+    }
+    if (sn.base <= N) o.push('<path class="ln c4 thick" d="M' + (x0 + (sn.base - 1) * bw) + ",16 V9 H" + (x0 + Math.min(N, sn.base + sim.W - 1) * bw - 3) + ' V16"/>');
+    if (sn.expected <= N) o.push('<path class="ln c4 thick" d="M' + (x0 + (sn.expected - 1) * bw) + ",64 V57 H" + (x0 + Math.min(N, sn.expected + sim.Wr - 1) * bw - 3) + ' V64"/>');
+    o.push("</svg>");
+    return o.join("");
+  }
+  /*END-SIM-CORE*/
+  var st = { sim: null, Tc: Infinity, timer: null };
+  function params() {
+    var proto = g("sim-proto").value;
+    var W = Math.max(1, Math.min(8, Math.floor(+g("sim-w").value || 1)));
+    if (proto === "SW") W = 1;
+    g("sim-w").disabled = proto === "SW";
+    var N = Math.max(1, Math.min(30, Math.floor(+g("sim-n").value || 1)));
+    var lost = (g("sim-lost").value || "").split(/[^0-9]+/).filter(Boolean).map(Number).filter(function (x) { return x >= 1 && x <= N; });
+    var k = Math.max(0, Math.min(99, Math.floor(+g("sim-k").value || 0)));
+    if (k === 1) k = 0;
+    return { proto: proto, W: W, N: N, lost: lost, k: k };
+  }
+  function stop() { if (st.timer) { clearInterval(st.timer); st.timer = null; } g("sim-play").textContent = "Play ▶"; }
+  function rebuild() {
+    stop();
+    var p = params();
+    st.sim = arqSimulate(p.proto, p.W, p.N, p.lost, p.k);
+    st.Tc = Infinity;
+    render();
+  }
+  function render() {
+    var sim = st.sim, Tc = st.Tc, sn = sim.snaps[0], k;
+    for (k = 0; k < sim.snaps.length; k++) if (sim.snaps[k].t <= Tc) sn = sim.snaps[k];
+    g("sim-strip").innerHTML = arqStrip(sn, sim);
+    g("sim-ladder").innerHTML = arqLadder(sim, Tc);
+    var done = sim.sends.filter(function (s) { return s.t <= Tc; });
+    var log = done.map(function (s) { return s.n + ":P" + s.i + (s.lost ? "✗" : ""); }).join("  ");
+    var lines = [];
+    if (sim.stuck && (Tc === Infinity || Tc >= sim.end)) {
+      lines.push('<span class="bad">Stopped after 400 transmissions: with these settings the protocol never finishes (the same frame keeps landing on a lost slot). Change W or k.</span>');
+    } else if (Tc === Infinity || Tc >= sim.end) {
+      var lostL = sim.sends.filter(function (s) { return s.lost; }).map(function (s) { return "#" + s.n + " P" + s.i; });
+      lines.push('<span class="k">total transmissions</span> = <span class="hl">' + sim.total + "</span>   (" + sim.N + " first-time + " + (sim.total - sim.N) + " retransmissions)");
+      lines.push('<span class="k">frames lost</span>         = ' + sim.nLost + (lostL.length ? "   (" + lostL.join(", ") + ")" : ""));
+      lines.push('<span class="k">useful fraction</span>     = ' + sim.N + " / " + sim.total + " = " + (100 * sim.N / sim.total).toFixed(1) + " %   ·   finished at t = " + sim.end + " slots");
+    } else {
+      lines.push('<span class="k">t = ' + (Tc < 0 ? "–" : Tc) + "</span>  " + sn.msg);
+      lines.push('<span class="k">transmissions so far</span> = ' + done.length);
+    }
+    lines.push('<span class="k">log</span> ' + (log || "(none)"));
+    g("sim-out").innerHTML = lines.join("\n");
+  }
+  function eventTimes() {
+    var seen = {}, out = [];
+    st.sim.snaps.forEach(function (s) { if (s.t >= 0 && !seen[s.t]) { seen[s.t] = 1; out.push(s.t); } });
+    return out;
+  }
+  function step() {
+    if (st.Tc === Infinity || st.Tc >= st.sim.end) st.Tc = -1;
+    var ts = eventTimes(), nx = null;
+    for (var i = 0; i < ts.length; i++) if (ts[i] > st.Tc) { nx = ts[i]; break; }
+    st.Tc = nx === null ? Infinity : nx;
+    render();
+  }
+  g("sim-run").addEventListener("click", rebuild);
+  g("sim-step").addEventListener("click", function () { stop(); step(); });
+  g("sim-reset").addEventListener("click", function () { stop(); st.Tc = -1; render(); });
+  g("sim-play").addEventListener("click", function () {
+    if (st.timer) { stop(); return; }
+    if (st.Tc === Infinity || st.Tc >= st.sim.end) st.Tc = -0.5;
+    g("sim-play").textContent = "Pause ❚❚";
+    st.timer = setInterval(function () {
+      st.Tc += 0.5;
+      if (st.Tc >= st.sim.end) { st.Tc = Infinity; stop(); }
+      render();
+    }, 260);
+  });
+  ["sim-proto", "sim-w", "sim-n", "sim-lost", "sim-k"].forEach(function (id) { g(id).addEventListener("change", rebuild); });
+  g("sim-preset").addEventListener("change", function () {
+    var v = g("sim-preset").value.split("|");
+    if (v.length < 5) return;
+    g("sim-proto").value = v[0]; g("sim-w").value = v[1]; g("sim-n").value = v[2]; g("sim-k").value = v[3]; g("sim-lost").value = v[4];
+    rebuild();
+  });
+  rebuild();
+})();
+
+/* ---------- Efficiency & sequence-bits calculator ---------- */
+(function () {
+  var g = function (id) { return document.getElementById(id); };
+  if (!g("eff-calc")) return;
+  function num(id, d) { var v = parseFloat(String(g(id).value).trim()); return isFinite(v) ? v : d; }
+  function bitsFor(n) { var k = 0; while (Math.pow(2, k) < n) k++; return Math.max(k, 1); }
+  function sig(x) { return Math.abs(x) >= 100 ? (+x.toFixed(1)).toString() : Math.abs(x) >= 1 ? (+x.toFixed(4)).toString() : (+x.toPrecision(4)).toString(); }
+  function ms(s) { return sig(s * 1000) + " ms"; }
+  function rate(b) { return b >= 1e9 ? sig(b / 1e9) + " Gbps" : b >= 1e6 ? sig(b / 1e6) + " Mbps" : b >= 1e3 ? sig(b / 1e3) + " kbps" : sig(b) + " bps"; }
+  function pct(x) { return (100 * x).toFixed(2) + " %"; }
+  function run() {
+    var dist = g("ec-pm").value === "dist";
+    g("ec-tp").disabled = dist; g("ec-d").disabled = !dist; g("ec-v").disabled = !dist;
+    var L = num("ec-L", 1) * parseFloat(g("ec-Lu").value);
+    var B = num("ec-B", 1) * parseFloat(g("ec-Bu").value);
+    if (!(L > 0) || !(B > 0)) { g("ec-out").innerHTML = '<span class="bad">Frame size and bandwidth must be positive.</span>'; return; }
+    var Tp = dist ? num("ec-d", 0) * 1000 / Math.max(1, num("ec-v", 2e8)) : num("ec-tp", 0) / 1000;
+    var Tack = Math.max(0, num("ec-ack", 0)) * 8 / B, Tpr = Math.max(0, num("ec-proc", 0)) / 1000;
+    var Wg = Math.max(0, Math.floor(num("ec-W", 0))), p = Math.min(0.99, Math.max(0, num("ec-p", 0)));
+    var Tt = L / B, a = Tp / Tt, cyc = Tt + Tack + 2 * Tp + Tpr, nf = cyc / Tt;
+    var eta = Tt / cyc, Wopt = Math.max(1, Math.ceil(nf - 1e-9));
+    var oneWay = Math.max(1, Math.ceil(a - 1e-9));
+    var out = [];
+    out.push('<span class="k">Tt</span>  = L / B = ' + sig(L) + " bits / " + rate(B) + " = " + ms(Tt));
+    out.push('<span class="k">Tp</span>  = ' + (dist ? "d / v = " : "") + ms(Tp) + "     Tack = " + ms(Tack) + "     Tproc = " + ms(Tpr));
+    out.push('<span class="k">a</span>   = Tp / Tt = ' + sig(a));
+    out.push('<span class="k">cycle</span> Tc = Tt + Tack + 2Tp + Tproc = ' + ms(cyc) + "  = " + sig(nf) + " frame times" + (Tack + Tpr > 0 ? "" : "  (= 1 + 2a)"));
+    out.push("");
+    out.push('<span class="k">Stop-and-wait</span>  η = Tt / Tc = <span class="hl">' + pct(eta) + "</span>     throughput = η·B = " + rate(eta * B));
+    out.push('<span class="k">Full pipe</span>      W ≥ Tc / Tt = ' + sig(nf) + "  →  W = <span class=\"hl\">" + Wopt + "</span> frames   (B·Tc = " + Math.round(B * cyc).toLocaleString("en-US") + " bits ≈ " + Math.round(B * cyc / 8).toLocaleString("en-US") + " bytes)");
+    out.push('<span class="k">Sequence-number bits for W = ' + Wopt + "</span>");
+    out.push("   GBN         2^k ≥ W + 1 = " + (Wopt + 1) + "   →  k = <span class=\"hl\">" + bitsFor(Wopt + 1) + "</span>");
+    out.push("   SR          2^k ≥ 2W = " + (2 * Wopt) + "      →  k = <span class=\"hl\">" + bitsFor(2 * Wopt) + "</span>");
+    out.push("   simplified  2^k ≥ W = " + Wopt + "       →  k = " + bitsFor(Wopt));
+    out.push("   one-way 'maximally packed in transit': Tp/Tt = " + sig(a) + " → " + oneWay + " frames → k = " + bitsFor(oneWay));
+    if (Wg > 0) {
+      var eW = Math.min(1, Wg / nf);
+      out.push("");
+      out.push('<span class="k">Given W = ' + Wg + "</span>   η = min(1, W·Tt / Tc) = " + pct(eW) + "     throughput = " + rate(eW * B) + (Wg >= nf ? "   (pipe full)" : "   (window too small)"));
+    }
+    if (p > 0) {
+      var W = Wg > 0 ? Wg : Wopt, A = (nf - 1) / 2;
+      var sw = (1 - p) / nf;
+      var sr = W >= nf ? 1 - p : W * (1 - p) / nf;
+      var gbn = W >= nf ? (1 - p) / (1 + 2 * A * p) : W * (1 - p) / (nf * (1 - p + W * p));
+      out.push("");
+      out.push('<span class="k">With loss probability p = ' + p + "</span>  (Stallings approximations, W = " + W + ", 1 + 2a taken as " + sig(nf) + ")");
+      out.push("   stop-and-wait  (1 − p)/(1 + 2a)      = " + pct(sw));
+      out.push("   Selective Rep. " + (W >= nf ? "1 − p" : "W(1 − p)/(1 + 2a)") + (W >= nf ? "                 = " : "      = ") + pct(sr));
+      out.push("   Go-Back-N      " + (W >= nf ? "(1 − p)/(1 + 2ap)" : "W(1−p)/((1+2a)(1−p+Wp))") + (W >= nf ? "     = " : " = ") + pct(gbn));
+    }
+    g("ec-out").innerHTML = out.join("\n");
+  }
+  ["ec-L", "ec-Lu", "ec-B", "ec-Bu", "ec-pm", "ec-tp", "ec-d", "ec-v", "ec-ack", "ec-proc", "ec-W", "ec-p"].forEach(function (id) {
+    g(id).addEventListener("input", run); g(id).addEventListener("change", run);
+  });
+  run();
+})();
+</script>
+</body>
+</html>

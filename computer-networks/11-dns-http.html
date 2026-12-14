@@ -1,0 +1,1988 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>11 · DNS &amp; HTTP (with E-mail, FTP and Ports) — GATE CSE Computer Networks</title>
+<script>(function(){try{var t=localStorage.getItem('cn-theme');if(!t)t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.setAttribute('data-theme',t);}catch(e){}})();</script>
+<link rel="stylesheet" href="assets/cn.css">
+<style>
+/* Chapter 11 extras: theme variables only, so dark mode keeps working */
+pre.http { font-size: 13.5px; line-height: 1.55; }
+pre.http .m { color: var(--c1); font-weight: 700; } pre.http .u { color: var(--c3); font-weight: 700; }
+pre.http .v { color: var(--c4); font-weight: 700; } pre.http .h { color: var(--c6); font-weight: 700; }
+pre.http .s { color: var(--c2); font-weight: 700; } pre.http .b { color: var(--text-muted); }
+pre.http .crlf { color: var(--c5); font-size: 11px; }
+.dns-stage svg, .pl-stage svg { display: block; width: 100%; height: auto; margin-top: 10px; background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px; }
+.dns-msg { transition: opacity .2s; }
+.dns-msg.future { opacity: 0; }
+.dns-msg.past { opacity: .32; }
+.dns-msg.cur line { stroke-width: 3.2; }
+ol.msg-list { margin: 10px 0 0; padding-left: 26px; font-size: 13.5px; }
+ol.msg-list li { margin: 2px 0; color: var(--text-muted); }
+ol.msg-list li.done { color: var(--text); }
+ol.msg-list li.cur { color: var(--accent); font-weight: 700; }
+.pl-table td.best { color: var(--c2); font-weight: 700; }
+b.c1 { color: var(--c1); } b.c2 { color: var(--c2); } b.c3 { color: var(--c3); } b.c4 { color: var(--c4); }
+</style>
+</head>
+<body data-page="11">
+<svg class="svg-defs" aria-hidden="true" focusable="false"><defs>
+  <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c1" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c2" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c3" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c4" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c5" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c6" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c6" d="M0,0 L10,5 L0,10 z"/></marker>
+</defs></svg>
+
+<div class="app">
+<nav id="sidebar" aria-label="Chapters"></nav>
+
+<main class="content">
+
+<header class="chapter-hero">
+  <div class="eyebrow">Chapter 11 · Application Layer</div>
+  <h1>DNS &amp; HTTP (with E-mail, FTP and Ports)</h1>
+  <p class="lede">The two application protocols on the GATE syllabus, taken apart field by field. DNS: the name space, the
+  server hierarchy, iterative and recursive resolution with exact message counts, caching, resource records and the message
+  format. HTTP: URLs, request and response messages, methods, status codes and headers, then the RTT arithmetic for
+  non-persistent, persistent and pipelined connections that GATE asks almost every other year, followed by cookies, web
+  caches, conditional GET and HTTP versions. E-mail, FTP and the port table close the chapter, because GATE mixes them into
+  "which protocol uses what" questions.</p>
+  <div class="meta-row">
+    <span class="chip c1"><b>Syllabus</b> DNS and HTTP (+ SMTP, POP3, IMAP, FTP, ports)</span>
+    <span class="chip c4"><b>GATE weight</b> ≈ 1 question / year (1–2 marks)</span>
+    <span class="chip c2"><b>Reading</b> ~1 h 45 min</span>
+    <span class="chip c3"><b>Needs</b> RTT and transmission time (<a href="02-switching-performance.html">Ch 02</a>), TCP handshake (<a href="09-transport-tcp-udp.html">Ch 09</a>)</span>
+  </div>
+</header>
+
+<div class="radar">
+  <div class="radar-title">🎯 Exam radar: how GATE tests this chapter</div>
+  <ul>
+    <li><span class="r-topic">HTTP page-load time</span><span class="r-bar" style="--v:90%"></span><span class="r-note">Base page + N objects: non-persistent serial / parallel, persistent with and without pipelining; with DNS and transmission time.</span></li>
+    <li><span class="r-topic">Which protocol, which transport, which port</span><span class="r-bar" style="--v:70%"></span><span class="r-note">DNS UDP 53, HTTP TCP 80, SMTP 25, POP3 110, IMAP 143, FTP 20/21, DHCP 67/68; the order of protocols when a browser opens a URL.</span></li>
+    <li><span class="r-topic">DNS resolution counts</span><span class="r-bar" style="--v:60%"></span><span class="r-note">Messages or query–response pairs for iterative vs recursive lookups; effect of cached TLD or answer; one zone per label.</span></li>
+    <li><span class="r-topic">Statements about DNS / HTTP</span><span class="r-bar" style="--v:50%"></span><span class="r-note">HTTP is stateless; cookies; conditional GET (304); DNS over UDP vs TCP; MX vs CNAME; local server not in the hierarchy.</span></li>
+    <li><span class="r-topic">E-mail and FTP properties</span><span class="r-bar" style="--v:40%"></span><span class="r-note">SMTP push vs POP3/IMAP pull; FTP out-of-band control, stateful; persistent vs non-persistent connections.</span></li>
+    <li><span class="r-topic">Web caching</span><span class="r-bar" style="--v:30%"></span><span class="r-note">Hit ratio → average delay and access-link utilisation; proxy behaviour.</span></li>
+    <li><span class="r-topic">HTTP messages and versions</span><span class="r-bar" style="--v:30%"></span><span class="r-note">Methods, status codes, Host header, HTTP/1.0 vs 1.1 vs 2 vs 3.</span></li>
+  </ul>
+</div>
+
+<!-- ============================================================ -->
+<section id="app-layer">
+<h2>The application layer in one page</h2>
+
+<p>Application protocols run only in end systems. A network application is a set of processes on different hosts that
+exchange <strong>messages</strong> through <strong>sockets</strong> (<a href="10-socket-api.html">Chapter 10</a>), choosing
+the transport service that suits them. An application-layer protocol fixes the message types (request, response), their
+syntax (fields), their semantics (what the fields mean) and the rules for when and how a process sends and answers.</p>
+
+<div class="grid-2">
+  <div class="card c1">
+    <h4>Client–server</h4>
+    <p>An always-on server with a fixed, well-known address serves many clients; clients do not talk to each other directly.
+    Examples: the Web (HTTP), e-mail (SMTP), FTP, DNS. Scaling needs data centres.</p>
+  </div>
+  <div class="card c2">
+    <h4>Peer-to-peer (P2P)</h4>
+    <p>Intermittently connected peers request and serve each other; capacity grows with the number of peers
+    (self-scalability). Example: BitTorrent. Harder to manage and secure. A process can still act as "client" (initiates)
+    and "server" (waits) within one session.</p>
+  </div>
+</div>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Application</th><th>Protocol</th><th>Transport</th><th>Loss tolerant?</th><th>Timing / throughput needs</th></tr></thead>
+<tbody>
+<tr><td>Web pages</td><td>HTTP (1.1, 2)</td><td>TCP</td><td>No</td><td>Elastic</td></tr>
+<tr><td>Web (HTTP/3)</td><td>HTTP/3 over QUIC</td><td>UDP</td><td>No (QUIC is reliable)</td><td>Elastic</td></tr>
+<tr><td>E-mail send / read</td><td>SMTP / POP3, IMAP</td><td>TCP</td><td>No</td><td>Elastic</td></tr>
+<tr><td>File transfer</td><td>FTP</td><td>TCP</td><td>No</td><td>Elastic</td></tr>
+<tr><td>Remote login</td><td>SSH, Telnet</td><td>TCP</td><td>No</td><td>Interactive</td></tr>
+<tr><td>Name lookup</td><td>DNS</td><td>UDP (TCP for zone transfers, large replies)</td><td>Retries</td><td>Fast, small</td></tr>
+<tr><td>Address configuration</td><td>DHCP</td><td>UDP</td><td>Retries</td><td>—</td></tr>
+<tr><td>Network management</td><td>SNMP</td><td>UDP</td><td>Retries</td><td>—</td></tr>
+<tr><td>Voice / video calls</td><td>RTP, SIP</td><td>Usually UDP</td><td>Yes</td><td>Delay-sensitive</td></tr>
+</tbody></table></div>
+
+<div class="callout remember">
+  <div class="callout-title">Why some applications choose UDP</div>
+  <p>No connection setup (DNS answers in 1 RTT instead of 2), no connection state on the server (DNS and DHCP servers
+  handle millions of clients), small header (8 bytes vs 20), and no congestion control slowing a real-time stream. The
+  application adds whatever reliability it needs, e.g. DNS simply retransmits a query after a timeout.</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="dns-overview">
+<h2>DNS: what it does and how names are organised</h2>
+
+<p>Hosts are addressed by 32-bit IP addresses; people use names such as <span class="mono">www.cs.uni.edu</span>. The
+<strong>Domain Name System</strong> is (1) a distributed, hierarchical database held by many name servers and (2) an
+application-layer protocol that hosts use to query it. Other protocols (HTTP, SMTP, FTP, SSH) call DNS first, so DNS
+adds delay before almost every connection, which is why caching matters so much.</p>
+
+<div class="grid-2">
+  <div class="card c1">
+    <h4>Services DNS provides</h4>
+    <ul>
+      <li><b>Name → address translation</b> (A, AAAA records).</li>
+      <li><b>Host aliasing</b>: a short alias maps to the canonical name (CNAME).</li>
+      <li><b>Mail-server aliasing</b>: <span class="mono">bob@uni.edu</span> → mail server of uni.edu (MX), so the Web and mail
+      servers can share the alias uni.edu.</li>
+      <li><b>Load distribution</b>: one name, a set of addresses; the server rotates their order in each reply.</li>
+      <li><b>Reverse lookup</b>: address → name (PTR in in-addr.arpa).</li>
+    </ul>
+  </div>
+  <div class="card c4">
+    <h4>Why not one central server?</h4>
+    <ul>
+      <li>Single point of failure.</li>
+      <li>Traffic volume: every connection on the Internet starts with a lookup.</li>
+      <li>Distance: one location means a long RTT for most of the world.</li>
+      <li>Maintenance: a single database of every host would change every second.</li>
+    </ul>
+    <p>So DNS is <em>distributed</em> (data split over servers), <em>hierarchical</em> (who knows whom) and <em>cached</em>.</p>
+  </div>
+</div>
+
+<h3 id="namespace">The name space</h3>
+<p>Names form a tree. Each node has a <strong>label</strong> of at most 63 characters; a full name (an FQDN) lists the labels
+from the node up to the root, separated by dots, at most 255 characters in all. A trailing dot (<span class="mono">www.cs.uni.edu.</span>)
+stands for the unnamed root. Names are case-insensitive. A <strong>domain</strong> is a subtree; a <strong>zone</strong>
+is the part of a domain one authority manages after cutting off delegated subdomains.</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 780 352" role="img" aria-label="DNS name space tree from the root through top-level domains down to hosts; the path for www.cs.uni.edu is highlighted">
+  <text class="txt small muted" x="14" y="38">root</text>
+  <text class="txt small muted" x="14" y="104">top-level domains</text>
+  <text class="txt small muted" x="14" y="170">second level</text>
+  <text class="txt small muted" x="14" y="236">third level</text>
+  <text class="txt small muted" x="14" y="302">fourth level</text>
+  <rect class="box c2 dash" x="372" y="146" width="143" height="172" rx="8"/>
+  <text class="txt tiny c2 bold" x="522" y="300">zone uni.edu</text>
+  <text class="txt tiny c2" x="522" y="312">(one authority: dns.uni.edu)</text>
+  <line class="ln faint" x1="440" y1="47" x2="170" y2="87"/>
+  <line class="ln faint" x1="440" y1="47" x2="270" y2="87"/>
+  <line class="ln c1 thick" x1="440" y1="47" x2="420" y2="87"/>
+  <line class="ln faint" x1="440" y1="47" x2="580" y2="87"/>
+  <line class="ln faint" x1="440" y1="47" x2="710" y2="87"/>
+  <line class="ln faint" x1="170" y1="113" x2="170" y2="153"/>
+  <line class="ln faint" x1="270" y1="113" x2="270" y2="153"/>
+  <line class="ln c1 thick" x1="420" y1="113" x2="440" y2="153"/>
+  <line class="ln faint" x1="420" y1="113" x2="338" y2="153"/>
+  <line class="ln faint" x1="580" y1="113" x2="580" y2="153"/>
+  <line class="ln faint" x1="710" y1="113" x2="710" y2="153"/>
+  <line class="ln faint" x1="170" y1="179" x2="135" y2="219"/>
+  <line class="ln faint" x1="170" y1="179" x2="205" y2="219"/>
+  <line class="ln c1 thick" x1="440" y1="179" x2="410" y2="219"/>
+  <line class="ln faint" x1="440" y1="179" x2="480" y2="219"/>
+  <line class="ln faint" x1="580" y1="179" x2="580" y2="219"/>
+  <line class="ln faint" x1="710" y1="179" x2="710" y2="219"/>
+  <line class="ln c1 thick" x1="410" y1="245" x2="410" y2="285"/>
+  <line class="ln faint" x1="710" y1="245" x2="710" y2="285"/>
+  <rect class="box c1" x="403" y="21" width="74" height="26" rx="6"/>
+  <text class="txt small mid bold c1 mono" x="440" y="38">(root)</text>
+  <rect class="box plain" x="139" y="87" width="62" height="26" rx="6"/>
+  <text class="txt small mid  mono" x="170" y="104">com</text>
+  <rect class="box plain" x="239" y="87" width="62" height="26" rx="6"/>
+  <text class="txt small mid  mono" x="270" y="104">org</text>
+  <rect class="box c1" x="389" y="87" width="62" height="26" rx="6"/>
+  <text class="txt small mid bold c1 mono" x="420" y="104">edu</text>
+  <rect class="box plain" x="549" y="87" width="62" height="26" rx="6"/>
+  <text class="txt small mid  mono" x="580" y="104">in</text>
+  <rect class="box plain" x="679" y="87" width="62" height="26" rx="6"/>
+  <text class="txt small mid  mono" x="710" y="104">arpa</text>
+  <rect class="box plain" x="133" y="153" width="74" height="26" rx="6"/>
+  <text class="txt small mid  mono" x="170" y="170">example</text>
+  <rect class="box plain" x="239" y="153" width="62" height="26" rx="6"/>
+  <text class="txt small mid  mono" x="270" y="170">wiki</text>
+  <rect class="box plain" x="307" y="153" width="62" height="26" rx="6"/>
+  <text class="txt small mid  mono" x="338" y="170">coll</text>
+  <rect class="box c1" x="409" y="153" width="62" height="26" rx="6"/>
+  <text class="txt small mid bold c1 mono" x="440" y="170">uni</text>
+  <rect class="box plain" x="549" y="153" width="62" height="26" rx="6"/>
+  <text class="txt small mid  mono" x="580" y="170">ac</text>
+  <rect class="box plain" x="673" y="153" width="74" height="26" rx="6"/>
+  <text class="txt small mid  mono" x="710" y="170">in-addr</text>
+  <rect class="box plain" x="104" y="219" width="62" height="26" rx="6"/>
+  <text class="txt small mid  mono" x="135" y="236">www</text>
+  <rect class="box plain" x="174" y="219" width="62" height="26" rx="6"/>
+  <text class="txt small mid  mono" x="205" y="236">mail</text>
+  <rect class="box c1" x="379" y="219" width="62" height="26" rx="6"/>
+  <text class="txt small mid bold c1 mono" x="410" y="236">cs</text>
+  <rect class="box plain" x="449" y="219" width="62" height="26" rx="6"/>
+  <text class="txt small mid  mono" x="480" y="236">www</text>
+  <rect class="box plain" x="549" y="219" width="62" height="26" rx="6"/>
+  <text class="txt small mid  mono" x="580" y="236">iitx</text>
+  <rect class="box plain" x="679" y="219" width="62" height="26" rx="6"/>
+  <text class="txt small mid  mono" x="710" y="236">10</text>
+  <rect class="box c1" x="379" y="285" width="62" height="26" rx="6"/>
+  <text class="txt small mid bold c1 mono" x="410" y="302">www</text>
+  <rect class="box plain" x="679" y="285" width="62" height="26" rx="6"/>
+  <text class="txt small mid  mono" x="710" y="302">20</text>
+  <text class="txt tiny muted" x="600" y="42">gTLD: com org edu …</text>
+  <text class="txt tiny muted" x="600" y="56">ccTLD: in uk jp …</text>
+  <text class="txt tiny muted mid" x="710" y="326">reverse: 10.20.x.y →</text>
+  <text class="txt tiny muted mid" x="710" y="338">y.x.20.10.in-addr.arpa</text>
+  <text class="txt small c1 bold" x="14" y="344">www.cs.uni.edu. = labels read from the leaf up to the root</text>
+</svg>
+<figcaption><b>Figure 11.1</b> The DNS tree. Top-level domains are generic (com, org, edu …), country codes (in, uk …) or
+the infrastructure domain arpa used for reverse lookups. The dashed box is the zone uni.edu:
+one authority (dns.uni.edu) holds the records of every name in it, including www.cs.uni.edu.</figcaption>
+</figure>
+
+<div class="callout def">
+  <div class="callout-title">Domain vs zone</div>
+  <p>The domain uni.edu contains every name ending in uni.edu, including www.cs.uni.edu. If uni.edu delegates cs.uni.edu,
+  the zone uni.edu no longer holds the cs names: its servers keep only an NS record (and glue A record) pointing to the CS
+  servers. In counting questions GATE usually says "assume each level is served by a different server"; then one label =
+  one server to ask.</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="dns-servers">
+<h2>The server hierarchy</h2>
+
+<div class="grid-2">
+  <div class="card c1">
+    <h4>Root servers</h4>
+    <p>13 logical root servers named a. to m.root-servers.net, each replicated at hundreds of sites by anycast. A root server
+    does not know host addresses; it answers with the <b>NS and A records of the TLD servers</b> for the queried TLD.</p>
+  </div>
+  <div class="card c2">
+    <h4>TLD servers</h4>
+    <p>One cluster per top-level domain (com, org, edu, in, …), run by registries. They return the NS records of the
+    <b>authoritative servers</b> of second-level domains, e.g. the servers for uni.edu.</p>
+  </div>
+  <div class="card c3">
+    <h4>Authoritative servers</h4>
+    <p>Hold the original records of a zone (a primary plus secondaries that copy it by zone transfer). An answer they give
+    has the AA flag set. Every organisation with public hosts must provide them (its own or a provider's).</p>
+  </div>
+  <div class="card c4">
+    <h4>Local (default) name server</h4>
+    <p>Run by the ISP, campus or company and configured on each host (often via DHCP). It is <b>not part of the
+    hierarchy</b>: it acts as a proxy, does the lookups for its hosts and caches the results.</p>
+  </div>
+</div>
+
+<div class="callout exam">
+  <div class="callout-title">Where caching happens</div>
+  <p>Every DNS server caches every record it learns, for the record's <b>TTL</b>. A local server usually has the TLD
+  servers' addresses cached, so the root is rarely asked. Cached entries for names it does not own are
+  <em>non-authoritative</em> answers (AA = 0). Hosts and browsers keep small caches too. Failed lookups (NXDOMAIN) are also
+  cached for a while (negative caching).</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="dns-resolution">
+<h2>Resolving a name: iterative and recursive queries</h2>
+
+<p>Host <span class="mono">laptop.home.net</span> wants the address of <span class="mono">www.cs.uni.edu</span> and nothing
+is cached anywhere. The host always sends a <strong>recursive</strong> query to its local server ("give me the final
+answer"). What the local server does next decides the type of resolution.</p>
+
+<div class="grid-2">
+  <div class="card c1">
+    <h4>Iterative resolution</h4>
+    <p>Each contacted server replies with the best it knows: a <b>referral</b> ("I don't know, ask this server") or the
+    answer. The local server walks down the tree itself: root → TLD → authoritative. This is what happens in practice:
+    root and TLD servers refuse recursion to keep their load low.</p>
+  </div>
+  <div class="card c2">
+    <h4>Recursive resolution</h4>
+    <p>Each server takes on the job of getting the final answer for whoever asked it: local → root → TLD → authoritative,
+    and the answer travels back along the same chain. The burden falls on the servers higher in the tree.</p>
+  </div>
+</div>
+
+<figure class="diagram">
+<svg viewBox="0 0 780 344" role="img" aria-label="Resolving www.cs.uni.edu: iterative resolution on the left, recursive resolution on the right, eight messages each">
+  <text class="txt bold mid" x="190" y="16">(a) Iterative: the local server asks each server in turn</text>
+  <text class="txt bold mid" x="590" y="16">(b) Recursive: every server asks the next one</text>
+  <line class="ln faint dash" x1="390" y1="26" x2="390" y2="330"/>
+  <rect class="box plain" x="28" y="263" width="112" height="38" rx="6"/>
+  <text class="txt small mid bold " x="84" y="280">requesting host</text>
+  <text class="txt tiny mid muted" x="84" y="293">laptop.home.net</text>
+  <rect class="box c4" x="28" y="131" width="112" height="38" rx="6"/>
+  <text class="txt small mid bold c4" x="84" y="148">local DNS server</text>
+  <text class="txt tiny mid muted" x="84" y="161">resolver of the ISP</text>
+  <rect class="box c1" x="240" y="33" width="128" height="38" rx="6"/>
+  <text class="txt small mid bold c1" x="304" y="50">root server</text>
+  <text class="txt tiny mid muted" x="304" y="63">knows TLD servers</text>
+  <rect class="box c2" x="240" y="147" width="128" height="38" rx="6"/>
+  <text class="txt small mid bold c2" x="304" y="164">TLD server (.edu)</text>
+  <text class="txt tiny mid muted" x="304" y="177">knows uni.edu's servers</text>
+  <rect class="box c3" x="240" y="263" width="128" height="38" rx="6"/>
+  <text class="txt small mid bold c3" x="304" y="280">authoritative</text>
+  <text class="txt tiny mid muted" x="304" y="293">dns.uni.edu</text>
+  <line class="ln c4" x1="77" y1="259" x2="77" y2="173" marker-end="url(#arr-c4)"/>
+  <circle class="dotm c4" cx="65.8" cy="216" r="8"/><text class="txt tiny mid bold white" x="65.8" y="219.3">1</text>
+  <line class="ln c1" x1="132.8" y1="120.6" x2="249.5" y2="68.6" marker-end="url(#arr-c1)"/>
+  <circle class="dotm c1" cx="186.6" cy="84.4" r="8"/><text class="txt tiny mid bold white" x="186.6" y="87.7">2</text>
+  <line class="ln c1" x1="255.2" y1="81.4" x2="138.5" y2="133.4" marker-end="url(#arr-c1)"/>
+  <circle class="dotm c1" cx="201.4" cy="117.6" r="8"/><text class="txt tiny mid bold white" x="201.4" y="120.9">3</text>
+  <line class="ln c2" x1="144.5" y1="147.4" x2="236.5" y2="154.1" marker-end="url(#arr-c2)"/>
+  <circle class="dotm c2" cx="191.3" cy="139.6" r="8"/><text class="txt tiny mid bold white" x="191.3" y="142.9">4</text>
+  <line class="ln c2" x1="235.5" y1="168" x2="143.5" y2="161.3" marker-end="url(#arr-c2)"/>
+  <circle class="dotm c2" cx="188.7" cy="175.9" r="8"/><text class="txt tiny mid bold white" x="188.7" y="179.2">5</text>
+  <line class="ln c3" x1="125.9" y1="167" x2="269.3" y2="253" marker-end="url(#arr-c3)"/>
+  <circle class="dotm c3" cx="203.4" cy="200.4" r="8"/><text class="txt tiny mid bold white" x="203.4" y="203.7">6</text>
+  <line class="ln c3" x1="262.1" y1="265" x2="118.7" y2="179" marker-end="url(#arr-c3)"/>
+  <circle class="dotm c3" cx="184.6" cy="231.6" r="8"/><text class="txt tiny mid bold white" x="184.6" y="234.9">7</text>
+  <line class="ln c4" x1="91" y1="173" x2="91" y2="259" marker-end="url(#arr-c4)"/>
+  <circle class="dotm c4" cx="102.2" cy="216" r="8"/><text class="txt tiny mid bold white" x="102.2" y="219.3">8</text>
+  <rect class="box plain" x="426" y="263" width="112" height="38" rx="6"/>
+  <text class="txt small mid bold " x="482" y="280">requesting host</text>
+  <text class="txt tiny mid muted" x="482" y="293">laptop.home.net</text>
+  <rect class="box c4" x="426" y="131" width="112" height="38" rx="6"/>
+  <text class="txt small mid bold c4" x="482" y="148">local DNS server</text>
+  <text class="txt tiny mid muted" x="482" y="161">resolver of the ISP</text>
+  <rect class="box c1" x="638" y="33" width="128" height="38" rx="6"/>
+  <text class="txt small mid bold c1" x="702" y="50">root server</text>
+  <text class="txt tiny mid muted" x="702" y="63">knows TLD servers</text>
+  <rect class="box c2" x="638" y="147" width="128" height="38" rx="6"/>
+  <text class="txt small mid bold c2" x="702" y="164">TLD server (.edu)</text>
+  <text class="txt tiny mid muted" x="702" y="177">knows uni.edu's servers</text>
+  <rect class="box c3" x="638" y="263" width="128" height="38" rx="6"/>
+  <text class="txt small mid bold c3" x="702" y="280">authoritative</text>
+  <text class="txt tiny mid muted" x="702" y="293">dns.uni.edu</text>
+  <line class="ln c4" x1="475" y1="259" x2="475" y2="173" marker-end="url(#arr-c4)"/>
+  <circle class="dotm c4" cx="463.8" cy="216" r="8"/><text class="txt tiny mid bold white" x="463.8" y="219.3">1</text>
+  <line class="ln c1" x1="530.8" y1="120.6" x2="647.5" y2="68.6" marker-end="url(#arr-c1)"/>
+  <circle class="dotm c1" cx="584.6" cy="84.4" r="8"/><text class="txt tiny mid bold white" x="584.6" y="87.7">2</text>
+  <line class="ln c2" x1="709" y1="75" x2="709" y2="143" marker-end="url(#arr-c2)"/>
+  <circle class="dotm c2" cx="720.2" cy="109" r="8"/><text class="txt tiny mid bold white" x="720.2" y="112.3">3</text>
+  <line class="ln c3" x1="709" y1="189" x2="709" y2="259" marker-end="url(#arr-c3)"/>
+  <circle class="dotm c3" cx="720.2" cy="224" r="8"/><text class="txt tiny mid bold white" x="720.2" y="227.3">4</text>
+  <line class="ln c3" x1="695" y1="259" x2="695" y2="189" marker-end="url(#arr-c3)"/>
+  <circle class="dotm c3" cx="683.8" cy="224" r="8"/><text class="txt tiny mid bold white" x="683.8" y="227.3">5</text>
+  <line class="ln c2" x1="695" y1="143" x2="695" y2="75" marker-end="url(#arr-c2)"/>
+  <circle class="dotm c2" cx="683.8" cy="109" r="8"/><text class="txt tiny mid bold white" x="683.8" y="112.3">6</text>
+  <line class="ln c1" x1="653.2" y1="81.4" x2="536.5" y2="133.4" marker-end="url(#arr-c1)"/>
+  <circle class="dotm c1" cx="599.4" cy="117.6" r="8"/><text class="txt tiny mid bold white" x="599.4" y="120.9">7</text>
+  <line class="ln c4" x1="489" y1="173" x2="489" y2="259" marker-end="url(#arr-c4)"/>
+  <circle class="dotm c4" cx="500.2" cy="216" r="8"/><text class="txt tiny mid bold white" x="500.2" y="219.3">8</text>
+  <text class="txt small mid muted" x="190" y="332">2, 4, 6 queries · 3, 5 referrals · 7 answer</text>
+  <text class="txt small mid muted" x="590" y="332">load sits on root and TLD (so they refuse it)</text>
+</svg>
+<figcaption><b>Figure 11.2</b> Both lookups take 8 messages (4 queries, 4 replies) when nothing is cached. In (a) the
+local server sends 3 of the 4 queries; in (b) the root and TLD servers forward queries and replies.</figcaption>
+</figure>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Scenario (3-level name, one server per level)</th><th class="num">Iterative: messages</th><th class="num">Recursive: messages</th><th>Delay</th></tr></thead>
+<tbody>
+<tr><td>Nothing cached</td><td class="num">8</td><td class="num">8</td><td>RTT<sub>host–local</sub> + 3 server RTTs</td></tr>
+<tr><td>Local server has the TLD servers cached</td><td class="num">6</td><td class="num">6</td><td>RTT<sub>host–local</sub> + 2 server RTTs</td></tr>
+<tr><td>Local server has the authoritative servers cached</td><td class="num">4</td><td class="num">4</td><td>RTT<sub>host–local</sub> + 1 server RTT</td></tr>
+<tr><td>Local server has the answer cached</td><td class="num">2</td><td class="num">2</td><td>RTT<sub>host–local</sub></td></tr>
+<tr><td>Host's own cache has it</td><td class="num">0</td><td class="num">0</td><td>0</td></tr>
+</tbody></table></div>
+
+<div class="formula-grid">
+  <div class="formula">
+    <div class="f-name">Messages for a k-server lookup</div>
+    <div class="f-expr">2 (host ↔ local) + 2k</div>
+    <div class="f-where">k = servers the local server must ask (root, TLD, …, authoritative), each a query–reply pair.
+    "Query–response pairs" from the local server = k.</div>
+  </div>
+  <div class="formula">
+    <div class="f-name">Name-resolution time</div>
+    <div class="f-expr">T<sub>DNS</sub> = RTT<sub>0</sub> + RTT<sub>1</sub> + … + RTT<sub>k</sub></div>
+    <div class="f-where">RTT<sub>0</sub> host ↔ local server; RTT<sub>i</sub> local server ↔ i-th server (iterative).
+    Recursive: sum of the RTTs along the chain. Add T<sub>DNS</sub> once before the first TCP handshake of the page.</div>
+  </div>
+</div>
+
+<div class="callout trap">
+  <div class="callout-title">Read what is being counted</div>
+  <p>"Messages" counts queries and replies separately (8 above). "Query–response pairs" or "queries sent by the local
+  server" counts each exchange once (3 above, or 4 if the host's query is included). A deeper name such as
+  <span class="mono">mail.cse.uni.ac.in</span> with every label in its own zone needs root, in, ac.in, uni.ac.in and
+  cse.uni.ac.in: 5 pairs, not 3.</p>
+</div>
+
+<div class="widget" id="dns-step">
+  <div class="widget-head">Interactive · DNS resolution step by step</div>
+  <div class="widget-body">
+    <div class="w-row">
+      <label class="w-field">Resolution
+        <select id="ds-mode"><option value="it" selected>Iterative (local server walks the tree)</option><option value="rec">Recursive (each server asks the next)</option></select></label>
+      <label class="w-field">Already cached at the local server
+        <select id="ds-cache"><option value="none" selected>nothing</option><option value="tld">TLD server for .edu</option><option value="auth">authoritative server for uni.edu</option><option value="ans">the answer itself</option></select></label>
+      <label class="w-field">RTT host ↔ local (ms)<input type="number" id="ds-r0" value="4" min="0" step="any" style="width:90px"></label>
+      <label class="w-field">RTT between servers (ms)<input type="number" id="ds-r1" value="30" min="0" step="any" style="width:90px"></label>
+    </div>
+    <div class="w-row">
+      <button class="btn" id="ds-prev" type="button">◀ Back</button>
+      <button class="btn" id="ds-next" type="button">Next message ▶</button>
+      <button class="btn ghost" id="ds-all" type="button">Show all</button>
+      <button class="btn ghost" id="ds-reset" type="button">Reset</button>
+    </div>
+    <div class="dns-stage" id="ds-stage"></div>
+    <div class="w-out" id="ds-out"></div>
+    <ol class="msg-list" id="ds-list"></ol>
+    <div class="w-note">The host's query to its local server is always recursive. Cached entries skip the servers above them;
+    the delay model charges one RTT per query–reply exchange along the path the messages actually take.</div>
+  </div>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="dns-records">
+<h2>Resource records</h2>
+
+<p>Every DNS server stores <strong>resource records</strong> (RRs), and every reply carries RRs. An RR is the 4-tuple
+<span class="mono">(Name, Value, Type, TTL)</span> (plus a class, IN for Internet). The meaning of Name and Value depends on
+the Type:</p>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Type</th><th>Name</th><th>Value</th><th>Example</th></tr></thead>
+<tbody>
+<tr><td><b>A</b></td><td>host name</td><td>IPv4 address</td><td class="mono">(www.cs.uni.edu, 145.37.93.126, A, 3600)</td></tr>
+<tr><td><b>AAAA</b></td><td>host name</td><td>IPv6 address</td><td class="mono">(www.cs.uni.edu, 2001:db8::7e, AAAA, 3600)</td></tr>
+<tr><td><b>NS</b></td><td>domain</td><td>name of an authoritative server for it</td><td class="mono">(uni.edu, dns.uni.edu, NS, 86400)</td></tr>
+<tr><td><b>CNAME</b></td><td>alias</td><td>canonical name</td><td class="mono">(www.uni.edu, web1.east.uni.edu, CNAME, 3600)</td></tr>
+<tr><td><b>MX</b></td><td>domain (mail alias)</td><td>preference + mail server name</td><td class="mono">(uni.edu, 10 mail.uni.edu, MX, 3600)</td></tr>
+<tr><td><b>PTR</b></td><td>reversed address in in-addr.arpa</td><td>host name</td><td class="mono">(126.93.37.145.in-addr.arpa, www.cs.uni.edu, PTR)</td></tr>
+<tr><td><b>SOA</b></td><td>zone</td><td>primary server, admin mail, serial, refresh / retry / expire timers, negative-cache TTL</td><td>one per zone, first record</td></tr>
+<tr><td>TXT</td><td>name</td><td>free text (SPF, domain verification)</td><td class="mono">(uni.edu, "v=spf1 …", TXT)</td></tr>
+</tbody></table></div>
+
+<div class="grid-2">
+  <div class="card c2">
+    <h4>A referral carries NS + glue</h4>
+    <p>The .edu TLD server answers a query for www.cs.uni.edu with <span class="mono">(uni.edu, dns.uni.edu, NS)</span> in
+    the authority section and <span class="mono">(dns.uni.edu, 128.119.40.111, A)</span> in the additional section. The A
+    record is the <b>glue</b>: without it the resolver would need dns.uni.edu's address to look up dns.uni.edu.</p>
+  </div>
+  <div class="card c3">
+    <h4>Registering a domain</h4>
+    <p>A registrar inserts two records into the TLD servers: an NS record naming your authoritative server and an A record
+    (glue) for that server. Your own authoritative server then holds the A, MX, CNAME … records for your hosts.</p>
+  </div>
+</div>
+
+<div class="callout tip">
+  <div class="callout-title">Mail lookups and aliases</div>
+  <p>To deliver to <span class="mono">bob@uni.edu</span> a mail server queries <b>MX</b> for uni.edu (lowest preference value
+  first), then <b>A</b> for the server name it got. A CNAME may not coexist with other records at the same name, and MX or NS
+  values must be canonical names, not aliases.</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="dns-messages">
+<h2>DNS messages, UDP and TCP</h2>
+
+<figure class="diagram">
+<svg viewBox="0 0 780 276" role="img" aria-label="DNS message: 12-byte header of six 16-bit fields followed by question, answer, authority and additional sections; flags field broken into bits">
+  <text class="txt tiny mid muted" x="140" y="16">16 bits</text><text class="txt tiny mid muted" x="340" y="16">16 bits</text>
+  <rect class="box c1" x="40" y="24" width="200" height="32"/><text class="txt small mid" x="140" y="44">Identification</text>
+  <rect class="box c1" x="240" y="24" width="200" height="32"/><text class="txt small mid" x="340" y="44">Flags</text>
+  <rect class="box c1" x="40" y="56" width="200" height="32"/><text class="txt small mid" x="140" y="76"># questions</text>
+  <rect class="box c1" x="240" y="56" width="200" height="32"/><text class="txt small mid" x="340" y="76"># answer RRs</text>
+  <rect class="box c1" x="40" y="88" width="200" height="32"/><text class="txt small mid" x="140" y="108"># authority RRs</text>
+  <rect class="box c1" x="240" y="88" width="200" height="32"/><text class="txt small mid" x="340" y="108"># additional RRs</text>
+  <path class="ln c1" d="M448,24 H456 V120 H448"/><text class="txt small c1 bold" x="462" y="76">12 B</text>
+  <rect class="box c2" x="40" y="128" width="400" height="30" rx="4"/><text class="txt small mid" x="240" y="147">Questions: name, type (A, MX, …), class</text>
+  <rect class="box c3" x="40" y="160" width="400" height="30" rx="4"/><text class="txt small mid" x="240" y="179">Answers: RRs for the queried name</text>
+  <rect class="box c4" x="40" y="192" width="400" height="30" rx="4"/><text class="txt small mid" x="240" y="211">Authority: NS records of other servers</text>
+  <rect class="box c6" x="40" y="224" width="400" height="30" rx="4"/><text class="txt small mid" x="240" y="243">Additional: helpful RRs, e.g. A of those NS (glue)</text>
+  <text class="txt tiny muted" x="40" y="270">Same format for query and reply; the ID lets the client match a reply to its query.</text>
+  <text class="txt small bold" x="500" y="40">Flags (16 bits)</text>
+  <rect class="box c1" x="500" y="48" width="16" height="26"/><text class="txt tiny mid bold" x="508" y="65">QR</text>
+  <rect class="box c1" x="516" y="48" width="64" height="26"/><text class="txt tiny mid bold" x="548" y="65">Opcode</text>
+  <rect class="box c1" x="580" y="48" width="16" height="26"/><text class="txt tiny mid bold" x="588" y="65">AA</text>
+  <rect class="box c1" x="596" y="48" width="16" height="26"/><text class="txt tiny mid bold" x="604" y="65">TC</text>
+  <rect class="box c1" x="612" y="48" width="16" height="26"/><text class="txt tiny mid bold" x="620" y="65">RD</text>
+  <rect class="box c1" x="628" y="48" width="16" height="26"/><text class="txt tiny mid bold" x="636" y="65">RA</text>
+  <rect class="box c1" x="644" y="48" width="48" height="26"/><text class="txt tiny mid bold" x="668" y="65">Z</text>
+  <rect class="box c1" x="692" y="48" width="64" height="26"/><text class="txt tiny mid bold" x="724" y="65">RCODE</text>
+  <text class="txt small" x="500" y="100">QR: 0 query, 1 response</text>
+  <text class="txt small" x="500" y="120">AA: reply comes from an authoritative server</text>
+  <text class="txt small" x="500" y="140">TC: truncated (too big for UDP) → retry over TCP</text>
+  <text class="txt small" x="500" y="160">RD: recursion desired (set by the client)</text>
+  <text class="txt small" x="500" y="180">RA: recursion available (set by the server)</text>
+  <text class="txt small" x="500" y="200">RCODE: 0 no error, 3 NXDOMAIN (no such name)</text>
+</svg>
+<figcaption><b>Figure 11.3</b> Query and reply share one format: a 12-byte header (six 16-bit fields) and four sections of
+variable length. A reply copies the question and fills the other three sections.</figcaption>
+</figure>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Situation</th><th>Transport</th><th>Why</th></tr></thead>
+<tbody>
+<tr><td>Ordinary query and reply</td><td>UDP, port 53</td><td>One request, one reply: no handshake, no server state. The client retransmits after a timeout.</td></tr>
+<tr><td>Reply larger than 512 bytes (without EDNS)</td><td>TCP, port 53</td><td>The server sets TC = 1 in a truncated UDP reply; the client repeats the query over TCP.</td></tr>
+<tr><td>Zone transfer (secondary copies the zone: AXFR / IXFR)</td><td>TCP, port 53</td><td>Bulk data that must arrive reliably.</td></tr>
+</tbody></table></div>
+
+<div class="callout note">
+  <div class="callout-title">Security in one paragraph</div>
+  <p>Plain DNS has no authentication. Attacks: flooding root or TLD servers (mitigated by anycast and caching), and
+  <b>cache poisoning</b>, where forged replies plant false records (mitigated by random query IDs and source ports, and by
+  DNSSEC signatures). DNS over TLS (port 853) and DNS over HTTPS (443) add privacy between host and resolver.</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="http-basics">
+<h2>HTTP: the Web's request–response protocol</h2>
+
+<p>A Web page is a <strong>base HTML file</strong> plus <strong>referenced objects</strong> (images, scripts, style sheets,
+video), each named by a URL. The browser fetches the base file, parses it, and then fetches each object. HTTP is the
+protocol between browser and server:</p>
+
+<ul>
+  <li>Client–server, <b>request–response</b>: the client always speaks first.</li>
+  <li>Runs over <b>TCP</b>, server port <b>80</b> (HTTPS: HTTP over TLS, port 443). HTTP never handles loss itself.</li>
+  <li><b>Stateless</b>: the server keeps no memory of earlier requests from the same client. State, if needed, is added
+  on top with cookies.</li>
+  <li>Text-based in HTTP/1.x (lines of ASCII ending with CRLF); binary frames in HTTP/2.</li>
+</ul>
+
+<figure class="diagram">
+<svg viewBox="0 0 780 150" role="img" aria-label="Parts of a URL: scheme, host, port, path, query and fragment">
+  <rect class="box c4" x="102.9" y="20" width="74.2" height="34" rx="4"/><text class="txt mono mid bold c4" x="140" y="42">http://</text>
+  <line class="ln c4 thin" x1="140" y1="56" x2="140" y2="76"/>
+  <text class="txt small mid bold c4" x="140" y="92">scheme</text><text class="txt tiny mid muted" x="140" y="106">protocol to use</text>
+  <rect class="box c1" x="177.1" y="20" width="134.4" height="34" rx="4"/><text class="txt mono mid bold c1" x="244.3" y="42">www.cs.uni.edu</text>
+  <line class="ln c1 thin" x1="244.3" y1="56" x2="244.3" y2="76"/>
+  <text class="txt small mid bold c1" x="244.3" y="92">host</text><text class="txt tiny mid muted" x="244.3" y="106">resolved by DNS</text>
+  <rect class="box c6" x="311.5" y="20" width="57" height="34" rx="4"/><text class="txt mono mid bold c6" x="340" y="42">:8080</text>
+  <line class="ln c6 thin" x1="340" y1="56" x2="340" y2="76"/>
+  <text class="txt small mid bold c6" x="340" y="92">port</text><text class="txt tiny mid muted" x="340" y="106">default 80 / 443</text>
+  <rect class="box c2" x="368.5" y="20" width="177.4" height="34" rx="4"/><text class="txt mono mid bold c2" x="457.2" y="42">/notes/cn/ch11.html</text>
+  <line class="ln c2 thin" x1="457.2" y1="56" x2="457.2" y2="76"/>
+  <text class="txt small mid bold c2" x="457.2" y="92">path</text><text class="txt tiny mid muted" x="457.2" y="106">object on server</text>
+  <rect class="box c3" x="545.9" y="20" width="82.8" height="34" rx="4"/><text class="txt mono mid bold c3" x="587.3" y="42">?lang=en</text>
+  <line class="ln c3 thin" x1="587.3" y1="56" x2="587.3" y2="76"/>
+  <text class="txt small mid bold c3" x="587.3" y="92">query</text><text class="txt tiny mid muted" x="587.3" y="106">parameters</text>
+  <rect class="box c5" x="628.7" y="20" width="48.4" height="34" rx="4"/><text class="txt mono mid bold c5" x="652.9" y="42">#dns</text>
+  <line class="ln c5 thin" x1="652.9" y1="56" x2="652.9" y2="76"/>
+  <text class="txt small mid bold c5" x="652.9" y="92">fragment</text><text class="txt tiny mid muted" x="652.9" y="106">browser only</text>
+  <text class="txt small mid" x="390" y="134">Request line sent: <tspan class="mono">GET /notes/cn/ch11.html?lang=en HTTP/1.1</tspan> + <tspan class="mono">Host: www.cs.uni.edu:8080</tspan> (the fragment is never sent)</text>
+</svg>
+<figcaption><b>Figure 11.4</b> A URL names the protocol, the server and the object. DNS resolves only the host part; the
+fragment stays in the browser.</figcaption>
+</figure>
+</section>
+
+<!-- ============================================================ -->
+<section id="http-messages">
+<h2>Request and response messages</h2>
+
+<div class="grid-2">
+  <div>
+    <h3 id="http-request">Request</h3>
+<pre class="http"><span class="m">GET</span> <span class="u">/notes/cn/ch11.html?lang=en</span> <span class="v">HTTP/1.1</span><span class="crlf">␍␊</span>
+<span class="h">Host:</span> www.cs.uni.edu<span class="crlf">␍␊</span>
+<span class="h">User-Agent:</span> Mozilla/5.0<span class="crlf">␍␊</span>
+<span class="h">Accept:</span> text/html<span class="crlf">␍␊</span>
+<span class="h">Accept-Language:</span> en<span class="crlf">␍␊</span>
+<span class="h">Connection:</span> keep-alive<span class="crlf">␍␊</span>
+<span class="crlf">␍␊</span>   <span class="b">← blank line ends the headers</span></pre>
+    <p class="small">Request line = <b class="c1">method</b> <b class="c3">URL (path)</b> <b class="c4">version</b>, then header
+    lines, a blank line, and an optional body (used by POST and PUT).</p>
+  </div>
+  <div>
+    <h3 id="http-response">Response</h3>
+<pre class="http"><span class="v">HTTP/1.1</span> <span class="s">200 OK</span><span class="crlf">␍␊</span>
+<span class="h">Date:</span> Tue, 08 Dec 2026 10:15:02 GMT<span class="crlf">␍␊</span>
+<span class="h">Server:</span> Apache<span class="crlf">␍␊</span>
+<span class="h">Last-Modified:</span> Mon, 07 Dec 2026 18:30:00 GMT<span class="crlf">␍␊</span>
+<span class="h">Content-Length:</span> 6821<span class="crlf">␍␊</span>
+<span class="h">Content-Type:</span> text/html<span class="crlf">␍␊</span>
+<span class="crlf">␍␊</span>
+<span class="b">&lt;!DOCTYPE html&gt; … (6821 bytes of data)</span></pre>
+    <p class="small">Status line = <b class="c4">version</b> <b class="c2">status code phrase</b>, then headers, blank line,
+    body. Content-Length (or chunked transfer encoding) tells the client where the body ends on a persistent connection.</p>
+  </div>
+</div>
+
+<h3 id="http-methods">Methods</h3>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Method</th><th>Purpose</th><th>Body in request?</th><th>Safe</th><th>Idempotent</th></tr></thead>
+<tbody>
+<tr><td><b>GET</b></td><td>Fetch the object named by the URL (form data may go in the query string)</td><td>No</td><td>Yes</td><td>Yes</td></tr>
+<tr><td><b>HEAD</b></td><td>Like GET but the response has headers only (check existence, size, Last-Modified)</td><td>No</td><td>Yes</td><td>Yes</td></tr>
+<tr><td><b>POST</b></td><td>Send data to the server for processing (forms, uploads); creates or changes things</td><td>Yes</td><td>No</td><td><b>No</b></td></tr>
+<tr><td><b>PUT</b></td><td>Store the body at the given URL (create or replace)</td><td>Yes</td><td>No</td><td>Yes</td></tr>
+<tr><td><b>DELETE</b></td><td>Delete the object at the URL</td><td>No</td><td>No</td><td>Yes</td></tr>
+<tr><td>PATCH</td><td>Partial update</td><td>Yes</td><td>No</td><td>No</td></tr>
+<tr><td>OPTIONS / TRACE / CONNECT</td><td>Ask for supported methods / echo the request / open a tunnel through a proxy (HTTPS)</td><td>—</td><td>—</td><td>—</td></tr>
+</tbody></table></div>
+<p class="small muted"><b>Safe</b> = does not change server state. <b>Idempotent</b> = sending it twice has the same
+effect as once, so a client may retry it after a timeout. HTTP/1.0 had only GET, POST and HEAD.</p>
+
+<h3 id="status-codes">Status codes</h3>
+<div class="grid-2">
+  <div class="tbl-wrap" style="margin:0"><table class="tbl">
+  <thead><tr><th>Code</th><th>Meaning</th></tr></thead>
+  <tbody>
+  <tr><td class="mono">1xx</td><td>Informational: 100 Continue, 101 Switching Protocols</td></tr>
+  <tr class="hl"><td class="mono">200</td><td>OK: the object is in the body</td></tr>
+  <tr><td class="mono">201 / 204</td><td>Created / No Content</td></tr>
+  <tr><td class="mono">206</td><td>Partial Content (Range request)</td></tr>
+  <tr class="hl"><td class="mono">301</td><td>Moved Permanently: new URL in <span class="mono">Location:</span></td></tr>
+  <tr><td class="mono">302 / 307</td><td>Found / Temporary Redirect</td></tr>
+  <tr class="hl"><td class="mono">304</td><td>Not Modified: your cached copy is fresh (no body)</td></tr>
+  </tbody></table></div>
+  <div class="tbl-wrap" style="margin:0"><table class="tbl">
+  <thead><tr><th>Code</th><th>Meaning</th></tr></thead>
+  <tbody>
+  <tr class="hl"><td class="mono">400</td><td>Bad Request: server could not parse it</td></tr>
+  <tr><td class="mono">401 / 403</td><td>Unauthorized (authenticate first) / Forbidden (not allowed)</td></tr>
+  <tr class="hl"><td class="mono">404</td><td>Not Found</td></tr>
+  <tr><td class="mono">405 / 408</td><td>Method Not Allowed / Request Timeout</td></tr>
+  <tr class="hl"><td class="mono">500</td><td>Internal Server Error</td></tr>
+  <tr><td class="mono">502 / 504</td><td>Bad Gateway / Gateway Timeout (proxy or gateway)</td></tr>
+  <tr class="hl"><td class="mono">505</td><td>HTTP Version Not Supported · 503 Service Unavailable</td></tr>
+  </tbody></table></div>
+</div>
+<p class="small">First digit: <b>1</b> informational, <b>2</b> success, <b>3</b> redirection, <b>4</b> client error,
+<b>5</b> server error.</p>
+
+<h3 id="http-headers">Headers worth knowing</h3>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Header</th><th>In</th><th>Use</th></tr></thead>
+<tbody>
+<tr><td class="mono">Host</td><td>request</td><td>Server name (and port); <b>mandatory in HTTP/1.1</b>, so one IP address can host many sites (virtual hosting).</td></tr>
+<tr><td class="mono">Connection: close / keep-alive</td><td>both</td><td>End the TCP connection after this response, or keep it (default in 1.1).</td></tr>
+<tr><td class="mono">Content-Length, Content-Type</td><td>both</td><td>Body size in bytes; MIME type (text/html, image/png, …).</td></tr>
+<tr><td class="mono">Transfer-Encoding: chunked</td><td>response</td><td>Body sent in chunks, each with its size, when the length is not known in advance (1.1).</td></tr>
+<tr><td class="mono">If-Modified-Since / Last-Modified</td><td>req / resp</td><td>Conditional GET by date.</td></tr>
+<tr><td class="mono">If-None-Match / ETag</td><td>req / resp</td><td>Conditional GET by version tag.</td></tr>
+<tr><td class="mono">Cache-Control, Expires</td><td>both</td><td>How long a cached copy is fresh; no-cache, no-store, max-age.</td></tr>
+<tr><td class="mono">Set-Cookie / Cookie</td><td>resp / req</td><td>Create and return cookies.</td></tr>
+<tr><td class="mono">Location</td><td>response</td><td>Target of a redirect (3xx) or a created object (201).</td></tr>
+<tr><td class="mono">Authorization / WWW-Authenticate</td><td>req / resp</td><td>Credentials; challenge sent with 401.</td></tr>
+</tbody></table></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="http-timing">
+<h2>Page-load time: non-persistent, persistent and pipelined</h2>
+
+<p>This is the HTTP topic GATE tests most. Everything follows from one picture: fetching one object over a <em>new</em> TCP
+connection costs one RTT for the handshake and one RTT for the request and the start of the reply, plus the time to push
+the object onto the link.</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 780 360" role="img" aria-label="Time to fetch one object over a new TCP connection: one RTT for the handshake, one RTT plus transmission time for the request and response">
+  <text class="txt bold mid" x="150" y="20">client (browser)</text><text class="txt bold mid" x="600" y="20">server</text>
+  <line class="ln" x1="150" y1="30" x2="150" y2="340"/><line class="ln" x1="600" y1="30" x2="600" y2="340"/>
+  <line class="ln c3" x1="150" y1="40" x2="600" y2="96" marker-end="url(#arr-c3)"/><text class="txt small c3 bold" x="345" y="62">SYN</text>
+  <line class="ln c3" x1="600" y1="96" x2="150" y2="152" marker-end="url(#arr-c3)"/><text class="txt small c3 bold" x="345" y="118">SYN + ACK</text>
+  <line class="ln c1" x1="150" y1="152" x2="600" y2="208" marker-end="url(#arr-c1)"/><text class="txt small c1 bold" x="315" y="174">ACK + GET /index.html</text>
+  <path class="box c2" d="M600,208 L600,260 L150,316 L150,264 Z" opacity="0.85"/>
+  <text class="txt small c2 bold mid" x="375" y="266">response: file of L bits</text>
+  <path class="ln c3" d="M132,40 H124 V152 H132"/><text class="txt small end bold c3" x="118" y="100">1 RTT: TCP setup</text>
+  <path class="ln c1" d="M132,152 H124 V264 H132"/><text class="txt small end bold c1" x="118" y="212">1 RTT: request</text>
+  <path class="ln c2" d="M132,264 H124 V316 H132"/><text class="txt small end bold c2" x="118" y="294">L / R: transmit</text>
+  <text class="txt small" x="616" y="320">file received at</text>
+  <text class="txt bold c5" x="616" y="338">2 RTT + L/R</text>
+  <text class="txt tiny muted" x="616" y="156">the third handshake</text>
+  <text class="txt tiny muted" x="616" y="168">segment carries the request</text>
+  <line class="ln faint dash" x1="150" y1="316" x2="610" y2="316"/>
+</svg>
+<figcaption><b>Figure 11.5</b> One object on a fresh connection: 2 RTT + L/R. The client's ACK and its GET travel in the
+same segment, so the handshake costs 1 RTT, not 1.5.</figcaption>
+</figure>
+
+<div class="grid-2">
+  <div class="card c3">
+    <h4>Non-persistent (HTTP/1.0 default)</h4>
+    <p>One TCP connection per object; the server closes it after sending the object. Every object pays the 2 RTT again, and
+    the server allocates buffers and state for each connection. Browsers soften this with <b>parallel connections</b>.</p>
+  </div>
+  <div class="card c2">
+    <h4>Persistent (HTTP/1.1 default)</h4>
+    <p>The server keeps the connection open and later requests reuse it. <b>Without pipelining</b> the client sends the next
+    request only after the previous reply arrives (1 RTT per object). <b>With pipelining</b> it sends requests back to back
+    and all objects can arrive in about one RTT.</p>
+  </div>
+</div>
+
+<figure class="diagram">
+<svg viewBox="0 0 780 380" role="img" aria-label="Base page plus three objects fetched four ways, drawn on a time axis in RTTs; transmission time ignored">
+  <text class="txt small muted" x="14" y="18">Base page + N = 3 objects, transmission time ignored. One block = 1 RTT.</text>
+  <line class="ln faint thin dash" x1="210" y1="34" x2="210" y2="346"/><text class="txt tiny mid muted" x="210" y="360">0</text>
+  <line class="ln faint thin dash" x1="272" y1="34" x2="272" y2="346"/><text class="txt tiny mid muted" x="272" y="360">1</text>
+  <line class="ln faint thin dash" x1="334" y1="34" x2="334" y2="346"/><text class="txt tiny mid muted" x="334" y="360">2</text>
+  <line class="ln faint thin dash" x1="396" y1="34" x2="396" y2="346"/><text class="txt tiny mid muted" x="396" y="360">3</text>
+  <line class="ln faint thin dash" x1="458" y1="34" x2="458" y2="346"/><text class="txt tiny mid muted" x="458" y="360">4</text>
+  <line class="ln faint thin dash" x1="520" y1="34" x2="520" y2="346"/><text class="txt tiny mid muted" x="520" y="360">5</text>
+  <line class="ln faint thin dash" x1="582" y1="34" x2="582" y2="346"/><text class="txt tiny mid muted" x="582" y="360">6</text>
+  <line class="ln faint thin dash" x1="644" y1="34" x2="644" y2="346"/><text class="txt tiny mid muted" x="644" y="360">7</text>
+  <line class="ln faint thin dash" x1="706" y1="34" x2="706" y2="346"/><text class="txt tiny mid muted" x="706" y="360">8</text>
+  <text class="txt small bold" x="14" y="59">Non-persistent, serial</text>
+  <text class="txt tiny c5 bold" x="14" y="73">(N + 1) · 2 RTT = 8 RTT</text>
+  <rect class="box c3" x="211" y="46" width="60" height="18" rx="3"/><text class="txt tiny mid" x="241" y="59">TCP</text>
+  <rect class="box c1" x="273" y="46" width="60" height="18" rx="3"/><text class="txt tiny mid" x="303" y="59">base</text>
+  <rect class="box c3" x="335" y="68" width="60" height="18" rx="3"/><text class="txt tiny mid" x="365" y="81">TCP</text>
+  <rect class="box c1" x="397" y="68" width="60" height="18" rx="3"/><text class="txt tiny mid" x="427" y="81">obj 1</text>
+  <rect class="box c3" x="459" y="90" width="60" height="18" rx="3"/><text class="txt tiny mid" x="489" y="103">TCP</text>
+  <rect class="box c1" x="521" y="90" width="60" height="18" rx="3"/><text class="txt tiny mid" x="551" y="103">obj 2</text>
+  <rect class="box c3" x="583" y="112" width="60" height="18" rx="3"/><text class="txt tiny mid" x="613" y="125">TCP</text>
+  <rect class="box c1" x="645" y="112" width="60" height="18" rx="3"/><text class="txt tiny mid" x="675" y="125">obj 3</text>
+  <line class="ln faint thin" x1="14" y1="142" x2="766" y2="142"/>
+  <text class="txt small bold" x="14" y="163">Non-persistent, 3 parallel</text>
+  <text class="txt tiny c5 bold" x="14" y="177">2 RTT + ⌈N/3⌉ · 2 RTT = 4 RTT</text>
+  <rect class="box c3" x="211" y="150" width="60" height="18" rx="3"/><text class="txt tiny mid" x="241" y="163">TCP</text>
+  <rect class="box c1" x="273" y="150" width="60" height="18" rx="3"/><text class="txt tiny mid" x="303" y="163">base</text>
+  <rect class="box c3" x="335" y="172" width="60" height="18" rx="3"/><text class="txt tiny mid" x="365" y="185">TCP</text>
+  <rect class="box c1" x="397" y="172" width="60" height="18" rx="3"/><text class="txt tiny mid" x="427" y="185">obj 1</text>
+  <rect class="box c3" x="335" y="194" width="60" height="18" rx="3"/><text class="txt tiny mid" x="365" y="207">TCP</text>
+  <rect class="box c1" x="397" y="194" width="60" height="18" rx="3"/><text class="txt tiny mid" x="427" y="207">obj 2</text>
+  <rect class="box c3" x="335" y="216" width="60" height="18" rx="3"/><text class="txt tiny mid" x="365" y="229">TCP</text>
+  <rect class="box c1" x="397" y="216" width="60" height="18" rx="3"/><text class="txt tiny mid" x="427" y="229">obj 3</text>
+  <line class="ln faint thin" x1="14" y1="246" x2="766" y2="246"/>
+  <text class="txt small bold" x="14" y="267">Persistent, no pipelining</text>
+  <text class="txt tiny c5 bold" x="14" y="281">2 RTT + N · RTT = 5 RTT</text>
+  <rect class="box c3" x="211" y="254" width="60" height="18" rx="3"/><text class="txt tiny mid" x="241" y="267">TCP</text>
+  <rect class="box c1" x="273" y="254" width="60" height="18" rx="3"/><text class="txt tiny mid" x="303" y="267">base</text>
+  <rect class="box c1" x="335" y="254" width="60" height="18" rx="3"/><text class="txt tiny mid" x="365" y="267">obj 1</text>
+  <rect class="box c1" x="397" y="254" width="60" height="18" rx="3"/><text class="txt tiny mid" x="427" y="267">obj 2</text>
+  <rect class="box c1" x="459" y="254" width="60" height="18" rx="3"/><text class="txt tiny mid" x="489" y="267">obj 3</text>
+  <line class="ln faint thin" x1="14" y1="296" x2="766" y2="296"/>
+  <text class="txt small bold" x="14" y="317">Persistent, pipelining</text>
+  <text class="txt tiny c5 bold" x="14" y="331">2 RTT + 1 RTT = 3 RTT</text>
+  <rect class="box c3" x="211" y="304" width="60" height="18" rx="3"/><text class="txt tiny mid" x="241" y="317">TCP</text>
+  <rect class="box c1" x="273" y="304" width="60" height="18" rx="3"/><text class="txt tiny mid" x="303" y="317">base</text>
+  <rect class="box c1" x="335" y="304" width="60" height="18" rx="3"/><text class="txt tiny mid" x="365" y="317">obj 1 – 3</text>
+  <line class="ln faint thin" x1="14" y1="346" x2="766" y2="346"/>
+  <text class="txt tiny mid muted" x="458" y="374">time (RTT)</text>
+  <rect class="box c3" x="560" y="6" width="14" height="12" rx="2"/><text class="txt tiny" x="578" y="16">TCP handshake</text>
+  <rect class="box c1" x="660" y="6" width="14" height="12" rx="2"/><text class="txt tiny" x="678" y="16">request → reply</text>
+</svg>
+<figcaption><b>Figure 11.6</b> The same page (base + 3 objects) under the four modes. Each lane's total is the formula next
+to it.</figcaption>
+</figure>
+
+<div class="formula-grid">
+  <div class="formula">
+    <div class="f-name">Non-persistent, serial</div>
+    <div class="f-expr">T = (N + 1) · 2 RTT + Σ L<sub>i</sub> / R</div>
+    <div class="f-where">N referenced objects plus the base file, one connection after another.</div>
+  </div>
+  <div class="formula">
+    <div class="f-name">Non-persistent, k parallel connections</div>
+    <div class="f-expr">T = 2 RTT + ⌈N / k⌉ · 2 RTT (+ transmission)</div>
+    <div class="f-where">Base file first (it lists the objects), then batches of up to k simultaneous connections. If the
+    parallel replies share one link, a batch of m objects takes m · L / R to transmit.</div>
+  </div>
+  <div class="formula">
+    <div class="f-name">Persistent, no pipelining</div>
+    <div class="f-expr">T = 2 RTT + N · RTT (+ (N + 1) · L / R)</div>
+    <div class="f-where">One handshake; each object costs one request–reply RTT plus its transmission.</div>
+  </div>
+  <div class="formula">
+    <div class="f-name">Persistent, with pipelining</div>
+    <div class="f-expr">T = 2 RTT + RTT (+ (N + 1) · L / R)</div>
+    <div class="f-where">All N requests leave together after the base file arrives; replies come back to back, so the
+    objects cost one RTT plus N transmission times.</div>
+  </div>
+  <div class="formula">
+    <div class="f-name">Add name resolution</div>
+    <div class="f-expr">T<sub>total</sub> = T<sub>DNS</sub> + T</div>
+    <div class="f-where">Only if the server's address is not cached; one lookup per distinct server name.</div>
+  </div>
+  <div class="formula">
+    <div class="f-name">Transmission time of one object</div>
+    <div class="f-expr">L / R = bytes × 8 / bits per second</div>
+    <div class="f-where">25 kB on 1 Mbps: 25 000 × 8 / 10<sup>6</sup> = 0.2 s. Usually "negligible" in 1-mark questions.</div>
+  </div>
+</div>
+
+<div class="callout trap">
+  <div class="callout-title">Conventions that change the answer</div>
+  <ul>
+    <li>Count the base file: N objects <em>referenced</em> means N + 1 fetches in total.</li>
+    <li>The handshake is 1 RTT because the request rides on the third segment. If a question insists on a separate
+    handshake ACK, follow the question.</li>
+    <li>In the k-parallel formula the base file is fetched alone first; only the referenced objects go in parallel.</li>
+    <li>Persistent connections still need the very first handshake: persistent-with-pipelining is 3 RTT, not 2.</li>
+    <li>TCP slow start is ignored unless the question mentions it.</li>
+  </ul>
+</div>
+
+<div class="widget" id="page-load">
+  <div class="widget-head">Interactive · Page-load time calculator</div>
+  <div class="widget-body">
+    <div class="w-row">
+      <label class="w-field">Referenced objects N<input type="number" id="pl-n" value="6" min="0" max="200" step="1" style="width:80px"></label>
+      <label class="w-field">RTT (ms)<input type="number" id="pl-rtt" value="40" min="0" step="any" style="width:80px"></label>
+      <label class="w-field">Parallel connections k<input type="number" id="pl-k" value="3" min="1" max="50" step="1" style="width:80px"></label>
+      <label class="w-field">DNS time (ms)<input type="number" id="pl-dns" value="0" min="0" step="any" style="width:80px"></label>
+    </div>
+    <div class="w-row">
+      <label class="w-field">Base file (kB)<input type="number" id="pl-base" value="0" min="0" step="any" style="width:80px"></label>
+      <label class="w-field">Each object (kB)<input type="number" id="pl-obj" value="0" min="0" step="any" style="width:80px"></label>
+      <label class="w-field">Link rate (Mbps)<input type="number" id="pl-rate" value="1" min="0.001" step="any" style="width:80px"></label>
+      <label class="w-field">Draw timeline for
+        <select id="pl-mode"><option value="nps">non-persistent, serial</option><option value="npp" selected>non-persistent, k parallel</option><option value="pnp">persistent, no pipelining</option><option value="pp">persistent, pipelining</option></select></label>
+    </div>
+    <div id="pl-out"></div>
+    <div class="pl-stage" id="pl-stage"></div>
+    <div class="w-note">1 kB = 1000 bytes; transmission time = size × 8 / rate. Parallel replies share the link (a batch of m
+    objects transmits in m · L/R). Defaults reproduce worked examples W1–W3; set sizes to non-zero to include transmission.</div>
+  </div>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="cookies">
+<h2>Cookies: state on top of a stateless protocol</h2>
+
+<p>HTTP servers forget each request once they answer it, which keeps them simple and lets them serve thousands of
+clients. Sites that need to recognise a user (shopping carts, logins, recommendations) use <strong>cookies</strong>, which
+have four parts:</p>
+<ol class="steps">
+  <li>a <span class="mono">Set-Cookie:</span> header line in an HTTP <b>response</b>,</li>
+  <li>a <span class="mono">Cookie:</span> header line in later HTTP <b>requests</b> to that site,</li>
+  <li>a cookie file kept by the user's <b>browser</b>,</li>
+  <li>a <b>back-end database</b> at the site, keyed by the cookie's ID.</li>
+</ol>
+
+<figure class="diagram">
+<svg viewBox="0 0 780 360" role="img" aria-label="Cookie exchange: the server creates an ID and a database entry, sends Set-Cookie, and the browser returns the cookie on later requests">
+  <rect class="box c4" x="35" y="9" width="150" height="34" rx="6"/>
+  <text class="txt small mid bold c4" x="110" y="24">browser</text>
+  <text class="txt tiny mid muted" x="110" y="37">cookie file: shop 1678</text>
+  <rect class="box c1" x="345" y="9" width="150" height="34" rx="6"/>
+  <text class="txt small mid bold c1" x="420" y="24">shop server</text>
+  <text class="txt tiny mid muted" x="420" y="37">HTTP stays stateless</text>
+  <rect class="box c2" x="620" y="9" width="140" height="34" rx="6"/>
+  <text class="txt small mid bold c2" x="690" y="30">back-end database</text>
+  <line class="ln faint" x1="110" y1="44" x2="110" y2="348"/>
+  <line class="ln faint" x1="420" y1="44" x2="420" y2="348"/>
+  <line class="ln faint" x1="690" y1="44" x2="690" y2="348"/>
+  <line class="ln c1" x1="110" y1="70" x2="420" y2="92" marker-end="url(#arr-c1)"/>
+  <text class="txt small mid c1" x="265" y="75">GET /cart (no cookie)</text>
+  <text class="txt tiny mid muted" x="265" y="93">first visit</text>
+  <rect class="box c2" x="434" y="90" width="210" height="22" rx="4"/><text class="txt tiny mid" x="539" y="105">server picks ID 1678, creates a row</text>
+  <line class="ln c2" x1="420" y1="134" x2="690" y2="134" marker-end="url(#arr-c2)"/>
+  <text class="txt small mid c2" x="555" y="128">insert 1678</text>
+  <line class="ln c1" x1="420" y1="156" x2="110" y2="178" marker-end="url(#arr-c1)"/>
+  <text class="txt small mid c1" x="265" y="161">200 OK + Set-Cookie: id=1678</text>
+  <text class="txt tiny mid muted" x="265" y="179">browser stores it</text>
+  <text class="txt tiny bold c5" x="14" y="208">a week later</text><line class="ln faint dash" x1="14" y1="214" x2="766" y2="214"/>
+  <line class="ln c4" x1="110" y1="232" x2="420" y2="254" marker-end="url(#arr-c4)"/>
+  <text class="txt small mid c4" x="265" y="237">GET /offers + Cookie: id=1678</text>
+  <text class="txt tiny mid muted" x="265" y="255">sent with every request</text>
+  <line class="ln c2" x1="420" y1="268" x2="690" y2="268" marker-end="url(#arr-c2)"/>
+  <text class="txt small mid c2" x="555" y="262">look up 1678</text>
+  <text class="txt tiny mid muted" x="555" y="288">cookie-specific action (cart, login, history)</text>
+  <line class="ln c1" x1="420" y1="304" x2="110" y2="326" marker-end="url(#arr-c1)"/>
+  <text class="txt small mid c1" x="265" y="309">200 OK (personalised page)</text>
+</svg>
+<figcaption><b>Figure 11.7</b> The cookie is only an identifier; the information about the user sits in the site's
+database. The protocol itself stays stateless.</figcaption>
+</figure>
+
+<div class="callout note">
+  <div class="callout-title">Side effects worth one line each</div>
+  <p>Cookies let a site build a profile of a user across visits; third-party cookies (set by embedded ad or tracking
+  servers) follow a user across sites. Session cookies vanish when the browser closes; persistent cookies carry an
+  <span class="mono">Expires</span> or <span class="mono">Max-Age</span>. Other ways to keep state: hidden form fields, URL
+  parameters, server-side sessions found through a cookie.</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="web-cache">
+<h2>Web caches (proxy servers) and conditional GET</h2>
+
+<p>A <strong>Web cache</strong> or proxy is both a server (to the browsers configured to use it) and a client (to the origin
+servers). A request goes to the cache; on a <b>hit</b> the cache answers at LAN speed, on a <b>miss</b> it fetches the object
+from the origin, stores it and forwards it. Caches are run by ISPs, universities and companies; content distribution
+networks (CDNs) apply the same idea on a global scale.</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 780 330" role="img" aria-label="Institutional network with a proxy cache in front of the access link, and the conditional GET exchange between cache and origin server">
+  <rect class="box plain dash" x="10" y="30" width="330" height="200" rx="10"/><text class="txt small bold muted" x="20" y="48">institutional network (100 Mbps LAN)</text>
+  <rect class="box plain" x="25" y="85" width="90" height="30" rx="6"/>
+  <text class="txt small mid bold " x="70" y="104">client 1</text>
+  <rect class="box plain" x="25" y="135" width="90" height="30" rx="6"/>
+  <text class="txt small mid bold " x="70" y="154">client 2</text>
+  <rect class="box plain" x="25" y="185" width="90" height="30" rx="6"/>
+  <text class="txt small mid bold " x="70" y="204">client 3</text>
+  <rect class="box c2" x="175" y="128" width="110" height="44" rx="6"/>
+  <text class="txt small mid bold c2" x="230" y="148">proxy cache</text>
+  <text class="txt tiny mid muted" x="230" y="161">stores recent objects</text>
+  <line class="ln c4" x1="117" y1="100" x2="173" y2="135" marker-end="url(#arr-c4)"/>
+  <line class="ln c4" x1="117" y1="150" x2="173" y2="150" marker-end="url(#arr-c4)"/>
+  <line class="ln c4" x1="117" y1="200" x2="173" y2="165" marker-end="url(#arr-c4)"/>
+  <rect class="box plain" x="345" y="135" width="70" height="30" rx="6"/>
+  <text class="txt small mid bold " x="380" y="154">router</text>
+  <line class="ln c5 thick" x1="417" y1="150" x2="520" y2="150"/><text class="txt small mid c5 bold" x="468" y="140">access link</text><text class="txt tiny mid c5" x="468" y="168">the bottleneck</text>
+  <line class="ln" x1="287" y1="150" x2="343" y2="150"/>
+  <ellipse class="box c1" cx="590" cy="150" rx="70" ry="44"/><text class="txt small mid bold c1" x="590" y="154">Internet</text>
+  <rect class="box c3" x="670" y="77" width="100" height="30" rx="6"/>
+  <text class="txt small mid bold c3" x="720" y="96">origin server</text>
+  <rect class="box c3" x="670" y="193" width="100" height="30" rx="6"/>
+  <text class="txt small mid bold c3" x="720" y="212">origin server</text>
+  <line class="ln" x1="652" y1="130" x2="668" y2="108"/><line class="ln" x1="652" y1="170" x2="668" y2="192"/>
+  <text class="txt small" x="20" y="256"><tspan class="bold c2">hit</tspan>: the cache answers at LAN speed; <tspan class="bold c5">miss</tspan>: the request crosses the access link.</text>
+  <text class="txt small" x="20" y="276">Average delay = h · d<tspan font-size="8" dy="3">cache</tspan><tspan dy="-3"> + (1 − h) · d</tspan><tspan font-size="8" dy="3">origin</tspan><tspan dy="-3">; access-link load falls to (1 − h) of what it was.</tspan></text>
+  <rect class="box c4" x="20" y="290" width="740" height="32" rx="6"/>
+  <text class="txt small mono" x="32" y="311">cache → origin:  GET /logo.png  If-Modified-Since: Tue, 01 Dec 2026 09:00:00 GMT</text>
+  <text class="txt small mono c2 bold end" x="750" y="311">→ 304 Not Modified (no body)</text>
+</svg>
+<figcaption><b>Figure 11.8</b> A cache on the institution's side of the access link cuts both the delay seen by users and
+the load on the access link. Conditional GET keeps cached copies fresh at the cost of a small exchange.</figcaption>
+</figure>
+
+<div class="formula-grid">
+  <div class="formula">
+    <div class="f-name">Average response time with a cache</div>
+    <div class="f-expr">d̄ = h · d<sub>hit</sub> + (1 − h) · d<sub>miss</sub></div>
+    <div class="f-where">h = hit ratio (typically 0.2 – 0.7). d<sub>miss</sub> includes the Internet delay and the
+    access-link delay.</div>
+  </div>
+  <div class="formula">
+    <div class="f-name">Access-link utilisation</div>
+    <div class="f-expr">ρ = (1 − h) · λ · L̄ / R<sub>access</sub></div>
+    <div class="f-where">λ = requests per second, L̄ = average object size in bits. As ρ → 1 the queueing delay explodes;
+    a cache is often cheaper than a faster access link.</div>
+  </div>
+</div>
+
+<h3 id="conditional-get">Conditional GET</h3>
+<ol class="steps">
+  <li>When the cache first stores an object it keeps the <span class="mono">Last-Modified</span> date (or the
+  <span class="mono">ETag</span>) from the response.</li>
+  <li>Later, to check freshness, it sends <span class="mono">GET</span> with
+  <span class="mono">If-Modified-Since: &lt;that date&gt;</span> (or <span class="mono">If-None-Match: &lt;ETag&gt;</span>).</li>
+  <li>If the object has not changed, the origin answers <b>304 Not Modified</b> with an empty body: no object
+  transmission time.</li>
+  <li>If it has changed, the origin answers <b>200 OK</b> with the new object and its new Last-Modified date.</li>
+</ol>
+<div class="callout exam">
+  <div class="callout-title">Exam phrasing</div>
+  <p>"The server returns 304" means the request was conditional and the cached copy is valid; the response has headers but
+  no entity body. Browsers use the same mechanism for their own private cache.</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="http-versions">
+<h2>HTTP/1.0, 1.1, 2 and 3</h2>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Feature</th><th>HTTP/1.0</th><th>HTTP/1.1</th><th>HTTP/2</th><th>HTTP/3</th></tr></thead>
+<tbody>
+<tr><td>Default connection</td><td>Non-persistent</td><td>Persistent</td><td>One persistent connection per server</td><td>One QUIC connection</td></tr>
+<tr><td>Transport</td><td>TCP</td><td>TCP</td><td>TCP (+ TLS in practice)</td><td>QUIC over UDP (TLS 1.3 built in)</td></tr>
+<tr><td>Many requests at once</td><td>Parallel connections</td><td>Pipelining (FIFO replies), parallel connections</td><td>Multiplexed streams, interleaved frames</td><td>Independent streams</td></tr>
+<tr><td>Head-of-line blocking</td><td>—</td><td>Yes, at HTTP level</td><td>Removed at HTTP level, still at TCP level</td><td>Removed</td></tr>
+<tr><td>Host header</td><td>Optional</td><td><b>Mandatory</b></td><td>:authority pseudo-header</td><td>Same as HTTP/2</td></tr>
+<tr><td>Message format</td><td>Text</td><td>Text; chunked encoding, more cache control</td><td>Binary frames, HPACK header compression, server push, priorities</td><td>Binary frames, QPACK</td></tr>
+</tbody></table></div>
+
+<figure class="diagram">
+<svg viewBox="0 0 780 170" role="img" aria-label="HTTP/1.1 sends responses whole and in order, so a large object blocks small ones; HTTP/2 interleaves frames of several streams on one connection">
+  <text class="txt small bold" x="14" y="22">HTTP/1.1: responses in order, whole</text>
+  <rect class="box c5" x="14" y="30" width="310" height="24" rx="3"/><text class="txt tiny mid" x="170" y="46">video.mp4 (large)</text>
+  <rect class="box c1" x="326" y="30" width="24" height="24" rx="3"/><text class="txt tiny mid" x="338" y="46">a</text>
+  <rect class="box c2" x="352" y="30" width="24" height="24" rx="3"/><text class="txt tiny mid" x="364" y="46">b</text>
+  <rect class="box c3" x="378" y="30" width="24" height="24" rx="3"/><text class="txt tiny mid" x="390" y="46">c</text>
+  <text class="txt tiny c5" x="412" y="46">small objects wait: HOL blocking</text>
+  <text class="txt small bold" x="14" y="88">HTTP/2: frames of streams interleaved on one TCP connection</text>
+  <rect class="box c5" x="14" y="96" width="24" height="24" rx="3"/><text class="txt tiny mid" x="26" y="112">v</text>
+  <rect class="box c1" x="40" y="96" width="24" height="24" rx="3"/><text class="txt tiny mid" x="52" y="112">a</text>
+  <rect class="box c5" x="66" y="96" width="24" height="24" rx="3"/><text class="txt tiny mid" x="78" y="112">v</text>
+  <rect class="box c2" x="92" y="96" width="24" height="24" rx="3"/><text class="txt tiny mid" x="104" y="112">b</text>
+  <rect class="box c5" x="118" y="96" width="24" height="24" rx="3"/><text class="txt tiny mid" x="130" y="112">v</text>
+  <rect class="box c3" x="144" y="96" width="24" height="24" rx="3"/><text class="txt tiny mid" x="156" y="112">c</text>
+  <rect class="box c5" x="170" y="96" width="24" height="24" rx="3"/><text class="txt tiny mid" x="182" y="112">v</text>
+  <rect class="box c5" x="196" y="96" width="24" height="24" rx="3"/><text class="txt tiny mid" x="208" y="112">v</text>
+  <rect class="box c5" x="222" y="96" width="24" height="24" rx="3"/><text class="txt tiny mid" x="234" y="112">v</text>
+  <rect class="box c5" x="248" y="96" width="24" height="24" rx="3"/><text class="txt tiny mid" x="260" y="112">v</text>
+  <rect class="box c5" x="274" y="96" width="24" height="24" rx="3"/><text class="txt tiny mid" x="286" y="112">v</text>
+  <rect class="box c5" x="300" y="96" width="24" height="24" rx="3"/><text class="txt tiny mid" x="312" y="112">v</text>
+  <rect class="box c5" x="326" y="96" width="24" height="24" rx="3"/><text class="txt tiny mid" x="338" y="112">v</text>
+  <rect class="box c5" x="352" y="96" width="24" height="24" rx="3"/><text class="txt tiny mid" x="364" y="112">v</text>
+  <rect class="box c5" x="378" y="96" width="24" height="24" rx="3"/><text class="txt tiny mid" x="390" y="112">v</text>
+  <text class="txt tiny c2" x="412" y="106">a, b, c finish early</text><text class="txt tiny muted" x="412" y="118">binary frames, HPACK headers</text>
+  <text class="txt tiny muted" x="14" y="150">A lost TCP segment still stalls every stream (TCP-level HOL blocking): HTTP/3 moves to QUIC over UDP with independent streams.</text>
+</svg>
+<figcaption><b>Figure 11.9</b> HTTP/2 splits each message into frames and interleaves streams on one connection, so small
+objects are not stuck behind a large one.</figcaption>
+</figure>
+</section>
+
+<!-- ============================================================ -->
+<section id="email">
+<h2>E-mail: SMTP, POP3, IMAP and MIME</h2>
+
+<p>Three parts: <b>user agents</b> (mail clients), <b>mail servers</b> (each holding users' mailboxes and an outgoing
+queue) and <b>SMTP</b>, which moves mail from the sender's server to the receiver's server. The receiver's user agent
+then pulls the mail with an access protocol.</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 780 214" role="img" aria-label="E-mail path: sender's user agent pushes with SMTP to its mail server, which pushes with SMTP to the receiver's mail server; the receiver pulls with POP3, IMAP or HTTP">
+  <rect class="box plain" x="15" y="68" width="110" height="44" rx="6"/>
+  <text class="txt small mid bold " x="70" y="88">Alice's UA</text>
+  <text class="txt tiny mid muted" x="70" y="101">Thunderbird / app</text>
+  <rect class="box c1" x="205" y="65" width="130" height="50" rx="6"/>
+  <text class="txt small mid bold c1" x="270" y="88">Alice's mail server</text>
+  <text class="txt tiny mid muted" x="270" y="101">outgoing queue</text>
+  <rect class="box c2" x="445" y="65" width="130" height="50" rx="6"/>
+  <text class="txt small mid bold c2" x="510" y="88">Bob's mail server</text>
+  <text class="txt tiny mid muted" x="510" y="101">Bob's mailbox</text>
+  <rect class="box plain" x="655" y="68" width="110" height="44" rx="6"/>
+  <text class="txt small mid bold " x="710" y="88">Bob's UA</text>
+  <text class="txt tiny mid muted" x="710" y="101">reads mail</text>
+  <line class="ln c1 thick" x1="127" y1="90" x2="203" y2="90" marker-end="url(#arr-c1)"/><text class="txt small mid c1 bold" x="165" y="80">SMTP</text>
+  <line class="ln c1 thick" x1="337" y1="90" x2="443" y2="90" marker-end="url(#arr-c1)"/><text class="txt small mid c1 bold" x="390" y="80">SMTP</text><text class="txt tiny mid muted" x="390" y="108">TCP 25, direct</text>
+  <line class="ln c2 thick" x1="653" y1="90" x2="577" y2="90" marker-end="url(#arr-c2)"/>
+  <line class="ln c2 thick" x1="577" y1="90" x2="653" y2="90" marker-end="url(#arr-c2)"/>
+  <text class="txt small mid c2 bold" x="615" y="72">POP3 · IMAP</text><text class="txt small mid c2 bold" x="615" y="86">· HTTP</text>
+  <path class="ln c3 dash" d="M30,150 H580" marker-end="url(#arr-c3)"/><text class="txt small c3 bold" x="30" y="170">push: SMTP (sender initiates)</text>
+  <path class="ln c4 dash" d="M760,150 H590" marker-end="url(#arr-c4)"/><text class="txt small c4 bold end" x="760" y="170">pull: access protocol</text>
+  <text class="txt tiny muted" x="30" y="196">SMTP: 7-bit ASCII body (MIME encodes binaries), persistent connection, ends a message with CRLF.CRLF</text>
+  <text class="txt tiny muted" x="30" y="210">Web mail: browser ↔ server is HTTP; server ↔ server is still SMTP.</text>
+</svg>
+<figcaption><b>Figure 11.10</b> SMTP pushes, the access protocol pulls. There is normally no intermediate server between
+the two mail servers; if the receiving server is down, the message waits in the sender's queue and is retried.</figcaption>
+</figure>
+
+<div class="grid-3">
+  <div class="card c1">
+    <h4>SMTP</h4>
+    <ul>
+      <li>TCP port <b>25</b> (587 for submission from a client).</li>
+      <li><b>Push</b> protocol: the sending side opens the connection.</li>
+      <li>Persistent: many messages on one connection.</li>
+      <li>Commands in ASCII: <span class="mono">HELO/EHLO, MAIL FROM, RCPT TO, DATA, QUIT</span>; a line with only
+      "<span class="mono">.</span>" (CRLF.CRLF) ends the message.</li>
+      <li>Body must be 7-bit ASCII: binary data is encoded (MIME, base64).</li>
+    </ul>
+  </div>
+  <div class="card c2">
+    <h4>POP3</h4>
+    <ul>
+      <li>TCP port <b>110</b> (995 with TLS).</li>
+      <li>Phases: authorisation (user, pass), transaction (list, retr, dele), update (after quit).</li>
+      <li>"Download and delete" or "download and keep".</li>
+      <li>No folders on the server; no state kept across sessions.</li>
+    </ul>
+  </div>
+  <div class="card c4">
+    <h4>IMAP</h4>
+    <ul>
+      <li>TCP port <b>143</b> (993 with TLS).</li>
+      <li>Mail stays on the server, organised in folders; every device sees the same view.</li>
+      <li>Keeps per-user state across sessions (folders, read flags).</li>
+      <li>Can fetch only headers or parts of a message.</li>
+    </ul>
+  </div>
+</div>
+
+<div class="callout tip">
+  <div class="callout-title">MIME and web mail</div>
+  <p><b>MIME</b> adds header lines (<span class="mono">MIME-Version, Content-Type, Content-Transfer-Encoding</span>) so
+  that images, audio and non-ASCII text can travel inside 7-bit SMTP messages. In <b>web mail</b> the browser talks HTTP to
+  its mail server, both for sending and reading; the servers still talk SMTP to each other.</p>
+</div>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>HTTP vs SMTP</th><th>HTTP</th><th>SMTP</th></tr></thead>
+<tbody>
+<tr><td>Direction</td><td>Pull: the client asks for an object</td><td>Push: the sender delivers a message</td></tr>
+<tr><td>Encoding</td><td>Any bytes in the body</td><td>7-bit ASCII (MIME for the rest)</td></tr>
+<tr><td>Objects per message</td><td>Each object in its own response</td><td>All parts in one multipart message</td></tr>
+<tr><td>Connection</td><td>Persistent or non-persistent</td><td>Persistent</td></tr>
+</tbody></table></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="ftp">
+<h2>FTP and the other classic protocols</h2>
+
+<figure class="diagram">
+<svg viewBox="0 0 780 190" role="img" aria-label="FTP keeps one persistent control connection on port 21 and opens a new data connection for every file">
+  <rect class="box c4" x="35" y="35" width="150" height="120" rx="6"/>
+  <text class="txt small mid bold c4" x="110" y="99">FTP client</text>
+  <rect class="box c1" x="595" y="35" width="150" height="120" rx="6"/>
+  <text class="txt small mid bold c1" x="670" y="99">FTP server</text>
+  <text class="txt tiny mid muted" x="110" y="120">keeps user state:</text><text class="txt tiny mid muted" x="110" y="132">login, current directory</text>
+  <text class="txt tiny mid muted" x="670" y="120">stateful server</text>
+  <line class="ln c3 thick" x1="186" y1="62" x2="594" y2="62" marker-end="url(#arr-c3)"/>
+  <line class="ln c3 thick" x1="594" y1="70" x2="186" y2="70" marker-end="url(#arr-c3)"/>
+  <text class="txt small mid c3 bold" x="390" y="54">control: TCP 21, whole session (USER, PASS, RETR …)</text>
+  <line class="ln c2 " x1="594" y1="104" x2="186" y2="104" marker-end="url(#arr-c2)"/>
+  <line class="ln c2 dash" x1="594" y1="126" x2="186" y2="126" marker-end="url(#arr-c2)"/>
+  <line class="ln c2 dash" x1="594" y1="148" x2="186" y2="148" marker-end="url(#arr-c2)"/>
+  <text class="txt small mid c2 bold" x="390" y="98">data: TCP 20 (active mode), new connection per file</text>
+  <text class="txt tiny mid muted" x="390" y="176">commands travel "out of band", apart from the data; HTTP sends both in band on one connection</text>
+</svg>
+<figcaption><b>Figure 11.11</b> FTP: one control connection for the whole session, one new data connection per file. A
+session that transfers n files opens n + 1 TCP connections.</figcaption>
+</figure>
+
+<div class="grid-2">
+  <div class="card c3">
+    <h4>FTP facts</h4>
+    <ul>
+      <li>Control on TCP <b>21</b>, data on TCP <b>20</b> in active mode (server connects back to the client); in
+      <b>passive</b> mode the client opens the data connection to a port the server names (works through NAT and
+      firewalls).</li>
+      <li><b>Out-of-band</b> control: commands and data travel on different connections.</li>
+      <li><b>Stateful</b>: the server tracks the user, the current directory and the transfer mode.</li>
+      <li>Control connection persistent; data connections non-persistent.</li>
+    </ul>
+  </div>
+  <div class="card c6">
+    <h4>Also on the port list</h4>
+    <ul>
+      <li><b>TFTP</b> (UDP 69): trivial file transfer, stop-and-wait, no login; used for network boot.</li>
+      <li><b>Telnet</b> (TCP 23): remote login in clear text; <b>SSH</b> (TCP 22): encrypted.</li>
+      <li><b>DHCP</b> (UDP 67 server, 68 client), <b>SNMP</b> (UDP 161, traps 162), <b>NTP</b> (UDP 123).</li>
+      <li>Routing: <b>RIP</b> UDP 520, <b>BGP</b> TCP 179, <b>OSPF</b> directly on IP (protocol 89).</li>
+    </ul>
+  </div>
+</div>
+
+<h3 id="ports">Port and transport table</h3>
+<div class="tbl-wrap"><table class="tbl compact">
+<thead><tr><th>Protocol</th><th class="num">Port</th><th>Transport</th><th>Notes</th></tr></thead>
+<tbody>
+<tr><td>FTP data / control</td><td class="num">20 / 21</td><td>TCP</td><td>Out-of-band control, stateful</td></tr>
+<tr><td>SSH</td><td class="num">22</td><td>TCP</td><td>Encrypted login, also scp / sftp</td></tr>
+<tr><td>Telnet</td><td class="num">23</td><td>TCP</td><td>Clear-text login</td></tr>
+<tr class="hl"><td>SMTP</td><td class="num">25</td><td>TCP</td><td>Push, persistent, 7-bit ASCII</td></tr>
+<tr class="hl"><td>DNS</td><td class="num">53</td><td>UDP (TCP)</td><td>TCP for zone transfers, truncated replies</td></tr>
+<tr><td>DHCP server / client</td><td class="num">67 / 68</td><td>UDP</td><td>Broadcast DISCOVER from 0.0.0.0</td></tr>
+<tr><td>TFTP</td><td class="num">69</td><td>UDP</td><td>Stop-and-wait</td></tr>
+<tr class="hl"><td>HTTP</td><td class="num">80</td><td>TCP</td><td>Stateless</td></tr>
+<tr><td>POP3</td><td class="num">110</td><td>TCP</td><td>Pull, download</td></tr>
+<tr><td>NTP</td><td class="num">123</td><td>UDP</td><td>Clock sync</td></tr>
+<tr><td>IMAP</td><td class="num">143</td><td>TCP</td><td>Pull, mail stays on the server</td></tr>
+<tr><td>SNMP / traps</td><td class="num">161 / 162</td><td>UDP</td><td>Management</td></tr>
+<tr><td>BGP</td><td class="num">179</td><td>TCP</td><td>Inter-AS routing</td></tr>
+<tr class="hl"><td>HTTPS</td><td class="num">443</td><td>TCP (UDP for HTTP/3)</td><td>HTTP over TLS</td></tr>
+<tr><td>RIP</td><td class="num">520</td><td>UDP</td><td>Distance vector</td></tr>
+<tr><td>SMTP submission / IMAPS / POP3S</td><td class="num">587 / 993 / 995</td><td>TCP</td><td>Client submission; TLS variants</td></tr>
+</tbody></table></div>
+<p class="small muted">Ports 0–1023 are well-known (assigned by IANA), 1024–49151 registered, 49152–65535 dynamic
+(ephemeral client ports).</p>
+
+<div class="widget" id="port-drill">
+  <div class="widget-head">Interactive · Protocol, port and status-code drill</div>
+  <div class="widget-body">
+    <div class="w-row">
+      <label class="w-field">Ask me for
+        <select id="pd-mode"><option value="port" selected>the port number</option><option value="tr">the transport protocol</option><option value="st">what a status code means</option><option value="rr">which DNS record type</option></select></label>
+      <button class="btn" id="pd-next" type="button">New question ▶</button>
+      <span class="chip" id="pd-score">score 0 / 0</span>
+    </div>
+    <div class="drill-card" id="pd-q"></div>
+    <div class="choice-row" id="pd-choices"></div>
+    <div class="w-out" id="pd-out"></div>
+  </div>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="url-walkthrough">
+<h2>What happens when you open a URL: the whole stack</h2>
+
+<p>A favourite GATE question gives a freshly booted laptop on an Ethernet LAN and asks which protocols run, in what order,
+when the user opens <span class="mono">http://www.cs.uni.edu/index.html</span>. Tie it to the chapters you have studied:</p>
+
+<ol class="steps">
+  <li><b>DHCP</b> (UDP 68 → 67, broadcast): the laptop gets its IP address, mask, default router and DNS server
+  (<a href="08-ipv4.html">Ch 08</a>).</li>
+  <li><b>ARP</b> (broadcast request, unicast reply): the laptop finds the MAC address of its default router, since the DNS
+  server is on another network (<a href="06-ethernet-lan.html">Ch 06</a>).</li>
+  <li><b>DNS</b> (UDP 53): query to the local DNS server, which resolves www.cs.uni.edu through root, TLD and authoritative
+  servers unless cached. Each datagram travels in an Ethernet frame to the router and is forwarded by IP using
+  longest-prefix match (<a href="07-routing.html">Ch 07</a>, <a href="08-ipv4.html">Ch 08</a>).</li>
+  <li><b>TCP</b>: three-way handshake with the Web server on port 80 (<a href="09-transport-tcp-udp.html">Ch 09</a>).</li>
+  <li><b>HTTP</b>: GET for the base file on the established connection; the reply's HTML lists further objects, fetched
+  per the connection mode above. NAT at a home router rewrites addresses and ports on the way.</li>
+</ol>
+
+<div class="callout trap">
+  <div class="callout-title">Order traps</div>
+  <p>DNS comes before TCP (you need the address to open the connection). ARP for the router comes before the first DNS
+  query leaves the LAN. ICMP is not needed in the normal case. If the laptop already has an address, DHCP is skipped; if
+  the router's MAC is cached, ARP is skipped.</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="worked">
+<h2>Worked GATE-style problems</h2>
+<p class="muted small">Original problems in the patterns GATE uses. Unless a problem says otherwise: the TCP handshake costs
+1 RTT (the request rides on the third segment), transmission time is negligible, and the server's address is cached. MCQs
+check on click, MSQs need the Check button, NAT boxes accept a number.</p>
+
+<h3 id="worked-timing">Page-load timing</h3>
+
+<div class="q nat" data-answer="560">
+  <div class="q-head"><span class="q-num">W1</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span><span class="chip c3">PYQ pattern</span></div>
+  <p>A Web page consists of a base HTML file that references 6 images on the same server. The RTT between browser and
+  server is 40 ms. Using non-persistent HTTP with one connection at a time, the time in ms to receive the whole page is
+  ______.</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>7 objects (base + 6), each on a new connection: 2 RTT each. T = 7 × 2 × 40 = 560 ms.
+    <span class="ans">Answer: 560</span></p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="240">
+  <div class="q-head"><span class="q-num">W2</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>Same page as W1, but the browser may open up to 3 parallel non-persistent connections. The time in ms to receive the
+  whole page is ______.</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>The base file comes first: 2 RTT = 80 ms. The 6 images then go in ⌈6/3⌉ = 2 batches of 3 parallel connections,
+    2 RTT per batch: 2 × 80 = 160 ms. T = 80 + 160 = 240 ms. <span class="ans">Answer: 240</span></p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W3</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>Same page as W1, fetched over one persistent connection. The times without pipelining and with pipelining are</p>
+  <ol class="opts">
+    <li>280 ms and 80 ms</li>
+    <li>320 ms and 120 ms</li>
+    <li>320 ms and 80 ms</li>
+    <li>560 ms and 120 ms</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Without pipelining: handshake + base = 2 RTT, then 6 × 1 RTT: 8 RTT = 320 ms. With pipelining: 2 RTT + 1 RTT for all
+    six images = 3 RTT = 120 ms. (A) and (C) forget the handshake or the base file. <span class="ans">Answer: (B)</span></p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="1300">
+  <div class="q-head"><span class="q-num">W4</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>A page has a base file and 4 objects, each (base included) 25 kB. The link from server to client is 1 Mbps and the RTT
+  is 100 ms. With persistent HTTP and pipelining, the time in ms from the start of the TCP connection until the last object
+  is fully received is ______ (1 kB = 1000 bytes).</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>L/R = 25 000 × 8 / 10<sup>6</sup> = 200 ms per object. Handshake 100 + request 100 + base transmission 200 → base
+    received at 400 ms. The 4 requests go out together; the first reply bit returns 1 RTT later (500 ms) and the 4 objects
+    arrive back to back: 500 + 4 × 200 = 1300 ms. <span class="ans">Answer: 1300</span></p>
+    <p class="small muted">For comparison: non-persistent serial 5 × (200 + 200) = 2000 ms; persistent without pipelining
+    400 + 4 × (100 + 200) = 1600 ms.</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="425">
+  <div class="q-head"><span class="q-num">W5</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>A browser opens a URL whose host name is not cached at the host. The host ↔ local DNS server RTT is 5 ms; the local
+  server, which has nothing cached, queries 3 servers iteratively with RTTs 20, 30 and 50 ms. The page is a base file with
+  3 small objects, fetched by non-persistent HTTP, one connection at a time, with RTT 40 ms to the Web server. The total
+  time in ms until the page is received is ______.</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>DNS: 5 + 20 + 30 + 50 = 105 ms. HTTP: 4 objects × 2 RTT = 8 × 40 = 320 ms. Total 425 ms.
+    <span class="ans">Answer: 425</span></p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="11">
+  <div class="q-head"><span class="q-num">W6</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>An HTTP/1.0 browser (non-persistent connections) loads a page with 10 embedded images from the same server. The number
+  of TCP connections opened is ______.</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>One per object: base file + 10 images = 11 connections, whether they run serially or in parallel. With persistent
+    HTTP/1.1 and one connection it would be 1. <span class="ans">Answer: 11</span></p>
+  </div></details>
+</div>
+
+<h3 id="worked-dns">DNS</h3>
+
+<div class="q nat" data-answer="8">
+  <div class="q-head"><span class="q-num">W7</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>A host asks its local DNS server for www.cs.uni.edu. Nothing is cached anywhere; the local server resolves the name
+  iteratively through the root, the .edu TLD server and the authoritative server for uni.edu. Counting queries and replies
+  separately, including those between host and local server, the number of DNS messages is ______.</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Host → local, local ↔ root (2), local ↔ TLD (2), local ↔ authoritative (2), local → host: 1 + 6 + 1 = 8.
+    <span class="ans">Answer: 8</span></p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="5">
+  <div class="q-head"><span class="q-num">W8</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span><span class="chip c3">PYQ pattern</span></div>
+  <p>A resolver must find the address of mail.cse.uni.ac.in. No records are cached anywhere, the resolver uses iterative
+  queries, and every domain level (in, ac.in, uni.ac.in, cse.uni.ac.in) has its own name server. The number of DNS
+  query–response pairs the resolver needs is ______.</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Ask the root (referral to in), the in server (referral to ac.in), the ac.in server (referral to uni.ac.in), the
+    uni.ac.in server (referral to cse.uni.ac.in), and the cse.uni.ac.in server, which holds the A record for mail: 5 pairs.
+    <span class="ans">Answer: 5</span></p>
+    <p class="small muted">Count servers, not labels: the last label (mail) is a host inside the cse.uni.ac.in zone.</p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">W9</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>In <em>recursive</em> resolution of www.cs.uni.edu with nothing cached, which server sends the reply that the local DNS
+  server receives?</p>
+  <ol class="opts">
+    <li>The authoritative server for uni.edu</li>
+    <li>The .edu TLD server</li>
+    <li>A root server</li>
+    <li>The requesting host</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>The local server asked the root, so the answer comes back along the chain: authoritative → TLD → root → local.
+    <span class="ans">Answer: (C)</span> In iterative resolution the final reply to the local server comes from the
+    authoritative server.</p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W10</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>A mail server wants to deliver a message to alice@uni.edu. Which records does it look up, in order?</p>
+  <ol class="opts">
+    <li>A for uni.edu</li>
+    <li>MX for uni.edu, then A for the mail server named in the MX record</li>
+    <li>CNAME for uni.edu, then MX for the canonical name</li>
+    <li>NS for uni.edu, then PTR for the name server</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>MX maps the mail domain to the mail server's name (with a preference); A then gives that server's address. PTR is
+    for reverse lookups. <span class="ans">Answer: (B)</span></p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="A,C">
+  <div class="q-head"><span class="q-num">W11</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>Which statements about DNS are true?</p>
+  <ol class="opts">
+    <li>A query and its reply normally travel in UDP datagrams to and from port 53.</li>
+    <li>The local DNS server is the lowest level of the DNS server hierarchy.</li>
+    <li>A secondary authoritative server copies a zone from the primary over TCP.</li>
+    <li>A root server returns the IP address of the requested host when it is not cached elsewhere.</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>(A) true. (B) false: the local server is outside the hierarchy and acts as a proxy for its hosts. (C) true: zone
+    transfers use TCP 53. (D) false: a root server only refers to TLD servers. <span class="ans">Answer: (A), (C)</span></p>
+  </div></details>
+</div>
+
+<h3 id="worked-http">HTTP, caches, e-mail and ports</h3>
+
+<div class="q mcq" data-answer="A,B,D">
+  <div class="q-head"><span class="q-num">W12</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>Which statements about HTTP are true?</p>
+  <ol class="opts">
+    <li>An HTTP server does not keep information about past client requests.</li>
+    <li>HTTP/1.1 requires a Host header in every request.</li>
+    <li>POST is idempotent, so a browser may resend it silently after a timeout.</li>
+    <li>A 304 response to a conditional GET carries no entity body.</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>(A) HTTP is stateless. (B) yes, for virtual hosting. (C) false: POST is neither safe nor idempotent (resending may
+    place an order twice). (D) true: 304 means "use your cached copy". <span class="ans">Answer: (A), (B), (D)</span></p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="1056">
+  <div class="q-head"><span class="q-num">W13</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>An institution's browsers make 20 requests per second for objects averaging 600 kbits over a 20 Mbps access link. A
+  proxy cache with hit ratio 0.3 is installed; a hit is served in 20 ms, a miss takes 1.5 s. The average response time in
+  ms is ______. (Also find the access-link utilisation before and after.)</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>d̄ = 0.3 × 20 + 0.7 × 1500 = 6 + 1050 = 1056 ms. Utilisation before: 20 × 0.6 Mb / 20 Mbps = 0.6; after:
+    0.7 × 0.6 = 0.42, so queueing on the access link also drops. <span class="ans">Answer: 1056</span></p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">W14</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Alice sends a message from a browser-based mail service; Bob reads it on his phone with an IMAP client. The protocols
+  used, in order, are</p>
+  <ol class="opts">
+    <li>SMTP, SMTP, IMAP</li>
+    <li>HTTP, HTTP, IMAP</li>
+    <li>HTTP, SMTP, IMAP</li>
+    <li>SMTP, IMAP, HTTP</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Browser → Alice's mail server: HTTP. Alice's server → Bob's server: SMTP (servers always use SMTP). Bob's server →
+    Bob's client: IMAP. <span class="ans">Answer: (C)</span></p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="A,C">
+  <div class="q-head"><span class="q-num">W15</span><span class="q-tag msq">MSQ</span><span class="q-marks">1 mark</span></div>
+  <p>Which of these application protocols normally run over UDP?</p>
+  <ol class="opts">
+    <li>DHCP</li>
+    <li>SMTP</li>
+    <li>SNMP</li>
+    <li>FTP</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>DHCP (67/68) and SNMP (161/162) use UDP. SMTP (25) and FTP (20/21) need reliable byte streams: TCP.
+    <span class="ans">Answer: (A), (C)</span></p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">W16</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span><span class="chip c3">PYQ pattern</span></div>
+  <p>A laptop is switched on in a LAN (no addresses configured, all caches empty) and the user opens
+  http://www.cs.uni.edu. Which order of protocols is correct?</p>
+  <ol class="opts">
+    <li>DNS, DHCP, ARP, TCP, HTTP</li>
+    <li>ARP, DHCP, DNS, HTTP, TCP</li>
+    <li>DHCP, DNS, ARP, TCP, HTTP</li>
+    <li>DHCP, ARP, DNS, TCP, HTTP</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>DHCP first (address, router, DNS server). The DNS server is reached through the default router, whose MAC needs
+    ARP. DNS gives the Web server's address, then the TCP handshake, then the HTTP GET. <span class="ans">Answer: (D)</span></p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="6">
+  <div class="q-head"><span class="q-num">W17</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>A user logs in to an FTP server, lists a directory once and downloads 4 files. The number of TCP connections opened
+  during the session is ______ (directory listings use a data connection).</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>1 control connection (port 21) + 1 data connection for the listing + 4 data connections for the files = 6.
+    <span class="ans">Answer: 6</span></p>
+  </div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="practice">
+<h2>Practice set</h2>
+<p class="muted small">Same conventions as the worked set: handshake = 1 RTT, transmission negligible and addresses cached
+unless stated. Click an option to check an MCQ; MSQs need the Check button; NAT boxes accept a number.</p>
+
+<div class="q nat" data-answer="660">
+  <div class="q-head"><span class="q-num">P1</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>A page has a base file and 10 referenced objects; RTT = 30 ms. With non-persistent HTTP and one connection at a time,
+  the page-load time in ms is ______.</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>11 objects × 2 RTT = 22 × 30 = 660 ms. <span class="ans">Answer: 660</span></p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="240">
+  <div class="q-head"><span class="q-num">P2</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>The page of P1 is fetched with non-persistent HTTP and at most 4 parallel connections. The time in ms is ______.</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Base: 2 RTT = 60 ms. Objects: ⌈10/4⌉ = 3 batches × 60 = 180 ms. Total 240 ms. <span class="ans">Answer: 240</span></p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="360">
+  <div class="q-head"><span class="q-num">P3</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>The page of P1 is fetched over one persistent connection without pipelining. The time in ms is ______.</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>2 RTT + 10 RTT = 12 × 30 = 360 ms. <span class="ans">Answer: 360</span></p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="370">
+  <div class="q-head"><span class="q-num">P4</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>RTT = 50 ms. The base file takes 20 ms to transmit and each of 5 objects 40 ms. With persistent HTTP and pipelining,
+  the time in ms until the last object is received is ______.</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Handshake 50 + request 50 + base 20 = 120 ms. Pipelined requests: 1 RTT = 50 ms, then 5 × 40 = 200 ms back to back.
+    120 + 50 + 200 = 370 ms. <span class="ans">Answer: 370</span></p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="6">
+  <div class="q-head"><span class="q-num">P5</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>A host resolves www.cs.uni.edu. Its local DNS server has the .edu TLD servers cached but nothing else, and resolves
+  iteratively. The number of DNS messages, including those between host and local server, is ______.</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Host → local, local ↔ TLD (2), local ↔ authoritative (2), local → host = 6. The root is skipped.
+    <span class="ans">Answer: 6</span></p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="2">
+  <div class="q-head"><span class="q-num">P6</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>In a fully recursive resolution of www.cs.uni.edu with nothing cached, the number of DNS messages <em>sent</em> by the
+  root server is ______.</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>The root forwards the query to the TLD server (1) and later passes the answer back to the local server (2).
+    <span class="ans">Answer: 2</span> (In iterative resolution the root sends only 1: the referral.)</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="3">
+  <div class="q-head"><span class="q-num">P7</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>A local DNS server receives queries for the same name at t = 0, 1000, 3000, 3700, 7000 and 7400 s. The A record has
+  TTL 3600 s and nothing is cached at t = 0. The number of times the local server must contact the authoritative server is
+  ______.</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>t = 0: fetch, valid until 3600. 1000 and 3000: cached. 3700: expired → fetch, valid until 7300. 7000: cached. 7400:
+    expired → fetch. Total 3. <span class="ans">Answer: 3</span></p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">P8</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Which record type does a reverse lookup (address → name) return?</p>
+  <ol class="opts">
+    <li>A</li>
+    <li>CNAME</li>
+    <li>NS</li>
+    <li>PTR</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>The address is reversed under in-addr.arpa and the PTR record there gives the name. <span class="ans">Answer: (D)</span></p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="A,B">
+  <div class="q-head"><span class="q-num">P9</span><span class="q-tag msq">MSQ</span><span class="q-marks">1 mark</span></div>
+  <p>A DNS client receives a UDP reply with the TC flag set. Which statements are correct?</p>
+  <ol class="opts">
+    <li>The reply was too large and has been truncated.</li>
+    <li>The client should repeat the query over TCP port 53.</li>
+    <li>The reply came from a non-authoritative cache.</li>
+    <li>The name does not exist.</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>TC = truncated, so the client retries over TCP. Non-authoritative is shown by AA = 0; a non-existent name by RCODE 3
+    (NXDOMAIN). <span class="ans">Answer: (A), (B)</span></p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P10</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>A proxy sends <span class="mono">GET /a.png</span> with <span class="mono">If-Modified-Since</span> equal to the date it
+  stored. The object has not changed. The origin server replies with</p>
+  <ol class="opts">
+    <li>200 OK and the object</li>
+    <li>304 Not Modified and no body</li>
+    <li>301 Moved Permanently</li>
+    <li>204 No Content and the Last-Modified date of the copy</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Conditional GET: unchanged object → 304 Not Modified, empty body. <span class="ans">Answer: (B)</span></p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="A,B,D">
+  <div class="q-head"><span class="q-num">P11</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>Which statements about cookies are true?</p>
+  <ol class="opts">
+    <li>The server creates a cookie with a Set-Cookie header in a response.</li>
+    <li>The browser returns the cookie in a Cookie header of later requests to the same site.</li>
+    <li>Cookies make HTTP a stateful protocol.</li>
+    <li>The user information associated with a cookie is normally kept in the site's database.</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>(C) is false: HTTP itself stays stateless; the application keeps state using the cookie as a key.
+    <span class="ans">Answer: (A), (B), (D)</span></p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="0.375" data-tol="0.005">
+  <div class="q-head"><span class="q-num">P12</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>Browsers on a campus make 25 requests per second for objects of 800 kbits on average, over a 25 Mbps access link. The
+  smallest cache hit ratio that keeps the access-link utilisation at or below 0.5 is ______.</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Without a cache ρ = 25 × 0.8 / 25 = 0.8. Need (1 − h) × 0.8 ≤ 0.5 → h ≥ 1 − 0.625 = 0.375.
+    <span class="ans">Answer: 0.375</span></p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P13</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Which statement about SMTP is false?</p>
+  <ol class="opts">
+    <li>It uses TCP port 25 between mail servers.</li>
+    <li>It is a push protocol.</li>
+    <li>It is used by Bob's user agent to fetch mail from his mailbox.</li>
+    <li>Message bodies must be 7-bit ASCII, so binary attachments are MIME-encoded.</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Fetching from the mailbox is a pull operation, done with POP3, IMAP or HTTP. <span class="ans">Answer: (C)</span></p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P14</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>FTP is described as sending control information "out of band". This means</p>
+  <ol class="opts">
+    <li>commands and replies use a separate TCP connection from file data</li>
+    <li>commands are sent as TCP urgent data</li>
+    <li>commands are sent over UDP and data over TCP</li>
+    <li>the control connection is closed after every file</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Control on port 21 for the whole session, data on separate connections (port 20 in active mode). HTTP sends headers
+    and data in band on the same connection. <span class="ans">Answer: (A)</span></p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">P15</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Which (protocol, port) pair is wrong?</p>
+  <ol class="opts">
+    <li>(POP3, 110)</li>
+    <li>(IMAP, 143)</li>
+    <li>(HTTPS, 443)</li>
+    <li>(SMTP, 23)</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>SMTP is 25; 23 is Telnet. <span class="ans">Answer: (D)</span></p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="A,C,D">
+  <div class="q-head"><span class="q-num">P16</span><span class="q-tag msq">MSQ</span><span class="q-marks">1 mark</span></div>
+  <p>Which HTTP methods are idempotent?</p>
+  <ol class="opts">
+    <li>GET</li>
+    <li>POST</li>
+    <li>PUT</li>
+    <li>DELETE</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Repeating GET, PUT or DELETE leaves the server in the same state as doing it once; repeating POST may create a second
+    resource. <span class="ans">Answer: (A), (C), (D)</span></p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P17</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>What does HTTP/2 change compared with HTTP/1.1?</p>
+  <ol class="opts">
+    <li>It runs over UDP instead of TCP.</li>
+    <li>It multiplexes several request–response streams as interleaved binary frames on one TCP connection.</li>
+    <li>It makes the protocol stateful by keeping a session on the server.</li>
+    <li>It removes all head-of-line blocking, including that caused by TCP loss recovery.</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>(A) describes HTTP/3 (QUIC). (D) is wrong: a lost TCP segment still stalls all streams on that connection.
+    <span class="ans">Answer: (B)</span></p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P18</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>A browser requests a page and receives <span class="mono">HTTP/1.1 401 Unauthorized</span>. This means</p>
+  <ol class="opts">
+    <li>the page does not exist</li>
+    <li>the user is authenticated but not permitted to see the page</li>
+    <li>the request needs authentication; the response carries a WWW-Authenticate challenge</li>
+    <li>the server failed while handling a valid request</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>401 asks for credentials; 403 refuses even with them; 404 is not found; 500 is a server error.
+    <span class="ans">Answer: (C)</span></p>
+  </div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="revision" class="no-num">
+<h2>Quick revision</h2>
+<div class="quick-rev">
+  <h3>One-liners for the night before</h3>
+  <ol>
+    <li>DNS: distributed, hierarchical, cached database + protocol; UDP 53, TCP 53 for zone transfers and truncated (TC) replies.</li>
+    <li>Root → TLD → authoritative; the local server is a proxy outside the hierarchy. 13 logical roots, anycast.</li>
+    <li>Host → local is recursive; local → others is iterative in practice. Nothing cached, 3 levels: 8 messages either way.</li>
+    <li>Messages = 2 + 2k for k servers asked; cached TLD → 6; cached answer → 2.</li>
+    <li>RR = (Name, Value, Type, TTL): A, AAAA, NS, CNAME (alias → canonical), MX (mail), PTR (reverse), SOA (zone).</li>
+    <li>A referral carries NS (authority section) + glue A records (additional section).</li>
+    <li>DNS header is 12 bytes: ID, flags (QR, Opcode, AA, TC, RD, RA, RCODE), four counts.</li>
+    <li>HTTP: TCP 80, stateless, request line "method URL version", status line "version code phrase", blank line before the body.</li>
+    <li>One object on a new connection = 2 RTT + L/R.</li>
+    <li>Base + N objects: non-persistent (N + 1)·2 RTT; k parallel 2 RTT + ⌈N/k⌉·2 RTT; persistent 2 RTT + N RTT; pipelined 3 RTT.</li>
+    <li>HTTP/1.0 non-persistent; HTTP/1.1 persistent, Host mandatory, pipelining; HTTP/2 binary multiplexed frames; HTTP/3 over QUIC/UDP.</li>
+    <li>Cookies: Set-Cookie (response), Cookie (request), browser file, back-end database.</li>
+    <li>Conditional GET: If-Modified-Since → 304 Not Modified with no body.</li>
+    <li>Cache: d̄ = h·d<sub>hit</sub> + (1 − h)·d<sub>miss</sub>; access-link load × (1 − h).</li>
+    <li>SMTP 25 push, persistent, 7-bit ASCII; POP3 110 and IMAP 143 pull; web mail = HTTP to the server.</li>
+    <li>FTP: control 21 persistent and out of band, data 20 one per file; stateful. n files → n + 1 connections.</li>
+    <li>UDP users: DNS, DHCP, SNMP, TFTP, RIP, NTP, RTP. TCP users: HTTP, SMTP, POP3, IMAP, FTP, SSH, Telnet, BGP.</li>
+  </ol>
+  <h3>Traps that cost marks</h3>
+  <ol>
+    <li>Forgetting the base file (N objects → N + 1 fetches) or the very first handshake in persistent modes.</li>
+    <li>Putting the base file into the first parallel batch.</li>
+    <li>Counting DNS "messages" when the question asks for "query–response pairs", or vice versa.</li>
+    <li>Calling the local DNS server part of the hierarchy, or saying root servers know host addresses.</li>
+    <li>Saying DNS uses only UDP, or that cookies make HTTP stateful.</li>
+    <li>Using SMTP for mail retrieval, or POP3/IMAP between mail servers.</li>
+    <li>Putting TCP before DNS, or ARP after DNS, in the "open a URL" sequence.</li>
+    <li>Treating POST as idempotent; confusing 401 with 403, and 301 with 304.</li>
+  </ol>
+</div>
+</section>
+
+<p class="footer-note">GATE CSE · Computer Networks notes · Chapter 11</p>
+</main>
+
+<aside id="toc" aria-label="On this page"></aside>
+</div>
+
+<script src="assets/cn.js"></script>
+<script>
+/* ---------- shared helpers ---------- */
+var W11 = {
+  r1: function (x) { return Math.round(x * 10) / 10; },
+  fmt: function (x) { var v = Math.round(x * 100) / 100; return (Math.abs(v - Math.round(v)) < 1e-9 ? String(Math.round(v)) : String(v)).replace(/\B(?=(\d{3})+(?!\d))/g, ","); },
+  ar: function (c) { return "url(" + "#arr-" + c + ")"; },
+  shuffle: function (a) { for (var i = a.length - 1; i > 0; i--) { var j = Math.floor(Math.random() * (i + 1)), t = a[i]; a[i] = a[j]; a[j] = t; } return a; }
+};
+
+/* ---------- 1. DNS resolution stepper ---------- */
+(function () {
+  var g = function (id) { return document.getElementById(id); };
+  if (!g("dns-step")) return;
+  var NODES = {
+    H: { x: 120, y: 252, w: 150, h: 42, c: "plain", t: "requesting host", s: "laptop.home.net", lc: "" },
+    L: { x: 120, y: 112, w: 150, h: 42, c: "c4", t: "local DNS server", s: "ISP resolver", lc: "c4" },
+    R: { x: 590, y: 44, w: 170, h: 42, c: "c1", t: "root server", s: "refers to .edu TLD", lc: "c1" },
+    T: { x: 590, y: 150, w: 170, h: 42, c: "c2", t: "TLD server (.edu)", s: "refers to dns.uni.edu", lc: "c2" },
+    A: { x: 590, y: 256, w: 170, h: 42, c: "c3", t: "authoritative", s: "dns.uni.edu", lc: "c3" }
+  };
+  var COL = { H: "c4", L: "c4", R: "c1", T: "c2", A: "c3" };
+  var NAME = { H: "host", L: "local server", R: "root", T: ".edu TLD", A: "dns.uni.edu" };
+  var REPLY = { R: "referral: NS + glue A of the .edu TLD servers", T: "referral: NS + glue A of dns.uni.edu", A: "answer: www.cs.uni.edu A 145.37.93.126 (AA = 1)" };
+  var step = 0, all = false, msgs = [], servers = [];
+
+  function build() {
+    var mode = g("ds-mode").value, cache = g("ds-cache").value;
+    servers = cache === "none" ? ["R", "T", "A"] : cache === "tld" ? ["T", "A"] : cache === "auth" ? ["A"] : [];
+    msgs = [{ f: "H", t: "L", d: "query www.cs.uni.edu, type A, RD = 1 (host's query is always recursive)" }];
+    if (!servers.length) msgs.push({ f: "L", t: "H", d: "answer from the local server's cache (non-authoritative, AA = 0)" });
+    else if (mode === "it") {
+      servers.forEach(function (s) {
+        msgs.push({ f: "L", t: s, d: "iterative query for www.cs.uni.edu" });
+        msgs.push({ f: s, t: "L", d: REPLY[s] });
+      });
+      msgs.push({ f: "L", t: "H", d: "answer 145.37.93.126; local server caches every record it learned" });
+    } else {
+      var chain = ["L"].concat(servers);
+      for (var i = 0; i < servers.length; i++) msgs.push({ f: chain[i], t: chain[i + 1], d: (i ? NAME[chain[i]] + " forwards the query (recursion)" : "recursive query for www.cs.uni.edu") });
+      for (var j = servers.length; j > 0; j--) msgs.push({ f: chain[j], t: chain[j - 1], d: j === servers.length ? REPLY.A : NAME[chain[j]] + " passes the answer back (and caches it)" });
+      msgs.push({ f: "L", t: "H", d: "answer 145.37.93.126" });
+    }
+    step = 0; all = false;
+    draw();
+  }
+
+  function seg(A, B, off) {
+    var dx = B.x - A.x, dy = B.y - A.y, L = Math.hypot(dx, dy), ux = dx / L, uy = dy / L, px = -uy * off, py = ux * off;
+    function cut(P) { return Math.min(Math.abs(ux) > 1e-9 ? (P.w / 2 + 5) / Math.abs(ux) : 1e9, Math.abs(uy) > 1e-9 ? (P.h / 2 + 5) / Math.abs(uy) : 1e9); }
+    var a = cut(A), b = cut(B);
+    return { x1: A.x + ux * a + px, y1: A.y + uy * a + py, x2: B.x - ux * b + px, y2: B.y - uy * b + py, px: px, py: py };
+  }
+
+  function draw() {
+    var r1 = W11.r1, used = { H: 1, L: 1 }, s = "";
+    servers.forEach(function (k) { used[k] = 1; });
+    s += '<svg viewBox="0 0 780 300" role="img" aria-label="DNS resolution messages between host, local server, root, TLD and authoritative servers">';
+    Object.keys(NODES).forEach(function (k) {
+      var n = NODES[k], op = used[k] ? "" : ' opacity="0.35"';
+      s += '<g class="dns-node"' + op + '><rect class="box ' + n.c + (used[k] ? "" : " dash") + '" x="' + (n.x - n.w / 2) + '" y="' + (n.y - n.h / 2) + '" width="' + n.w + '" height="' + n.h + '" rx="7"/>' +
+        '<text class="txt small mid bold ' + n.lc + '" x="' + n.x + '" y="' + (n.y - 2) + '">' + n.t + '</text>' +
+        '<text class="txt tiny mid muted" x="' + n.x + '" y="' + (n.y + 12) + '">' + (used[k] ? n.s : "skipped: cached") + '</text></g>';
+    });
+    msgs.forEach(function (m, i) {
+      var p = seg(NODES[m.f], NODES[m.t], -8), c = COL[m.f === "L" || m.f === "H" ? m.t : m.f];
+      var mx = (p.x1 + p.x2) / 2 + p.px * 1.7, my = (p.y1 + p.y2) / 2 + p.py * 1.7;
+      s += '<g class="dns-msg" data-i="' + i + '"><line class="ln ' + c + '" x1="' + r1(p.x1) + '" y1="' + r1(p.y1) + '" x2="' + r1(p.x2) + '" y2="' + r1(p.y2) + '" marker-end="' + W11.ar(c) + '"/>' +
+        '<circle class="dotm ' + c + '" cx="' + r1(mx) + '" cy="' + r1(my) + '" r="9"/><text class="txt tiny mid bold white" x="' + r1(mx) + '" y="' + r1(my + 3.5) + '">' + (i + 1) + '</text></g>';
+    });
+    s += "</svg>";
+    g("ds-stage").innerHTML = s;
+    g("ds-list").innerHTML = msgs.map(function (m) { return "<li><b>" + NAME[m.f] + " → " + NAME[m.t] + "</b>: " + m.d + "</li>"; }).join("");
+    update();
+  }
+
+  function update() {
+    var n = msgs.length, groups = g("ds-stage").querySelectorAll(".dns-msg"), items = g("ds-list").querySelectorAll("li");
+    [].forEach.call(groups, function (el, i) {
+      el.setAttribute("class", "dns-msg" + (all ? "" : i < step - 1 ? " past" : i === step - 1 ? " cur" : " future"));
+    });
+    [].forEach.call(items, function (el, i) { el.className = all ? "done" : i < step - 1 ? "done" : i === step - 1 ? "cur" : ""; });
+    var r0 = Math.max(0, +g("ds-r0").value || 0), r = Math.max(0, +g("ds-r1").value || 0), k = servers.length;
+    var head = all ? "All " + n + " messages shown." : step === 0 ? "Press Next to send the first message." :
+      "Message " + step + " of " + n + ": " + NAME[msgs[step - 1].f] + " → " + NAME[msgs[step - 1].t] + ". " + msgs[step - 1].d;
+    var lines = [head, "",
+      '<span class="k">messages</span>   ' + n + " = 2 (host ↔ local) + 2 × " + k + " server exchange" + (k === 1 ? "" : "s"),
+      '<span class="k">sent by local server</span>  ' + msgs.filter(function (m) { return m.f === "L"; }).length +
+      "    <span class=\"k\">by root</span>  " + msgs.filter(function (m) { return m.f === "R"; }).length +
+      "    <span class=\"k\">by TLD</span>  " + msgs.filter(function (m) { return m.f === "T"; }).length,
+      '<span class="k">resolution time</span>  ' + W11.fmt(r0) + (k ? " + " + k + " × " + W11.fmt(r) : "") + " = <span class=\"hl\">" + W11.fmt(r0 + k * r) + " ms</span>"];
+    g("ds-out").innerHTML = lines.join("\n");
+    g("ds-prev").disabled = !all && step === 0;
+    g("ds-next").disabled = !all && step === n;
+  }
+
+  g("ds-next").addEventListener("click", function () { if (all) { all = false; step = 0; } if (step < msgs.length) step++; update(); });
+  g("ds-prev").addEventListener("click", function () { if (all) { all = false; step = msgs.length; } if (step > 0) step--; update(); });
+  g("ds-all").addEventListener("click", function () { all = true; update(); });
+  g("ds-reset").addEventListener("click", function () { all = false; step = 0; update(); });
+  g("ds-mode").addEventListener("change", build);
+  g("ds-cache").addEventListener("change", build);
+  g("ds-r0").addEventListener("input", update);
+  g("ds-r1").addEventListener("input", update);
+  build();
+})();
+
+/* ---------- 2. Page-load time calculator ---------- */
+(function () {
+  var g = function (id) { return document.getElementById(id); };
+  if (!g("page-load")) return;
+  var NAMES = { nps: "Non-persistent, serial", npp: "Non-persistent, k parallel", pnp: "Persistent, no pipelining", pp: "Persistent, pipelining" };
+
+  function plan(mode, P) {
+    var N = P.N, R = P.rtt, T0 = P.T0, T = P.T, k = P.k, rows = [], t = P.dns, i;
+    if (P.dns > 0) rows.push({ lab: "DNS", segs: [[0, P.dns, "c4", "DNS"]] });
+    if (mode === "nps") {
+      for (i = 0; i <= N; i++) {
+        var Ti = i ? T : T0;
+        rows.push({ lab: i ? "obj " + i : "base", segs: [[t, R, "c3", "TCP"], [t + R, R, "c1", "GET"], [t + 2 * R, Ti, "c2", "tx"]] });
+        t += 2 * R + Ti;
+      }
+    } else if (mode === "npp") {
+      rows.push({ lab: "base", segs: [[t, R, "c3", "TCP"], [t + R, R, "c1", "GET"], [t + 2 * R, T0, "c2", "tx"]] });
+      t += 2 * R + T0;
+      var left = N, idx = 1;
+      while (left > 0) {
+        var m = Math.min(k, left);
+        for (i = 0; i < m; i++) rows.push({ lab: "obj " + (idx + i), segs: [[t, R, "c3", "TCP"], [t + R, R, "c1", "GET"], [t + 2 * R, m * T, "c2", "tx"]] });
+        t += 2 * R + m * T; left -= m; idx += m;
+      }
+    } else if (mode === "pnp") {
+      rows.push({ lab: "base", segs: [[t, R, "c3", "TCP"], [t + R, R, "c1", "GET"], [t + 2 * R, T0, "c2", "tx"]] });
+      t += 2 * R + T0;
+      for (i = 1; i <= N; i++) { rows.push({ lab: "obj " + i, segs: [[t, R, "c1", "GET"], [t + R, T, "c2", "tx"]] }); t += R + T; }
+    } else {
+      rows.push({ lab: "base", segs: [[t, R, "c3", "TCP"], [t + R, R, "c1", "GET"], [t + 2 * R, T0, "c2", "tx"]] });
+      t += 2 * R + T0;
+      for (i = 1; i <= N; i++) rows.push({ lab: "obj " + i, segs: [[t, R, "c1", "GET"], [t + R + (i - 1) * T, T, "c2", "tx"]] });
+      if (N > 0) t += R + N * T;
+    }
+    return { rows: rows, total: t };
+  }
+  function niceStep(total) {
+    var raw = total / 6, p = Math.pow(10, Math.floor(Math.log10(raw || 1))), f = raw / p;
+    return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 5 ? 5 : 10) * p;
+  }
+  function run() {
+    var P = {
+      N: Math.max(0, Math.min(200, Math.round(+g("pl-n").value || 0))), rtt: Math.max(0, +g("pl-rtt").value || 0), k: Math.max(1, Math.round(+g("pl-k").value || 1)),
+      dns: Math.max(0, +g("pl-dns").value || 0), rate: Math.max(1e-6, +g("pl-rate").value || 1)
+    };
+    P.T0 = Math.max(0, +g("pl-base").value || 0) * 8 / P.rate;  // kB × 8000 bits / (Mbps × 10^6) s = kB × 8 / Mbps ms
+    P.T = Math.max(0, +g("pl-obj").value || 0) * 8 / P.rate;
+    var res = {}, best = null;
+    Object.keys(NAMES).forEach(function (m) { res[m] = plan(m, P).total; if (best === null || res[m] < res[best]) best = m; });
+    var R = W11.fmt(P.rtt), f = W11.fmt, dnsTxt = P.dns ? f(P.dns) + " + " : "", tx = P.T0 > 0 || P.T > 0;
+    var form = {
+      nps: dnsTxt + (P.N + 1) + " × 2 × " + R + (tx ? " + " + f(P.T0) + " + " + P.N + " × " + f(P.T) : ""),
+      npp: dnsTxt + "2 × " + R + " + ⌈" + P.N + "/" + P.k + "⌉ × 2 × " + R + (tx ? " + transmissions" : ""),
+      pnp: dnsTxt + "2 × " + R + " + " + P.N + " × " + R + (tx ? " + " + f(P.T0) + " + " + P.N + " × " + f(P.T) : ""),
+      pp: dnsTxt + "2 × " + R + (P.N ? " + " + R : "") + (tx ? " + " + f(P.T0) + " + " + P.N + " × " + f(P.T) : "")
+    };
+    var conns = { nps: P.N + 1, npp: P.N + 1, pnp: 1, pp: 1 };
+    var h = '<div class="tbl-wrap"><table class="tbl pl-table"><thead><tr><th>Mode</th><th>Calculation (ms)</th><th class="num">Total (ms)</th><th class="num">TCP connections</th></tr></thead><tbody>';
+    Object.keys(NAMES).forEach(function (m) {
+      h += "<tr" + (m === g("pl-mode").value ? ' class="hl"' : "") + "><td>" + NAMES[m] + '</td><td class="mono">' + form[m] + '</td><td class="num' + (m === best ? " best" : "") + '">' + f(res[m]) + '</td><td class="num">' + conns[m] + "</td></tr>";
+    });
+    h += "</tbody></table></div>";
+    var note = "RTT " + R + " ms · transmission: base " + f(P.T0) + " ms, each object " + f(P.T) + " ms" + (P.dns ? " · DNS " + f(P.dns) + " ms" : "");
+    g("pl-out").innerHTML = '<p class="small muted" style="margin:10px 0 4px">' + note + "</p>" + h;
+    drawTimeline(plan(g("pl-mode").value, P));
+  }
+  function drawTimeline(pl) {
+    var X0 = 76, W = 690, rows = pl.rows, total = pl.total || 1, sc = W / total, maxRows = 16, shown = rows.slice(0, maxRows);
+    var H = 30 + shown.length * 22 + 34, s = '<svg viewBox="0 0 780 ' + H + '" role="img" aria-label="Timeline of the selected connection mode">';
+    var st = niceStep(total);
+    for (var t = 0; t <= total + 1e-9; t += st) {
+      var x = W11.r1(X0 + t * sc);
+      s += '<line class="ln faint thin dash" x1="' + x + '" y1="14" x2="' + x + '" y2="' + (H - 26) + '"/><text class="txt tiny mid muted" x="' + x + '" y="' + (H - 14) + '">' + W11.fmt(t) + "</text>";
+    }
+    s += '<text class="txt tiny muted" x="' + X0 + '" y="10">ms →</text>';
+    shown.forEach(function (row, i) {
+      var y = 20 + i * 22;
+      s += '<text class="txt tiny end" x="' + (X0 - 6) + '" y="' + (y + 12) + '">' + row.lab + "</text>";
+      row.segs.forEach(function (sg) {
+        var w = sg[1] * sc;
+        if (w <= 0.2) return;
+        s += '<rect class="box ' + sg[2] + '" x="' + W11.r1(X0 + sg[0] * sc) + '" y="' + y + '" width="' + W11.r1(Math.max(w - 1, 0.8)) + '" height="17" rx="3"/>';
+        if (w > 30) s += '<text class="txt tiny mid" x="' + W11.r1(X0 + sg[0] * sc + w / 2) + '" y="' + (y + 12) + '">' + sg[3] + "</text>";
+      });
+    });
+    if (rows.length > maxRows) s += '<text class="txt tiny muted" x="' + X0 + '" y="' + (20 + maxRows * 22 + 4) + '">… ' + (rows.length - maxRows) + " more rows not drawn</text>";
+    s += '<line class="ln c5" x1="' + W11.r1(X0 + total * sc) + '" y1="14" x2="' + W11.r1(X0 + total * sc) + '" y2="' + (H - 26) + '"/>';
+    s += "</svg>";
+    g("pl-stage").innerHTML = s;
+  }
+  ["pl-n", "pl-rtt", "pl-k", "pl-dns", "pl-base", "pl-obj", "pl-rate"].forEach(function (id) { g(id).addEventListener("input", run); });
+  g("pl-mode").addEventListener("change", run);
+  run();
+})();
+
+/* ---------- 3. Protocol / port / status / record drill ---------- */
+(function () {
+  var g = function (id) { return document.getElementById(id); };
+  if (!g("port-drill")) return;
+  var PORTS = [["HTTP", "80"], ["HTTPS", "443"], ["SMTP", "25"], ["POP3", "110"], ["IMAP", "143"], ["DNS", "53"], ["FTP control", "21"], ["FTP data (active mode)", "20"],
+    ["SSH", "22"], ["Telnet", "23"], ["DHCP server", "67"], ["DHCP client", "68"], ["TFTP", "69"], ["SNMP", "161"], ["NTP", "123"], ["BGP", "179"], ["RIP", "520"]];
+  var TR = [["an ordinary DNS query", "UDP"], ["a DNS zone transfer", "TCP"], ["HTTP/1.1", "TCP"], ["HTTP/3", "UDP"], ["SMTP", "TCP"], ["DHCP", "UDP"], ["SNMP", "UDP"], ["TFTP", "UDP"],
+    ["FTP", "TCP"], ["BGP", "TCP"], ["RIP", "UDP"], ["OSPF", "directly on IP"], ["ICMP", "directly on IP"], ["POP3", "TCP"], ["IMAP", "TCP"], ["SSH", "TCP"], ["NTP", "UDP"]];
+  var ST = [["200", "OK: the object is in the body"], ["206", "Partial Content"], ["301", "Moved Permanently"], ["302", "Found (temporary redirect)"], ["304", "Not Modified: use the cached copy"],
+    ["400", "Bad Request"], ["401", "Unauthorized: authenticate first"], ["403", "Forbidden"], ["404", "Not Found"], ["500", "Internal Server Error"], ["503", "Service Unavailable"], ["505", "HTTP Version Not Supported"]];
+  var RR = [["the IPv4 address of a host name", "A"], ["the IPv6 address of a host name", "AAAA"], ["an authoritative name server for a domain", "NS"], ["the canonical name of an alias", "CNAME"],
+    ["the mail server of a domain", "MX"], ["the host name for an IP address (reverse lookup)", "PTR"], ["zone parameters: primary server, serial, timers", "SOA"]];
+  var score = 0, total = 0, cur = null;
+  function pickOthers(bank, ans, n) {
+    var pool = []; bank.forEach(function (b) { if (b[1] !== ans && pool.indexOf(b[1]) < 0) pool.push(b[1]); });
+    return W11.shuffle(pool).slice(0, n);
+  }
+  function next() {
+    var m = g("pd-mode").value, it;
+    if (m === "port") { it = PORTS[Math.floor(Math.random() * PORTS.length)]; cur = { q: "Port number of " + it[0] + "?", ans: it[1], ch: W11.shuffle([it[1]].concat(pickOthers(PORTS, it[1], 3))) }; }
+    else if (m === "tr") { it = TR[Math.floor(Math.random() * TR.length)]; cur = { q: "What carries " + it[0] + "?", ans: it[1], ch: ["TCP", "UDP", "directly on IP"] }; }
+    else if (m === "st") { it = ST[Math.floor(Math.random() * ST.length)]; cur = { q: "HTTP status " + it[0] + " means …", ans: it[1], ch: W11.shuffle([it[1]].concat(pickOthers(ST, it[1], 3))) }; }
+    else { it = RR[Math.floor(Math.random() * RR.length)]; cur = { q: "Which record type gives " + it[0] + "?", ans: it[1], ch: ["A", "AAAA", "NS", "CNAME", "MX", "PTR", "SOA"] }; }
+    g("pd-q").textContent = cur.q;
+    g("pd-out").textContent = "Pick an answer.";
+    g("pd-choices").innerHTML = cur.ch.map(function (c) { return '<button type="button" data-c="' + c + '">' + c + "</button>"; }).join("");
+  }
+  g("pd-choices").addEventListener("click", function (e) {
+    var b = e.target.closest ? e.target.closest("button[data-c]") : null;
+    if (!b || !cur || cur.done) return;
+    cur.done = true; total++;
+    var ok = b.getAttribute("data-c") === cur.ans;
+    if (ok) score++;
+    [].forEach.call(g("pd-choices").querySelectorAll("button"), function (x) {
+      if (x.getAttribute("data-c") === cur.ans) x.className = "correct"; else if (x === b) x.className = "wrong";
+    });
+    g("pd-out").innerHTML = ok ? '<span class="ok">Correct.</span>' : '<span class="bad">Not quite: ' + cur.ans + ".</span>";
+    g("pd-score").textContent = "score " + score + " / " + total;
+  });
+  g("pd-next").addEventListener("click", next);
+  g("pd-mode").addEventListener("change", next);
+  next();
+})();
+
+</script>
+</body>
+</html>

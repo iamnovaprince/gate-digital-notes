@@ -1,0 +1,2098 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>06 · Ethernet &amp; LAN Devices — GATE CSE Computer Networks</title>
+<script>(function(){try{var t=localStorage.getItem('cn-theme');if(!t)t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.setAttribute('data-theme',t);}catch(e){}})();</script>
+<link rel="stylesheet" href="assets/cn.css">
+<style>
+/* chapter-06 helpers: theme tokens only */
+.wsvg { display: block; width: 100%; height: auto; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; margin: 8px 0; }
+.mac-tbl { width: 100%; border-collapse: collapse; font: 13px var(--font-mono); }
+.mac-tbl th, .mac-tbl td { padding: 4px 10px; border-bottom: 1px solid var(--border); text-align: left; }
+.mac-tbl th { color: var(--text-muted); font-size: 12px; text-transform: uppercase; letter-spacing: .03em; background: var(--surface-2); }
+.mac-tbl tr.new td { background: var(--c2-soft); color: var(--c2); font-weight: 700; }
+.ls-grid { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 14px; align-items: start; }
+@media (max-width: 760px) { .ls-grid { grid-template-columns: 1fr; } }
+.tree-box { font: 13.5px/1.55 var(--font-mono); white-space: pre; overflow-x: auto; background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; margin: 8px 0; }
+.bitgrid { display: inline-grid; grid-auto-flow: column; gap: 2px; vertical-align: middle; }
+.bitgrid span { font: 700 13px var(--font-mono); padding: 2px 6px; border: 1px solid var(--border-strong); border-radius: 4px; background: var(--surface-2); }
+.bitgrid span.ig { background: var(--c5-soft); border-color: var(--c5); color: var(--c5); }
+.bitgrid span.ul { background: var(--c3-soft); border-color: var(--c3); color: var(--c3); }
+</style>
+</head>
+<body data-page="06">
+<svg class="svg-defs" aria-hidden="true" focusable="false"><defs>
+  <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c1" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c2" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c3" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c4" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c5" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c6" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c6" d="M0,0 L10,5 L0,10 z"/></marker>
+</defs></svg>
+
+<div class="app">
+<nav id="sidebar" aria-label="Chapters"></nav>
+
+<main class="content">
+
+<header class="chapter-hero">
+  <div class="eyebrow">Chapter 06 · Data Link Layer</div>
+  <h1>Ethernet &amp; LAN Devices</h1>
+  <p class="lede">Ethernet is the wired LAN technology GATE means when it says "LAN". This chapter covers the IEEE 802.3
+  frame byte by byte (and why it is never shorter than 64 bytes), MAC addresses and the order their bits go on the wire,
+  Manchester coding, the Ethernet family from 10Base5 to 10 GbE, every LAN device from repeater to router, counting
+  collision and broadcast domains, how a learning switch fills its table, how the spanning tree protocol breaks loops,
+  ARP (including which MAC address goes into a frame bound for another network), VLANs and a short look at 802.11 addressing.</p>
+  <div class="meta-row">
+    <span class="chip c1"><b>Syllabus</b> Data link layer: Ethernet</span>
+    <span class="chip c4"><b>GATE weight</b> ≈ 1 question / year (frame, domains, ARP)</span>
+    <span class="chip c2"><b>Reading</b> ~75 min</span>
+  </div>
+</header>
+
+<div class="radar">
+  <div class="radar-title">🎯 Exam radar: how GATE tests this chapter</div>
+  <ul>
+    <li><span class="r-topic">Frame format &amp; padding</span><span class="r-bar" style="--v:85%"></span><span class="r-note">64–1518 B frame, 46–1500 B data, 18 B overhead, padding count, Type vs Length.</span></li>
+    <li><span class="r-topic">Collision / broadcast domains</span><span class="r-bar" style="--v:80%"></span><span class="r-note">Count both in a topology of hubs, switches, bridges and routers.</span></li>
+    <li><span class="r-topic">ARP and MAC across a router</span><span class="r-bar" style="--v:70%"></span><span class="r-note">Request broadcast, reply unicast; a frame to another network carries the router's MAC.</span></li>
+    <li><span class="r-topic">Minimum frame size</span><span class="r-bar" style="--v:65%"></span><span class="r-note">L<sub>min</sub> = 2·T<sub>p</sub>·B; why 64 B; maximum cable length (CSMA/CD itself is in chapter 05).</span></li>
+    <li><span class="r-topic">Learning switch / bridge</span><span class="r-bar" style="--v:50%"></span><span class="r-note">Which ports receive each frame; table contents after a sequence of frames.</span></li>
+    <li><span class="r-topic">MAC address bits</span><span class="r-bar" style="--v:40%"></span><span class="r-note">Unicast vs multicast (LSB of first byte); which bit is transmitted first.</span></li>
+    <li><span class="r-topic">Manchester / baud rate</span><span class="r-bar" style="--v:40%"></span><span class="r-note">Baud = 2 × bit rate; decode a waveform under the stated convention.</span></li>
+    <li><span class="r-topic">Spanning tree</span><span class="r-bar" style="--v:30%"></span><span class="r-note">Root bridge, root ports, designated ports, which ports block.</span></li>
+    <li><span class="r-topic">VLAN, Fast/Gigabit, 802.11</span><span class="r-bar" style="--v:20%"></span><span class="r-note">12-bit VLAN ID, 1522 B tagged frame, carrier extension, 4 address fields.</span></li>
+  </ul>
+</div>
+
+<!-- ============================================================ -->
+<section id="ethernet-family">
+<h2>Ethernet at a glance and its evolution</h2>
+
+<p><strong>Ethernet</strong> (standardised as <strong>IEEE 802.3</strong>) began as a shared coaxial bus using CSMA/CD and
+has grown into switched, full-duplex links running at 10 Mbps to 400 Gbps. Through all of that, three things have
+stayed fixed, and they are what GATE asks about: the <strong>frame format</strong>, the <strong>48-bit MAC
+addressing</strong>, and the <strong>64-byte minimum / 1518-byte maximum frame size</strong>.</p>
+
+<div class="callout def">
+  <div class="callout-title">What service Ethernet gives the network layer</div>
+  <ul>
+    <li><strong>Connectionless</strong>: no setup; every frame carries full source and destination MAC addresses.</li>
+    <li><strong>Unreliable</strong>: no acknowledgements, no sequence numbers, no retransmission of corrupted frames. A frame whose
+    CRC check fails is <em>silently discarded</em>; recovery, if any, is TCP's job. (Retransmission after a <em>collision</em> is
+    part of CSMA/CD, not error recovery.)</li>
+    <li>In IEEE terms the data link layer is split into <strong>LLC</strong> (802.2, common to all 802 LANs) and <strong>MAC</strong>
+    (802.3 for Ethernet: framing, addressing, CSMA/CD). See <a href="01-layering.html#osi">chapter 01</a>.</li>
+  </ul>
+</div>
+
+<h3 id="naming">The naming convention: &lt;rate&gt;Base&lt;segment / medium&gt;</h3>
+<p>A name such as <code>10Base5</code> is read in three parts:</p>
+<div class="grid-3">
+  <div class="card c1"><h4>Rate</h4><p>Data rate in Mbps: 10, 100, 1000 (or "10G" for 10 Gbps).</p></div>
+  <div class="card c2"><h4>"Base"</h4><p><strong>Baseband</strong> signalling: the digital signal occupies the whole cable, one signal at a time (vs "Broad" = broadband, e.g. 10Broad36).</p></div>
+  <div class="card c3"><h4>Suffix</h4><p>Older names: <strong>maximum segment length in hundreds of metres</strong> (5 → 500 m, 2 → ≈200 m, actually 185 m). Newer names: the <strong>medium / coding</strong>: T = twisted pair, F = fibre, X = block coding (4B/5B or 8B/10B), S/L = short / long wavelength, C = copper.</p></div>
+</div>
+
+<h3 id="standard-ethernet">Standard (10 Mbps) Ethernet: bus and star</h3>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 210" role="img" aria-label="Coaxial bus Ethernet compared with a hub-based star">
+  <text class="txt bold mid" x="190" y="20">10Base5 / 10Base2: coaxial bus</text>
+  <line class="ln thick c6" x1="30" y1="110" x2="350" y2="110"/>
+  <rect class="box solid c6" x="22" y="102" width="8" height="16" rx="2"/>
+  <rect class="box solid c6" x="350" y="102" width="8" height="16" rx="2"/>
+  <rect class="box c1" x="70" y="38" width="60" height="30" rx="5"/><text class="txt mid bold" x="100" y="58">H1</text>
+  <rect class="box c1" x="160" y="38" width="60" height="30" rx="5"/><text class="txt mid bold" x="190" y="58">H2</text>
+  <rect class="box c1" x="250" y="38" width="60" height="30" rx="5"/><text class="txt mid bold" x="280" y="58">H3</text>
+  <rect class="box c1" x="115" y="150" width="60" height="30" rx="5"/><text class="txt mid bold" x="145" y="170">H4</text>
+  <rect class="box c1" x="215" y="150" width="60" height="30" rx="5"/><text class="txt mid bold" x="245" y="170">H5</text>
+  <line class="ln" x1="100" y1="68" x2="100" y2="110"/><line class="ln" x1="190" y1="68" x2="190" y2="110"/>
+  <line class="ln" x1="280" y1="68" x2="280" y2="110"/><line class="ln" x1="145" y1="110" x2="145" y2="150"/>
+  <line class="ln" x1="245" y1="110" x2="245" y2="150"/>
+  <text class="txt tiny muted" x="22" y="134">terminator</text>
+  <text class="txt tiny muted end" x="358" y="134">terminator</text>
+  <text class="txt small mid muted" x="190" y="203">one shared cable = one collision domain</text>
+
+  <line class="ln faint dash" x1="385" y1="10" x2="385" y2="200"/>
+
+  <text class="txt bold mid" x="575" y="20">10Base-T: star of UTP links</text>
+  <rect class="box c4" x="530" y="93" width="90" height="34" rx="6"/><text class="txt mid bold c4" x="575" y="115">Hub</text>
+  <rect class="box c1" x="410" y="38" width="60" height="30" rx="5"/><text class="txt mid bold" x="440" y="58">H1</text>
+  <rect class="box c1" x="545" y="38" width="60" height="30" rx="5"/><text class="txt mid bold" x="575" y="58">H2</text>
+  <rect class="box c1" x="680" y="38" width="60" height="30" rx="5"/><text class="txt mid bold" x="710" y="58">H3</text>
+  <rect class="box c1" x="430" y="150" width="60" height="30" rx="5"/><text class="txt mid bold" x="460" y="170">H4</text>
+  <rect class="box c1" x="660" y="150" width="60" height="30" rx="5"/><text class="txt mid bold" x="690" y="170">H5</text>
+  <line class="ln" x1="470" y1="62" x2="530" y2="100"/><line class="ln" x1="575" y1="68" x2="575" y2="93"/>
+  <line class="ln" x1="680" y1="62" x2="620" y2="100"/><line class="ln" x1="490" y1="158" x2="530" y2="122"/>
+  <line class="ln" x1="660" y1="158" x2="620" y2="122"/>
+  <text class="txt small mid muted" x="575" y="203">physically a star; a hub is still one collision domain</text>
+</svg>
+<figcaption><b>Figure 6.1</b> Bus Ethernet: all stations tap one coaxial cable, terminated at both ends to stop reflections.
+10Base-T: each station has its own twisted-pair link (≤ 100 m) to a hub or switch. With a hub, the star is logically still a bus.</figcaption>
+</figure>
+
+<ul>
+  <li><strong>10Base5</strong> (thick Ethernet, "thicknet"): thick 50 Ω coax, segment ≤ <strong>500 m</strong>, stations attach through an external transceiver (vampire tap) and a drop cable; ≤ 100 stations per segment.</li>
+  <li><strong>10Base2</strong> (thin Ethernet, "cheapernet"): thin coax with BNC T-connectors, segment ≤ <strong>185 m</strong>, ≤ 30 stations per segment.</li>
+  <li><strong>10Base-T</strong>: two pairs of Category-3 UTP, star topology, each station ≤ <strong>100 m</strong> from the hub (or switch).</li>
+  <li><strong>10Base-F</strong> (10Base-FL): a pair of optical fibres, star, up to <strong>2000 m</strong>.</li>
+  <li>All 10 Mbps variants use <strong>Manchester</strong> coding (§6), so the line runs at 20 Mbaud.</li>
+</ul>
+
+<div class="callout remember">
+  <div class="callout-title">The 5-4-3 rule (10 Mbps, half duplex)</div>
+  <p>Between any two stations: at most <strong>5 segments</strong>, joined by at most <strong>4 repeaters</strong>, of which at most
+  <strong>3 segments are populated</strong> with stations. With 10Base5 that gives the classic maximum span of 5 × 500 m =
+  <strong>2500 m</strong>, the figure the 64-byte minimum frame was designed around (§3).</p>
+</div>
+
+<h3 id="fast-ethernet">Fast Ethernet (100 Mbps, IEEE 802.3u)</h3>
+<p>Goal: ten times the rate while keeping the <em>same frame format, the same 48-bit addresses and the same minimum and
+maximum frame lengths</em>, so that 10 Mbps and 100 Mbps equipment can coexist. It added <strong>autonegotiation</strong>
+(two ends agree on rate and half/full duplex) and dropped the bus: only star topologies with a hub or switch.</p>
+<ul>
+  <li><strong>100Base-TX</strong>: 2 pairs of Cat-5 UTP, ≤ 100 m. Coding <strong>4B/5B</strong> (every 4 data bits become a 5-bit code
+  word, so 100 Mbps → <strong>125 Mbaud</strong>) followed by <strong>MLT-3</strong> (three levels, cycles 0 → + → 0 → − on each 1),
+  which lowers the signal frequency enough for copper.</li>
+  <li><strong>100Base-FX</strong>: 2 optical fibres; 4B/5B followed by NRZ-I.</li>
+  <li><strong>100Base-T4</strong>: 4 pairs of Cat-3 UTP; 8B/6T coding.</li>
+  <li>In half-duplex (hub) mode the slot time is still 512 bit times, now only 5.12 µs, so the collision diameter shrinks
+  about tenfold to roughly 200 m (two 100 m runs through one hub). With switches and full duplex, CSMA/CD is not used at all.</li>
+</ul>
+
+<h3 id="gigabit">Gigabit Ethernet (1000 Mbps, 802.3z / 802.3ab)</h3>
+<ul>
+  <li><strong>1000Base-SX</strong> (short-wave fibre, a few hundred metres), <strong>1000Base-LX</strong> (long-wave fibre, up to ≈5 km),
+  <strong>1000Base-CX</strong> (shielded copper, 25 m): all use <strong>8B/10B</strong> coding (1.25 Gbaud).
+  <strong>1000Base-T</strong>: 4 pairs of Cat-5/5e UTP, 100 m, all four pairs used in both directions at once (4D-PAM5).</li>
+  <li><strong>Full duplex</strong> (switch to station) is the normal mode: no collisions, no CSMA/CD; link length is limited only by the signal.</li>
+  <li><strong>Half duplex</strong> keeps CSMA/CD but has a problem: 512 bit times last only 0.512 µs, so the network could be only
+  about 25 m across. Two fixes:
+    <ul>
+      <li><strong>Carrier extension</strong>: the minimum <em>transmission</em> (slot) is raised to <strong>512 bytes = 4096 bit
+      times</strong>. A shorter frame is followed by special extension symbols (after the FCS, not part of the frame) until 512 bytes
+      have been sent. This multiplies the allowed span by 8 (≈ 200 m), but a 64-byte frame now uses the line only 64/512 = 12.5 % of its slot.</li>
+      <li><strong>Frame bursting</strong>: after one (possibly extended) frame, the station may send several more frames
+      back-to-back, filling the gaps with extension symbols so the others keep hearing carrier, up to a burst limit of 8192 bytes.
+      This recovers the efficiency lost to carrier extension.</li>
+    </ul>
+  </li>
+</ul>
+
+<h3 id="ten-gig">10 Gigabit Ethernet and beyond (802.3ae, …)</h3>
+<p>10 GbE (10GBase-SR / LR / ER on fibre, 10GBase-T on Cat-6a copper) works in <strong>full duplex only</strong>: there is no
+CSMA/CD at all, so there is no collision domain and no slot-time limit on distance; reach is limited only by the optics. The frame
+format and the 64 / 1518 byte limits are unchanged. 40 and 100 GbE (802.3ba) continue the same pattern.</p>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Standard</th><th>Rate</th><th>Medium</th><th>Max segment</th><th>Topology</th><th>Line coding</th><th>Access</th></tr></thead>
+<tbody>
+<tr><td><b>10Base5</b></td><td>10 Mbps</td><td>thick coax</td><td class="num">500 m</td><td>bus</td><td>Manchester</td><td>CSMA/CD</td></tr>
+<tr><td><b>10Base2</b></td><td>10 Mbps</td><td>thin coax</td><td class="num">185 m</td><td>bus</td><td>Manchester</td><td>CSMA/CD</td></tr>
+<tr><td><b>10Base-T</b></td><td>10 Mbps</td><td>2 pairs Cat-3 UTP</td><td class="num">100 m</td><td>star</td><td>Manchester</td><td>CSMA/CD (hub) / full duplex (switch)</td></tr>
+<tr><td><b>10Base-F</b></td><td>10 Mbps</td><td>2 fibres</td><td class="num">2000 m</td><td>star</td><td>Manchester</td><td>as above</td></tr>
+<tr><td><b>100Base-TX</b></td><td>100 Mbps</td><td>2 pairs Cat-5 UTP</td><td class="num">100 m</td><td>star</td><td>4B/5B + MLT-3</td><td>half or full duplex</td></tr>
+<tr><td><b>100Base-FX</b></td><td>100 Mbps</td><td>2 fibres</td><td class="num">≈ 2 km (full duplex)</td><td>star</td><td>4B/5B + NRZ-I</td><td>half or full duplex</td></tr>
+<tr><td><b>100Base-T4</b></td><td>100 Mbps</td><td>4 pairs Cat-3 UTP</td><td class="num">100 m</td><td>star</td><td>8B/6T</td><td>half duplex</td></tr>
+<tr><td><b>1000Base-SX / LX</b></td><td>1 Gbps</td><td>fibre (short / long λ)</td><td class="num">≈ 550 m / 5 km</td><td>star</td><td>8B/10B</td><td>full (half with carrier extension)</td></tr>
+<tr><td><b>1000Base-CX</b></td><td>1 Gbps</td><td>shielded copper</td><td class="num">25 m</td><td>star</td><td>8B/10B</td><td>as above</td></tr>
+<tr><td><b>1000Base-T</b></td><td>1 Gbps</td><td>4 pairs Cat-5/5e UTP</td><td class="num">100 m</td><td>star</td><td>4D-PAM5</td><td>as above</td></tr>
+<tr class="hl"><td><b>10GBase-SR/LR/ER, -T</b></td><td>10 Gbps</td><td>fibre; Cat-6a</td><td class="num">≈ 300 m – 40 km; 100 m</td><td>star / point-to-point</td><td>64B/66B (fibre)</td><td><b>full duplex only, no CSMA/CD</b></td></tr>
+</tbody></table></div>
+
+<div class="callout trap">
+  <div class="callout-title">Trap · "Fast Ethernet changed the frame"</div>
+  <p>It did not. Every Ethernet generation uses the same 802.3 frame: 6 + 6 + 2 bytes of header, 46–1500 bytes of data, 4-byte FCS,
+  64–1518 bytes in total. What changed is the physical layer (coding, media) and, from 10 GbE on, the removal of CSMA/CD.
+  Gigabit carrier extension adds symbols <em>after</em> the frame; it does not change the 64-byte minimum frame.</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="frame">
+<h2>The IEEE 802.3 frame, field by field</h2>
+
+<figure class="diagram">
+<svg viewBox="0 0 780 212" role="img" aria-label="IEEE 802.3 Ethernet frame format">
+  <path class="ln thin c6" d="M40,38 V30 H180 V38"/>
+  <text class="txt small mid c6 bold" x="110" y="22">physical-layer header · 8 B</text>
+  <path class="ln thin c1" d="M184,38 V30 H740 V38"/>
+  <text class="txt small mid c1 bold" x="462" y="22">MAC frame: 64 to 1518 bytes (this is the "frame size")</text>
+
+  <rect class="box c6 dash" x="40" y="44" width="95" height="60" rx="4"/>
+  <text class="txt mid bold" x="87" y="64">Preamble</text><text class="txt small mid" x="87" y="80">7 bytes</text><text class="txt small mid muted mono" x="87" y="94">10101010…</text>
+  <rect class="box c6 dash" x="135" y="44" width="45" height="60" rx="4"/>
+  <text class="txt mid bold" x="157" y="64">SFD</text><text class="txt small mid" x="157" y="80">1 byte</text>
+  <rect class="box c4" x="180" y="44" width="90" height="60" rx="4"/>
+  <text class="txt mid bold" x="225" y="64">DA</text><text class="txt small mid" x="225" y="80">6 bytes</text><text class="txt small mid muted" x="225" y="94">dest. MAC</text>
+  <rect class="box c4" x="270" y="44" width="90" height="60" rx="4"/>
+  <text class="txt mid bold" x="315" y="64">SA</text><text class="txt small mid" x="315" y="80">6 bytes</text><text class="txt small mid muted" x="315" y="94">source MAC</text>
+  <rect class="box c4" x="360" y="44" width="95" height="60" rx="4"/>
+  <text class="txt mid bold" x="407" y="64">Type/Len</text><text class="txt small mid" x="407" y="80">2 bytes</text><text class="txt small mid muted" x="407" y="94">EtherType</text>
+  <rect class="box c1" x="455" y="44" width="215" height="60" rx="4"/>
+  <text class="txt mid bold" x="562" y="64">Data + Pad</text><text class="txt small mid" x="562" y="80">46 – 1500 bytes</text><text class="txt small mid muted" x="562" y="94">IP datagram, ARP packet …</text>
+  <rect class="box c5" x="670" y="44" width="70" height="60" rx="4"/>
+  <text class="txt mid bold" x="705" y="64">FCS</text><text class="txt small mid" x="705" y="80">4 bytes</text><text class="txt small mid muted" x="705" y="94">CRC-32</text>
+
+  <path class="ln thin c4" d="M180,110 V118 H455 V110"/>
+  <text class="txt small mid c4 bold" x="317" y="132">MAC header · 14 bytes</text>
+  <path class="ln thin c5" d="M180,148 V156 H670 V148"/>
+  <path class="ln thin c5" d="M670,156 H705 V110" marker-end="url(#arr-c5)"/>
+  <text class="txt small mid c5" x="425" y="174">FCS = CRC-32 computed over DA, SA, Type/Length and Data+Pad</text>
+  <text class="txt small mid muted" x="390" y="202">Preamble (7 × 10101010) lets the receiver lock its clock; SFD 10101011 (ends in 11) marks where the frame starts.</text>
+</svg>
+<figcaption><b>Figure 6.2</b> The 802.3 frame. Overhead inside the frame = 6 + 6 + 2 + 4 = <b>18 bytes</b>. Preamble and SFD
+are added and stripped by the physical layer and are <b>not</b> counted in the frame size.</figcaption>
+</figure>
+
+<div class="legend">
+  <span><i class="seg-c4"></i>header (DA, SA, Type)</span><span><i class="seg-c1"></i>data</span>
+  <span><i class="seg-c3"></i>padding</span><span><i class="seg-c5"></i>FCS</span>
+</div>
+<div class="bar-row"><span>min 64 B</span><div class="stackbar"><span class="seg-c4" style="width:21.9%">14</span><span class="seg-c1" style="width:71.8%">46 (data+pad)</span><span class="seg-c5" style="width:6.3%">4</span></div><span>64 B</span></div>
+<div class="bar-row"><span>max 1518</span><div class="stackbar"><span class="seg-c4" style="width:0.92%"></span><span class="seg-c1" style="width:98.8%">1500 data</span><span class="seg-c5" style="width:0.3%"></span></div><span>1518 B</span></div>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Field</th><th>Size</th><th>What it does</th><th>Exam notes</th></tr></thead>
+<tbody>
+<tr><td><b>Preamble</b></td><td class="num">7 B</td><td>56 alternating bits 1010…10; the receiver synchronises its clock to them</td><td>Physical layer; not in frame size; not covered by the CRC</td></tr>
+<tr><td><b>SFD</b> (start frame delimiter)</td><td class="num">1 B</td><td>10101011: the final "11" says the next bit is the first bit of DA</td><td>Some books merge preamble + SFD into an "8-byte preamble"</td></tr>
+<tr><td><b>DA</b> destination address</td><td class="num">6 B</td><td>MAC address of the next-hop receiver (unicast, multicast or broadcast)</td><td>Comes <em>first</em> so a switch can start forwarding early (cut-through)</td></tr>
+<tr><td><b>SA</b> source address</td><td class="num">6 B</td><td>MAC address of the transmitting interface</td><td>Always unicast; this is what a learning switch learns from</td></tr>
+<tr><td><b>Type / Length</b></td><td class="num">2 B</td><td>EtherType of the payload (Ethernet II) or the data length (original 802.3)</td><td>≤ 1500 → length; ≥ 1536 (0x0600) → type</td></tr>
+<tr><td><b>Data + Pad</b></td><td class="num">46–1500 B</td><td>Upper-layer PDU; padded with zeros up to 46 bytes</td><td>1500 = Ethernet <strong>MTU</strong> seen by IP</td></tr>
+<tr><td><b>FCS</b></td><td class="num">4 B</td><td>CRC-32 over DA … pad</td><td>Error <em>detection</em> only; bad frames dropped silently (CRC: <a href="03-error-detection-framing.html">chapter 03</a>)</td></tr>
+</tbody></table></div>
+
+<h3 id="type-length">Type or Length? The 1500 / 1536 rule</h3>
+<p>Two frame formats share the same 2-byte field. The original DIX "Ethernet II" put an <strong>EtherType</strong> there; IEEE 802.3
+originally put the <strong>length</strong> of the data field there and identified the upper protocol in an 802.2 LLC header inside
+the data. IEEE later accepted both, distinguished by value:</p>
+<div class="grid-2">
+  <div class="card c4"><h4>Value ≤ 1500 (0x05DC)</h4><p>It is a <strong>length</strong>: number of data bytes (excluding padding). The data
+  starts with an LLC header (DSAP, SSAP, Control = 3 bytes), possibly followed by a 5-byte SNAP header. Used by e.g. spanning-tree BPDUs.</p></div>
+  <div class="card c2"><h4>Value ≥ 1536 (0x0600)</h4><p>It is an <strong>EtherType</strong> (Ethernet II framing), naming the protocol in the
+  payload. This is what IPv4, ARP and IPv6 use in practice. Values 1501–1535 are undefined.</p></div>
+</div>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>EtherType</th><th>Payload</th><th>Remember because</th></tr></thead>
+<tbody>
+<tr><td class="mono">0x0800</td><td>IPv4</td><td>the common case</td></tr>
+<tr><td class="mono">0x0806</td><td>ARP</td><td>ARP rides directly in the frame, not in IP (§11)</td></tr>
+<tr><td class="mono">0x8035</td><td>RARP</td><td>reverse ARP (obsolete)</td></tr>
+<tr><td class="mono">0x86DD</td><td>IPv6</td><td></td></tr>
+<tr><td class="mono">0x8100</td><td>IEEE 802.1Q VLAN tag follows</td><td>when this appears where the type should be, a 4-byte tag has been inserted (§12)</td></tr>
+</tbody></table></div>
+
+<div class="callout note">
+  <div class="callout-title">Why pad removal needs either a length or the IP header</div>
+  <p>With an 802.3 length field, the receiver knows exactly where real data ends. With Ethernet II there is no length, so the
+  receiving NIC hands all 46 bytes up; the network layer discards the padding using its own length field (IPv4 <em>Total
+  Length</em>; ARP has a fixed 28-byte size).</p>
+</div>
+
+<h3 id="padding">Padding and the size limits</h3>
+
+<div class="formula-grid">
+  <div class="formula">
+    <div class="f-name">Padding</div>
+    <div class="f-expr">P = max(0, 46 − D)</div>
+    <div class="f-where">D = bytes handed down by the network layer (the IP datagram or ARP packet), 0 ≤ D ≤ 1500. Untagged frame.</div>
+  </div>
+  <div class="formula">
+    <div class="f-name">Frame size (no preamble)</div>
+    <div class="f-expr">F = 18 + max(D, 46) bytes</div>
+    <div class="f-where">64 ≤ F ≤ 1518. Add 4 bytes if an 802.1Q tag is present (max 1522).</div>
+  </div>
+  <div class="formula">
+    <div class="f-name">Bytes of line time per frame</div>
+    <div class="f-expr">W = F + 8 + 12 bytes</div>
+    <div class="f-where">8 = preamble + SFD, 12 = inter-frame gap (96 bit times). Minimum W = 84 B, maximum 1538 B.</div>
+  </div>
+</div>
+
+<div class="q">
+  <div class="q-head"><span class="q-tag nat">Worked · NAT</span><span class="q-marks">1 mark</span></div>
+  <p>(a) An ARP request (28 bytes) and (b) a TCP pure acknowledgement (20-byte IP header + 20-byte TCP header, no data) are each sent
+  in an Ethernet frame. How many padding bytes does each frame carry, and how large is each frame?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <ol class="steps">
+      <li>(a) D = 28 &lt; 46 → P = 46 − 28 = <b>18 bytes</b> of padding; F = 18 + 46 = <b>64 bytes</b>.</li>
+      <li>(b) D = 40 &lt; 46 → P = 46 − 40 = <b>6 bytes</b>; F = <b>64 bytes</b>.</li>
+      <li>On the wire each occupies 64 + 8 + 12 = 84 byte times. At 100 Mbps the frame itself takes 512 bits / 100 Mbps = 5.12 µs;
+      including preamble and gap, 672 bits → 6.72 µs.</li>
+    </ol>
+    <p><span class="ans">(a) 18 B padding, 64 B frame; (b) 6 B padding, 64 B frame.</span> The frame-builder below starts with case (b).</p>
+  </div></details>
+</div>
+
+<div class="callout trap">
+  <div class="callout-title">Trap · what "minimum frame size" includes</div>
+  <ul>
+    <li>64 bytes counts <strong>DA through FCS</strong>. It excludes the 8 bytes of preamble + SFD and the inter-frame gap.</li>
+    <li>"Minimum <em>data</em>" is 46 bytes, not 64. "Maximum <em>data</em>" (the MTU) is 1500, not 1518.</li>
+    <li>A received frame shorter than 64 bytes is a <strong>runt</strong> (usually a collision fragment) and is discarded; one longer than 1518 bytes (untagged) is a <strong>giant</strong>.</li>
+    <li>Jumbo frames (≈ 9000 B) exist on many switches but are not part of the 802.3 standard.</li>
+  </ul>
+</div>
+
+<h3 id="ifg">Inter-frame gap</h3>
+<p>After every frame a station must leave the line idle for at least <strong>96 bit times</strong> (12 bytes) before the next frame:
+<strong>9.6 µs</strong> at 10 Mbps, 0.96 µs at 100 Mbps, 96 ns at 1 Gbps. It gives receivers time to finish processing one
+frame and re-arm for the next. Together with the preamble it costs 20 byte times per frame, which matters in "maximum
+frames per second" questions:</p>
+
+<div class="formula">
+  <div class="f-name">Maximum frame rate on one link</div>
+  <div class="f-expr">f<sub>max</sub> = <span class="frac"><span>B</span><span>8 · W</span></span> frames/s</div>
+  <div class="f-where">B = bit rate (bits/s), W = bytes of line time per frame (frame + 20). Minimum-size frames at 10 Mbps:
+  10<sup>7</sup> / (8 × 84) = 14 880.95 → <b>14 880 frames/s</b>; at 100 Mbps 148 809; at 1 Gbps 1 488 095. Maximum-size frames at
+  100 Mbps: 10<sup>8</sup> / (8 × 1538) ≈ <b>8127 frames/s</b>.</div>
+</div>
+
+<div class="widget" id="frame-builder">
+  <div class="widget-head">Interactive · Ethernet frame builder</div>
+  <div class="widget-body">
+    <div class="w-row">
+      <label class="w-field">Network-layer bytes D<input type="number" id="fb-d" value="40" min="0" max="1500" style="width:110px"></label>
+      <label class="w-field">Link rate
+        <select id="fb-rate">
+          <option value="10">10 Mbps</option>
+          <option value="100" selected>100 Mbps</option>
+          <option value="1000">1 Gbps</option>
+          <option value="10000">10 Gbps</option>
+        </select></label>
+      <label class="w-field" style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" id="fb-tag"> 802.1Q tag (+4 B)</label>
+    </div>
+    <div class="legend">
+      <span><i class="seg-muted"></i>preamble + SFD / IFG</span><span><i class="seg-c4"></i>header</span><span><i class="seg-c5"></i>VLAN tag</span>
+      <span><i class="seg-c1"></i>data</span><span><i class="seg-c3"></i>padding</span><span><i class="seg-c6"></i>FCS</span>
+    </div>
+    <div class="stackbar" id="fb-bar"></div>
+    <div class="w-out" id="fb-out"></div>
+    <div class="w-note">Frame = DA … FCS. "On the wire" adds 8 B preamble/SFD and the 12 B inter-frame gap. Data above 1500 bytes
+    is not allowed: the network layer must fragment or segment first (<a href="08-ipv4.html">chapter 08</a>).</div>
+  </div>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="min-frame">
+<h2>Why 64 bytes: slot time and collision detection</h2>
+
+<p>Half-duplex Ethernet uses CSMA/CD (full treatment, back-off and efficiency in <a href="05-mac-protocols.html">chapter 05</a>).
+A station detects a collision only <em>while it is still transmitting</em>. If it finishes a short frame before news of a
+collision gets back to it, it will believe the frame went through and never retransmit it. The worst case is shown below.</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 315" role="img" aria-label="Worst-case collision timing between two stations">
+  <text class="txt bold mid" x="130" y="24">Station A</text>
+  <text class="txt bold mid" x="560" y="24">Station B</text>
+  <text class="txt small mid muted" x="345" y="24">distance d · one-way propagation delay Tp</text>
+  <line class="ln thin" x1="175" y1="36" x2="515" y2="36" marker-start="url(#arr)" marker-end="url(#arr)"/>
+  <line class="ln faint" x1="130" y1="46" x2="130" y2="276"/>
+  <line class="ln faint" x1="560" y1="46" x2="560" y2="276"/>
+  <line class="ln faint dot" x1="138" y1="150" x2="552" y2="150"/>
+  <line class="ln faint dot" x1="138" y1="250" x2="552" y2="250"/>
+
+  <rect class="box c1" x="122" y="50" width="16" height="220" rx="3"/>
+  <text class="txt small end" x="114" y="54">t = 0</text>
+  <text class="txt small end" x="114" y="154">t = Tp</text>
+  <text class="txt small end c5 bold" x="114" y="254">t = 2Tp</text>
+  <text class="txt small end c1" x="114" y="274">t = Tt</text>
+
+  <line class="ln c1" x1="140" y1="51" x2="550" y2="146" marker-end="url(#arr-c1)"/>
+  <text class="txt small mid c1" transform="translate(343,90) rotate(13.3)">first bit of A's frame travels towards B</text>
+
+  <rect class="box c3" x="552" y="140" width="16" height="26" rx="3"/>
+  <circle class="box solid c5" cx="552" cy="150" r="5"/>
+  <text class="txt small" x="578" y="146">B starts at Tp − ε,</text>
+  <text class="txt small" x="578" y="160">detects the collision at Tp</text>
+  <text class="txt small" x="578" y="174">and sends a jam signal</text>
+
+  <line class="ln c5" x1="548" y1="154" x2="141" y2="249" marker-end="url(#arr-c5)"/>
+  <text class="txt small mid c5" transform="translate(345,217) rotate(-13.1)">collision / jam signal travels back to A</text>
+  <text class="txt small bold c5" x="150" y="287">A hears the collision at ≈ 2Tp, so it must still be transmitting then</text>
+  <text class="txt mid bold" x="380" y="308">Condition: Tt ≥ 2·Tp  ⇒  Lmin = 2 · Tp · B</text>
+</svg>
+<figcaption><b>Figure 6.3</b> A starts; B, at the far end, starts an instant before A's first bit reaches it. B's collision
+signal needs another T<sub>p</sub> to come back. A must still be sending at t = 2T<sub>p</sub> (the round-trip time).</figcaption>
+</figure>
+
+<div class="formula-grid">
+  <div class="formula">
+    <div class="f-name">Minimum frame length for CSMA/CD</div>
+    <div class="f-expr">L<sub>min</sub> = 2 · T<sub>p</sub> · B = <span class="frac"><span>2 d B</span><span>v</span></span></div>
+    <div class="f-where">d = maximum distance between two stations (m), v = signal speed (≈ 2 × 10<sup>8</sup> m/s in cable),
+    B = bit rate (bits/s). L in bits; divide by 8 for bytes. Applies only to <em>half-duplex</em> shared media.</div>
+  </div>
+  <div class="formula">
+    <div class="f-name">Maximum span for a given minimum frame</div>
+    <div class="f-expr">d<sub>max</sub> = <span class="frac"><span>L<sub>min</sub> · v</span><span>2 B</span></span></div>
+    <div class="f-where">Same symbols. Doubling the rate with the same L<sub>min</sub> halves the allowed span.</div>
+  </div>
+</div>
+
+<h3 id="slot-time">Where 512 bits came from</h3>
+<ul>
+  <li>The 10 Mbps design target was the 5-4-3 network: <strong>2500 m</strong> of coax with <strong>4 repeaters</strong>. Cable
+  propagation alone gives a round trip of 2 × 2500 / (2 × 10<sup>8</sup>) = 25 µs, but repeaters, transceivers, drop cables and the
+  time to transmit the jam signal (32 bits in IEEE 802.3; some texts say 48) roughly double the worst-case round trip.</li>
+  <li>IEEE fixed the <strong>slot time = 512 bit times = 51.2 µs at 10 Mbps</strong>, a little more than that worst case.
+  512 bits = <strong>64 bytes</strong> is therefore the minimum frame. The slot time is also the unit of the binary exponential back-off.</li>
+  <li>Pure cable arithmetic would allow d<sub>max</sub> = 512 × 2 × 10<sup>8</sup> / (2 × 10<sup>7</sup>) = 5120 m; the standard's
+  2500 m is smaller because of the device delays above. Use the formula with the numbers a question gives you.</li>
+  <li>Faster Ethernet kept 512 bits, so the span shrank: about 200 m at 100 Mbps; at 1 Gbps only ≈ 25 m, hence carrier extension to
+  a 512-<em>byte</em> slot (§1.4). Full-duplex links have no collisions, so the limit does not apply to them at all.</li>
+</ul>
+
+<div class="q">
+  <div class="q-head"><span class="q-tag nat">Worked · NAT</span><span class="q-marks">2 marks</span></div>
+  <p>A CSMA/CD bus runs at 10 Mbps. The longest path is 2 km and the signal speed is 2 × 10<sup>8</sup> m/s. Ignoring repeater
+  delays, (a) what is the minimum frame size in bytes? (b) If the rate is raised to 100 Mbps and the frame size is fixed at 64 bytes,
+  what is the longest cable allowed?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <ol class="steps">
+      <li>(a) T<sub>p</sub> = 2000 / (2 × 10<sup>8</sup>) = 10 µs. L<sub>min</sub> = 2 × 10 µs × 10<sup>7</sup> b/s = 200 bits = <b>25 bytes</b>.</li>
+      <li>(b) L = 512 bits, B = 10<sup>8</sup>: T<sub>t</sub> = 5.12 µs ≥ 2T<sub>p</sub> → T<sub>p</sub> ≤ 2.56 µs →
+      d ≤ 2.56 µs × 2 × 10<sup>8</sup> m/s = <b>512 m</b>.</li>
+    </ol>
+    <p><span class="ans">(a) 25 bytes (200 bits); (b) 512 m.</span> If a question asks for the frame size "in an Ethernet", the
+    standard answer is 64 bytes regardless; the formula is for a network described by its own numbers.</p>
+  </div></details>
+</div>
+
+<div class="callout exam">
+  <div class="callout-title">GATE pattern</div>
+  <p>"A 1 Gbps CSMA/CD network, cable length L km, signal speed v; minimum frame size?" Compute 2·L/v·B and convert units
+  carefully (km → m, km/s → m/s). If the answer comes out in bits, check whether bytes are asked. The reverse form ("frame size
+  given, find maximum length") is equally common.</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="efficiency">
+<h2>Ethernet efficiency and maximum throughput</h2>
+
+<p>Two different "efficiencies" are asked, and they must not be mixed up.</p>
+
+<div class="vs">
+  <div class="card c1">
+    <h4>Channel efficiency under contention (CSMA/CD)</h4>
+    <p>Fraction of time the shared medium carries successful frames when many stations compete. Depends on a = T<sub>p</sub>/T<sub>t</sub>.</p>
+    <p class="small muted">Derived in chapter 05.</p>
+  </div>
+  <div class="vs-mid">vs</div>
+  <div class="card c2">
+    <h4>Framing efficiency on one busy link</h4>
+    <p>Fraction of bits on the wire that are user data when one sender transmits back-to-back frames (switched, full duplex).
+    Depends only on header, preamble and gap sizes.</p>
+  </div>
+</div>
+
+<div class="formula-grid">
+  <div class="formula">
+    <div class="f-name">CSMA/CD efficiency (GATE convention)</div>
+    <div class="f-expr">η = <span class="frac"><span>1</span><span>1 + 6.44 a</span></span></div>
+    <div class="f-where">a = T<sub>p</sub> / T<sub>t</sub>. From T<sub>t</sub> / (T<sub>t</sub> + T<sub>p</sub> + 2e·T<sub>p</sub>) with an average of
+    e contention slots of 2T<sub>p</sub> each. Kurose-Ross quote 1/(1 + 5a). Use whichever the question states; default to 6.44.</div>
+  </div>
+  <div class="formula">
+    <div class="f-name">Framing efficiency (one sender, back-to-back)</div>
+    <div class="f-expr">η<sub>wire</sub> = <span class="frac"><span>D</span><span>max(D, 46) + 38</span></span></div>
+    <div class="f-where">D = data bytes per frame; 38 = 18 (header + FCS) + 8 (preamble/SFD) + 12 (gap). Drop the 20 if the question
+    ignores preamble and gap: D / (max(D,46) + 18).</div>
+  </div>
+</div>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Payload D</th><th>Frame F</th><th>Line time W</th><th class="num">D / F</th><th class="num">D / W</th><th>At 100 Mbps</th></tr></thead>
+<tbody>
+<tr><td>40 B (TCP ACK)</td><td class="num">64 B</td><td class="num">84 B</td><td class="num">62.50 %</td><td class="num">47.62 %</td><td>148 809 frames/s, 47.6 Mbps of data</td></tr>
+<tr><td>46 B</td><td class="num">64 B</td><td class="num">84 B</td><td class="num">71.88 %</td><td class="num">54.76 %</td><td>148 809 frames/s</td></tr>
+<tr><td>1460 B (TCP payload)</td><td class="num">1518 B*</td><td class="num">1538 B</td><td class="num">96.18 %</td><td class="num">94.93 %</td><td>counting TCP+IP headers as overhead</td></tr>
+<tr class="hl"><td>1500 B</td><td class="num">1518 B</td><td class="num">1538 B</td><td class="num">98.81 %</td><td class="num">97.53 %</td><td>8127 frames/s, 97.53 Mbps of data</td></tr>
+</tbody>
+<caption>* With D = 1460 B of application data inside 40 B of TCP/IP headers, the frame still carries 1500 B of IP datagram.</caption>
+</table></div>
+
+<div class="q">
+  <div class="q-head"><span class="q-tag nat">Worked · NAT</span><span class="q-marks">1 mark</span></div>
+  <p>A 10 Mbps CSMA/CD LAN has a 1 km cable (signal speed 2 × 10<sup>8</sup> m/s) and 1000-byte frames. Using η = 1/(1 + 6.44a),
+  what is the efficiency?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>T<sub>p</sub> = 1000 / (2 × 10<sup>8</sup>) = 5 µs; T<sub>t</sub> = 8000 / 10<sup>7</sup> = 800 µs; a = 0.00625.
+    η = 1 / (1 + 0.04025) = <span class="ans">0.9613 ≈ 96.1 %</span>.</p>
+  </div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="mac-address">
+<h2>MAC addresses</h2>
+
+<p>Every Ethernet (and Wi-Fi) interface has a <strong>48-bit MAC address</strong> (also called physical, hardware, LAN or
+burned-in address), written as six hexadecimal bytes separated by colons or hyphens: <code>9C:2E:41:07:B3:5A</code>.
+It identifies an <em>interface</em>, not a host: a router with three interfaces has three MAC addresses. The address space is flat
+(no network part), which is why MAC addresses cannot be used for routing.</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 248" role="img" aria-label="Structure of a 48-bit MAC address and its first byte">
+  <text class="txt small mid c1 bold" x="214" y="20">OUI · 24 bits (assigned to the vendor by IEEE)</text>
+  <text class="txt small mid c2 bold" x="546" y="20">NIC-specific · 24 bits (assigned by the vendor)</text>
+  <path class="ln thin c1" d="M50,36 V28 H378 V36"/>
+  <path class="ln thin c2" d="M382,36 V28 H710 V36"/>
+  <rect class="box c1" x="50" y="40" width="110" height="40" rx="4"/><text class="txt big mid mono bold" x="105" y="60">9C</text><text class="txt tiny mid muted" x="105" y="74">byte 1</text>
+  <rect class="box c1" x="160" y="40" width="110" height="40" rx="4"/><text class="txt big mid mono bold" x="215" y="60">2E</text><text class="txt tiny mid muted" x="215" y="74">byte 2</text>
+  <rect class="box c1" x="270" y="40" width="110" height="40" rx="4"/><text class="txt big mid mono bold" x="325" y="60">41</text><text class="txt tiny mid muted" x="325" y="74">byte 3</text>
+  <rect class="box c2" x="380" y="40" width="110" height="40" rx="4"/><text class="txt big mid mono bold" x="435" y="60">07</text><text class="txt tiny mid muted" x="435" y="74">byte 4</text>
+  <rect class="box c2" x="490" y="40" width="110" height="40" rx="4"/><text class="txt big mid mono bold" x="545" y="60">B3</text><text class="txt tiny mid muted" x="545" y="74">byte 5</text>
+  <rect class="box c2" x="600" y="40" width="110" height="40" rx="4"/><text class="txt big mid mono bold" x="655" y="60">5A</text><text class="txt tiny mid muted" x="655" y="74">byte 6</text>
+
+  <line class="ln dash thin" x1="50" y1="80" x2="120" y2="130"/>
+  <line class="ln dash thin" x1="160" y1="80" x2="520" y2="130"/>
+  <rect class="box" x="120" y="130" width="50" height="35"/><text class="txt big mid mono" x="145" y="153">1</text>
+  <rect class="box" x="170" y="130" width="50" height="35"/><text class="txt big mid mono" x="195" y="153">0</text>
+  <rect class="box" x="220" y="130" width="50" height="35"/><text class="txt big mid mono" x="245" y="153">0</text>
+  <rect class="box" x="270" y="130" width="50" height="35"/><text class="txt big mid mono" x="295" y="153">1</text>
+  <rect class="box" x="320" y="130" width="50" height="35"/><text class="txt big mid mono" x="345" y="153">1</text>
+  <rect class="box" x="370" y="130" width="50" height="35"/><text class="txt big mid mono" x="395" y="153">1</text>
+  <rect class="box c3" x="420" y="130" width="50" height="35"/><text class="txt big mid mono bold c3" x="445" y="153">0</text>
+  <rect class="box c5" x="470" y="130" width="50" height="35"/><text class="txt big mid mono bold c5" x="495" y="153">0</text>
+  <text class="txt tiny mid muted" x="145" y="179">b7 (MSB)</text><text class="txt tiny mid muted" x="195" y="179">b6</text>
+  <text class="txt tiny mid muted" x="245" y="179">b5</text><text class="txt tiny mid muted" x="295" y="179">b4</text>
+  <text class="txt tiny mid muted" x="345" y="179">b3</text><text class="txt tiny mid muted" x="395" y="179">b2</text>
+  <text class="txt tiny mid c3" x="445" y="179">b1</text><text class="txt tiny mid c5" x="495" y="179">b0 (LSB)</text>
+  <text class="txt small bold c5" x="532" y="138">b0 · I/G bit: 0 = unicast,</text>
+  <text class="txt small c5" x="532" y="152">1 = group (multicast)</text>
+  <text class="txt small bold c3" x="532" y="176">b1 · U/L bit: 0 = global,</text>
+  <text class="txt small c3" x="532" y="190">1 = locally administered</text>
+  <text class="txt small muted" x="50" y="216">Written (canonical) form: bytes left to right, each byte shown MSB … LSB.</text>
+  <text class="txt small bold" x="50" y="238">On the wire: byte 1 first, LSB first inside each byte, so 9C is sent as 0,0,1,1,1,0,0,1 (the I/G bit leads).</text>
+</svg>
+<figcaption><b>Figure 6.4</b> 9C = 1001 1100: b0 = 0 → unicast; b1 = 0 → globally unique (burned in under the vendor's OUI).</figcaption>
+</figure>
+
+<h3 id="address-types">Unicast, multicast and broadcast</h3>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Type</th><th>Rule</th><th>Quick test on the written address</th><th>Example</th></tr></thead>
+<tbody>
+<tr><td><b>Unicast</b></td><td>b0 of byte 1 = 0</td><td>2nd hex digit is <b>even</b> (0, 2, 4, 6, 8, A, C, E)</td><td class="mono">9C:2E:41:07:B3:5A</td></tr>
+<tr><td><b>Multicast</b></td><td>b0 of byte 1 = 1</td><td>2nd hex digit is <b>odd</b> (1, 3, 5, 7, 9, B, D, F)</td><td class="mono">01:00:5E:00:00:FB (IPv4 multicast), 01:80:C2:00:00:00 (STP BPDUs)</td></tr>
+<tr><td><b>Broadcast</b></td><td>all 48 bits = 1 (a special multicast)</td><td>FF:FF:FF:FF:FF:FF</td><td>ARP requests, DHCP discover</td></tr>
+<tr><td>Locally administered</td><td>b1 of byte 1 = 1</td><td>2nd hex digit ∈ {2, 6, A, E} (unicast)</td><td class="mono">02:00:00:00:00:01 (virtual machines, containers)</td></tr>
+</tbody></table></div>
+
+<ul>
+  <li>A <strong>source</strong> address is always unicast; only destination addresses can be group addresses.</li>
+  <li>Address space: 2<sup>48</sup> ≈ 2.8 × 10<sup>14</sup> addresses; each OUI gives a vendor 2<sup>24</sup> ≈ 16.7 million NIC addresses.</li>
+  <li>A NIC accepts a frame if DA = its own address, DA = broadcast, or DA is a multicast group it has joined; otherwise it drops
+  the frame in hardware (unless in promiscuous mode).</li>
+</ul>
+
+<div class="callout exam">
+  <div class="callout-title">GATE pattern · "which bit goes first?"</div>
+  <p>Ethernet sends the 6 bytes in the order written, but <strong>each byte least-significant bit first</strong>. So the first bit on
+  the wire is b0 of byte 1, the I/G bit. That is deliberate: a receiver (or switch) knows after a single bit whether the frame is
+  unicast or group-addressed. To answer "write the bits as transmitted", reverse each byte separately; do <em>not</em> reverse the byte order.
+  (Token Ring and FDDI used most-significant-bit-first order, which is why bridges between them had to bit-swap addresses.)</p>
+</div>
+
+<div class="q">
+  <div class="q-head"><span class="q-tag nat">Worked · short answer</span><span class="q-marks">1 mark</span></div>
+  <p>For the address <code>47:20:1B:2E:08:EE</code>: (a) is it unicast or multicast? (b) Write the first 16 bits in transmission order.</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <ol class="steps">
+      <li>47 = 0100 0111 → b0 = 1 → <b>multicast</b> (second hex digit 7 is odd).</li>
+      <li>Byte 1 reversed: 0100 0111 → <span class="bits">1110 0010</span>. Byte 2: 20 = 0010 0000 → reversed <span class="bits">0000 0100</span>.</li>
+      <li>First 16 bits on the wire: <span class="bits"><span class="b-hl">1</span>110 0010 0000 0100</span>.</li>
+    </ol>
+    <p><span class="ans">(a) Multicast. (b) 11100010 00000100.</span></p>
+  </div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="line-coding">
+<h2>Line coding: Manchester and its relatives</h2>
+
+<p>The physical layer must turn bits into signal levels so that the receiver can (1) tell 0 from 1, (2) recover the sender's
+clock (<strong>self-synchronisation</strong>: enough transitions even in long runs of identical bits) and (3) avoid a
+<strong>DC component</strong> (a long-run average voltage that transformers and capacitive coupling cannot pass, and that causes
+<strong>baseline wandering</strong>). 10 Mbps Ethernet uses <strong>Manchester</strong> coding for exactly these reasons.</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 352" role="img" aria-label="NRZ-L, NRZ-I, Manchester and differential Manchester waveforms for 10110001">
+  <text class="txt big mid mono bold" x="223" y="36">1</text><text class="txt big mid mono bold" x="289" y="36">0</text>
+  <text class="txt big mid mono bold" x="355" y="36">1</text><text class="txt big mid mono bold" x="421" y="36">1</text>
+  <text class="txt big mid mono bold" x="487" y="36">0</text><text class="txt big mid mono bold" x="553" y="36">0</text>
+  <text class="txt big mid mono bold" x="619" y="36">0</text><text class="txt big mid mono bold" x="685" y="36">1</text>
+  <line class="ln faint thin" x1="190" y1="44" x2="190" y2="344"/><line class="ln faint thin" x1="256" y1="44" x2="256" y2="344"/>
+  <line class="ln faint thin" x1="322" y1="44" x2="322" y2="344"/><line class="ln faint thin" x1="388" y1="44" x2="388" y2="344"/>
+  <line class="ln faint thin" x1="454" y1="44" x2="454" y2="344"/><line class="ln faint thin" x1="520" y1="44" x2="520" y2="344"/>
+  <line class="ln faint thin" x1="586" y1="44" x2="586" y2="344"/><line class="ln faint thin" x1="652" y1="44" x2="652" y2="344"/>
+  <line class="ln faint thin" x1="718" y1="44" x2="718" y2="344"/>
+
+  <text class="txt bold" x="10" y="64">NRZ-L</text><text class="txt small muted" x="10" y="79">1 = high, 0 = low</text>
+  <path class="ln thick c1" d="M176,82 H190 V52 H223 H256 V82 H289 H322 V52 H355 H388 H421 H454 V82 H487 H520 H553 H586 H619 H652 V52 H685 H718"/>
+
+  <text class="txt bold" x="10" y="128">NRZ-I</text><text class="txt small muted" x="10" y="143">1 = invert at bit start</text>
+  <path class="ln thick c2" d="M176,146 H190 V116 H223 H256 H289 H322 V146 H355 H388 V116 H421 H454 H487 H520 H553 H586 H619 H652 V146 H685 H718"/>
+
+  <text class="txt bold" x="10" y="192">Manchester · IEEE</text><text class="txt small muted" x="10" y="207">0: high→low, 1: low→high</text>
+  <path class="ln thick c4" d="M176,210 H190 H223 V180 H256 H289 V210 H322 H355 V180 H388 V210 H421 V180 H454 H487 V210 H520 V180 H553 V210 H586 V180 H619 V210 H652 H685 V180 H718"/>
+
+  <text class="txt bold" x="10" y="256">Manchester · Thomas</text><text class="txt small muted" x="10" y="271">1: high→low, 0: low→high</text>
+  <path class="ln thick c3" d="M176,244 H190 H223 V274 H256 H289 V244 H322 H355 V274 H388 V244 H421 V274 H454 H487 V244 H520 V274 H553 V244 H586 V274 H619 V244 H652 H685 V274 H718"/>
+
+  <text class="txt bold" x="10" y="320">Diff. Manchester</text><text class="txt small muted" x="10" y="335">0: transition at start</text>
+  <path class="ln thick c6" d="M176,338 H190 H223 V308 H256 V338 H289 V308 H322 H355 V338 H388 H421 V308 H454 V338 H487 V308 H520 V338 H553 V308 H586 V338 H619 V308 H652 H685 V338 H718"/>
+</svg>
+<figcaption><b>Figure 6.5</b> The bit string 10110001 in five codes (grid lines = bit boundaries). NRZ-I and differential
+Manchester assume the line was <b>low</b> before the first bit. Every Manchester bit has a mid-bit transition; that is the clock.</figcaption>
+</figure>
+
+<h3 id="manchester-rules">The rules, and the two Manchester conventions</h3>
+<div class="grid-2">
+  <div class="card c4">
+    <h4>Manchester (Ethernet, 802.3)</h4>
+    <p>Every bit cell is split in half and the level <strong>always flips in the middle</strong>. The <em>direction</em> of that
+    mid-bit transition is the data.</p>
+    <ul>
+      <li><strong>IEEE 802.3 convention</strong> (Forouzan, Stallings): <b>0 = high→low</b>, <b>1 = low→high</b>. (First half = complement of the bit, second half = the bit.)</li>
+      <li><strong>G. E. Thomas convention</strong> (original; used in Tanenbaum's figures): <b>1 = high→low</b>, <b>0 = low→high</b>.</li>
+    </ul>
+    <p class="small muted">Use IEEE 802.3 unless the question states otherwise or the options only fit Thomas. A transition at a bit
+    <em>boundary</em> happens only between two equal bits; it carries no data.</p>
+  </div>
+  <div class="card c6">
+    <h4>Differential Manchester (Token Ring, 802.5)</h4>
+    <p>There is still <strong>always a mid-bit transition</strong>, used only for clocking. The data is in the
+    <strong>bit boundary</strong>:</p>
+    <ul>
+      <li><b>0 = a transition at the start</b> of the bit cell;</li>
+      <li><b>1 = no transition at the start</b>.</li>
+    </ul>
+    <p class="small muted">Because only the presence or absence of a transition matters, swapping the two wires (inverting polarity)
+    does not change the decoded data. You must know the level just before the first bit to draw it.</p>
+  </div>
+</div>
+
+<div class="formula">
+  <div class="f-name">Baud (signal) rate of Manchester coding</div>
+  <div class="f-expr">S = 2 × N &nbsp;&nbsp;(baud) &nbsp;&nbsp;&nbsp; e.g. 10 Mbps Ethernet → 20 Mbaud</div>
+  <div class="f-where">N = bit rate. Each bit needs two signal elements (two half-bit levels), so up to 2N level changes per second
+  (worst case: all 0s or all 1s). The same holds for differential Manchester. GATE answers use S = 2N; Forouzan notes the
+  <em>average</em> is N with S<sub>max</sub> = 2N. Coding efficiency = N/S = 50 %, compared with 80 % for 4B/5B (S = 1.25N) and 80 % for 8B/10B.</div>
+</div>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Scheme</th><th>Signal rate for N bps</th><th>DC component</th><th>Self-clocking</th><th>Used in</th></tr></thead>
+<tbody>
+<tr><td><b>NRZ-L</b></td><td>N (max)</td><td>yes</td><td>no: long runs of 0s or 1s have no transitions</td><td>simple serial links</td></tr>
+<tr><td><b>NRZ-I</b></td><td>N (max)</td><td>yes</td><td>only for 1s; long runs of 0s lose sync</td><td>after 4B/5B in 100Base-FX, FDDI</td></tr>
+<tr class="hl"><td><b>Manchester</b></td><td>2N</td><td>no</td><td>yes (mid-bit transition)</td><td>10 Mbps Ethernet</td></tr>
+<tr><td><b>Differential Manchester</b></td><td>2N</td><td>no</td><td>yes</td><td>IEEE 802.5 Token Ring</td></tr>
+<tr><td><b>4B/5B</b> + NRZ-I / MLT-3</td><td>1.25N</td><td>reduced</td><td>yes: code words limit runs of 0s</td><td>100Base-FX / 100Base-TX</td></tr>
+<tr><td><b>8B/10B</b></td><td>1.25N</td><td>no (DC balanced)</td><td>yes</td><td>1000Base-SX/LX/CX</td></tr>
+</tbody></table></div>
+
+<div class="q">
+  <div class="q-head"><span class="q-tag">Worked · decode</span><span class="q-marks">1 mark</span></div>
+  <p>A Manchester-coded signal has these levels in successive half-bit intervals: <span class="bits">H L L H L H H L L H</span>.
+  Decode it under the IEEE 802.3 convention, then under the Thomas convention.</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Pair the halves: HL · LH · LH · HL · LH. IEEE: HL = 0, LH = 1 → <b>0 1 1 0 1</b>. Thomas is the complement: <b>1 0 0 1 0</b>.
+    <span class="ans">IEEE: 01101; Thomas: 10010.</span> If the pairing is ambiguous, find the transitions that occur every bit
+    time at the same phase: those are mid-bit transitions.</p>
+  </div></details>
+</div>
+
+<div class="widget" id="manchester-lab">
+  <div class="widget-head">Interactive · Line-coding waveform generator</div>
+  <div class="widget-body">
+    <div class="w-row">
+      <label class="w-field">Bit string (up to 16 bits)<input type="text" id="mz-bits" value="10110001" style="width:190px"></label>
+      <label class="w-field">Manchester convention
+        <select id="mz-conv">
+          <option value="ieee" selected>IEEE 802.3 (0 = H→L, 1 = L→H)</option>
+          <option value="thomas">G. E. Thomas (1 = H→L, 0 = L→H)</option>
+        </select></label>
+      <label class="w-field">Level before bit 1
+        <select id="mz-init">
+          <option value="0" selected>low</option>
+          <option value="1">high</option>
+        </select></label>
+    </div>
+    <div id="mz-svg"></div>
+    <div class="w-out" id="mz-out"></div>
+    <div class="w-note">"Level before bit 1" affects NRZ-I and differential Manchester only. Half-bit levels are listed as H/L so you
+    can check hand-drawn answers.</div>
+  </div>
+</div>
+
+<div class="callout trap">
+  <div class="callout-title">Trap · baud rate vs bit rate</div>
+  <p>"A 10 Mbps Ethernet uses Manchester encoding. The baud rate is?" → <b>20 Mbaud</b>, not 10, and not 5. The bandwidth needed
+  is correspondingly higher than for NRZ. For Fast Ethernet 100Base-TX, 4B/5B gives 125 Mbaud before MLT-3.</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="devices">
+<h2>LAN devices: repeater, hub, bridge, switch, router</h2>
+
+<p>A device "works at layer n" if it must read layer-n headers to do its job. The higher the layer, the more it can filter,
+and the more it splits the network into separate <strong>collision domains</strong> (stations whose simultaneous
+transmissions collide) and <strong>broadcast domains</strong> (stations that all receive a link-layer broadcast).</p>
+
+<div class="grid-3">
+  <div class="card c6"><h4>Repeater (L1)</h4><p>Receives a weakened signal and <strong>regenerates</strong> it bit by bit (not
+  just amplifies). Joins two segments of the <em>same</em> LAN; extends length; no filtering; does not split anything.</p></div>
+  <div class="card c6"><h4>Hub (L1)</h4><p>A <strong>multiport repeater</strong>: a bit arriving on one port is sent out on all others.
+  All ports share one half-duplex channel: <strong>one collision domain</strong>, one broadcast domain, bandwidth shared.</p></div>
+  <div class="card c4"><h4>Bridge (L2)</h4><p>Reads MAC addresses, keeps a table, <strong>filters</strong> (drops frames that need not
+  cross) and <strong>forwards</strong> the rest. Checks the FCS. Each port is its own collision domain; broadcasts still cross.</p></div>
+  <div class="card c4"><h4>Switch (L2)</h4><p>A <strong>multiport bridge</strong> in hardware, usually one station per port
+  (microsegmentation), <strong>full duplex</strong> links, buffering per port. Each port = one collision domain; one broadcast domain unless VLANs are configured.</p></div>
+  <div class="card c3"><h4>Router (L3)</h4><p>Forwards IP datagrams between <em>different</em> networks using a routing table.
+  Each interface has its own MAC and IP address. Does <strong>not</strong> forward link-layer broadcasts: each interface is a separate broadcast domain.</p></div>
+  <div class="card c5"><h4>Gateway (L4–L7)</h4><p>Protocol converter between different architectures (e.g. mail or application gateway).
+  Works up to the application layer. In TCP/IP usage "default gateway" just means the first-hop router.</p></div>
+</div>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Device</th><th>Layer</th><th>Reads</th><th>Collision domains</th><th>Broadcast domains</th><th>Duplex / medium</th></tr></thead>
+<tbody>
+<tr><td><b>Repeater</b></td><td>1</td><td>nothing (bits)</td><td>no split</td><td>no split</td><td>half</td></tr>
+<tr><td><b>Hub</b></td><td>1</td><td>nothing</td><td><b>1 for all ports</b></td><td>1</td><td>half (shared)</td></tr>
+<tr><td><b>Bridge</b></td><td>2</td><td>MAC, FCS</td><td>1 per port</td><td>1</td><td>per port</td></tr>
+<tr><td><b>Switch</b></td><td>2</td><td>MAC, FCS</td><td><b>1 per port</b></td><td>1 (1 per VLAN)</td><td>full duplex per port</td></tr>
+<tr><td><b>Router</b></td><td>3</td><td>IP header</td><td>1 per port</td><td><b>1 per interface</b></td><td>per port</td></tr>
+<tr><td><b>Layer-3 switch</b></td><td>2 + 3</td><td>MAC and IP</td><td>1 per port</td><td>1 per VLAN / subnet</td><td>full duplex</td></tr>
+</tbody></table></div>
+
+<div class="callout tip">
+  <div class="callout-title">Hub vs switch bandwidth</div>
+  <p>Ten stations on a 100 Mbps hub share 100 Mbps in total (≈ 10 Mbps each when all are busy, minus collisions). On a
+  100 Mbps full-duplex switch each station can send 100 Mbps <em>and</em> receive 100 Mbps at the same time, as long as two
+  senders are not aiming at the same output port. A bridge or switch never changes the frame's MAC addresses; a router always
+  builds a new frame (new source and destination MAC, same IP addresses: <a href="01-layering.html#devices">chapter 01</a>).</p>
+</div>
+
+<h3 id="switch-modes">Switch forwarding modes</h3>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 146" role="img" aria-label="Points in a frame at which each switching mode starts forwarding">
+  <text class="txt small muted" x="40" y="30">bits arrive at the switch in this order →</text>
+  <rect class="box c6 dash" x="40" y="46" width="80" height="34" rx="3"/><text class="txt small mid" x="80" y="67">Preamble+SFD</text>
+  <rect class="box c4" x="120" y="46" width="70" height="34" rx="3"/><text class="txt mid bold" x="155" y="68">DA</text>
+  <rect class="box c4" x="190" y="46" width="70" height="34" rx="3"/><text class="txt mid bold" x="225" y="68">SA</text>
+  <rect class="box c4" x="260" y="46" width="50" height="34" rx="3"/><text class="txt small mid bold" x="285" y="67">Type</text>
+  <rect class="box c1" x="310" y="46" width="340" height="34" rx="3"/><text class="txt mid" x="535" y="68">Data + Pad</text>
+  <rect class="box c5" x="650" y="46" width="70" height="34" rx="3"/><text class="txt mid bold" x="685" y="68">FCS</text>
+  <line class="ln thick c2" x1="190" y1="40" x2="190" y2="102"/>
+  <text class="txt small bold c2" x="194" y="114">cut-through: forward once DA is read</text>
+  <line class="ln thick c3" x1="420" y1="40" x2="420" y2="124"/>
+  <text class="txt tiny c3" x="424" y="58">byte 64</text>
+  <text class="txt small bold c3" x="424" y="136">fragment-free: after the first 64 bytes</text>
+  <line class="ln thick c5" x1="720" y1="40" x2="720" y2="102"/>
+  <text class="txt small bold c5 end" x="716" y="114">store-and-forward: after FCS check</text>
+</svg>
+<figcaption><b>Figure 6.6</b> The later a switch starts forwarding, the more errors it can catch and the higher its latency.</figcaption>
+</figure>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Mode</th><th>Starts sending after</th><th>Latency per switch</th><th>Catches</th><th>Misses</th></tr></thead>
+<tbody>
+<tr><td><b>Store-and-forward</b></td><td>the whole frame, FCS verified</td><td>whole frame time L/B (+ lookup)</td><td>CRC errors, runts, giants</td><td>nothing; needed when input and output rates differ</td></tr>
+<tr><td><b>Cut-through</b></td><td>the 6-byte destination address</td><td>≈ 48 bit times + lookup (fixed)</td><td>nothing</td><td>forwards corrupted frames and collision fragments</td></tr>
+<tr><td><b>Fragment-free</b> (modified cut-through)</td><td>the first 64 bytes (the collision window)</td><td>512 bit times (fixed)</td><td>collision fragments (runts)</td><td>CRC errors later in the frame</td></tr>
+</tbody></table></div>
+
+<div class="formula-grid">
+  <div class="formula">
+    <div class="f-name">Store-and-forward through k switches</div>
+    <div class="f-expr">T = (k + 1) · <span class="frac"><span>L</span><span>B</span></span> + Σ T<sub>prop</sub></div>
+    <div class="f-where">L = frame bits, B = rate (same on every link), k switches → k + 1 links; processing ignored.</div>
+  </div>
+  <div class="formula">
+    <div class="f-name">Cut-through through k switches</div>
+    <div class="f-expr">T = <span class="frac"><span>L</span><span>B</span></span> + k · <span class="frac"><span>h</span><span>B</span></span> + Σ T<sub>prop</sub></div>
+    <div class="f-where">h = bits each switch must receive before forwarding (48 for a 6-byte DA, if the preamble is ignored). Output port must be free.</div>
+  </div>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="domains">
+<h2>Counting collision domains and broadcast domains</h2>
+
+<div class="callout def">
+  <div class="callout-title">Counting procedure (works for every GATE topology)</div>
+  <ol>
+    <li><strong>Collision domains.</strong> Every <em>hub</em> (or repeater), together with everything plugged into it, forms
+    <strong>one</strong> collision domain; hubs chained to hubs merge. Every <em>other</em> link (host–switch, switch–switch,
+    switch–router, router–bridge, router–router) is a collision domain of its own. Equivalently: count switch, bridge and router
+    ports in use, counting a link between two such devices once.</li>
+    <li><strong>Broadcast domains.</strong> Hubs, switches and bridges forward broadcasts; only <em>routers</em> (and VLANs) stop
+    them. Count = number of router interfaces in use (each is an IP network), or VLANs per switch group. A LAN with no router and no VLAN is <strong>1</strong> broadcast domain.</li>
+  </ol>
+  <p class="small">A full-duplex switch link has no collisions at all, but by convention it still counts as one collision domain.</p>
+</div>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 305" role="img" aria-label="Collision and broadcast domains, example 1">
+  <rect class="ln dash c2 thin" x="18" y="96" width="374" height="204" rx="10"/>
+  <rect class="ln dash c2 thin" x="420" y="94" width="322" height="168" rx="10"/>
+  <rect class="ln dash c5 thin" x="222" y="192" width="160" height="102" rx="8"/>
+  <rect class="ln dash c5 thin" x="432" y="102" width="298" height="132" rx="8"/>
+  <text class="txt small bold c2" x="26" y="294">broadcast domain 1 (e0)</text>
+  <text class="txt small bold c2" x="428" y="256">broadcast domain 2 (e1)</text>
+
+  <line class="ln" x1="360" y1="54" x2="230" y2="110"/>
+  <line class="ln" x1="400" y1="54" x2="540" y2="110"/>
+  <circle class="box c3" cx="380" cy="42" r="24"/><text class="txt mid bold" x="380" y="47">R</text>
+  <text class="txt small muted end" x="350" y="48">e0</text><text class="txt small muted" x="410" y="48">e1</text>
+
+  <rect class="box c1" x="150" y="110" width="100" height="34" rx="6"/><text class="txt mid bold" x="200" y="132">Switch S1</text>
+  <rect class="box c4" x="520" y="110" width="100" height="34" rx="6"/><text class="txt mid bold" x="570" y="132">Hub H2</text>
+
+  <line class="ln" x1="200" y1="144" x2="60" y2="200"/><line class="ln" x1="200" y1="144" x2="123" y2="200"/>
+  <line class="ln" x1="200" y1="144" x2="186" y2="200"/><line class="ln" x1="200" y1="144" x2="295" y2="200"/>
+  <rect class="box" x="35" y="200" width="50" height="26" rx="4"/><text class="txt small mid bold" x="60" y="217">PC1</text>
+  <rect class="box" x="98" y="200" width="50" height="26" rx="4"/><text class="txt small mid bold" x="123" y="217">PC2</text>
+  <rect class="box" x="161" y="200" width="50" height="26" rx="4"/><text class="txt small mid bold" x="186" y="217">PC3</text>
+  <rect class="box c4" x="255" y="200" width="80" height="26" rx="4"/><text class="txt small mid bold" x="295" y="217">Hub H1</text>
+  <line class="ln" x1="295" y1="226" x2="250" y2="262"/><line class="ln" x1="295" y1="226" x2="300" y2="262"/>
+  <line class="ln" x1="295" y1="226" x2="350" y2="262"/>
+  <rect class="box" x="227" y="262" width="46" height="26" rx="4"/><text class="txt small mid bold" x="250" y="279">PC4</text>
+  <rect class="box" x="277" y="262" width="46" height="26" rx="4"/><text class="txt small mid bold" x="300" y="279">PC5</text>
+  <rect class="box" x="327" y="262" width="46" height="26" rx="4"/><text class="txt small mid bold" x="350" y="279">PC6</text>
+
+  <line class="ln" x1="570" y1="144" x2="470" y2="200"/><line class="ln" x1="570" y1="144" x2="540" y2="200"/>
+  <line class="ln" x1="570" y1="144" x2="610" y2="200"/><line class="ln" x1="570" y1="144" x2="680" y2="200"/>
+  <rect class="box" x="445" y="200" width="50" height="26" rx="4"/><text class="txt small mid bold" x="470" y="217">PC7</text>
+  <rect class="box" x="515" y="200" width="50" height="26" rx="4"/><text class="txt small mid bold" x="540" y="217">PC8</text>
+  <rect class="box" x="585" y="200" width="50" height="26" rx="4"/><text class="txt small mid bold" x="610" y="217">PC9</text>
+  <rect class="box" x="655" y="200" width="50" height="26" rx="4"/><text class="txt small mid bold" x="680" y="217">PC10</text>
+
+  <circle class="box solid c5" cx="295" cy="82" r="9"/><text class="txt small mid bold" x="295" y="86" style="fill:var(--surface)">1</text>
+  <circle class="box solid c5" cx="60" cy="242" r="9"/><text class="txt small mid bold" x="60" y="246" style="fill:var(--surface)">2</text>
+  <circle class="box solid c5" cx="123" cy="242" r="9"/><text class="txt small mid bold" x="123" y="246" style="fill:var(--surface)">3</text>
+  <circle class="box solid c5" cx="186" cy="242" r="9"/><text class="txt small mid bold" x="186" y="246" style="fill:var(--surface)">4</text>
+  <circle class="box solid c5" cx="347" cy="213" r="9"/><text class="txt small mid bold" x="347" y="217" style="fill:var(--surface)">5</text>
+  <circle class="box solid c5" cx="634" cy="127" r="9"/><text class="txt small mid bold" x="634" y="131" style="fill:var(--surface)">6</text>
+</svg>
+<figcaption><b>Figure 6.7</b> Example 1. Red badges number the collision domains (dashed red = everything joined by a hub);
+dashed green = broadcast domains. Answer: <b>6 collision domains, 2 broadcast domains</b>.</figcaption>
+</figure>
+
+<ol class="steps">
+  <li><b>Hubs first.</b> H1 + PC4–PC6 (and H1's link to S1) = one domain (5). H2 + PC7–PC10 + router port e1 = one domain (6).</li>
+  <li><b>Switch S1's other ports.</b> Link to R (1), PC1 (2), PC2 (3), PC3 (4). The port to H1 is already counted in domain 5.</li>
+  <li><b>Broadcast domains.</b> The router has two interfaces in use → 2. Everything under S1 (including H1's PCs) hears a broadcast from PC1; nothing under H2 does.</li>
+</ol>
+
+<figure class="diagram">
+<svg viewBox="0 0 780 338" role="img" aria-label="Collision and broadcast domains, example 2 with a bridge">
+  <rect class="ln dash c5 thin" x="96" y="168" width="132" height="112" rx="8"/>
+  <rect class="ln dash c5 thin" x="316" y="88" width="168" height="122" rx="8"/>
+  <rect class="ln dash c5 thin" x="536" y="88" width="192" height="122" rx="8"/>
+  <rect class="ln dash c5 thin" x="614" y="238" width="132" height="96" rx="8"/>
+
+  <line class="ln" x1="372" y1="46" x2="140" y2="96"/>
+  <line class="ln" x1="390" y1="58" x2="400" y2="96"/>
+  <line class="ln" x1="408" y1="46" x2="620" y2="96"/>
+  <circle class="box c3" cx="390" cy="36" r="22"/><text class="txt mid bold" x="390" y="41">R</text>
+  <text class="txt tiny muted" x="345" y="38">e0</text><text class="txt tiny muted" x="380" y="76">e1</text><text class="txt tiny muted" x="425" y="38">e2</text>
+
+  <rect class="box c1" x="60" y="96" width="100" height="30" rx="5"/><text class="txt small mid bold" x="110" y="115">Switch S1</text>
+  <rect class="box c4" x="360" y="96" width="80" height="30" rx="5"/><text class="txt small mid bold" x="400" y="115">Hub Y</text>
+  <rect class="box c4" x="600" y="96" width="80" height="30" rx="5"/><text class="txt small mid bold" x="640" y="115">Hub Z1</text>
+
+  <line class="ln" x1="110" y1="126" x2="30" y2="176"/><line class="ln" x1="110" y1="126" x2="70" y2="176"/>
+  <line class="ln" x1="110" y1="126" x2="160" y2="176"/><line class="ln" x1="110" y1="126" x2="270" y2="176"/>
+  <rect class="box" x="12" y="176" width="36" height="26" rx="4"/><text class="txt small mid bold" x="30" y="193">A</text>
+  <rect class="box" x="52" y="176" width="36" height="26" rx="4"/><text class="txt small mid bold" x="70" y="193">B</text>
+  <rect class="box c4" x="125" y="176" width="70" height="26" rx="4"/><text class="txt small mid bold" x="160" y="193">Hub X</text>
+  <rect class="box c1" x="235" y="176" width="70" height="26" rx="4"/><text class="txt small mid bold" x="270" y="193">Switch S2</text>
+
+  <line class="ln" x1="160" y1="202" x2="120" y2="246"/><line class="ln" x1="160" y1="202" x2="162" y2="246"/>
+  <line class="ln" x1="160" y1="202" x2="204" y2="246"/>
+  <rect class="box" x="102" y="246" width="36" height="26" rx="4"/><text class="txt small mid bold" x="120" y="263">C</text>
+  <rect class="box" x="144" y="246" width="36" height="26" rx="4"/><text class="txt small mid bold" x="162" y="263">D</text>
+  <rect class="box" x="186" y="246" width="36" height="26" rx="4"/><text class="txt small mid bold" x="204" y="263">E</text>
+  <line class="ln" x1="270" y1="202" x2="250" y2="246"/><line class="ln" x1="270" y1="202" x2="293" y2="246"/>
+  <line class="ln" x1="270" y1="202" x2="336" y2="246"/>
+  <rect class="box" x="232" y="246" width="36" height="26" rx="4"/><text class="txt small mid bold" x="250" y="263">F</text>
+  <rect class="box" x="275" y="246" width="36" height="26" rx="4"/><text class="txt small mid bold" x="293" y="263">G</text>
+  <rect class="box" x="318" y="246" width="36" height="26" rx="4"/><text class="txt small mid bold" x="336" y="263">H</text>
+
+  <line class="ln" x1="400" y1="126" x2="340" y2="176"/><line class="ln" x1="400" y1="126" x2="380" y2="176"/>
+  <line class="ln" x1="400" y1="126" x2="420" y2="176"/><line class="ln" x1="400" y1="126" x2="460" y2="176"/>
+  <rect class="box" x="323" y="176" width="34" height="26" rx="4"/><text class="txt small mid bold" x="340" y="193">I</text>
+  <rect class="box" x="363" y="176" width="34" height="26" rx="4"/><text class="txt small mid bold" x="380" y="193">J</text>
+  <rect class="box" x="403" y="176" width="34" height="26" rx="4"/><text class="txt small mid bold" x="420" y="193">K</text>
+  <rect class="box" x="443" y="176" width="34" height="26" rx="4"/><text class="txt small mid bold" x="460" y="193">L</text>
+
+  <line class="ln" x1="640" y1="126" x2="560" y2="176"/><line class="ln" x1="640" y1="126" x2="600" y2="176"/>
+  <line class="ln" x1="640" y1="126" x2="680" y2="176"/>
+  <rect class="box" x="543" y="176" width="34" height="26" rx="4"/><text class="txt small mid bold" x="560" y="193">M</text>
+  <rect class="box" x="583" y="176" width="34" height="26" rx="4"/><text class="txt small mid bold" x="600" y="193">N</text>
+  <rect class="box c2" x="640" y="176" width="80" height="26" rx="4"/><text class="txt small mid bold" x="680" y="193">Bridge BR</text>
+  <line class="ln" x1="680" y1="202" x2="680" y2="246"/>
+  <rect class="box c4" x="645" y="246" width="70" height="26" rx="4"/><text class="txt small mid bold" x="680" y="263">Hub Z2</text>
+  <line class="ln" x1="680" y1="272" x2="640" y2="300"/><line class="ln" x1="680" y1="272" x2="720" y2="300"/>
+  <rect class="box" x="623" y="300" width="34" height="26" rx="4"/><text class="txt small mid bold" x="640" y="317">O</text>
+  <rect class="box" x="703" y="300" width="34" height="26" rx="4"/><text class="txt small mid bold" x="720" y="317">P</text>
+
+  <circle class="box solid c5" cx="255" cy="71" r="9"/><text class="txt small mid bold" x="255" y="75" style="fill:var(--surface)">1</text>
+  <circle class="box solid c5" cx="30" cy="216" r="9"/><text class="txt small mid bold" x="30" y="220" style="fill:var(--surface)">2</text>
+  <circle class="box solid c5" cx="70" cy="216" r="9"/><text class="txt small mid bold" x="70" y="220" style="fill:var(--surface)">3</text>
+  <circle class="box solid c5" cx="212" cy="185" r="9"/><text class="txt small mid bold" x="212" y="189" style="fill:var(--surface)">4</text>
+  <circle class="box solid c5" cx="190" cy="151" r="9"/><text class="txt small mid bold" x="190" y="155" style="fill:var(--surface)">5</text>
+  <circle class="box solid c5" cx="250" cy="286" r="9"/><text class="txt small mid bold" x="250" y="290" style="fill:var(--surface)">6</text>
+  <circle class="box solid c5" cx="293" cy="286" r="9"/><text class="txt small mid bold" x="293" y="290" style="fill:var(--surface)">7</text>
+  <circle class="box solid c5" cx="336" cy="286" r="9"/><text class="txt small mid bold" x="336" y="290" style="fill:var(--surface)">8</text>
+  <circle class="box solid c5" cx="452" cy="111" r="9"/><text class="txt small mid bold" x="452" y="115" style="fill:var(--surface)">9</text>
+  <circle class="box solid c5" cx="696" cy="111" r="9"/><text class="txt small mid bold" x="696" y="115" style="fill:var(--surface)">10</text>
+  <circle class="box solid c5" cx="631" cy="259" r="9"/><text class="txt small mid bold" x="631" y="263" style="fill:var(--surface)">11</text>
+</svg>
+<figcaption><b>Figure 6.8</b> Example 2: three router interfaces, a two-level switch tree, hubs and a bridge.
+Answer: <b>11 collision domains, 3 broadcast domains</b>.</figcaption>
+</figure>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Part of the network</th><th>Collision domains</th><th>Reason</th></tr></thead>
+<tbody>
+<tr><td>S1's ports: R link, A, B, hub X, link to S2</td><td class="num">5</td><td>one per switch port (hub X's whole segment is one)</td></tr>
+<tr><td>S2's ports: F, G, H</td><td class="num">3</td><td>S2's uplink already counted at S1</td></tr>
+<tr><td>Hub Y with I–L and router port e1</td><td class="num">1</td><td>a hub never splits</td></tr>
+<tr><td>Hub Z1 with M, N, router port e2, bridge port 1</td><td class="num">1</td><td>the bridge splits Z1 from Z2</td></tr>
+<tr><td>Hub Z2 with O, P, bridge port 2</td><td class="num">1</td><td></td></tr>
+<tr class="hl"><td><b>Total</b></td><td class="num"><b>11</b></td><td>broadcast domains = 3 router interfaces = <b>3</b> (the bridge does not split them)</td></tr>
+</tbody></table></div>
+
+<div class="callout trap">
+  <div class="callout-title">Trap · the links you forget</div>
+  <ul>
+    <li>The link from a router to a switch is a collision domain of its own. The link from a router to a <em>hub</em> is not: it is part of that hub's domain.</li>
+    <li>A switch-to-switch link is counted once, not twice.</li>
+    <li>Bridges and switches split collision domains, never broadcast domains. VLANs are the exception: a switch with 3 VLANs has 3 broadcast domains (§12).</li>
+    <li>Unused switch ports do not count; GATE questions mean "ports with something attached".</li>
+  </ul>
+</div>
+
+<div class="widget" id="domain-drill">
+  <div class="widget-head">Interactive · Domain-counting drill</div>
+  <div class="widget-body">
+    <p class="small muted" style="margin-top:0">A random topology is drawn as a tree. "3 hosts" under a switch means three separate host links; under a hub it means three hosts on that hub.</p>
+    <div class="tree-box" id="dd-tree"></div>
+    <div class="w-row">
+      <label class="w-field">Collision domains<input type="number" id="dd-c" min="0" style="width:110px"></label>
+      <label class="w-field">Broadcast domains<input type="number" id="dd-b" min="0" style="width:110px"></label>
+      <button class="btn" type="button" id="dd-check">Check</button>
+      <button class="btn ghost" type="button" id="dd-new">New topology</button>
+    </div>
+    <div class="w-out" id="dd-out">Count, then press Check.</div>
+  </div>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="learning-bridge">
+<h2>Transparent learning bridges and switches</h2>
+
+<p>A <strong>transparent bridge</strong> (IEEE 802.1D) needs no configuration and is invisible to hosts: they address frames
+to each other exactly as if the bridge were not there. Plug it in and it learns where every station is by watching
+traffic. A switch is the same algorithm on many ports.</p>
+
+<div class="callout def">
+  <div class="callout-title">The algorithm, for each frame arriving on port p</div>
+  <ol>
+    <li><strong>Learn (backward learning, uses SA):</strong> record or refresh <code>table[SA] = (p, now)</code>. The station that sent
+    this frame must be reachable through the port it came in on.</li>
+    <li><strong>Decide (uses DA):</strong>
+      <ul>
+        <li>DA is broadcast, multicast, or <em>not in the table</em> → <strong>flood</strong>: send on every port except p.</li>
+        <li>DA is in the table on port q = p → <strong>filter</strong> (discard): the destination is on the segment the frame came from and has already heard it.</li>
+        <li>DA is in the table on port q ≠ p → <strong>forward</strong> on q only.</li>
+      </ul></li>
+    <li><strong>Age:</strong> an entry not refreshed for the <strong>aging time</strong> (default 300 s in 802.1D) is deleted, so moved or
+    removed stations are relearned. A station that never transmits is never learned and frames to it are always flooded.</li>
+  </ol>
+</div>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 310" role="img" aria-label="Learning switch flooding an unknown destination and filtering a local frame">
+  <line class="ln faint dash" x1="380" y1="10" x2="380" y2="300"/>
+  <g>
+    <rect class="box plain" x="258" y="14" width="106" height="66" rx="5"/>
+    <text class="txt small bold" x="266" y="30">MAC table</text>
+    <text class="txt small mono c2 bold" x="266" y="47">A → 1 (new)</text>
+    <rect class="box c1" x="130" y="100" width="110" height="40" rx="6"/><text class="txt mid bold" x="185" y="125">Switch</text>
+    <text class="txt tiny muted end" x="125" y="113">1</text><text class="txt tiny muted" x="190" y="96">2</text>
+    <text class="txt tiny muted" x="245" y="113">4</text><text class="txt tiny muted" x="190" y="152">3</text>
+    <rect class="box c1" x="20" y="105" width="60" height="30" rx="5"/><text class="txt mid bold" x="50" y="125">A</text>
+    <rect class="box c3" x="155" y="20" width="60" height="30" rx="5"/><text class="txt mid bold" x="185" y="40">B</text>
+    <rect class="box c3" x="290" y="105" width="60" height="30" rx="5"/><text class="txt mid bold" x="320" y="125">F</text>
+    <rect class="box c4" x="150" y="180" width="70" height="26" rx="5"/><text class="txt small mid bold" x="185" y="197">Hub</text>
+    <rect class="box c3" x="85" y="250" width="50" height="26" rx="5"/><text class="txt mid bold" x="110" y="268">C</text>
+    <rect class="box c3" x="160" y="250" width="50" height="26" rx="5"/><text class="txt mid bold" x="185" y="268">D</text>
+    <rect class="box c2" x="235" y="250" width="50" height="26" rx="5"/><text class="txt mid bold" x="260" y="268">E</text>
+    <line class="ln thick c1" x1="80" y1="120" x2="127" y2="120" marker-end="url(#arr-c1)"/>
+    <line class="ln thick c2" x1="185" y1="100" x2="185" y2="53" marker-end="url(#arr-c2)"/>
+    <line class="ln thick c2" x1="240" y1="120" x2="287" y2="120" marker-end="url(#arr-c2)"/>
+    <line class="ln thick c2" x1="185" y1="140" x2="185" y2="177" marker-end="url(#arr-c2)"/>
+    <line class="ln c2" x1="185" y1="206" x2="113" y2="248" marker-end="url(#arr-c2)"/>
+    <line class="ln c2" x1="185" y1="206" x2="185" y2="247" marker-end="url(#arr-c2)"/>
+    <line class="ln c2" x1="185" y1="206" x2="257" y2="248" marker-end="url(#arr-c2)"/>
+    <text class="txt small mid bold" x="185" y="300">Frame 1 · A → E: E unknown → flood to ports 2, 3, 4</text>
+  </g>
+  <g transform="translate(390,0)">
+    <rect class="box plain" x="258" y="14" width="106" height="66" rx="5"/>
+    <text class="txt small bold" x="266" y="30">MAC table</text>
+    <text class="txt small mono" x="266" y="47">A → 1</text>
+    <text class="txt small mono" x="266" y="61">E → 3</text>
+    <text class="txt small mono c2 bold" x="266" y="75">C → 3 (new)</text>
+    <rect class="box c5" x="130" y="100" width="110" height="40" rx="6"/><text class="txt mid bold" x="185" y="125">Switch</text>
+    <text class="txt tiny muted end" x="125" y="113">1</text><text class="txt tiny muted" x="190" y="96">2</text>
+    <text class="txt tiny muted" x="245" y="113">4</text><text class="txt tiny muted" x="190" y="152">3</text>
+    <rect class="box" x="20" y="105" width="60" height="30" rx="5"/><text class="txt mid bold" x="50" y="125">A</text>
+    <rect class="box" x="155" y="20" width="60" height="30" rx="5"/><text class="txt mid bold" x="185" y="40">B</text>
+    <rect class="box" x="290" y="105" width="60" height="30" rx="5"/><text class="txt mid bold" x="320" y="125">F</text>
+    <rect class="box c4" x="150" y="180" width="70" height="26" rx="5"/><text class="txt small mid bold" x="185" y="197">Hub</text>
+    <rect class="box c1" x="85" y="250" width="50" height="26" rx="5"/><text class="txt mid bold" x="110" y="268">C</text>
+    <rect class="box c3" x="160" y="250" width="50" height="26" rx="5"/><text class="txt mid bold" x="185" y="268">D</text>
+    <rect class="box c2" x="235" y="250" width="50" height="26" rx="5"/><text class="txt mid bold" x="260" y="268">E</text>
+    <line class="ln" x1="80" y1="120" x2="130" y2="120"/>
+    <line class="ln" x1="185" y1="50" x2="185" y2="100"/>
+    <line class="ln" x1="240" y1="120" x2="290" y2="120"/>
+    <line class="ln thick c1" x1="185" y1="180" x2="185" y2="143" marker-end="url(#arr-c1)"/>
+    <line class="ln thick c1" x1="112" y1="250" x2="183" y2="209" marker-end="url(#arr-c1)"/>
+    <line class="ln c2" x1="185" y1="206" x2="185" y2="247" marker-end="url(#arr-c2)"/>
+    <line class="ln c2" x1="185" y1="206" x2="257" y2="248" marker-end="url(#arr-c2)"/>
+    <text class="txt small bold c5" x="250" y="162">✕ filtered</text>
+    <text class="txt small mid bold" x="185" y="300">Frame 3 · C → E: E is on arrival port 3 → filter</text>
+  </g>
+</svg>
+<figcaption><b>Figure 6.9</b> Blue = sender, green = intended receiver, orange = NICs that receive the frame and discard it
+(DA is not theirs). Right: the hub already delivered C's frame to E, so the switch must not repeat it anywhere.</figcaption>
+</figure>
+
+<h3 id="learning-trace">Worked trace: seven frames on an empty table</h3>
+<p>Topology (also used by the simulator below): port 1 → A, port 2 → B, port 3 → hub with C, D, E, port 4 → F.</p>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>#</th><th>Frame</th><th>Learn</th><th>Lookup DA</th><th>Action</th><th>Sent on ports</th><th>Table after</th></tr></thead>
+<tbody>
+<tr><td class="num">1</td><td>A → E</td><td>A = 1</td><td>miss</td><td><b>flood</b></td><td>2, 3, 4</td><td class="mono">A1</td></tr>
+<tr><td class="num">2</td><td>E → A</td><td>E = 3</td><td>A on 1</td><td><b>forward</b></td><td>1</td><td class="mono">A1 E3</td></tr>
+<tr class="hl"><td class="num">3</td><td>C → E</td><td>C = 3</td><td>E on 3 = arrival port</td><td><b>filter</b></td><td>none</td><td class="mono">A1 E3 C3</td></tr>
+<tr><td class="num">4</td><td>F → broadcast</td><td>F = 4</td><td>broadcast</td><td><b>flood</b></td><td>1, 2, 3</td><td class="mono">A1 E3 C3 F4</td></tr>
+<tr><td class="num">5</td><td>B → D</td><td>B = 2</td><td>miss</td><td><b>flood</b></td><td>1, 3, 4</td><td class="mono">A1 E3 C3 F4 B2</td></tr>
+<tr><td class="num">6</td><td>D → B</td><td>D = 3</td><td>B on 2</td><td><b>forward</b></td><td>2</td><td class="mono">… B2 D3</td></tr>
+<tr><td class="num">7</td><td>A → F</td><td>A = 1 (timer refreshed)</td><td>F on 4</td><td><b>forward</b></td><td>4</td><td class="mono">all six learned</td></tr>
+</tbody></table></div>
+
+<div class="callout trap">
+  <div class="callout-title">Trap · who receives a frame</div>
+  <ul>
+    <li>The switch learns from the <strong>source</strong> address and forwards on the <strong>destination</strong>. Learning that E is on port 3 happens in frame 2 (E as a sender), not in frame 1 (E as a destination).</li>
+    <li>Hosts sharing a hub with the sender hear every frame the sender transmits, whatever the switch does (frames 2, 3, 6).</li>
+    <li>A frame is never sent back out of the port it arrived on, not even when flooding.</li>
+    <li>Broadcast frames are always flooded; a switch never "learns" FF:FF:FF:FF:FF:FF because it never appears as a source.</li>
+  </ul>
+</div>
+
+<div class="widget" id="ls-sim">
+  <div class="widget-head">Interactive · Learning-switch simulator</div>
+  <div class="widget-body">
+    <div class="w-row">
+      <label class="w-field">Source
+        <select id="ls-src"><option>A</option><option>B</option><option>C</option><option>D</option><option>E</option><option>F</option></select></label>
+      <label class="w-field">Destination
+        <select id="ls-dst"><option>A</option><option>B</option><option>C</option><option>D</option><option selected>E</option><option>F</option><option value="BC">broadcast</option></select></label>
+      <button class="btn" type="button" id="ls-send">Send frame</button>
+      <button class="btn ghost" type="button" id="ls-step">Worked trace: frame 1 of 7</button>
+      <button class="btn ghost" type="button" id="ls-age">Clock +120 s</button>
+      <button class="btn ghost" type="button" id="ls-reset">Reset</button>
+    </div>
+    <div class="ls-grid">
+      <svg class="wsvg" viewBox="0 0 380 290" role="img" aria-label="Switch with four ports, hosts A to F, hub on port 3">
+        <line id="ls-lA" class="ln" x1="80" y1="120" x2="130" y2="120"/>
+        <line id="ls-lB" class="ln" x1="185" y1="50" x2="185" y2="100"/>
+        <line id="ls-lF" class="ln" x1="240" y1="120" x2="290" y2="120"/>
+        <line id="ls-lH" class="ln" x1="185" y1="140" x2="185" y2="180"/>
+        <line id="ls-lC" class="ln" x1="185" y1="206" x2="110" y2="250"/>
+        <line id="ls-lD" class="ln" x1="185" y1="206" x2="185" y2="250"/>
+        <line id="ls-lE" class="ln" x1="185" y1="206" x2="260" y2="250"/>
+        <rect id="ls-sw" class="box" x="130" y="100" width="110" height="40" rx="6"/><text class="txt mid bold" x="185" y="125">Switch</text>
+        <text class="txt small muted end" x="125" y="113">p1</text><text class="txt small muted" x="191" y="94">p2</text>
+        <text class="txt small muted" x="245" y="113">p4</text><text class="txt small muted" x="191" y="156">p3</text>
+        <rect id="ls-A" class="box" x="20" y="105" width="60" height="30" rx="5"/><text class="txt mid bold" x="50" y="125">A</text>
+        <rect id="ls-B" class="box" x="155" y="20" width="60" height="30" rx="5"/><text class="txt mid bold" x="185" y="40">B</text>
+        <rect id="ls-F" class="box" x="290" y="105" width="60" height="30" rx="5"/><text class="txt mid bold" x="320" y="125">F</text>
+        <rect class="box c4" x="150" y="180" width="70" height="26" rx="5"/><text class="txt small mid bold" x="185" y="197">Hub</text>
+        <rect id="ls-C" class="box" x="85" y="250" width="50" height="26" rx="5"/><text class="txt mid bold" x="110" y="268">C</text>
+        <rect id="ls-D" class="box" x="160" y="250" width="50" height="26" rx="5"/><text class="txt mid bold" x="185" y="268">D</text>
+        <rect id="ls-E" class="box" x="235" y="250" width="50" height="26" rx="5"/><text class="txt mid bold" x="260" y="268">E</text>
+      </svg>
+      <div>
+        <table class="mac-tbl"><thead><tr><th>MAC</th><th>Port</th><th>Age (s)</th></tr></thead><tbody id="ls-tbody"></tbody></table>
+        <div class="w-note" id="ls-clock"></div>
+      </div>
+    </div>
+    <div class="w-out" id="ls-out"></div>
+    <div class="w-note">Colours: blue = sender, green = NIC accepts the frame, orange = NIC sees it and drops it, thick green link =
+    switch transmits on that port, red switch = frame filtered. Each frame advances the clock by 1 s; entries older than 300 s are aged out.</div>
+  </div>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="stp">
+<h2>Bridge loops and the Spanning Tree Protocol</h2>
+
+<p>Networks add redundant links so one failure does not cut them in two. But two bridges between the same pair of LANs
+(or any cycle of switches) breaks transparent bridging:</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 195" role="img" aria-label="A broadcast frame circulating between two bridges that join the same two LANs">
+  <line class="ln thick c6" x1="60" y1="50" x2="700" y2="50"/><text class="txt bold c6" x="60" y="40">LAN 1</text>
+  <line class="ln thick c6" x1="60" y1="160" x2="700" y2="160"/><text class="txt bold c6" x="60" y="182">LAN 2</text>
+  <rect class="box c1" x="150" y="10" width="50" height="26" rx="4"/><text class="txt mid bold" x="175" y="28">X</text>
+  <line class="ln" x1="175" y1="36" x2="175" y2="50"/>
+  <rect class="box c4" x="270" y="88" width="80" height="34" rx="5"/><text class="txt mid bold" x="310" y="110">Bridge B1</text>
+  <rect class="box c4" x="470" y="88" width="80" height="34" rx="5"/><text class="txt mid bold" x="510" y="110">Bridge B2</text>
+  <line class="ln" x1="310" y1="50" x2="310" y2="88"/><line class="ln" x1="310" y1="122" x2="310" y2="160"/>
+  <line class="ln" x1="510" y1="50" x2="510" y2="88"/><line class="ln" x1="510" y1="122" x2="510" y2="160"/>
+  <line class="ln c5" x1="258" y1="58" x2="258" y2="148" marker-end="url(#arr-c5)"/>
+  <line class="ln c5" x1="266" y1="150" x2="552" y2="150" marker-end="url(#arr-c5)"/>
+  <line class="ln c5" x1="562" y1="150" x2="562" y2="62" marker-end="url(#arr-c5)"/>
+  <line class="ln c5" x1="556" y1="60" x2="268" y2="60" marker-end="url(#arr-c5)"/>
+  <text class="txt small" x="60" y="98">B1 learns X on its LAN 1 port,</text>
+  <text class="txt small" x="60" y="112">then sees X again on LAN 2:</text>
+  <text class="txt small" x="60" y="126">its table flaps</text>
+  <text class="txt small c5 bold" x="580" y="92">No TTL in Ethernet:</text>
+  <text class="txt small c5" x="580" y="106">copies circulate forever</text>
+  <text class="txt small c5" x="580" y="120">and multiply (storm)</text>
+</svg>
+<figcaption><b>Figure 6.10</b> X broadcasts on LAN 1. Both bridges flood it to LAN 2; each then floods the other's copy back
+to LAN 1, and so on in both directions (only one direction drawn).</figcaption>
+</figure>
+
+<ul>
+  <li><strong>Broadcast storm</strong>: broadcast and unknown-destination frames are flooded around the loop forever and multiply at
+  every bridge; nothing like IP's TTL ever removes them, so the LAN saturates.</li>
+  <li><strong>Duplicate delivery</strong>: the destination receives several copies of the same unicast frame.</li>
+  <li><strong>MAC table instability</strong>: a bridge sees the same source address arriving on different ports and keeps changing its entry.</li>
+</ul>
+<p>The fix is the <strong>Spanning Tree Protocol</strong> (STP, IEEE 802.1D, Radia Perlman): bridges exchange messages and
+logically switch off (block) just enough ports that the active topology is a <strong>tree</strong>: exactly one path between any
+two LAN segments. Blocked links stay physically connected and are re-enabled automatically if an active link fails.</p>
+
+<h3 id="stp-algorithm">The STP algorithm</h3>
+<ol class="steps">
+  <li><b>Elect the root bridge:</b> the bridge with the <strong>lowest bridge ID</strong>. Bridge ID = 2-byte priority (default 32768)
+  followed by the 6-byte MAC address, so priority is compared first and the MAC breaks ties. All ports of the root are designated (forwarding).</li>
+  <li><b>Each non-root bridge chooses one root port:</b> the port with the <strong>least root path cost</strong> (sum of link costs to the
+  root). Ties → the neighbour (sender) with the lower bridge ID → the lower sender port ID → the lower own port ID.</li>
+  <li><b>Each LAN segment (link) chooses one designated port:</b> on the bridge that offers the <strong>least root path cost</strong> from
+  that segment. Ties → lower bridge ID → lower port ID. That bridge is the segment's designated bridge; it forwards frames between the segment and the root.</li>
+  <li><b>Block every other port.</b> A port that is neither a root port nor a designated port is put in the <strong>blocking</strong> state:
+  it forwards no data frames and learns no addresses, but still listens to BPDUs.</li>
+</ol>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Link speed</th><th>802.1D-1998 port cost</th><th>Note</th></tr></thead>
+<tbody>
+<tr><td>10 Mbps</td><td class="num">100</td><td rowspan="4">Textbook and GATE-style problems usually give costs directly, or use cost 1 per hop / per LAN.</td></tr>
+<tr><td>100 Mbps</td><td class="num">19</td></tr>
+<tr><td>1 Gbps</td><td class="num">4</td></tr>
+<tr><td>10 Gbps</td><td class="num">2</td></tr>
+</tbody></table></div>
+
+<h3 id="stp-example">Fully worked example</h3>
+<p>Four switches with equal priority; MAC addresses make S1 &lt; S2 &lt; S3 &lt; S4. Every link has cost 19 (100 Mbps).</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 288" role="img" aria-label="Spanning tree example before and after">
+  <line class="ln faint dash" x1="380" y1="10" x2="380" y2="280"/>
+  <g>
+    <text class="txt small mid muted" x="185" y="30">bridge IDs: S1 &lt; S2 &lt; S3 &lt; S4</text>
+    <line class="ln thick" x1="135" y1="70" x2="235" y2="70"/>
+    <line class="ln thick" x1="90" y1="88" x2="90" y2="192"/>
+    <line class="ln thick" x1="280" y1="88" x2="280" y2="192"/>
+    <line class="ln thick" x1="135" y1="210" x2="235" y2="210"/>
+    <line class="ln thick" x1="235" y1="88" x2="135" y2="192"/>
+    <text class="txt small mid bold" x="185" y="62">19</text>
+    <text class="txt small end bold" x="82" y="144">19</text>
+    <text class="txt small bold" x="288" y="144">19</text>
+    <text class="txt small mid bold" x="185" y="228">19</text>
+    <text class="txt small bold" x="205" y="140">19</text>
+    <rect class="box c1" x="45" y="52" width="90" height="36" rx="6"/><text class="txt mid bold" x="90" y="69">S1</text><text class="txt small mid muted" x="90" y="82">MAC …:11</text>
+    <rect class="box c1" x="235" y="52" width="90" height="36" rx="6"/><text class="txt mid bold" x="280" y="69">S2</text><text class="txt small mid muted" x="280" y="82">MAC …:22</text>
+    <rect class="box c1" x="45" y="192" width="90" height="36" rx="6"/><text class="txt mid bold" x="90" y="209">S3</text><text class="txt small mid muted" x="90" y="222">MAC …:33</text>
+    <rect class="box c1" x="235" y="192" width="90" height="36" rx="6"/><text class="txt mid bold" x="280" y="209">S4</text><text class="txt small mid muted" x="280" y="222">MAC …:44</text>
+    <text class="txt small mid bold" x="185" y="275">Before: 5 links, several loops, every cost 19</text>
+  </g>
+  <g transform="translate(390,0)">
+    <text class="txt small mid muted" x="90" y="40">root · cost 0</text>
+    <text class="txt small mid muted" x="280" y="40">cost 19</text>
+    <text class="txt small mid muted" x="90" y="248">cost 19</text>
+    <text class="txt small mid muted" x="280" y="248">cost 38</text>
+    <line class="ln thick c2" x1="135" y1="70" x2="235" y2="70"/>
+    <line class="ln thick c2" x1="90" y1="88" x2="90" y2="192"/>
+    <line class="ln thick c2" x1="280" y1="88" x2="280" y2="192"/>
+    <line class="ln dash faint" x1="135" y1="210" x2="235" y2="210"/>
+    <line class="ln dash faint" x1="235" y1="88" x2="135" y2="192"/>
+    <rect class="box c2" x="45" y="52" width="90" height="36" rx="6"/><text class="txt mid bold" x="90" y="69">S1</text><text class="txt small mid c2 bold" x="90" y="82">ROOT</text>
+    <rect class="box c1" x="235" y="52" width="90" height="36" rx="6"/><text class="txt mid bold" x="280" y="75">S2</text>
+    <rect class="box c1" x="45" y="192" width="90" height="36" rx="6"/><text class="txt mid bold" x="90" y="215">S3</text>
+    <rect class="box c1" x="235" y="192" width="90" height="36" rx="6"/><text class="txt mid bold" x="280" y="215">S4</text>
+    <text class="txt small bold c2" x="141" y="63">D</text><text class="txt small bold c1 end" x="229" y="63">R</text>
+    <text class="txt small bold c2" x="96" y="103">D</text><text class="txt small bold c1" x="96" y="186">R</text>
+    <text class="txt small bold c2" x="286" y="103">D</text><text class="txt small bold c1" x="286" y="186">R</text>
+    <text class="txt small bold c2" x="141" y="203">D</text><text class="txt big bold c5 end" x="231" y="205">✕</text>
+    <text class="txt small bold c2" x="232" y="108">D</text><text class="txt big bold c5" x="148" y="192">✕</text>
+    <text class="txt small mid bold" x="185" y="275">After STP: R root port · D designated · ✕ blocked</text>
+  </g>
+</svg>
+<figcaption><b>Figure 6.11</b> The active tree is S1–S2, S1–S3, S2–S4. Links S2–S3 and S3–S4 carry no data: each is blocked at one end.</figcaption>
+</figure>
+
+<ol class="steps">
+  <li><b>Root:</b> equal priorities, so the lowest MAC wins → <b>S1</b>. Its two ports are designated.</li>
+  <li><b>Root path costs:</b> S2 = 19 (direct), S3 = 19 (direct), S4 = min(19 + 19 via S2, 19 + 19 via S3) = 38: a <em>tie</em>.</li>
+  <li><b>Root ports:</b> S2 → port to S1 (19 beats 38 via S3). S3 → port to S1. S4 → both offers are 38; the sender with the lower
+  bridge ID wins → S2, so S4's root port is its port to <b>S2</b>.</li>
+  <li><b>Designated ports per link:</b> S2–S4: S2 offers 19, S4 offers 38 → S2's port. S3–S4: S3 offers 19 → S3's port. S2–S3: both offer 19,
+  a tie → lower bridge ID → <b>S2</b>'s port.</li>
+  <li><b>Blocked:</b> S3's port to S2 (not root, not designated) and S4's port to S3. Check: 4 bridges need 3 active links; 5 − 3 = 2 links disabled. ✓</li>
+</ol>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Bridge</th><th>Root path cost</th><th>Root port</th><th>Designated ports</th><th>Blocked ports</th></tr></thead>
+<tbody>
+<tr><td><b>S1</b></td><td class="num">0</td><td>— (root)</td><td>to S2, to S3</td><td>—</td></tr>
+<tr><td><b>S2</b></td><td class="num">19</td><td>to S1</td><td>to S3 (tie, lower ID), to S4</td><td>—</td></tr>
+<tr><td><b>S3</b></td><td class="num">19</td><td>to S1</td><td>to S4</td><td class="c5"><b>to S2</b></td></tr>
+<tr><td><b>S4</b></td><td class="num">38</td><td>to S2 (tie, lower sender ID)</td><td>—</td><td class="c5"><b>to S3</b></td></tr>
+</tbody></table></div>
+
+<h3 id="bpdu">BPDUs, timers and port states</h3>
+<ul>
+  <li>Bridges exchange <strong>configuration BPDUs</strong> (bridge protocol data units), sent to the multicast MAC
+  <code>01:80:C2:00:00:00</code> in 802.3 frames with an LLC header. Each carries (root ID, root path cost, sender bridge ID, sender port ID);
+  a bridge keeps the best BPDU heard on each port. Initially every bridge claims to be root; lower IDs win as BPDUs spread.</li>
+  <li>The root sends a BPDU every <strong>hello time = 2 s</strong>; information expires after <strong>max age = 20 s</strong>;
+  <strong>forward delay = 15 s</strong> is spent in each of the listening and learning states.</li>
+  <li>Port states: <strong>blocking → listening → learning → forwarding</strong> (plus disabled). A port needs about 30–50 s to start
+  forwarding, which is why <strong>Rapid STP</strong> (802.1w) was introduced (convergence in about a second, roles "alternate" and "backup").</li>
+</ul>
+
+<div class="callout trap">
+  <div class="callout-title">Trap · STP facts that cost marks</div>
+  <ul>
+    <li>STP blocks <em>ports</em>, not links. Every redundant link is blocked at exactly one end.</li>
+    <li>Lowest ID wins everywhere: lowest bridge ID for the root, lowest cost first, then lowest sender ID.</li>
+    <li>Every port of the root bridge is designated; every non-root bridge has exactly <em>one</em> root port; every segment has exactly <em>one</em> designated port.</li>
+    <li>For bridges joined only by point-to-point links: blocked ports = links − (bridges − 1).</li>
+    <li>STP removes loops in the <em>layer-2</em> topology. Routers are not involved; IP's TTL already protects layer 3.</li>
+  </ul>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="arp">
+<h2>ARP: from IP address to MAC address</h2>
+
+<p>IP decides the <em>next hop's IP address</em> (the destination itself, or a router). To put the frame on the wire the
+sender also needs that next hop's <em>MAC address</em>. The <strong>Address Resolution Protocol</strong> (ARP, RFC 826) finds it
+dynamically. It works only within one link (one broadcast domain) and is carried <strong>directly in Ethernet frames
+with EtherType 0x0806</strong>, not inside IP. Forouzan treats it as part of the network layer; Kurose-Ross describe it as straddling
+the link and network layers. Either way it is not a transport-layer or application protocol.</p>
+
+<div class="grid-2">
+  <div class="card c3">
+    <h4>ARP request: broadcast</h4>
+    <p>"Who has IP 10.0.1.1? Tell 10.0.1.5 (MAC MA)." Frame DA = <code>FF:FF:FF:FF:FF:FF</code>. Inside the ARP packet the target
+    hardware address is unknown and set to <code>00:00:00:00:00:00</code>. Every station on the LAN receives and processes it.</p>
+  </div>
+  <div class="card c2">
+    <h4>ARP reply: unicast</h4>
+    <p>Only the station that owns the target IP answers, directly to the requester's MAC: "10.0.1.1 is at R0". The target also
+    caches the requester's mapping (taken from the request), since it will almost certainly need it to reply.</p>
+  </div>
+</div>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>ARP packet field</th><th>Size</th><th>Value for IPv4 over Ethernet</th></tr></thead>
+<tbody>
+<tr><td>Hardware type (HTYPE)</td><td class="num">2 B</td><td>1 = Ethernet</td></tr>
+<tr><td>Protocol type (PTYPE)</td><td class="num">2 B</td><td>0x0800 = IPv4</td></tr>
+<tr><td>Hardware length (HLEN)</td><td class="num">1 B</td><td>6</td></tr>
+<tr><td>Protocol length (PLEN)</td><td class="num">1 B</td><td>4</td></tr>
+<tr><td>Operation (OPER)</td><td class="num">2 B</td><td>1 = request, 2 = reply (3 / 4 = RARP request / reply)</td></tr>
+<tr><td>Sender hardware address (SHA)</td><td class="num">6 B</td><td>sender's MAC</td></tr>
+<tr><td>Sender protocol address (SPA)</td><td class="num">4 B</td><td>sender's IP</td></tr>
+<tr><td>Target hardware address (THA)</td><td class="num">6 B</td><td>all 0s in a request; requester's MAC in a reply</td></tr>
+<tr><td>Target protocol address (TPA)</td><td class="num">4 B</td><td>IP being resolved</td></tr>
+<tr class="hl"><td><b>Total</b></td><td class="num"><b>28 B</b></td><td>&lt; 46, so the frame carries 18 bytes of padding → 64-byte frame</td></tr>
+</tbody></table></div>
+
+<h3 id="arp-cases">Whose MAC address? The four cases</h3>
+<p>ARP always resolves the <strong>next hop</strong>, never a host on a different network. Which IP is the ARP target depends on where the sender and destination are:</p>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Case</th><th>Sender</th><th>Destination is</th><th>ARP resolves the IP of</th></tr></thead>
+<tbody>
+<tr><td class="num">1</td><td>host</td><td>on the same network</td><td>the destination host itself</td></tr>
+<tr class="hl"><td class="num">2</td><td>host</td><td>on another network</td><td>the <b>default gateway</b> (router) from its routing table</td></tr>
+<tr><td class="num">3</td><td>router</td><td>on another network (not directly connected)</td><td>the next-hop router</td></tr>
+<tr><td class="num">4</td><td>router</td><td>on a network directly connected to it</td><td>the destination host</td></tr>
+</tbody></table></div>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 365" role="img" aria-label="ARP and frame addressing when host A sends to host B through router R">
+  <rect class="box c1" x="40" y="12" width="80" height="30" rx="5"/><text class="txt mid bold" x="80" y="32">Host A</text>
+  <rect class="box c3" x="290" y="12" width="180" height="30" rx="5"/><text class="txt mid bold" x="380" y="32">Router R</text>
+  <rect class="box c1" x="640" y="12" width="80" height="30" rx="5"/><text class="txt mid bold" x="680" y="32">Host B</text>
+  <text class="txt small mid" x="80" y="58">IP 10.0.1.5</text><text class="txt small mid muted" x="80" y="72">MAC MA</text>
+  <text class="txt small mid" x="330" y="58">e0 10.0.1.1</text><text class="txt small mid muted" x="330" y="72">MAC R0</text>
+  <text class="txt small mid" x="430" y="58">e1 10.0.2.1</text><text class="txt small mid muted" x="430" y="72">MAC R1</text>
+  <text class="txt small mid" x="680" y="58">IP 10.0.2.9</text><text class="txt small mid muted" x="680" y="72">MAC MB</text>
+  <line class="ln faint dash" x1="80" y1="80" x2="80" y2="355"/>
+  <line class="ln faint dash" x1="330" y1="80" x2="330" y2="355"/>
+  <line class="ln faint dash" x1="430" y1="80" x2="430" y2="355"/>
+  <line class="ln faint dash" x1="680" y1="80" x2="680" y2="355"/>
+
+  <line class="ln c3" x1="80" y1="102" x2="327" y2="102" marker-end="url(#arr-c3)"/>
+  <text class="txt small c3 bold" x="88" y="96">① ARP request, DA = FF:FF:FF:FF:FF:FF</text>
+  <text class="txt small muted" x="88" y="116">who has 10.0.1.1? (THA = 0)</text>
+  <line class="ln c2" x1="330" y1="142" x2="83" y2="142" marker-end="url(#arr-c2)"/>
+  <text class="txt small c2 bold" x="88" y="136">② reply, unicast: 10.0.1.1 is at R0</text>
+  <line class="ln thick c1" x1="80" y1="186" x2="327" y2="186" marker-end="url(#arr-c1)"/>
+  <text class="txt small c1 bold" x="88" y="179">③ frame: SA = MA, DA = R0</text>
+  <text class="txt small" x="88" y="201">IP: src 10.0.1.5 → dst 10.0.2.9</text>
+  <line class="ln c4" x1="333" y1="220" x2="427" y2="220" marker-end="url(#arr-c4)"/>
+  <text class="txt tiny mid c4" x="380" y="213">forward</text>
+
+  <line class="ln c3" x1="430" y1="256" x2="677" y2="256" marker-end="url(#arr-c3)"/>
+  <text class="txt small c3 bold" x="438" y="250">④ ARP request (bcast) for 10.0.2.9</text>
+  <line class="ln c2" x1="680" y1="292" x2="433" y2="292" marker-end="url(#arr-c2)"/>
+  <text class="txt small c2 bold" x="438" y="286">⑤ ARP reply: 10.0.2.9 is at MB</text>
+  <line class="ln thick c1" x1="430" y1="334" x2="677" y2="334" marker-end="url(#arr-c1)"/>
+  <text class="txt small c1 bold" x="438" y="327">⑥ frame: SA = R1, DA = MB</text>
+  <text class="txt small" x="438" y="349">IP still 10.0.1.5 → 10.0.2.9</text>
+</svg>
+<figcaption><b>Figure 6.12</b> A never learns B's MAC address and never ARPs for B's IP. Its frame is addressed to the router's
+MAC (R0) while the IP header names B. The router builds a new frame on LAN 2 (TTL decremented, header checksum recomputed).</figcaption>
+</figure>
+
+<div class="callout exam">
+  <div class="callout-title">GATE pattern · "destination MAC address in the frame sent by A"</div>
+  <p>If B is on another network: <strong>the MAC of the router interface on A's network</strong> (A's default gateway), with
+  <strong>destination IP = B's IP</strong>. On the last hop the frame carries source MAC = router's outgoing interface, destination
+  MAC = B. Source and destination IP addresses never change across routers (unless NAT, see <a href="08-ipv4.html">chapter 08</a>).</p>
+</div>
+
+<h3 id="arp-cache">ARP cache and the variants</h3>
+<ul>
+  <li><strong>ARP cache</strong>: resolved mappings are stored with a timeout (implementation-dependent; Kurose-Ross quote about 20 minutes)
+  so that ARP is not repeated for every datagram. Datagrams waiting for a reply are queued. When any ARP packet arrives, a host that
+  already has an entry for the sender's IP refreshes it.</li>
+  <li><strong>Number of ARP requests</strong> = number of <em>distinct next hops</em> not already in the cache. Many destinations behind
+  the same router need only one ARP (for the router).</li>
+  <li><strong>Gratuitous ARP</strong>: a host broadcasts an ARP request for <em>its own</em> IP (SPA = TPA). Uses: detect a duplicate IP
+  address (any reply means a conflict) and update other hosts' caches after a MAC change or fail-over.</li>
+  <li><strong>Proxy ARP</strong>: a router answers ARP requests for hosts on another network with <em>its own</em> MAC, so hosts that think
+  the destination is local still send through the router. The requester's cache then maps several IPs to one MAC.</li>
+  <li><strong>RARP</strong> (reverse ARP, EtherType 0x8035): MAC → IP, used by diskless machines at boot; needs a RARP server on every LAN
+  because its broadcasts do not cross routers. Replaced by BOOTP and then DHCP.</li>
+  <li><strong>ARP spoofing / poisoning</strong>: ARP has no authentication, so a host can send forged replies and redirect traffic through itself.</li>
+</ul>
+</section>
+
+<!-- ============================================================ -->
+<section id="vlan">
+<h2>VLANs and IEEE 802.1Q tagging</h2>
+
+<p>A <strong>virtual LAN</strong> groups switch ports into separate logical LANs in software. Each VLAN is its own
+<strong>broadcast domain</strong>: a broadcast (or flooded frame) from a VLAN 10 port goes only to other VLAN 10 ports, even on the same
+physical switch. Traffic <em>between</em> VLANs must be <strong>routed</strong> (a router or a layer-3 switch), exactly as between two separate LANs.</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 262" role="img" aria-label="Two switches joined by a trunk carrying two VLANs, with a router on a stick">
+  <circle class="box c3" cx="560" cy="40" r="20"/><text class="txt mid bold" x="560" y="45">R</text>
+  <text class="txt small bold" x="588" y="34">router-on-a-stick</text>
+  <text class="txt small" x="588" y="48">routes VLAN 10 ↔ VLAN 20</text>
+  <line class="ln thick c4" x1="560" y1="60" x2="560" y2="100"/><text class="txt tiny c4" x="566" y="84">trunk</text>
+  <line class="ln thick c4" x1="280" y1="120" x2="480" y2="120"/>
+  <text class="txt small mid c4 bold" x="380" y="92">trunk: frames carry 802.1Q tags (VLAN 10, 20)</text>
+  <rect class="box" x="120" y="100" width="160" height="40" rx="6"/><text class="txt mid bold" x="200" y="125">Switch SW1</text>
+  <rect class="box" x="480" y="100" width="160" height="40" rx="6"/><text class="txt mid bold" x="560" y="125">Switch SW2</text>
+  <line class="ln c1" x1="200" y1="140" x2="80" y2="190"/><line class="ln c1" x1="200" y1="140" x2="165" y2="190"/>
+  <line class="ln c3" x1="200" y1="140" x2="250" y2="190"/>
+  <line class="ln c1" x1="560" y1="140" x2="480" y2="190"/><line class="ln c3" x1="560" y1="140" x2="565" y2="190"/>
+  <line class="ln c3" x1="560" y1="140" x2="650" y2="190"/>
+  <rect class="box c1" x="55" y="190" width="50" height="26" rx="4"/><text class="txt mid bold" x="80" y="208">A</text>
+  <rect class="box c1" x="140" y="190" width="50" height="26" rx="4"/><text class="txt mid bold" x="165" y="208">B</text>
+  <rect class="box c3" x="225" y="190" width="50" height="26" rx="4"/><text class="txt mid bold" x="250" y="208">C</text>
+  <rect class="box c1" x="455" y="190" width="50" height="26" rx="4"/><text class="txt mid bold" x="480" y="208">D</text>
+  <rect class="box c3" x="540" y="190" width="50" height="26" rx="4"/><text class="txt mid bold" x="565" y="208">E</text>
+  <rect class="box c3" x="625" y="190" width="50" height="26" rx="4"/><text class="txt mid bold" x="650" y="208">F</text>
+  <text class="txt tiny mid c1" x="80" y="230">VLAN 10</text><text class="txt tiny mid c1" x="165" y="230">VLAN 10</text>
+  <text class="txt tiny mid c3" x="250" y="230">VLAN 20</text><text class="txt tiny mid c1" x="480" y="230">VLAN 10</text>
+  <text class="txt tiny mid c3" x="565" y="230">VLAN 20</text><text class="txt tiny mid c3" x="650" y="230">VLAN 20</text>
+  <text class="txt small mid" x="380" y="254">A broadcast from A reaches only B and D (VLAN 10). A → E must be routed: A → R → E.</text>
+</svg>
+<figcaption><b>Figure 6.13</b> Host ports are <b>access</b> ports (one VLAN, untagged frames; hosts know nothing about VLANs).
+Switch-to-switch and switch-to-router links are <b>trunk</b> ports carrying tagged frames of several VLANs.</figcaption>
+</figure>
+
+<p>The 802.1Q tag is 4 bytes inserted between the source address and the Type field:</p>
+<div class="legend"><span><i class="seg-c4"></i>header</span><span><i class="seg-c5"></i>802.1Q tag</span><span><i class="seg-c1"></i>data</span><span><i class="seg-c6"></i>FCS</span></div>
+<div class="stackbar">
+  <span class="seg-c4" style="width:13%">DA 6</span><span class="seg-c4" style="width:13%">SA 6</span>
+  <span class="seg-c5" style="width:11%">TPID 0x8100</span><span class="seg-c5" style="width:20%">TCI: PCP 3 · DEI 1 · VID 12</span>
+  <span class="seg-c4" style="width:8%">Type</span><span class="seg-c1" style="width:27%">Data 46–1500 (42+ ok)</span><span class="seg-c6" style="width:8%">FCS</span>
+</div>
+<ul>
+  <li><strong>TPID</strong> (tag protocol identifier) = <code>0x8100</code>, sitting where an untagged frame has its EtherType, so a receiver knows a tag follows.</li>
+  <li><strong>TCI</strong>: 3-bit <strong>PCP</strong> priority (802.1p, 8 classes), 1-bit <strong>DEI</strong> (formerly CFI), 12-bit <strong>VLAN ID</strong>.
+  2<sup>12</sup> = 4096 values; 0 (priority tag only) and 4095 (0xFFF) are reserved → <strong>4094 usable VLANs</strong>.</li>
+  <li>Maximum tagged frame <strong>1522 bytes</strong>; the 64-byte minimum still applies to the whole frame (the tag counts toward it). The switch
+  that adds or removes a tag must <strong>recompute the FCS</strong>.</li>
+  <li>Membership can be by port (most common, static), by MAC address, by IP subnet or by protocol. Benefits: smaller broadcast
+  domains, security (separation), grouping users by function rather than location, and moving a user without re-cabling.</li>
+</ul>
+
+<div class="callout trap">
+  <div class="callout-title">Trap · VLANs and domain counting</div>
+  <p>One 24-port switch with ports split into 3 VLANs: <b>24 collision domains, 3 broadcast domains</b>. Without a router the three
+  VLANs cannot talk to each other at all, even though they share one box.</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="wlan">
+<h2>Wireless LANs (802.11) in brief</h2>
+<p>Wi-Fi shares Ethernet's 48-bit MAC addresses but not its frame or its access method. A <strong>BSS</strong> (basic service set) is
+an access point (AP) and its stations; several BSSs joined by a <strong>distribution system</strong> (usually wired Ethernet) form an
+<strong>ESS</strong>. An ad-hoc network (IBSS) has no AP.</p>
+<ul>
+  <li><strong>Access method: CSMA/CA</strong>, not CSMA/CD. A radio cannot detect a collision while transmitting (its own signal swamps
+  the receiver) and the hidden-terminal problem means the sender may not hear the colliding station. So 802.11 senses the channel,
+  waits DIFS and a random back-off, optionally does RTS/CTS (setting the NAV), and requires a link-layer <strong>ACK</strong> after
+  SIFS for every unicast frame. Details in <a href="05-mac-protocols.html">chapter 05</a>.</li>
+  <li><strong>Frame</strong>: up to <strong>four address fields</strong>, interpreted using the To-DS / From-DS bits; payload up to 2312 bytes;
+  CRC-32 FCS. The general rule: Address 1 = the receiver of this hop, Address 2 = the transmitter of this hop, Address 3 = the remaining end address.</li>
+</ul>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>To DS</th><th>From DS</th><th>Situation</th><th>Address 1</th><th>Address 2</th><th>Address 3</th><th>Address 4</th></tr></thead>
+<tbody>
+<tr><td class="num">0</td><td class="num">0</td><td>station → station (ad hoc / same BSS)</td><td>destination</td><td>source</td><td>BSS ID</td><td>—</td></tr>
+<tr><td class="num">0</td><td class="num">1</td><td>AP → station</td><td>destination</td><td>sending AP</td><td>source</td><td>—</td></tr>
+<tr class="hl"><td class="num">1</td><td class="num">0</td><td>station → AP</td><td>receiving AP</td><td>source</td><td>destination</td><td>—</td></tr>
+<tr><td class="num">1</td><td class="num">1</td><td>AP → AP (wireless distribution system)</td><td>receiving AP</td><td>sending AP</td><td>destination</td><td>source</td></tr>
+</tbody></table></div>
+<p class="small muted">Example: a laptop H sends an IP datagram to its default router R (on the wired side) through AP. The 802.11 frame has
+Address 1 = AP, Address 2 = H, Address 3 = R. The AP, acting as a bridge, converts it to an 802.3 frame with SA = H and DA = R; the AP's own MAC does not appear in that Ethernet frame.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="worked">
+<h2>Worked GATE-style problems</h2>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W1</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>A UDP datagram carrying 10 bytes of application data is sent in an IPv4 packet with a 20-byte header over Ethernet.
+  How many bytes of padding does the Ethernet frame contain?</p>
+  <ol class="opts"><li>0</li><li>8</li><li>18</li><li>26</li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Bytes handed to Ethernet D = 20 (IP) + 8 (UDP) + 10 = 38. Padding = 46 − 38 = 8; the frame is 64 bytes.
+    (26 = 64 − 38 forgets the 18 bytes of header and FCS.) <span class="ans">Answer: (B)</span></p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="375">
+  <div class="q-head"><span class="q-num">W2</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>A CSMA/CD LAN runs at 200 Mbps over a 1.5 km cable with no repeaters. The signal speed is 2 × 10<sup>8</sup> m/s. What is the
+  minimum frame size, in bytes, needed for collision detection to work?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <ol class="steps">
+      <li>T<sub>p</sub> = 1500 m / (2 × 10<sup>8</sup> m/s) = 7.5 µs; round trip 2T<sub>p</sub> = 15 µs.</li>
+      <li>L<sub>min</sub> = 2T<sub>p</sub> × B = 15 × 10<sup>−6</sup> × 200 × 10<sup>6</sup> = 3000 bits.</li>
+      <li>3000 / 8 = <span class="ans">375 bytes</span>.</li>
+    </ol>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W3</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Which one of the following is a multicast (group) MAC address?</p>
+  <ol class="opts"><li>3A:10:5C:22:91:0F</li><li>5D:00:21:7C:AA:12</li><li>00:1B:44:11:3A:B7</li><li>E8:FF:FF:FF:FF:FF</li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Look only at the least significant bit of the first byte (the second hex digit's parity). 3A → A even → unicast (locally
+    administered, since A = 1010 has b1 = 1). 5D → D = 1101 odd → <b>multicast</b>. 00 → unicast. E8 → 8 even → unicast: the
+    trailing FFs are a distraction; only all-ones is broadcast. <span class="ans">Answer: (B)</span></p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W4</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>An Ethernet frame has destination address 4B:1F:00:2A:9C:07. Which option gives the first eight bits of this address in the
+  order they are transmitted, and the type of the address?</p>
+  <ol class="opts"><li>01001011, unicast</li><li>11010010, multicast</li><li>11010010, unicast</li><li>01001011, multicast</li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>4B = 0100 1011. Ethernet sends each byte LSB first: 1, 1, 0, 1, 0, 0, 1, 0 → <span class="bits">11010010</span>. The first bit sent
+    (b0) is 1, so the address is a group (multicast) address. <span class="ans">Answer: (B)</span></p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="24">
+  <div class="q-head"><span class="q-num">W5</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>Router R has three interfaces. Interface 1 connects to switch S1, which has 10 hosts and one hub H1 (with 6 hosts) attached.
+  Interface 2 connects to hub H2 with 8 hosts. Interface 3 connects to switch S2, which has 5 hosts and a switch S3 (with 4 hosts)
+  attached. How many collision domains are there?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <ol class="steps">
+      <li>S1: link to R (1) + 10 host links (10) + the H1 segment (1) = 12.</li>
+      <li>H2 with its 8 hosts and router interface 2 = 1.</li>
+      <li>S2: link to R (1) + 5 hosts (5) + link to S3 (1) = 7. S3: 4 host links = 4.</li>
+      <li>Total = 12 + 1 + 7 + 4 = <span class="ans">24</span>. (Broadcast domains = 3, one per router interface.)</li>
+    </ol>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W6</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>Host H1 (IP I1, MAC M1) on LAN 1 sends an IP datagram to host H2 (IP I2, MAC M2) on LAN 2. Router R joins the LANs with interface
+  r1 (IP IR1, MAC MR1) on LAN 1 and r2 (IP IR2, MAC MR2) on LAN 2. All ARP caches are empty. Which statement is correct?</p>
+  <ol class="opts">
+    <li>H1 broadcasts an ARP request for I2, and its frame carries destination MAC M2.</li>
+    <li>H1 broadcasts an ARP request for IR1; its frame carries (source MAC M1, destination MAC MR1, source IP I1, destination IP I2), and the frame delivered to H2 carries (MR2, M2, I1, I2).</li>
+    <li>H1's frame carries destination IP IR1, which R replaces with I2.</li>
+    <li>R forwards H1's ARP request onto LAN 2 so that H2 can reply to H1 directly.</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>H1 sees that I2 is on another network, so it resolves its default gateway IR1 (case 2). Frame 1: MAC M1 → MR1, IP I1 → I2.
+    R ARPs for I2 on LAN 2 (case 4) and sends a new frame MR2 → M2 with the same IP addresses. Routers never forward ARP broadcasts
+    (D), and IP addresses do not change (C). <span class="ans">Answer: (B)</span></p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="9">
+  <div class="q-head"><span class="q-num">W7</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>A learning switch starts with an empty table. Port 1: host A; port 2: host B; port 3: a hub with hosts C and D; port 4: host E.
+  Frames are sent in this order: A→C, C→A, D→C, B→D, E→broadcast, A→D. Counting one copy per port, how many frame copies does the
+  switch transmit in total?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <div class="tbl-wrap"><table class="tbl">
+    <thead><tr><th>Frame</th><th>Learn</th><th>Decision</th><th class="num">Copies</th></tr></thead>
+    <tbody>
+    <tr><td>A→C</td><td>A=1</td><td>C unknown → flood 2, 3, 4</td><td class="num">3</td></tr>
+    <tr><td>C→A</td><td>C=3</td><td>A on 1 → forward</td><td class="num">1</td></tr>
+    <tr><td>D→C</td><td>D=3</td><td>C on 3 = arrival port → filter</td><td class="num">0</td></tr>
+    <tr><td>B→D</td><td>B=2</td><td>D on 3 → forward</td><td class="num">1</td></tr>
+    <tr><td>E→broadcast</td><td>E=4</td><td>flood 1, 2, 3</td><td class="num">3</td></tr>
+    <tr><td>A→D</td><td>(refresh)</td><td>D on 3 → forward</td><td class="num">1</td></tr>
+    </tbody></table></div>
+    <p>Total = <span class="ans">9</span>.</p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="A,B">
+  <div class="q-head"><span class="q-num">W8</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>Four bridges S1, S2, S3, S4 have bridge IDs 10, 20, 30, 40 and run STP. Link costs: S1–S2 = 4, S1–S3 = 19, S2–S3 = 4,
+  S2–S4 = 19, S3–S4 = 4. Which ports end up in the blocking state?</p>
+  <ol class="opts">
+    <li>S3's port on link S1–S3</li>
+    <li>S4's port on link S2–S4</li>
+    <li>S3's port on link S2–S3</li>
+    <li>S4's port on link S3–S4</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <ol class="steps">
+      <li>Root = S1 (lowest ID).</li>
+      <li>Root path costs: S2 = 4. S3 = min(19 direct, 4 + 4 via S2) = 8 via S2. S4 = min(4 + 19 via S2, 8 + 4 via S3) = 12 via S3.</li>
+      <li>Root ports: S2 → S1; S3 → S2; S4 → S3.</li>
+      <li>Designated ports: S1–S2 → S1; S1–S3 → S1 (0 &lt; 8); S2–S3 → S2 (4 &lt; 8); S2–S4 → S2 (4 &lt; 12); S3–S4 → S3 (8 &lt; 12).</li>
+      <li>Ports that are neither: S3's port on S1–S3 and S4's port on S2–S4. Active tree: S1–S2–S3–S4 (a chain).</li>
+    </ol>
+    <p>(C) and (D) are root ports. <span class="ans">Answer: A, B</span></p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="97.53" data-tol="0.02">
+  <div class="q-head"><span class="q-num">W9</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>A station on a full-duplex 100 Mbps switched Ethernet port sends maximum-size untagged frames back to back. Counting the
+  preamble, SFD and the minimum inter-frame gap as overhead, what is the maximum data (payload) throughput in Mbps? (two decimals)</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Payload 1500 B per 1518 + 8 + 12 = 1538 byte times. Throughput = 100 × 1500 / 1538 = <span class="ans">97.53 Mbps</span>
+    (8127.4 frames/s). Ignoring preamble and gap it would be 100 × 1500/1518 = 98.81 Mbps.</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="358.56" data-tol="0.05">
+  <div class="q-head"><span class="q-num">W10</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>A 1500-byte frame goes from host X to host Y through 3 switches (4 links, all 100 Mbps). Ignore propagation, processing and the
+  preamble. A cut-through switch starts forwarding as soon as it has received the 6-byte destination address. By how many
+  microseconds does cut-through switching reduce the delivery time compared with store-and-forward?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <ol class="steps">
+      <li>T<sub>t</sub> = 1500 × 8 / 10<sup>8</sup> = 120 µs per link.</li>
+      <li>Store-and-forward: every switch waits for the whole frame → 4 × 120 = 480 µs.</li>
+      <li>Cut-through: each switch adds only 48 bits = 0.48 µs → 120 + 3 × 0.48 = 121.44 µs.</li>
+      <li>Saving = 480 − 121.44 = <span class="ans">358.56 µs</span>.</li>
+    </ol>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="3">
+  <div class="q-head"><span class="q-num">W11</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Host A has an empty ARP cache. It sends one IP datagram each to hosts B and C on its own LAN, and to hosts X, Y and Z on three
+  different remote networks, all reached through its default gateway R. Entries do not expire. How many ARP requests does A broadcast?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>A ARPs for the next hop, not for remote hosts: B, C and R → <span class="ans">3</span>. X, Y and Z all use R's MAC from the cache.</p>
+  </div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="practice">
+<h2>Practice set</h2>
+<p class="muted small">Click an option to check an MCQ; MSQs need the Check button; NAT boxes accept a number.</p>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P1</span><span class="q-tag">MCQ</span></div>
+  <p>The number of bytes of header plus trailer in an untagged IEEE 802.3 frame (excluding preamble and SFD) is</p>
+  <ol class="opts"><li>14</li><li>18</li><li>22</li><li>26</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>6 + 6 + 2 + 4 = 18. (22 with a VLAN tag; 26 if the 8-byte preamble is wrongly included.) <span class="ans">(B)</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="14880,14881">
+  <div class="q-head"><span class="q-num">P2</span><span class="q-tag nat">NAT</span></div>
+  <p>What is the maximum number of minimum-size frames per second on a 10 Mbps Ethernet, counting the preamble, SFD and inter-frame gap? (integer)</p>
+  <details class="solution"><summary>Solution</summary><div><p>Each frame uses 64 + 8 + 12 = 84 bytes = 672 bit times. 10<sup>7</sup> / 672 = 14 880.95 → <span class="ans">14 880</span> complete frames per second.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P3</span><span class="q-tag">MCQ</span></div>
+  <p>The Type/Length field of a received frame contains 0x05DC. The receiver concludes that</p>
+  <ol class="opts"><li>the payload is an IPv4 datagram</li><li>the data field is 1500 bytes long and an LLC header follows</li><li>an 802.1Q tag follows</li><li>the frame is invalid</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>0x05DC = 1500 ≤ 1500, so it is a length (IEEE 802.3 with LLC). Types start at 0x0600. <span class="ans">(B)</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P4</span><span class="q-tag">MCQ</span></div>
+  <p>Which device separates collision domains but not broadcast domains?</p>
+  <ol class="opts"><li>Hub</li><li>Repeater</li><li>Switch (no VLANs)</li><li>Router</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Hub and repeater split neither; a router splits both. <span class="ans">(C)</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A,B,C">
+  <div class="q-head"><span class="q-num">P5</span><span class="q-tag msq">MSQ</span></div>
+  <p>Which statements about switch forwarding modes are true?</p>
+  <ol class="opts">
+    <li>A store-and-forward switch verifies the FCS before forwarding.</li>
+    <li>Cut-through switching has lower per-switch latency than store-and-forward.</li>
+    <li>A cut-through switch can forward a frame whose FCS is wrong.</li>
+    <li>A fragment-free switch forwards collision fragments shorter than 64 bytes.</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div><p>Fragment-free waits for 64 bytes precisely so that runts are <em>not</em> forwarded. <span class="ans">A, B, C</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="4094">
+  <div class="q-head"><span class="q-num">P6</span><span class="q-tag nat">NAT</span></div>
+  <p>How many VLAN IDs are usable for VLANs under IEEE 802.1Q?</p>
+  <details class="solution"><summary>Solution</summary><div><p>12-bit VID: 4096 values minus 0 and 4095 (reserved) = <span class="ans">4094</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P7</span><span class="q-tag">MCQ</span></div>
+  <p>Bridge IDs (priority, MAC): B1 (32768, 00:00:0C:11:11:11), B2 (4096, 00:00:0C:99:99:99), B3 (32768, 00:00:0C:00:00:01),
+  B4 (8192, 00:00:0C:00:00:02). Which bridge becomes the STP root?</p>
+  <ol class="opts"><li>B1</li><li>B2</li><li>B3</li><li>B4</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Priority is compared before the MAC address: 4096 is the lowest. B3 has the lowest MAC but a higher priority. <span class="ans">(B)</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P8</span><span class="q-tag">MCQ</span></div>
+  <p>In differential Manchester encoding, the value of a bit is determined by</p>
+  <ol class="opts"><li>the direction of the mid-bit transition</li><li>the presence or absence of a transition at the start of the bit interval</li><li>the signal level during the first half of the bit</li><li>whether there is any transition in the bit interval</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>The mid-bit transition is always present (clock); 0 = transition at the start, 1 = none. (A) describes plain Manchester. <span class="ans">(B)</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="11">
+  <div class="q-head"><span class="q-num">P9</span><span class="q-tag nat">NAT</span></div>
+  <p>Three hubs, each with 4 hosts, are connected to switch SW1. SW1 connects to interface 1 of a router; interface 2 of the router
+  connects to switch SW2, which has 6 hosts. How many collision domains are there?</p>
+  <details class="solution"><summary>Solution</summary><div><p>SW1: 3 hub segments + router link = 4. Router–SW2 link = 1. SW2 hosts = 6. Total <span class="ans">11</span> (broadcast domains: 2).</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P10</span><span class="q-tag">MCQ</span></div>
+  <p>A host broadcasts an ARP request in which the sender and target IP addresses are both its own address. The main purpose is to</p>
+  <ol class="opts"><li>detect whether another host already uses that IP address</li><li>obtain an IP address from a server</li><li>find the MAC address of the default gateway</li><li>ask the router to answer on behalf of remote hosts</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>That is gratuitous ARP (also refreshes neighbours' caches). (B) is RARP/DHCP, (D) is proxy ARP. <span class="ans">(A)</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="125">
+  <div class="q-head"><span class="q-num">P11</span><span class="q-tag nat">NAT</span></div>
+  <p>100Base-TX first applies 4B/5B block coding to the 100 Mbps data stream. What is the resulting symbol rate in Mbaud?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Every 4 bits become 5 code bits: 100 × 5/4 = <span class="ans">125 Mbaud</span> (Manchester would have needed 200).</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P12</span><span class="q-tag">MCQ</span></div>
+  <p>Wireless host H sends a frame through access point AP to router R on the wired LAN (To DS = 1, From DS = 0). Address 1, 2 and 3 of the 802.11 frame are</p>
+  <ol class="opts"><li>AP, H, R</li><li>R, H, AP</li><li>H, AP, R</li><li>AP, R, H</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Address 1 = receiver of this hop (AP), Address 2 = transmitter (H), Address 3 = final destination (R). <span class="ans">(A)</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="409.6" data-tol="0.5">
+  <div class="q-head"><span class="q-num">P13</span><span class="q-tag nat">NAT</span></div>
+  <p>Half-duplex Gigabit Ethernet uses carrier extension so that every transmission lasts at least 512 bytes. With a signal speed of
+  2 × 10<sup>8</sup> m/s and ignoring device delays, what is the maximum distance (in m) between two stations?</p>
+  <details class="solution"><summary>Solution</summary><div><p>L = 4096 bits, T<sub>t</sub> = 4.096 µs ≥ 2T<sub>p</sub> → T<sub>p</sub> ≤ 2.048 µs → d ≤ 2.048 × 10<sup>−6</sup> × 2 × 10<sup>8</sup> = <span class="ans">409.6 m</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P14</span><span class="q-tag">MCQ</span></div>
+  <p>Which Ethernet standard runs only in full-duplex mode and does not use CSMA/CD at all?</p>
+  <ol class="opts"><li>10Base-T</li><li>10GBase-SR</li><li>100Base-TX</li><li>1000Base-T</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>10 Gigabit Ethernet is full duplex only. The others support half duplex (Gigabit with carrier extension). <span class="ans">(B)</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A,D">
+  <div class="q-head"><span class="q-num">P15</span><span class="q-tag msq">MSQ</span></div>
+  <p>Which statements about ARP over Ethernet are true?</p>
+  <ol class="opts">
+    <li>An ARP request is sent to the broadcast MAC address.</li>
+    <li>An ARP reply is sent to the broadcast MAC address.</li>
+    <li>ARP messages are carried inside IP datagrams.</li>
+    <li>The target of a request can learn the requester's IP-to-MAC mapping from the request itself.</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div><p>Replies are unicast; ARP rides directly in Ethernet (EtherType 0x0806). <span class="ans">A, D</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="92.55" data-tol="0.1">
+  <div class="q-head"><span class="q-num">P16</span><span class="q-tag nat">NAT</span></div>
+  <p>A 10 Mbps CSMA/CD LAN has a 2 km cable, signal speed 2 × 10<sup>8</sup> m/s and 1000-byte frames. Using η = 1/(1 + 6.44a), what is the efficiency in percent? (two decimals)</p>
+  <details class="solution"><summary>Solution</summary><div><p>T<sub>p</sub> = 10 µs, T<sub>t</sub> = 800 µs, a = 0.0125, η = 1/1.0805 = <span class="ans">92.55 %</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="3">
+  <div class="q-head"><span class="q-num">P17</span><span class="q-tag nat">NAT</span></div>
+  <p>Use the topology of the simulator (port 1 A, port 2 B, port 3 hub with C, D, E, port 4 F), starting from an empty table. Frames:
+  B→A, A→B, C→B. How many hosts' NICs receive the third frame (C→B), not counting C itself?</p>
+  <details class="solution"><summary>Solution</summary><div><p>After the first two frames the switch knows B is on port 2, so it forwards C→B only to port 2 (B). But the hub has already
+  repeated it to D and E. Total <span class="ans">3</span>. Try it in the simulator.</p></div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="revision" class="no-num">
+<h2>Quick revision</h2>
+<div class="quick-rev">
+  <h3>One-liners for the night before</h3>
+  <ol>
+    <li>Frame: Preamble 7 + SFD 1 (physical, not counted) | DA 6 | SA 6 | Type/Length 2 | Data 46–1500 | FCS 4. Overhead 18 B; frame 64–1518 B (1522 with 802.1Q).</li>
+    <li>Padding = max(0, 46 − D). An ARP packet (28 B) gets 18 B of padding; a 40-byte TCP ACK gets 6.</li>
+    <li>Type/Length ≤ 1500 → length (802.3 + LLC); ≥ 1536 (0x0600) → EtherType: 0x0800 IPv4, 0x0806 ARP, 0x86DD IPv6, 0x8100 VLAN tag.</li>
+    <li>FCS = CRC-32 over DA … pad. Ethernet is connectionless and unreliable: bad frames are dropped silently.</li>
+    <li>Inter-frame gap = 96 bit times (9.6 µs at 10 Mbps). Line time per frame = F + 20 bytes; max 14 880 min-size frames/s at 10 Mbps.</li>
+    <li>Slot time = 512 bit times = 51.2 µs at 10 Mbps → 64-byte minimum. CSMA/CD needs T<sub>t</sub> ≥ 2T<sub>p</sub>: L<sub>min</sub> = 2·T<sub>p</sub>·B, d<sub>max</sub> = L·v / 2B.</li>
+    <li>CSMA/CD efficiency 1/(1 + 6.44a); framing efficiency D/(D + 38) with preamble and gap (max 97.53 %).</li>
+    <li>MAC = 48 bits = 24-bit OUI + 24-bit NIC part. LSB of first byte: 0 unicast, 1 multicast; next bit: 1 = locally administered; all 1s = broadcast.</li>
+    <li>Bytes go out in written order, bits within a byte LSB first: the I/G bit is the first bit on the wire.</li>
+    <li>Manchester: always a mid-bit transition; IEEE 802.3: 0 = high→low, 1 = low→high (Thomas is the reverse). Baud = 2 × bit rate (10 Mbps → 20 Mbaud).</li>
+    <li>Differential Manchester (Token Ring): 0 = transition at the start of the bit, 1 = no transition at the start.</li>
+    <li>10Base5 500 m, 10Base2 185 m, 10Base-T 100 m, 10Base-F 2 km; 5-4-3 rule, 2500 m span. 100Base-TX: 4B/5B + MLT-3 (125 Mbaud). Gigabit half duplex: 512-byte carrier extension + frame bursting. 10 GbE: full duplex only.</li>
+    <li>Hub/repeater: L1, 1 collision domain. Bridge/switch: L2, 1 collision domain per port, 1 broadcast domain. Router: L3, 1 broadcast domain per interface.</li>
+    <li>Counting: each hub segment = 1 collision domain; every other link = 1. Broadcast domains = router interfaces (or VLANs).</li>
+    <li>Switching modes: store-and-forward (checks FCS, latency L/B), cut-through (after DA), fragment-free (after 64 B).</li>
+    <li>Learning switch: learn SA → port; DA unknown or broadcast → flood (all but arrival port); DA on arrival port → filter; else forward. Aging ≈ 300 s.</li>
+    <li>STP: root = lowest bridge ID (priority, then MAC); one root port per non-root bridge (least cost, then lowest sender ID); one designated port per segment; block the rest.</li>
+    <li>ARP: request broadcast (THA = 0), reply unicast, 28-byte packet in EtherType 0x0806. To another network, A's frame carries the gateway's MAC and B's IP.</li>
+    <li>VLAN: each VLAN = one broadcast domain; 802.1Q tag 4 B (TPID 0x8100, 12-bit VID → 4094 usable); inter-VLAN traffic needs a router.</li>
+    <li>802.11: CSMA/CA with ACKs; Address 1 = receiver of this hop, Address 2 = transmitter, Address 3 = other end.</li>
+  </ol>
+</div>
+</section>
+
+<p class="footer-note">GATE CSE · Computer Networks notes · Chapter 06</p>
+</main>
+
+<aside id="toc" aria-label="On this page"></aside>
+</div>
+
+<script src="assets/cn.js"></script>
+<script>
+/* ---------- Ethernet frame builder ---------- */
+(function () {
+  var g = function (id) { return document.getElementById(id); };
+  function grp(n) { return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, " "); }
+  function tfmt(s) {
+    if (s >= 1e-3) return (s * 1e3).toFixed(3) + " ms";
+    if (s >= 1e-6) return (s * 1e6).toFixed(3) + " µs";
+    return (s * 1e9).toFixed(1) + " ns";
+  }
+  function run() {
+    var D = Math.floor(+g("fb-d").value);
+    if (isNaN(D) || D < 0) D = 0;
+    var R = +g("fb-rate").value * 1e6;
+    var tag = g("fb-tag").checked ? 4 : 0;
+    var out = g("fb-out"), bar = g("fb-bar");
+    if (D > 1500) {
+      out.innerHTML = '<span class="bad">D = ' + D + ' B exceeds the 1500-byte maximum (MTU).</span> The network layer must split it first.';
+      bar.innerHTML = ""; return;
+    }
+    var hdr = 14 + tag, minData = 46 - tag;
+    var pad = Math.max(0, minData - D);
+    var F = hdr + D + pad + 4, W = F + 20;
+    var tF = F * 8 / R, tW = W * 8 / R, fps = R / (W * 8);
+    var parts = [["seg-muted", 8, "Preamble+SFD"], ["seg-c4", 12, "DA+SA"]];
+    if (tag) parts.push(["seg-c5", 4, "802.1Q tag"]);
+    parts.push(["seg-c4", 2, "Type"], ["seg-c1", D, "Data"], ["seg-c3", pad, "Pad"], ["seg-c6", 4, "FCS"], ["seg-muted", 12, "IFG"]);
+    bar.innerHTML = parts.filter(function (p) { return p[1] > 0; }).map(function (p) {
+      var w = p[1] / W * 100;
+      return '<span class="' + p[0] + '" style="width:' + w + '%" title="' + p[2] + ': ' + p[1] + ' B">' + (w > 7 ? p[2] + " " + p[1] : "") + "</span>";
+    }).join("");
+    var ok = F >= 64 && F <= 1518 + tag;
+    out.innerHTML =
+      '<span class="k">padding</span>        = max(0, ' + minData + " − " + D + ") = <span class=\"hl\">" + pad + " B</span>\n" +
+      '<span class="k">frame size</span>     = ' + hdr + " + " + (D + pad) + " + 4 = <span class=\"hl\">" + F + " B</span> (" + F * 8 + " bits) " +
+      (ok ? '<span class="ok">valid (64 … ' + (1518 + tag) + ")</span>" : '<span class="bad">out of range</span>') + "\n" +
+      '<span class="k">on the wire</span>    = ' + F + " + 8 + 12 = " + W + " byte times (" + W * 8 + " bits)\n" +
+      '<span class="k">time</span>           = frame ' + tfmt(tF) + ", with preamble + gap " + tfmt(tW) + "\n" +
+      '<span class="k">efficiency</span>     = data/frame ' + (100 * D / F).toFixed(2) + " %,  data/wire <span class=\"hl\">" + (100 * D / W).toFixed(2) + " %</span>\n" +
+      '<span class="k">max frame rate</span> = ' + grp(Math.floor(fps)) + " frames/s (" + fps.toFixed(2) + ") → data throughput " + (fps * D * 8 / 1e6).toFixed(2) + " Mbps";
+  }
+  ["fb-d", "fb-rate", "fb-tag"].forEach(function (id) { g(id).addEventListener("input", run); g(id).addEventListener("change", run); });
+  run();
+})();
+
+/* ---------- Line-coding waveform generator ---------- */
+(function () {
+  var g = function (id) { return document.getElementById(id); };
+  function halves(kind, bits, init, conv) {
+    var h = [], prev = init;
+    bits.forEach(function (b) {
+      if (kind === "nrzl") h.push(b, b);
+      else if (kind === "nrzi") { if (b) prev = 1 - prev; h.push(prev, prev); }
+      else if (kind === "man") { var f = conv === "ieee" ? 1 - b : b; h.push(f, 1 - f); }
+      else { var s = b === 0 ? 1 - prev : prev; h.push(s, 1 - s); prev = 1 - s; }
+    });
+    return h;
+  }
+  function render() {
+    var raw = g("mz-bits").value.replace(/[^01]/g, "").slice(0, 16);
+    var conv = g("mz-conv").value, init = +g("mz-init").value;
+    if (!raw.length) { g("mz-svg").innerHTML = ""; g("mz-out").innerHTML = '<span class="bad">Enter a string of 0s and 1s.</span>'; return; }
+    var bits = raw.split("").map(Number), n = bits.length;
+    var X0 = 178, W = Math.min(66, Math.floor(560 / n)), AMP = 26, RH = 58, TOP = 50;
+    var rows = [
+      ["NRZ-L", "1 = high", "nrzl", "c1"],
+      ["NRZ-I", "1 = invert at start", "nrzi", "c2"],
+      ["Manchester", conv === "ieee" ? "IEEE: 0 = H→L, 1 = L→H" : "Thomas: 1 = H→L, 0 = L→H", "man", "c4"],
+      ["Diff. Manchester", "0 = transition at start", "diff", "c6"]
+    ];
+    var wid = X0 + n * W + 16, hei = TOP + rows.length * RH;
+    var s = '<svg class="wsvg" viewBox="0 0 ' + wid + " " + hei + '" role="img" aria-label="Waveforms">';
+    bits.forEach(function (b, i) { s += '<text class="txt mid mono bold" x="' + (X0 + i * W + W / 2) + '" y="30">' + b + "</text>"; });
+    for (var i = 0; i <= n; i++) s += '<line class="ln faint thin" x1="' + (X0 + i * W) + '" y1="38" x2="' + (X0 + i * W) + '" y2="' + (hei - 6) + '"/>';
+    var listing = [];
+    rows.forEach(function (r, k) {
+      var top = TOP + k * RH, h = halves(r[2], bits, init, conv);
+      var y = function (l) { return l ? top : top + AMP; };
+      var start = (r[2] === "man") ? h[0] : init;
+      var d = "M" + (X0 - 12) + "," + y(start) + " H" + X0, cur = start;
+      h.forEach(function (l, j) { if (l !== cur) { d += " V" + y(l); cur = l; } d += " H" + (X0 + (j + 1) * W / 2); });
+      s += '<text class="txt bold" x="8" y="' + (top + 10) + '">' + r[0] + "</text>";
+      s += '<text class="txt small muted" x="8" y="' + (top + 25) + '">' + r[1] + "</text>";
+      s += '<path class="ln thick ' + r[3] + '" d="' + d + '"/>';
+      var pairs = [];
+      for (var j = 0; j < h.length; j += 2) pairs.push((h[j] ? "H" : "L") + (h[j + 1] ? "H" : "L"));
+      listing.push('<span class="k">' + (r[0] + "                ").slice(0, 17) + "</span>" + pairs.join(" "));
+    });
+    s += "</svg>";
+    g("mz-svg").innerHTML = s;
+    g("mz-out").innerHTML = "bits             " + bits.join("  ") + "\n" + listing.join("\n") +
+      "\n\nManchester and differential Manchester use 2 signal elements per bit: " + n + " bits → " + 2 * n +
+      " half-bit levels, so baud = 2 × bit rate (e.g. 10 Mbps → <span class=\"hl\">20 Mbaud</span>).";
+  }
+  ["mz-bits", "mz-conv", "mz-init"].forEach(function (id) { g(id).addEventListener("input", render); g(id).addEventListener("change", render); });
+  render();
+})();
+
+/* ---------- Learning-switch simulator ---------- */
+(function () {
+  var g = function (id) { return document.getElementById(id); };
+  var PORT = { A: 1, B: 2, C: 3, D: 3, E: 3, F: 4 }, HUB = ["C", "D", "E"], HOSTS = ["A", "B", "C", "D", "E", "F"];
+  var ON = { 1: "A", 2: "B", 4: "F" }, PLINK = { 1: "ls-lA", 2: "ls-lB", 3: "ls-lH", 4: "ls-lF" };
+  var AGING = 300, table = {}, order = [], clock = 0, tpos = 0, fresh = null;
+  var TRACE = [["A", "E"], ["E", "A"], ["C", "E"], ["F", "BC"], ["B", "D"], ["D", "B"], ["A", "F"]];
+  function cls(id, c) { g(id).setAttribute("class", c); }
+  function reset_svg() {
+    HOSTS.forEach(function (h) { cls("ls-" + h, "box"); });
+    ["ls-lA", "ls-lB", "ls-lF", "ls-lH", "ls-lC", "ls-lD", "ls-lE"].forEach(function (id) { cls(id, "ln"); });
+    cls("ls-sw", "box");
+  }
+  function age() {
+    var gone = [];
+    order = order.filter(function (m) { if (clock - table[m].t >= AGING) { delete table[m]; gone.push(m); return false; } return true; });
+    return gone;
+  }
+  function drawTable() {
+    g("ls-tbody").innerHTML = order.length ? order.map(function (m) {
+      return '<tr' + (m === fresh ? ' class="new"' : "") + "><td>" + m + "</td><td>" + table[m].p + "</td><td>" + (clock - table[m].t) + "</td></tr>";
+    }).join("") : '<tr><td colspan="3" class="muted">(empty)</td></tr>';
+    g("ls-clock").textContent = "clock t = " + clock + " s · aging time " + AGING + " s";
+    g("ls-step").textContent = tpos < TRACE.length ? "Worked trace: frame " + (tpos + 1) + " of 7" : "Worked trace done (Reset to replay)";
+  }
+  function send(src, dst) {
+    if (src === dst) { g("ls-out").innerHTML = '<span class="bad">Source and destination must differ.</span>'; return; }
+    clock += 1;
+    var gone = age();
+    reset_svg();
+    var inP = PORT[src], sees = {}, lines = [];
+    cls("ls-" + src, "box c1");
+    if (inP === 3) {
+      cls("ls-l" + src, "ln thick c1"); cls("ls-lH", "ln thick c1");
+      HUB.forEach(function (h) { if (h !== src) { sees[h] = 1; cls("ls-l" + h, "ln thick c2"); } });
+    } else cls(PLINK[inP], "ln thick c1");
+    var isNew = !table[src];
+    if (isNew) order.push(src);
+    table[src] = { p: inP, t: clock }; fresh = isNew ? src : null;
+    var outP = [], action, filtered = false;
+    var others = [1, 2, 3, 4].filter(function (p) { return p !== inP; });
+    if (dst === "BC") { action = "broadcast DA → <span class=\"hl\">FLOOD</span>"; outP = others; }
+    else if (!table[dst]) { action = dst + " not in table → <span class=\"hl\">FLOOD</span>"; outP = others; }
+    else if (table[dst].p === inP) { action = dst + " is on port " + inP + " = arrival port → <span class=\"bad\">FILTER</span> (discard)"; filtered = true; }
+    else { action = dst + " is on port " + table[dst].p + " → <span class=\"ok\">FORWARD</span>"; outP = [table[dst].p]; }
+    cls("ls-sw", filtered ? "box c5" : "box c1");
+    outP.forEach(function (p) {
+      cls(PLINK[p], "ln thick c2");
+      if (p === 3) HUB.forEach(function (h) { sees[h] = 1; cls("ls-l" + h, "ln thick c2"); });
+      else sees[ON[p]] = 1;
+    });
+    var seen = HOSTS.filter(function (h) { return sees[h]; }), acc = [];
+    seen.forEach(function (h) { var a = dst === "BC" || dst === h; if (a) acc.push(h); cls("ls-" + h, a ? "box c2" : "box c3"); });
+    lines.push('<span class="k">t = ' + clock + " s</span>  frame " + src + " → " + (dst === "BC" ? "FF:FF:FF:FF:FF:FF" : dst) + " arrives on port " + inP);
+    if (gone.length) lines.push('<span class="k">aged out</span>  ' + gone.join(", "));
+    lines.push('<span class="k">learn</span>     ' + src + " → port " + inP + (isNew ? " (new entry)" : " (timer refreshed)"));
+    lines.push('<span class="k">decide</span>    ' + action);
+    lines.push('<span class="k">sent on</span>   ' + (outP.length ? "port " + outP.join(", ") : "no port"));
+    lines.push('<span class="k">NICs see</span>  ' + (seen.length ? seen.join(", ") : "none") + (inP === 3 ? "  (hub-mates hear it directly)" : "") +
+      "\n<span class=\"k\">accepted</span>  " + (acc.length ? acc.join(", ") : "nobody"));
+    g("ls-out").innerHTML = lines.join("\n");
+    drawTable();
+  }
+  g("ls-send").addEventListener("click", function () { send(g("ls-src").value, g("ls-dst").value); });
+  g("ls-step").addEventListener("click", function () {
+    if (tpos >= TRACE.length) return;
+    var f = TRACE[tpos++]; g("ls-src").value = f[0]; g("ls-dst").value = f[1]; send(f[0], f[1]);
+  });
+  g("ls-age").addEventListener("click", function () {
+    clock += 120; fresh = null; var gone = age(); drawTable();
+    g("ls-out").innerHTML = "Clock advanced by 120 s. " + (gone.length ? '<span class="bad">Aged out: ' + gone.join(", ") + "</span>" : "No entry reached " + AGING + " s yet.");
+  });
+  g("ls-reset").addEventListener("click", function () {
+    table = {}; order = []; clock = 0; tpos = 0; fresh = null; reset_svg(); drawTable();
+    g("ls-src").value = "A"; g("ls-dst").value = "E";
+    g("ls-out").textContent = "Table empty. Pick a source and destination, or step through the worked trace.";
+  });
+  reset_svg(); drawTable();
+  g("ls-out").textContent = "Table empty. Pick a source and destination, or step through the worked trace.";
+})();
+
+/* ---------- Domain-counting drill ---------- */
+(function () {
+  var g = function (id) { return document.getElementById(id); };
+  function rnd(a, b) { return a + Math.floor(Math.random() * (b - a + 1)); }
+  var cur = null;
+  function dev(depth) {
+    var r = Math.random(), t = depth === 0 ? (r < 0.45 ? "S" : r < 0.8 ? "H" : "B") : (r < 0.5 ? "H" : "S");
+    var d = { t: t, hosts: 0, kids: [] };
+    if (t === "H") { d.hosts = rnd(2, 5); if (depth === 0 && Math.random() < 0.25) d.kids.push({ t: "S", hosts: rnd(1, 3), kids: [] }); }
+    else if (t === "S") {
+      d.hosts = rnd(1, 4);
+      if (depth < 1) { if (Math.random() < 0.6) d.kids.push(dev(depth + 1)); if (Math.random() < 0.35) d.kids.push(dev(depth + 1)); }
+    } else {
+      d.kids.push({ t: "H", hosts: rnd(2, 4), kids: [] });
+      d.kids.push(Math.random() < 0.5 ? { t: "H", hosts: rnd(1, 3), kids: [] } : { t: "S", hosts: rnd(1, 3), kids: [] });
+    }
+    return d;
+  }
+  function build() {
+    var root, router = Math.random() < 0.8;
+    if (router) { root = { t: "R", hosts: 0, kids: [] }; for (var k = rnd(2, 3); k > 0; k--) root.kids.push(dev(0)); }
+    else { root = { t: "S", hosts: rnd(1, 3), kids: [dev(1), dev(0)] }; }
+    var nodes = [], edges = [], cnt = { S: 0, H: 0, B: 0 }, text = [];
+    var LBL = { S: "Switch S", H: "Hub H", B: "Bridge B" };
+    function name(d) { if (d.t === "R") return "Router R"; cnt[d.t]++; return LBL[d.t] + cnt[d.t]; }
+    function walk(d, parentId, prefix, last, tag, isRoot) {
+      var id = nodes.length; d.name = name(d); nodes.push(d);
+      if (parentId !== null) edges.push([parentId, id]);
+      text.push(isRoot ? d.name : prefix + (last ? "└─ " : "├─ ") + (tag || "") + d.name);
+      var pre = isRoot ? "" : prefix + (last ? "   " : "│  ");
+      var items = d.kids.slice();
+      if (d.hosts) items.unshift(null);
+      items.forEach(function (it, i) {
+        var l = i === items.length - 1;
+        if (it === null) {
+          text.push(pre + (l ? "└─ " : "├─ ") + d.hosts + (d.hosts > 1 ? " hosts" : " host"));
+          for (var h = 0; h < d.hosts; h++) { nodes.push({ t: "h", name: "host" }); edges.push([id, nodes.length - 1]); }
+        } else walk(it, id, pre, l, d.t === "R" ? "e" + i + ": " : "", false);
+      });
+    }
+    walk(root, null, "", true, "", true);
+    function count(merge) {
+      var par = edges.map(function (_, i) { return i; });
+      function f(x) { while (par[x] !== x) x = par[x] = par[par[x]]; return x; }
+      nodes.forEach(function (nd, n) {
+        if (!merge[nd.t]) return;
+        var inc = []; edges.forEach(function (e, i) { if (e[0] === n || e[1] === n) inc.push(i); });
+        for (var i = 1; i < inc.length; i++) par[f(inc[i])] = f(inc[0]);
+      });
+      var groups = {};
+      edges.forEach(function (e, i) { var r = f(i); (groups[r] = groups[r] || []).push(e); });
+      return Object.keys(groups).map(function (k) { return groups[k]; });
+    }
+    var cg = count({ H: 1 }), bg = count({ H: 1, S: 1, B: 1 });
+    var desc = {};
+    cg.forEach(function (grpE) {
+      var hubs = [];
+      grpE.forEach(function (e) { [e[0], e[1]].forEach(function (n) { if (nodes[n].t === "H" && hubs.indexOf(nodes[n].name) < 0) hubs.push(nodes[n].name); }); });
+      var key = hubs.length ? hubs.join(" + ") + " segment" : nodes[grpE[0][0]].name + " – " + nodes[grpE[0][1]].name;
+      desc[key] = (desc[key] || 0) + 1;
+    });
+    cur = { text: text.join("\n"), c: cg.length, b: bg.length, router: router, desc: desc };
+  }
+  function show() {
+    build();
+    g("dd-tree").textContent = cur.text; g("dd-c").value = ""; g("dd-b").value = "";
+    g("dd-out").textContent = "Count, then press Check.";
+  }
+  g("dd-check").addEventListener("click", function () {
+    var c = parseInt(g("dd-c").value, 10), b = parseInt(g("dd-b").value, 10);
+    var lines = [(c === cur.c ? '<span class="ok">✓</span>' : '<span class="bad">✗</span>') + " collision domains = " + cur.c];
+    Object.keys(cur.desc).forEach(function (k) { lines.push("    • " + k + (cur.desc[k] > 1 ? "  × " + cur.desc[k] : "")); });
+    lines.push((b === cur.b ? '<span class="ok">✓</span>' : '<span class="bad">✗</span>') + " broadcast domains = " + cur.b +
+      (cur.router ? "  (one per router interface in use)" : "  (no router: the whole LAN is one)"));
+    g("dd-out").innerHTML = lines.join("\n");
+  });
+  g("dd-new").addEventListener("click", show);
+  show();
+})();
+</script>
+</body>
+</html>

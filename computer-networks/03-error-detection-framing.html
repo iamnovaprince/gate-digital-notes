@@ -1,0 +1,2096 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>03 · Error Detection &amp; Framing — GATE CSE Computer Networks</title>
+<script>(function(){try{var t=localStorage.getItem('cn-theme');if(!t)t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.setAttribute('data-theme',t);}catch(e){}})();</script>
+<link rel="stylesheet" href="assets/cn.css">
+<style>
+/* Chapter 03 only: clickable / coloured bit strips used by the widgets */
+.bitstrip { display: flex; flex-wrap: wrap; gap: 4px; margin: 8px 0 4px; }
+.bitstrip .bb {
+  display: inline-flex; flex-direction: column; align-items: center; justify-content: center;
+  min-width: 30px; padding: 3px 4px 2px; margin: 0;
+  border: 1px solid var(--border-strong); border-radius: 6px;
+  background: var(--surface-2); color: var(--text); font: 700 15px/1.2 var(--font-mono);
+}
+.bitstrip .bb small { font: 600 9.5px/1.2 var(--font-mono); color: var(--text-faint); }
+.bitstrip button.bb { cursor: pointer; }
+.bitstrip button.bb:hover { border-color: var(--accent); }
+.bitstrip .bb.par  { background: var(--c1-soft); border-color: var(--c1); color: var(--c1); }
+.bitstrip .bb.dat  { background: var(--c2-soft); border-color: var(--c2); color: var(--c2); }
+.bitstrip .bb.p0   { background: var(--c4-soft); border-color: var(--c4); color: var(--c4); }
+.bitstrip .bb.crc  { background: var(--c4-soft); border-color: var(--c4); color: var(--c4); }
+.bitstrip .bb.flag { background: var(--c3-soft); border-color: var(--c3); color: var(--c3); }
+.bitstrip .bb.stuf { background: var(--c5-soft); border-color: var(--c5); color: var(--c5); }
+.bitstrip .bb.gone { background: var(--c5-soft); border-color: var(--c5); color: var(--c5); text-decoration: line-through; }
+.bitstrip .bb.flip { outline: 2px solid var(--c5); outline-offset: 1px; }
+.bitstrip .bb.fixd { outline: 2px solid var(--c2); outline-offset: 1px; }
+.bitstrip .bb.mute { opacity: .45; }
+.bitstrip .sep { align-self: center; color: var(--text-faint); font: 600 12px var(--font-mono); padding: 0 2px; }
+.strip-label { font-size: 12.5px; font-weight: 600; color: var(--text-muted); margin-top: 10px; }
+pre.ldiv { font-size: 14px; line-height: 1.45; }
+.tbl td.bitcell { font-family: var(--font-mono); letter-spacing: .08em; }
+</style>
+</head>
+<body data-page="03">
+<svg class="svg-defs" aria-hidden="true" focusable="false"><defs>
+  <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c1" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c2" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c3" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c4" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c5" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c6" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c6" d="M0,0 L10,5 L0,10 z"/></marker>
+</defs></svg>
+
+<div class="app">
+<nav id="sidebar" aria-label="Chapters"></nav>
+
+<main class="content">
+
+<header class="chapter-hero">
+  <div class="eyebrow">Chapter 03 · Data Link Layer</div>
+  <h1>Error Detection &amp; Framing</h1>
+  <p class="lede">The data link layer turns the physical layer's raw bit stream into frames and checks each frame for damage.
+  This chapter covers how a receiver finds frame boundaries (character count, byte stuffing, bit stuffing, coding violations,
+  fixed-size cells), how errors look (single-bit and burst), the Hamming-distance rules that decide what any code can detect or
+  correct, and the four codes GATE computes by hand: parity, the Internet checksum, CRC and the Hamming code.</p>
+  <div class="meta-row">
+    <span class="chip c1"><b>Syllabus</b> Data link layer: framing, error detection</span>
+    <span class="chip c4"><b>GATE weight</b> ≈ 1 question most years (1–2 marks)</span>
+    <span class="chip c2"><b>Reading</b> ~80 min</span>
+  </div>
+</header>
+
+<div class="radar">
+  <div class="radar-title">🎯 Exam radar: how GATE tests this chapter</div>
+  <ul>
+    <li><span class="r-topic">CRC by long division</span><span class="r-bar" style="--v:85%"></span><span class="r-note">Remainder, transmitted frame, "which received word is accepted", generator properties (x+1 factor, burst length r).</span></li>
+    <li><span class="r-topic">Bit stuffing</span><span class="r-bar" style="--v:65%"></span><span class="r-note">Stuffed output for a given string, number of stuffed 0s, destuffing a received string.</span></li>
+    <li><span class="r-topic">Hamming distance rules</span><span class="r-bar" style="--v:55%"></span><span class="r-note">d<sub>min</sub> of a code; detect s needs d ≥ s+1, correct t needs d ≥ 2t+1.</span></li>
+    <li><span class="r-topic">Hamming code</span><span class="r-bar" style="--v:55%"></span><span class="r-note">Check bits from 2<sup>r</sup> ≥ m+r+1, parity positions, syndrome → error position.</span></li>
+    <li><span class="r-topic">Internet checksum</span><span class="r-bar" style="--v:45%"></span><span class="r-note">One's-complement sum with wrap-around carry; receiver gets all 1s; what it cannot detect.</span></li>
+    <li><span class="r-topic">Parity (1-D / 2-D)</span><span class="r-bar" style="--v:30%"></span><span class="r-note">Odd errors only for single parity; 2-D detects ≤ 3, corrects 1, misses rectangles of 4.</span></li>
+    <li><span class="r-topic">Framing methods, byte stuffing</span><span class="r-bar" style="--v:25%"></span><span class="r-note">ESC before FLAG and ESC; character-count failure; which method a protocol uses.</span></li>
+  </ul>
+</div>
+
+<!-- ============================================================ -->
+<section id="framing">
+<h2>Framing: where does a frame start and end?</h2>
+
+<p>The physical layer hands the data link layer (DLL) an unbroken stream of bits with no boundaries. The DLL must cut that stream
+into <strong>frames</strong>, because every other DLL job works per frame: the CRC is computed over one frame, a retransmission
+resends one frame, flow control counts frames, and the MAC addresses sit in a frame header. The sender marks boundaries; the
+receiver must find them again even when bits are corrupted. This is <strong>frame synchronisation</strong> (see the layer table in
+<a href="01-layering.html#osi">Chapter 01</a>: bit synchronisation is physical, frame synchronisation is data link).</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 200" role="img" aria-label="A raw bit stream divided into frames by flags">
+  <rect class="box dash" x="25" y="12" width="710" height="34" rx="6"/>
+  <text class="txt mono mid muted" x="380" y="34">01101001110101100111010011101011100101101011001110100111010110011101001110101100</text>
+  <line class="ln" x1="380" y1="50" x2="380" y2="90" marker-end="url(#arr)"/>
+  <text class="txt small muted" x="392" y="74">the DLL adds delimiters</text>
+  <!-- frame 1 -->
+  <rect class="box c3" x="25" y="96" width="50" height="40" rx="4"/><text class="txt mid small bold c3" x="50" y="120">FLAG</text>
+  <rect class="box c1" x="75" y="96" width="70" height="40" rx="4"/><text class="txt mid small" x="110" y="120">Header</text>
+  <rect class="box c2" x="145" y="96" width="120" height="40" rx="4"/><text class="txt mid small" x="205" y="120">Payload</text>
+  <rect class="box c4" x="265" y="96" width="55" height="40" rx="4"/><text class="txt mid small" x="292" y="120">CRC</text>
+  <rect class="box c3" x="320" y="96" width="50" height="40" rx="4"/><text class="txt mid small bold c3" x="345" y="120">FLAG</text>
+  <!-- frame 2 -->
+  <rect class="box c3" x="390" y="96" width="50" height="40" rx="4"/><text class="txt mid small bold c3" x="415" y="120">FLAG</text>
+  <rect class="box c1" x="440" y="96" width="70" height="40" rx="4"/><text class="txt mid small" x="475" y="120">Header</text>
+  <rect class="box c2" x="510" y="96" width="120" height="40" rx="4"/><text class="txt mid small" x="570" y="120">Payload</text>
+  <rect class="box c4" x="630" y="96" width="55" height="40" rx="4"/><text class="txt mid small" x="657" y="120">CRC</text>
+  <rect class="box c3" x="685" y="96" width="50" height="40" rx="4"/><text class="txt mid small bold c3" x="710" y="120">FLAG</text>
+  <path class="ln c2" d="M27,144 v6 H368 v-6"/><text class="txt small mid c2 bold" x="197" y="166">frame 1</text>
+  <path class="ln c2" d="M392,144 v6 H733 v-6"/><text class="txt small mid c2 bold" x="562" y="166">frame 2</text>
+  <text class="txt small mid muted" x="380" y="190">flag = the bit pattern 01111110 (bit-oriented, HDLC) or a reserved FLAG byte (byte-oriented, PPP)</text>
+</svg>
+<figcaption><b>Figure 3.1</b> Framing with flags. The trailer (CRC / FCS) is computed over the frame contents; the flags themselves are not
+covered by it. Between frames the line may idle or carry back-to-back flags.</figcaption>
+</figure>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Framing method</th><th>How the boundary is marked</th><th>Weakness</th><th>Used by</th></tr></thead>
+<tbody>
+<tr><td><b>Character (byte) count</b></td><td>A header field gives the frame length</td><td>One corrupted count loses synchronisation for every later frame</td><td>Rare alone; Ethernet's length field is combined with preamble / carrier sense</td></tr>
+<tr><td><b>Flag bytes + byte stuffing</b></td><td>Special FLAG byte at each end; ESC byte protects FLAG/ESC inside data</td><td>Tied to 8-bit characters; worst case doubles the payload</td><td>PPP on asynchronous links (0x7E / 0x7D), old BISYNC (DLE STX … DLE ETX)</td></tr>
+<tr><td><b>Flag bits + bit stuffing</b></td><td>Flag 01111110 at each end; 0 inserted after five 1s in data</td><td>Variable frame length on the wire; ≤ 20 % extra bits in the worst case</td><td>HDLC, PPP on synchronous links, (USB uses a variant)</td></tr>
+<tr><td><b>Physical-layer coding violations</b></td><td>Signal patterns that never occur in valid data (invalid 4B/5B codes, Manchester bit without a mid-bit transition)</td><td>Needs a redundant line code</td><td>100BASE-TX / FDDI (J/K, T/R symbols), 802.5 token ring</td></tr>
+<tr><td><b>Fixed-size frames</b></td><td>Every frame has the same length, so no delimiter is needed</td><td>Padding waste for short messages; still needs initial alignment</td><td>ATM cells (53 bytes)</td></tr>
+</tbody></table></div>
+
+<h3 id="char-count">Character (byte) count</h3>
+<p>The first field of each frame says how many bytes the frame contains (in Tanenbaum's version the count includes the count byte
+itself). The receiver reads the count, takes that many bytes, and the next byte is the next frame's count. It is simple and needs no
+stuffing, but it has a fatal failure mode: if noise changes a count, the receiver takes the wrong number of bytes and then reads an
+ordinary data byte as the next count. Even when the CRC tells the receiver that the frame is bad, it has no way to tell where the next
+frame starts, so asking for a retransmission does not help either. That is why the count method is rarely used on its own.</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 252" role="img" aria-label="Byte-count framing with and without a corrupted count">
+<text class="txt bold small" x="20" y="22">(a) Without errors: four frames of 5, 5, 8 and 8 bytes (each count includes itself)</text><rect class="box solid c3" x="50" y="32" width="23" height="28" rx="3"/><text class="txt mono small mid bold white" x="61.5" y="50.5">5</text><rect class="box c1" x="75" y="32" width="23" height="28" rx="3"/><text class="txt mono small mid" x="86.5" y="50.5">1</text><rect class="box c1" x="100" y="32" width="23" height="28" rx="3"/><text class="txt mono small mid" x="111.5" y="50.5">2</text><rect class="box c1" x="125" y="32" width="23" height="28" rx="3"/><text class="txt mono small mid" x="136.5" y="50.5">3</text><rect class="box c1" x="150" y="32" width="23" height="28" rx="3"/><text class="txt mono small mid" x="161.5" y="50.5">4</text><rect class="box solid c3" x="175" y="32" width="23" height="28" rx="3"/><text class="txt mono small mid bold white" x="186.5" y="50.5">5</text><rect class="box c2" x="200" y="32" width="23" height="28" rx="3"/><text class="txt mono small mid" x="211.5" y="50.5">6</text><rect class="box c2" x="225" y="32" width="23" height="28" rx="3"/><text class="txt mono small mid" x="236.5" y="50.5">7</text><rect class="box c2" x="250" y="32" width="23" height="28" rx="3"/><text class="txt mono small mid" x="261.5" y="50.5">8</text><rect class="box c2" x="275" y="32" width="23" height="28" rx="3"/><text class="txt mono small mid" x="286.5" y="50.5">9</text><rect class="box solid c3" x="300" y="32" width="23" height="28" rx="3"/><text class="txt mono small mid bold white" x="311.5" y="50.5">8</text><rect class="box c1" x="325" y="32" width="23" height="28" rx="3"/><text class="txt mono small mid" x="336.5" y="50.5">0</text><rect class="box c1" x="350" y="32" width="23" height="28" rx="3"/><text class="txt mono small mid" x="361.5" y="50.5">1</text><rect class="box c1" x="375" y="32" width="23" height="28" rx="3"/><text class="txt mono small mid" x="386.5" y="50.5">2</text><rect class="box c1" x="400" y="32" width="23" height="28" rx="3"/><text class="txt mono small mid" x="411.5" y="50.5">3</text><rect class="box c1" x="425" y="32" width="23" height="28" rx="3"/><text class="txt mono small mid" x="436.5" y="50.5">4</text><rect class="box c1" x="450" y="32" width="23" height="28" rx="3"/><text class="txt mono small mid" x="461.5" y="50.5">5</text><rect class="box c1" x="475" y="32" width="23" height="28" rx="3"/><text class="txt mono small mid" x="486.5" y="50.5">6</text><rect class="box solid c3" x="500" y="32" width="23" height="28" rx="3"/><text class="txt mono small mid bold white" x="511.5" y="50.5">8</text><rect class="box c2" x="525" y="32" width="23" height="28" rx="3"/><text class="txt mono small mid" x="536.5" y="50.5">7</text><rect class="box c2" x="550" y="32" width="23" height="28" rx="3"/><text class="txt mono small mid" x="561.5" y="50.5">8</text><rect class="box c2" x="575" y="32" width="23" height="28" rx="3"/><text class="txt mono small mid" x="586.5" y="50.5">9</text><rect class="box c2" x="600" y="32" width="23" height="28" rx="3"/><text class="txt mono small mid" x="611.5" y="50.5">0</text><rect class="box c2" x="625" y="32" width="23" height="28" rx="3"/><text class="txt mono small mid" x="636.5" y="50.5">1</text><rect class="box c2" x="650" y="32" width="23" height="28" rx="3"/><text class="txt mono small mid" x="661.5" y="50.5">2</text><rect class="box c2" x="675" y="32" width="23" height="28" rx="3"/><text class="txt mono small mid" x="686.5" y="50.5">3</text><path class="ln c1 thin" fill="none" d="M52,65 V70 H171 V65"/><text class="txt tiny mid muted" x="111.5" y="86">frame 1 · 5 B</text><path class="ln c2 thin" fill="none" d="M177,65 V70 H296 V65"/><text class="txt tiny mid muted" x="236.5" y="86">frame 2 · 5 B</text><path class="ln c1 thin" fill="none" d="M302,65 V70 H496 V65"/><text class="txt tiny mid muted" x="399" y="86">frame 3 · 8 B</text><path class="ln c2 thin" fill="none" d="M502,65 V70 H696 V65"/><text class="txt tiny mid muted" x="599" y="86">frame 4 · 8 B</text><text class="txt bold small" x="20" y="124">(b) Noise changes the second count from 5 to 7: the receiver frames everything after it wrongly</text><rect class="box solid c3" x="50" y="134" width="23" height="28" rx="3"/><text class="txt mono small mid bold white" x="61.5" y="152.5">5</text><rect class="box c6" x="75" y="134" width="23" height="28" rx="3"/><text class="txt mono small mid" x="86.5" y="152.5">1</text><rect class="box c6" x="100" y="134" width="23" height="28" rx="3"/><text class="txt mono small mid" x="111.5" y="152.5">2</text><rect class="box c6" x="125" y="134" width="23" height="28" rx="3"/><text class="txt mono small mid" x="136.5" y="152.5">3</text><rect class="box c6" x="150" y="134" width="23" height="28" rx="3"/><text class="txt mono small mid" x="161.5" y="152.5">4</text><rect class="box solid c5" x="175" y="134" width="23" height="28" rx="3"/><text class="txt mono small mid bold white" x="186.5" y="152.5">7</text><rect class="box c6" x="200" y="134" width="23" height="28" rx="3"/><text class="txt mono small mid" x="211.5" y="152.5">6</text><rect class="box c6" x="225" y="134" width="23" height="28" rx="3"/><text class="txt mono small mid" x="236.5" y="152.5">7</text><rect class="box c6" x="250" y="134" width="23" height="28" rx="3"/><text class="txt mono small mid" x="261.5" y="152.5">8</text><rect class="box c6" x="275" y="134" width="23" height="28" rx="3"/><text class="txt mono small mid" x="286.5" y="152.5">9</text><rect class="box c6" x="300" y="134" width="23" height="28" rx="3"/><text class="txt mono small mid" x="311.5" y="152.5">8</text><rect class="box c6" x="325" y="134" width="23" height="28" rx="3"/><text class="txt mono small mid" x="336.5" y="152.5">0</text><rect class="box solid c5" x="350" y="134" width="23" height="28" rx="3"/><text class="txt mono small mid bold white" x="361.5" y="152.5">1</text><rect class="box solid c5" x="375" y="134" width="23" height="28" rx="3"/><text class="txt mono small mid bold white" x="386.5" y="152.5">2</text><rect class="box c6" x="400" y="134" width="23" height="28" rx="3"/><text class="txt mono small mid" x="411.5" y="152.5">3</text><rect class="box solid c5" x="425" y="134" width="23" height="28" rx="3"/><text class="txt mono small mid bold white" x="436.5" y="152.5">4</text><rect class="box c6" x="450" y="134" width="23" height="28" rx="3"/><text class="txt mono small mid" x="461.5" y="152.5">5</text><rect class="box c6" x="475" y="134" width="23" height="28" rx="3"/><text class="txt mono small mid" x="486.5" y="152.5">6</text><rect class="box c6" x="500" y="134" width="23" height="28" rx="3"/><text class="txt mono small mid" x="511.5" y="152.5">8</text><rect class="box solid c5" x="525" y="134" width="23" height="28" rx="3"/><text class="txt mono small mid bold white" x="536.5" y="152.5">7</text><rect class="box c6" x="550" y="134" width="23" height="28" rx="3"/><text class="txt mono small mid" x="561.5" y="152.5">8</text><rect class="box c6" x="575" y="134" width="23" height="28" rx="3"/><text class="txt mono small mid" x="586.5" y="152.5">9</text><rect class="box c6" x="600" y="134" width="23" height="28" rx="3"/><text class="txt mono small mid" x="611.5" y="152.5">0</text><rect class="box c6" x="625" y="134" width="23" height="28" rx="3"/><text class="txt mono small mid" x="636.5" y="152.5">1</text><rect class="box c6" x="650" y="134" width="23" height="28" rx="3"/><text class="txt mono small mid" x="661.5" y="152.5">2</text><rect class="box c6" x="675" y="134" width="23" height="28" rx="3"/><text class="txt mono small mid" x="686.5" y="152.5">3</text><path class="ln c3 thin" fill="none" d="M52,167 V172 H171 V167"/><text class="txt tiny mid muted" x="111.5" y="188">frame 1 ✓</text><path class="ln c5 thin" fill="none" d="M177,167 V172 H346 V167"/><text class="txt tiny mid c5" x="261.5" y="188">“frame 2”: 7 B ✗</text><path class="ln c5 thin" fill="none" d="M352,167 V172 H371 V167"/><text class="txt tiny mid c5" x="361.5" y="188">bogus</text><path class="ln c5 thin" fill="none" d="M377,167 V172 H421 V167"/><text class="txt tiny mid c5" x="399" y="188">bogus</text><path class="ln c5 thin" fill="none" d="M427,167 V172 H521 V167"/><text class="txt tiny mid c5" x="474" y="188">bogus</text><path class="ln c5 thin" fill="none" d="M527,167 V172 H696 V167"/><text class="txt tiny mid c5" x="611.5" y="188">bogus</text><text class="txt small c5" x="362.5" y="214">↑ data bytes 1, 2, 4, 7 are now read as counts</text><text class="txt small mid muted" x="380" y="240">Even if the CRC rejects the bad frame, the receiver cannot tell where the next frame starts: resynchronisation is lost.</text>
+</svg>
+<figcaption><b>Figure 3.2</b> Byte-count framing (Tanenbaum's example). Orange cells are genuine counts; red cells are bytes the receiver treats as counts after one count was corrupted. One bad count desynchronises every following frame.</figcaption>
+</figure>
+
+<h3 id="fixed-size">Fixed-size frames (ATM cells)</h3>
+<p>If every frame has the same length, the receiver only needs to find the first boundary once; after that it counts. ATM does this
+with <strong>53-byte cells</strong> (5-byte header + 48-byte payload). A receiver that has lost alignment hunts for it using the
+header's own error check: the fifth header byte (<abbr title="Header Error Control">HEC</abbr>) is a CRC-8 over the first four, so
+a position where the HEC repeatedly matches is a cell boundary. The cost is padding: a 10-byte message still occupies a full 48-byte
+payload.</p>
+
+<h3 id="coding-violations">Physical-layer coding violations</h3>
+<p>When the line code has redundancy, some signal patterns can never appear in data and can be used as delimiters.</p>
+<ul>
+  <li><strong>4B/5B</strong> (100BASE-TX, FDDI): 4 data bits map to one of 16 valid 5-bit code groups out of 32. Spare groups act as
+  control symbols, e.g. the J-K pair marks the start of a stream and T-R the end.</li>
+  <li><strong>Manchester</strong>: every valid bit has a transition in the middle of the bit period. A full bit period held high or low
+  is a violation, used as the J and K non-data symbols in IEEE 802.5 token ring delimiters.</li>
+  <li>Classic Ethernet marks the start with a 7-byte <em>preamble</em> (10101010…) plus the start-frame delimiter 10101011, and the end
+  of the frame by the disappearance of the carrier (see <a href="06-ethernet-lan.html">Chapter 06</a>).</li>
+</ul>
+<div class="callout tip">
+  <div class="callout-title">Belt and braces</div>
+  <p>Real protocols often combine methods: Ethernet has a preamble (start marker) <em>and</em> a length/type field <em>and</em> a CRC. If
+  the length disagrees with where the signal actually ends, the frame is discarded.</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="byte-stuffing">
+<h2>Byte stuffing (character-oriented framing)</h2>
+
+<p>Each frame starts and ends with a special <strong>FLAG</strong> byte. Two consecutive FLAGs mean "end of one frame, start of the
+next", so a receiver that loses synchronisation simply waits for the next FLAG. The problem is that the payload is arbitrary binary
+data (an image, a compressed file) and may itself contain the FLAG byte, which would end the frame early. The fix:</p>
+<ol class="steps">
+  <li><strong>Sender:</strong> before every FLAG byte that occurs in the data, insert an escape byte <strong>ESC</strong>.</li>
+  <li><strong>Sender:</strong> before every ESC byte that occurs in the data, also insert an ESC (otherwise a data ESC followed by a data
+  FLAG would be misread).</li>
+  <li><strong>Receiver:</strong> scan the payload; whenever it meets an ESC, delete it and take the <em>next</em> byte literally as data,
+  whatever its value. A FLAG that is <em>not</em> preceded by an ESC is a real frame boundary.</li>
+</ol>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 232" role="img" aria-label="Byte stuffing: ESC inserted before FLAG and ESC bytes in the payload">
+  <rect class="box c3" x="30" y="14" width="80" height="34" rx="4"/><text class="txt mid small bold c3" x="70" y="36">FLAG</text>
+  <rect class="box c1" x="110" y="14" width="120" height="34" rx="4"/><text class="txt mid small" x="170" y="36">Header</text>
+  <rect class="box c2" x="230" y="14" width="290" height="34" rx="4"/><text class="txt mid small" x="375" y="36">Payload (stuffed if needed)</text>
+  <rect class="box c4" x="520" y="14" width="110" height="34" rx="4"/><text class="txt mid small" x="575" y="36">CRC</text>
+  <rect class="box c3" x="630" y="14" width="80" height="34" rx="4"/><text class="txt mid small bold c3" x="670" y="36">FLAG</text>
+
+  <text class="txt small bold" x="30" y="114">Payload from above</text>
+  <text class="txt small muted" x="30" y="128">5 bytes</text>
+  <rect class="box plain" x="270" y="100" width="58" height="32" rx="4"/><text class="txt mid mono" x="299" y="121">A</text>
+  <rect class="box c3" x="334" y="100" width="58" height="32" rx="4"/><text class="txt mid mono small bold c3" x="363" y="121">FLAG</text>
+  <rect class="box plain" x="398" y="100" width="58" height="32" rx="4"/><text class="txt mid mono" x="427" y="121">B</text>
+  <rect class="box c6" x="462" y="100" width="58" height="32" rx="4"/><text class="txt mid mono small bold c6" x="491" y="121">ESC</text>
+  <rect class="box plain" x="526" y="100" width="58" height="32" rx="4"/><text class="txt mid mono" x="555" y="121">C</text>
+
+  <text class="txt small bold" x="30" y="184">After stuffing</text>
+  <text class="txt small muted" x="30" y="198">7 bytes</text>
+  <rect class="box plain" x="206" y="170" width="58" height="32" rx="4"/><text class="txt mid mono" x="235" y="191">A</text>
+  <rect class="box c5" x="270" y="170" width="58" height="32" rx="4"/><text class="txt mid mono small bold c5" x="299" y="191">ESC</text>
+  <rect class="box c3" x="334" y="170" width="58" height="32" rx="4"/><text class="txt mid mono small bold c3" x="363" y="191">FLAG</text>
+  <rect class="box plain" x="398" y="170" width="58" height="32" rx="4"/><text class="txt mid mono" x="427" y="191">B</text>
+  <rect class="box c5" x="462" y="170" width="58" height="32" rx="4"/><text class="txt mid mono small bold c5" x="491" y="191">ESC</text>
+  <rect class="box c6" x="526" y="170" width="58" height="32" rx="4"/><text class="txt mid mono small bold c6" x="555" y="191">ESC</text>
+  <rect class="box plain" x="590" y="170" width="58" height="32" rx="4"/><text class="txt mid mono" x="619" y="191">C</text>
+
+  <line class="ln c5" x1="680" y1="104" x2="680" y2="196" marker-end="url(#arr-c5)"/>
+  <text class="txt small c5 bold" x="690" y="146">sender</text>
+  <text class="txt small c5 bold" x="690" y="160">stuffs</text>
+  <text class="txt small mid muted" x="380" y="224">red = inserted ESC bytes; the receiver deletes each ESC and keeps the byte that follows it</text>
+</svg>
+<figcaption><b>Figure 3.3</b> Byte stuffing. The data FLAG becomes ESC FLAG and the data ESC becomes ESC ESC. The frame grows from 5 to 7
+payload bytes.</figcaption>
+</figure>
+
+<div class="grid-2">
+  <div class="card c1">
+    <h4>More stuffing examples</h4>
+    <ul>
+      <li><code>A ESC B</code> → <code>A ESC ESC B</code></li>
+      <li><code>ESC FLAG</code> → <code>ESC ESC ESC FLAG</code></li>
+      <li><code>FLAG FLAG</code> → <code>ESC FLAG ESC FLAG</code></li>
+      <li>Destuff <code>ESC ESC ESC FLAG X</code> → <code>ESC FLAG X</code></li>
+    </ul>
+  </div>
+  <div class="card c3">
+    <h4>PPP (RFC 1662, asynchronous links)</h4>
+    <p>FLAG = <code>0x7E</code> (01111110), ESC = <code>0x7D</code>. An escaped byte is sent as <code>0x7D</code> followed by the byte
+    <strong>XOR 0x20</strong>: data <code>7E</code> → <code>7D 5E</code>, data <code>7D</code> → <code>7D 5D</code>. Control characters
+    below 0x20 may also be escaped (chosen by the async control character map). On bit-synchronous links PPP uses HDLC bit stuffing
+    instead.</p>
+  </div>
+</div>
+
+<div class="formula">
+  <div class="f-name">Size after byte stuffing</div>
+  <div class="f-expr">bytes sent = n + n<sub>FLAG</sub> + n<sub>ESC</sub> + 2</div>
+  <div class="f-where">n = payload bytes, n<sub>FLAG</sub>, n<sub>ESC</sub> = how many data bytes equal FLAG or ESC, +2 for the opening and closing
+  FLAG (drop the +2 if the question counts only the payload). Worst case (all bytes special): 2n + 2. Example: 100 payload bytes containing
+  6 FLAGs and 4 ESCs → 100 + 6 + 4 + 2 = 112 bytes.</div>
+</div>
+
+<div class="callout trap">
+  <div class="callout-title">Trap · the ESC is stuffed too</div>
+  <p>Students often escape only the FLAG. A data ESC must also be escaped; otherwise the sequence "data ESC, data FLAG" would be read as a
+  single escaped FLAG and the receiver would drop the ESC. The receiver never "looks for" special sequences: it applies the rule
+  "ESC → delete it, keep the next byte" left to right.</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="bit-stuffing">
+<h2>Bit stuffing (bit-oriented framing, HDLC)</h2>
+
+<p>Bit-oriented protocols treat the frame as a bit string of any length, not a sequence of characters. HDLC marks each frame with the
+<strong>flag 01111110</strong> (0x7E: a 0, six 1s, a 0). To stop the flag pattern from appearing inside the frame, the sender
+applies <strong>bit stuffing</strong> to everything between the flags (address, control, data and FCS):</p>
+
+<div class="grid-2">
+  <div class="card c1">
+    <h4>Sender rule</h4>
+    <p>After every run of <strong>five consecutive 1s</strong> in the data, insert a <strong>0</strong>, <em>even if the next data bit is
+    already 0</em>. The stuffed 0 breaks the run, so counting restarts after it.</p>
+  </div>
+  <div class="card c2">
+    <h4>Receiver rule</h4>
+    <p>After the opening flag, count consecutive 1s. After five 1s look at the next bit:</p>
+    <ul>
+      <li><code>0</code> → it was stuffed: <strong>delete it</strong>;</li>
+      <li><code>1</code> then <code>0</code> → <code>01111110</code>: a <strong>flag</strong> (end of frame);</li>
+      <li><code>1</code> then <code>1</code> → seven or more 1s: <strong>abort</strong> / error (15 or more 1s = idle line).</li>
+    </ul>
+  </div>
+</div>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 234" role="img" aria-label="Bit stuffing of a run of sixteen 1s">
+<text class="txt bold small" x="20" y="20">(a) Data handed down by the network layer (24 bits)</text><rect class="box c6" x="36" y="28" width="14" height="24" rx="3"/><text class="txt mono tiny mid" x="43" y="44.5">0</text><rect class="box c1" x="52" y="28" width="14" height="24" rx="3"/><text class="txt mono tiny mid" x="59" y="44.5">1</text><rect class="box c1" x="68" y="28" width="14" height="24" rx="3"/><text class="txt mono tiny mid" x="75" y="44.5">1</text><rect class="box c6" x="84" y="28" width="14" height="24" rx="3"/><text class="txt mono tiny mid" x="91" y="44.5">0</text><rect class="box c1" x="100" y="28" width="14" height="24" rx="3"/><text class="txt mono tiny mid" x="107" y="44.5">1</text><rect class="box c1" x="116" y="28" width="14" height="24" rx="3"/><text class="txt mono tiny mid" x="123" y="44.5">1</text><rect class="box c1" x="132" y="28" width="14" height="24" rx="3"/><text class="txt mono tiny mid" x="139" y="44.5">1</text><rect class="box c1" x="148" y="28" width="14" height="24" rx="3"/><text class="txt mono tiny mid" x="155" y="44.5">1</text><rect class="box c1" x="164" y="28" width="14" height="24" rx="3"/><text class="txt mono tiny mid" x="171" y="44.5">1</text><rect class="box c1" x="180" y="28" width="14" height="24" rx="3"/><text class="txt mono tiny mid" x="187" y="44.5">1</text><rect class="box c1" x="196" y="28" width="14" height="24" rx="3"/><text class="txt mono tiny mid" x="203" y="44.5">1</text><rect class="box c1" x="212" y="28" width="14" height="24" rx="3"/><text class="txt mono tiny mid" x="219" y="44.5">1</text><rect class="box c1" x="228" y="28" width="14" height="24" rx="3"/><text class="txt mono tiny mid" x="235" y="44.5">1</text><rect class="box c1" x="244" y="28" width="14" height="24" rx="3"/><text class="txt mono tiny mid" x="251" y="44.5">1</text><rect class="box c1" x="260" y="28" width="14" height="24" rx="3"/><text class="txt mono tiny mid" x="267" y="44.5">1</text><rect class="box c1" x="276" y="28" width="14" height="24" rx="3"/><text class="txt mono tiny mid" x="283" y="44.5">1</text><rect class="box c1" x="292" y="28" width="14" height="24" rx="3"/><text class="txt mono tiny mid" x="299" y="44.5">1</text><rect class="box c1" x="308" y="28" width="14" height="24" rx="3"/><text class="txt mono tiny mid" x="315" y="44.5">1</text><rect class="box c1" x="324" y="28" width="14" height="24" rx="3"/><text class="txt mono tiny mid" x="331" y="44.5">1</text><rect class="box c1" x="340" y="28" width="14" height="24" rx="3"/><text class="txt mono tiny mid" x="347" y="44.5">1</text><rect class="box c6" x="356" y="28" width="14" height="24" rx="3"/><text class="txt mono tiny mid" x="363" y="44.5">0</text><rect class="box c6" x="372" y="28" width="14" height="24" rx="3"/><text class="txt mono tiny mid" x="379" y="44.5">0</text><rect class="box c1" x="388" y="28" width="14" height="24" rx="3"/><text class="txt mono tiny mid" x="395" y="44.5">1</text><rect class="box c6" x="404" y="28" width="14" height="24" rx="3"/><text class="txt mono tiny mid" x="411" y="44.5">0</text><path class="ln c1 thin" fill="none" d="M100,55 V60 H354 V55"/><text class="txt tiny mid c1" x="228" y="74">sixteen 1s in a row</text><text class="txt bold small" x="20" y="102">(b) On the line: flag, stuffed data (27 bits), flag</text><rect class="box solid c3" x="36" y="110" width="14" height="24" rx="3"/><text class="txt mono tiny mid bold white" x="43" y="126.5">0</text><rect class="box solid c3" x="52" y="110" width="14" height="24" rx="3"/><text class="txt mono tiny mid bold white" x="59" y="126.5">1</text><rect class="box solid c3" x="68" y="110" width="14" height="24" rx="3"/><text class="txt mono tiny mid bold white" x="75" y="126.5">1</text><rect class="box solid c3" x="84" y="110" width="14" height="24" rx="3"/><text class="txt mono tiny mid bold white" x="91" y="126.5">1</text><rect class="box solid c3" x="100" y="110" width="14" height="24" rx="3"/><text class="txt mono tiny mid bold white" x="107" y="126.5">1</text><rect class="box solid c3" x="116" y="110" width="14" height="24" rx="3"/><text class="txt mono tiny mid bold white" x="123" y="126.5">1</text><rect class="box solid c3" x="132" y="110" width="14" height="24" rx="3"/><text class="txt mono tiny mid bold white" x="139" y="126.5">1</text><rect class="box solid c3" x="148" y="110" width="14" height="24" rx="3"/><text class="txt mono tiny mid bold white" x="155" y="126.5">0</text><rect class="box c6" x="164" y="110" width="14" height="24" rx="3"/><text class="txt mono tiny mid" x="171" y="126.5">0</text><rect class="box c1" x="180" y="110" width="14" height="24" rx="3"/><text class="txt mono tiny mid" x="187" y="126.5">1</text><rect class="box c1" x="196" y="110" width="14" height="24" rx="3"/><text class="txt mono tiny mid" x="203" y="126.5">1</text><rect class="box c6" x="212" y="110" width="14" height="24" rx="3"/><text class="txt mono tiny mid" x="219" y="126.5">0</text><rect class="box c1" x="228" y="110" width="14" height="24" rx="3"/><text class="txt mono tiny mid" x="235" y="126.5">1</text><rect class="box c1" x="244" y="110" width="14" height="24" rx="3"/><text class="txt mono tiny mid" x="251" y="126.5">1</text><rect class="box c1" x="260" y="110" width="14" height="24" rx="3"/><text class="txt mono tiny mid" x="267" y="126.5">1</text><rect class="box c1" x="276" y="110" width="14" height="24" rx="3"/><text class="txt mono tiny mid" x="283" y="126.5">1</text><rect class="box c1" x="292" y="110" width="14" height="24" rx="3"/><text class="txt mono tiny mid" x="299" y="126.5">1</text><rect class="box solid c5" x="308" y="110" width="14" height="24" rx="3"/><text class="txt mono tiny mid bold white" x="315" y="126.5">0</text><rect class="box c1" x="324" y="110" width="14" height="24" rx="3"/><text class="txt mono tiny mid" x="331" y="126.5">1</text><rect class="box c1" x="340" y="110" width="14" height="24" rx="3"/><text class="txt mono tiny mid" x="347" y="126.5">1</text><rect class="box c1" x="356" y="110" width="14" height="24" rx="3"/><text class="txt mono tiny mid" x="363" y="126.5">1</text><rect class="box c1" x="372" y="110" width="14" height="24" rx="3"/><text class="txt mono tiny mid" x="379" y="126.5">1</text><rect class="box c1" x="388" y="110" width="14" height="24" rx="3"/><text class="txt mono tiny mid" x="395" y="126.5">1</text><rect class="box solid c5" x="404" y="110" width="14" height="24" rx="3"/><text class="txt mono tiny mid bold white" x="411" y="126.5">0</text><rect class="box c1" x="420" y="110" width="14" height="24" rx="3"/><text class="txt mono tiny mid" x="427" y="126.5">1</text><rect class="box c1" x="436" y="110" width="14" height="24" rx="3"/><text class="txt mono tiny mid" x="443" y="126.5">1</text><rect class="box c1" x="452" y="110" width="14" height="24" rx="3"/><text class="txt mono tiny mid" x="459" y="126.5">1</text><rect class="box c1" x="468" y="110" width="14" height="24" rx="3"/><text class="txt mono tiny mid" x="475" y="126.5">1</text><rect class="box c1" x="484" y="110" width="14" height="24" rx="3"/><text class="txt mono tiny mid" x="491" y="126.5">1</text><rect class="box solid c5" x="500" y="110" width="14" height="24" rx="3"/><text class="txt mono tiny mid bold white" x="507" y="126.5">0</text><rect class="box c1" x="516" y="110" width="14" height="24" rx="3"/><text class="txt mono tiny mid" x="523" y="126.5">1</text><rect class="box c6" x="532" y="110" width="14" height="24" rx="3"/><text class="txt mono tiny mid" x="539" y="126.5">0</text><rect class="box c6" x="548" y="110" width="14" height="24" rx="3"/><text class="txt mono tiny mid" x="555" y="126.5">0</text><rect class="box c1" x="564" y="110" width="14" height="24" rx="3"/><text class="txt mono tiny mid" x="571" y="126.5">1</text><rect class="box c6" x="580" y="110" width="14" height="24" rx="3"/><text class="txt mono tiny mid" x="587" y="126.5">0</text><rect class="box solid c3" x="596" y="110" width="14" height="24" rx="3"/><text class="txt mono tiny mid bold white" x="603" y="126.5">0</text><rect class="box solid c3" x="612" y="110" width="14" height="24" rx="3"/><text class="txt mono tiny mid bold white" x="619" y="126.5">1</text><rect class="box solid c3" x="628" y="110" width="14" height="24" rx="3"/><text class="txt mono tiny mid bold white" x="635" y="126.5">1</text><rect class="box solid c3" x="644" y="110" width="14" height="24" rx="3"/><text class="txt mono tiny mid bold white" x="651" y="126.5">1</text><rect class="box solid c3" x="660" y="110" width="14" height="24" rx="3"/><text class="txt mono tiny mid bold white" x="667" y="126.5">1</text><rect class="box solid c3" x="676" y="110" width="14" height="24" rx="3"/><text class="txt mono tiny mid bold white" x="683" y="126.5">1</text><rect class="box solid c3" x="692" y="110" width="14" height="24" rx="3"/><text class="txt mono tiny mid bold white" x="699" y="126.5">1</text><rect class="box solid c3" x="708" y="110" width="14" height="24" rx="3"/><text class="txt mono tiny mid bold white" x="715" y="126.5">0</text><text class="txt tiny mid c3" x="100" y="150">flag</text><text class="txt tiny mid c3" x="660" y="150">flag</text><line class="ln c5 thin" x1="315" y1="136" x2="315" y2="146"/><line class="ln c5 thin" x1="411" y1="136" x2="411" y2="146"/><line class="ln c5 thin" x1="507" y1="136" x2="507" y2="146"/><text class="txt tiny mid c5" x="388" y="160">stuffed 0 after every five 1s (3 inserted)</text><text class="txt bold small" x="20" y="188">(c) After destuffing at the receiver: identical to (a)</text><rect class="box c6" x="36" y="196" width="14" height="24" rx="3"/><text class="txt mono tiny mid" x="43" y="212.5">0</text><rect class="box c1" x="52" y="196" width="14" height="24" rx="3"/><text class="txt mono tiny mid" x="59" y="212.5">1</text><rect class="box c1" x="68" y="196" width="14" height="24" rx="3"/><text class="txt mono tiny mid" x="75" y="212.5">1</text><rect class="box c6" x="84" y="196" width="14" height="24" rx="3"/><text class="txt mono tiny mid" x="91" y="212.5">0</text><rect class="box c1" x="100" y="196" width="14" height="24" rx="3"/><text class="txt mono tiny mid" x="107" y="212.5">1</text><rect class="box c1" x="116" y="196" width="14" height="24" rx="3"/><text class="txt mono tiny mid" x="123" y="212.5">1</text><rect class="box c1" x="132" y="196" width="14" height="24" rx="3"/><text class="txt mono tiny mid" x="139" y="212.5">1</text><rect class="box c1" x="148" y="196" width="14" height="24" rx="3"/><text class="txt mono tiny mid" x="155" y="212.5">1</text><rect class="box c1" x="164" y="196" width="14" height="24" rx="3"/><text class="txt mono tiny mid" x="171" y="212.5">1</text><rect class="box c1" x="180" y="196" width="14" height="24" rx="3"/><text class="txt mono tiny mid" x="187" y="212.5">1</text><rect class="box c1" x="196" y="196" width="14" height="24" rx="3"/><text class="txt mono tiny mid" x="203" y="212.5">1</text><rect class="box c1" x="212" y="196" width="14" height="24" rx="3"/><text class="txt mono tiny mid" x="219" y="212.5">1</text><rect class="box c1" x="228" y="196" width="14" height="24" rx="3"/><text class="txt mono tiny mid" x="235" y="212.5">1</text><rect class="box c1" x="244" y="196" width="14" height="24" rx="3"/><text class="txt mono tiny mid" x="251" y="212.5">1</text><rect class="box c1" x="260" y="196" width="14" height="24" rx="3"/><text class="txt mono tiny mid" x="267" y="212.5">1</text><rect class="box c1" x="276" y="196" width="14" height="24" rx="3"/><text class="txt mono tiny mid" x="283" y="212.5">1</text><rect class="box c1" x="292" y="196" width="14" height="24" rx="3"/><text class="txt mono tiny mid" x="299" y="212.5">1</text><rect class="box c1" x="308" y="196" width="14" height="24" rx="3"/><text class="txt mono tiny mid" x="315" y="212.5">1</text><rect class="box c1" x="324" y="196" width="14" height="24" rx="3"/><text class="txt mono tiny mid" x="331" y="212.5">1</text><rect class="box c1" x="340" y="196" width="14" height="24" rx="3"/><text class="txt mono tiny mid" x="347" y="212.5">1</text><rect class="box c6" x="356" y="196" width="14" height="24" rx="3"/><text class="txt mono tiny mid" x="363" y="212.5">0</text><rect class="box c6" x="372" y="196" width="14" height="24" rx="3"/><text class="txt mono tiny mid" x="379" y="212.5">0</text><rect class="box c1" x="388" y="196" width="14" height="24" rx="3"/><text class="txt mono tiny mid" x="395" y="212.5">1</text><rect class="box c6" x="404" y="196" width="14" height="24" rx="3"/><text class="txt mono tiny mid" x="411" y="212.5">0</text><text class="txt small c2" x="438" y="212">✓ the 0 after each 11111 is deleted</text>
+</svg>
+<figcaption><b>Figure 3.4</b> Bit stuffing. A run of sixteen 1s gets a 0 after the 5th, 10th and 15th one (⌊16/5⌋ = 3 stuffed bits), so 01111110 can never appear between the flags. The receiver deletes the 0 that follows any five 1s.</figcaption>
+</figure>
+
+<h3 id="stuffing-examples">Worked stuffing and destuffing</h3>
+<div class="q">
+  <div class="q-head"><span class="q-tag">Worked</span><span class="q-marks">stuffing</span></div>
+  <p>Stuff the data <span class="bits">0110111111111100</span> and state how many bits are added.</p>
+  <details class="solution" open><summary>Solution</summary><div>
+    <ol class="steps">
+      <li>Runs of 1s: <code>11</code> (positions 2–3) and a run of <b>ten</b> 1s (positions 5–14).</li>
+      <li>The run of ten: after the 5th one insert 0, the counter restarts, after the 10th one insert 0 again.</li>
+      <li>Result: <span class="bits">0110 11111<span class="b-hl">0</span>11111<span class="b-hl">0</span>00</span> =
+      <code>011011111011111000</code>, 18 bits, <span class="ans">2 stuffed bits</span>.</li>
+    </ol>
+    <p class="small muted">Shortcut: stuffed 0s = Σ ⌊k / 5⌋ over every maximal run of k consecutive 1s in the original data. Here
+    ⌊2/5⌋ + ⌊10/5⌋ = 0 + 2.</p>
+  </div></details>
+</div>
+
+<div class="q">
+  <div class="q-head"><span class="q-tag">Worked</span><span class="q-marks">destuffing</span></div>
+  <p>A receiver gets <span class="bits">0111110111110110</span> between two flags. What did the sender's network layer hand down?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Scan left to right: <code>0 11111</code> then a <code>0</code> → stuffed, delete. <code>11111</code> then <code>0</code> → stuffed,
+    delete. Then <code>110</code> as normal data.</p>
+    <p><span class="bits">0 11111 <span class="b-hl">0</span> 11111 <span class="b-hl">0</span> 110</span> → <span class="ans">01111111111110</span>
+    (14 bits; two 0s removed). The original data held twelve 1s in a row, and ⌊12/5⌋ = 2 is exactly the number of 0s that had been stuffed.</p>
+  </div></details>
+</div>
+
+<div class="callout trap">
+  <div class="callout-title">Trap · "the next bit is already 0, so no stuffing"</div>
+  <p>Wrong. HDLC inserts the 0 after <em>every</em> five consecutive 1s regardless of the following bit; the receiver deletes the bit after
+  five 1s unconditionally (unless it is a 1). If the sender skipped stuffing when the next bit was 0, the receiver would delete a real data
+  bit. Example: data <code>01111110</code> (the flag pattern itself) → <code>011111<b>0</b>10</code>, one stuffed bit; data
+  <code>0111110</code> → <code>011111<b>0</b>0</code>, also one.</p>
+</div>
+
+<div class="callout exam">
+  <div class="callout-title">GATE focus · counting bits on the wire</div>
+  <p>Total bits for one frame = data bits + stuffed bits + 8 (opening flag) + 8 (closing flag), plus address/control/FCS if given (they are
+  stuffed too). A data field of sixteen 1s needs ⌊16/5⌋ = 3 stuffed bits → 16 + 3 + 16 = 35 bits with flags. Worst-case expansion is one
+  extra bit per five data bits (20 %).</p>
+</div>
+
+<div class="widget" id="stuff-lab">
+  <div class="widget-head">Interactive · Bit stuffing and destuffing</div>
+  <div class="widget-body">
+    <div class="w-row">
+      <label class="w-field">Bit string<input type="text" id="st-in" value="0110111111111100" style="width:300px"></label>
+      <label class="w-field">Mode
+        <select id="st-mode">
+          <option value="stuff">Stuff (sender)</option>
+          <option value="destuff">Destuff (receiver)</option>
+        </select></label>
+      <label class="w-field" style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" id="st-flags" checked> show flags</label>
+      <button class="btn ghost" type="button" id="st-swap">Use output as input ⇄</button>
+    </div>
+    <div class="bitstrip" id="st-strip"></div>
+    <div class="w-out" id="st-out"></div>
+    <div class="w-note">Stuff mode: red = inserted 0s, orange = flags. Destuff mode: struck-out bits are deleted; the tool stops at a flag
+    (0111111 then 0) or an abort (seven 1s). Press "Use output as input" to destuff what you just stuffed.</div>
+  </div>
+</div>
+
+<p class="small muted">USB applies the same idea for a different reason: it stuffs a 0 after six consecutive 1s so that its NRZI line
+code always has enough transitions for clock recovery.</p>
+</section>
+
+<!--@@P2@@-->
+
+<!-- ============================================================ -->
+<section id="error-types">
+<h2>Types of errors</h2>
+
+<p>Noise, interference, attenuation and timing jitter can flip a transmitted 0 into a 1 or the reverse. Whatever the cause, the receiver
+sees the sent word with some bits inverted; we describe that as an <strong>error pattern</strong> E, a word with 1s exactly where bits
+were flipped, so that <em>received = sent ⊕ E</em>.</p>
+
+<div class="grid-2">
+  <div class="card c1">
+    <h4>Single-bit error</h4>
+    <p>Exactly one bit of the data unit is changed. Rare on serial links: at 1 Mbps a bit lasts 1 μs, and very little noise is that short.
+    More common inside parallel buses (one wire glitches).</p>
+  </div>
+  <div class="card c5">
+    <h4>Burst error</h4>
+    <p>Two or more bits are changed. The <strong>burst length</strong> is measured from the <em>first</em> corrupted bit to the <em>last</em>
+    corrupted bit, both inclusive. Bits in between may or may not be corrupted. The usual case in serial transmission.</p>
+  </div>
+</div>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 192" role="img" aria-label="Single-bit error versus burst error">
+<text class="txt bold small c1" x="20" y="20">Single-bit error</text><text class="txt small muted" x="20" y="52">sent</text><text class="txt small muted" x="20" y="92">received</text><rect class="box c6" x="84" y="34" width="23" height="26" rx="3"/><text class="txt mono small mid" x="95.5" y="51.5">0</text><rect class="box c6" x="110" y="34" width="23" height="26" rx="3"/><text class="txt mono small mid" x="121.5" y="51.5">0</text><rect class="box c6" x="136" y="34" width="23" height="26" rx="3"/><text class="txt mono small mid" x="147.5" y="51.5">0</text><rect class="box c6" x="162" y="34" width="23" height="26" rx="3"/><text class="txt mono small mid" x="173.5" y="51.5">0</text><rect class="box c6" x="188" y="34" width="23" height="26" rx="3"/><text class="txt mono small mid" x="199.5" y="51.5">0</text><rect class="box c6" x="214" y="34" width="23" height="26" rx="3"/><text class="txt mono small mid" x="225.5" y="51.5">0</text><rect class="box c6" x="240" y="34" width="23" height="26" rx="3"/><text class="txt mono small mid" x="251.5" y="51.5">1</text><rect class="box c6" x="266" y="34" width="23" height="26" rx="3"/><text class="txt mono small mid" x="277.5" y="51.5">0</text><rect class="box c6" x="84" y="74" width="23" height="26" rx="3"/><text class="txt mono small mid" x="95.5" y="91.5">0</text><rect class="box c6" x="110" y="74" width="23" height="26" rx="3"/><text class="txt mono small mid" x="121.5" y="91.5">0</text><rect class="box c6" x="136" y="74" width="23" height="26" rx="3"/><text class="txt mono small mid" x="147.5" y="91.5">0</text><rect class="box c6" x="162" y="74" width="23" height="26" rx="3"/><text class="txt mono small mid" x="173.5" y="91.5">0</text><rect class="box solid c5" x="188" y="74" width="23" height="26" rx="3"/><text class="txt mono small mid bold white" x="199.5" y="91.5">1</text><rect class="box c6" x="214" y="74" width="23" height="26" rx="3"/><text class="txt mono small mid" x="225.5" y="91.5">0</text><rect class="box c6" x="240" y="74" width="23" height="26" rx="3"/><text class="txt mono small mid" x="251.5" y="91.5">1</text><rect class="box c6" x="266" y="74" width="23" height="26" rx="3"/><text class="txt mono small mid" x="277.5" y="91.5">0</text><text class="txt tiny mid c5" x="188" y="124">↑ only bit 5 changed</text><text class="txt bold small c5" x="330" y="20">Burst error</text><text class="txt small muted" x="330" y="52">sent</text><text class="txt small muted" x="330" y="92">received</text><rect class="box c6" x="390" y="34" width="21" height="26" rx="3"/><text class="txt mono small mid" x="400.5" y="51.5">0</text><rect class="box c6" x="414" y="34" width="21" height="26" rx="3"/><text class="txt mono small mid" x="424.5" y="51.5">1</text><rect class="box c6" x="438" y="34" width="21" height="26" rx="3"/><text class="txt mono small mid" x="448.5" y="51.5">0</text><rect class="box c6" x="462" y="34" width="21" height="26" rx="3"/><text class="txt mono small mid" x="472.5" y="51.5">0</text><rect class="box c6" x="486" y="34" width="21" height="26" rx="3"/><text class="txt mono small mid" x="496.5" y="51.5">0</text><rect class="box c6" x="510" y="34" width="21" height="26" rx="3"/><text class="txt mono small mid" x="520.5" y="51.5">1</text><rect class="box c6" x="534" y="34" width="21" height="26" rx="3"/><text class="txt mono small mid" x="544.5" y="51.5">0</text><rect class="box c6" x="558" y="34" width="21" height="26" rx="3"/><text class="txt mono small mid" x="568.5" y="51.5">0</text><rect class="box c6" x="582" y="34" width="21" height="26" rx="3"/><text class="txt mono small mid" x="592.5" y="51.5">0</text><rect class="box c6" x="606" y="34" width="21" height="26" rx="3"/><text class="txt mono small mid" x="616.5" y="51.5">1</text><rect class="box c6" x="630" y="34" width="21" height="26" rx="3"/><text class="txt mono small mid" x="640.5" y="51.5">0</text><rect class="box c6" x="654" y="34" width="21" height="26" rx="3"/><text class="txt mono small mid" x="664.5" y="51.5">0</text><rect class="box c6" x="678" y="34" width="21" height="26" rx="3"/><text class="txt mono small mid" x="688.5" y="51.5">0</text><rect class="box c6" x="702" y="34" width="21" height="26" rx="3"/><text class="txt mono small mid" x="712.5" y="51.5">0</text><rect class="box c6" x="726" y="34" width="21" height="26" rx="3"/><text class="txt mono small mid" x="736.5" y="51.5">1</text><rect class="box c6" x="750" y="34" width="21" height="26" rx="3"/><text class="txt mono small mid" x="760.5" y="51.5">1</text><rect class="box c6" x="390" y="74" width="21" height="26" rx="3"/><text class="txt mono small mid" x="400.5" y="91.5">0</text><rect class="box c6" x="414" y="74" width="21" height="26" rx="3"/><text class="txt mono small mid" x="424.5" y="91.5">1</text><rect class="box c6" x="438" y="74" width="21" height="26" rx="3"/><text class="txt mono small mid" x="448.5" y="91.5">0</text><rect class="box solid c5" x="462" y="74" width="21" height="26" rx="3"/><text class="txt mono small mid bold white" x="472.5" y="91.5">1</text><rect class="box solid c5" x="486" y="74" width="21" height="26" rx="3"/><text class="txt mono small mid bold white" x="496.5" y="91.5">1</text><rect class="box c3" x="510" y="74" width="21" height="26" rx="3"/><text class="txt mono small mid" x="520.5" y="91.5">1</text><rect class="box c3" x="534" y="74" width="21" height="26" rx="3"/><text class="txt mono small mid" x="544.5" y="91.5">0</text><rect class="box solid c5" x="558" y="74" width="21" height="26" rx="3"/><text class="txt mono small mid bold white" x="568.5" y="91.5">1</text><rect class="box c3" x="582" y="74" width="21" height="26" rx="3"/><text class="txt mono small mid" x="592.5" y="91.5">0</text><rect class="box c3" x="606" y="74" width="21" height="26" rx="3"/><text class="txt mono small mid" x="616.5" y="91.5">1</text><rect class="box solid c5" x="630" y="74" width="21" height="26" rx="3"/><text class="txt mono small mid bold white" x="640.5" y="91.5">1</text><rect class="box c6" x="654" y="74" width="21" height="26" rx="3"/><text class="txt mono small mid" x="664.5" y="91.5">0</text><rect class="box c6" x="678" y="74" width="21" height="26" rx="3"/><text class="txt mono small mid" x="688.5" y="91.5">0</text><rect class="box c6" x="702" y="74" width="21" height="26" rx="3"/><text class="txt mono small mid" x="712.5" y="91.5">0</text><rect class="box c6" x="726" y="74" width="21" height="26" rx="3"/><text class="txt mono small mid" x="736.5" y="91.5">1</text><rect class="box c6" x="750" y="74" width="21" height="26" rx="3"/><text class="txt mono small mid" x="760.5" y="91.5">1</text><path class="ln c5 thin" fill="none" d="M462,105 V110 H651 V105"/><text class="txt tiny mid c5" x="558" y="126">burst length = 8 (first to last corrupted bit)</text><text class="txt tiny mid muted" x="558" y="142">4 bits flipped; the orange bits inside the burst happen to be intact</text><text class="txt small mid muted" x="380" y="178">At 1 Mbps a 1 ms noise spike corrupts up to 1000 bits; at 10 Mbps the same spike hits up to 10 000 bits.</text>
+</svg>
+<figcaption><b>Figure 3.5</b> Error types. Burst length counts from the first corrupted bit to the last one, inclusive, whatever happens in between.</figcaption>
+</figure>
+
+<div class="formula-grid">
+  <div class="formula">
+    <div class="f-name">Bits hit by a noise spike</div>
+    <div class="f-expr">bits affected ≈ R × t<sub>noise</sub></div>
+    <div class="f-where">R = data rate (bits/s), t<sub>noise</sub> = noise duration (s). A 2 ms spike corrupts about 0.002 × 9600 ≈ 19 bits
+    at 9600 bps but 0.002 × 10<sup>7</sup> = 20 000 bits at 10 Mbps. Faster links turn the same noise into longer bursts.</div>
+  </div>
+  <div class="formula">
+    <div class="f-name">Independent bit errors, probability p</div>
+    <div class="f-expr">P(frame error-free) = (1 − p)<sup>n</sup> ≈ e<sup>−np</sup></div>
+    <div class="f-where">n = bits per frame. P(exactly k errors) = C(n, k)·p<sup>k</sup>(1 − p)<sup>n−k</sup>. Example: n = 1000,
+    p = 10<sup>−4</sup> → (0.9999)<sup>1000</sup> = 0.905, so about 9.5 % of frames need a retransmission.</div>
+  </div>
+</div>
+
+<div class="callout trap">
+  <div class="callout-title">Trap · burst length is a span, not a count</div>
+  <p>If bits 4, 6, 7 and 9 are wrong, there are 4 bit errors but the burst length is 9 − 4 + 1 = <strong>6</strong>. When a question asks
+  whether a CRC with an r-bit check "detects all bursts of length ≤ r", it is this span that matters.</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="hamming-distance">
+<h2>Redundancy, codewords and Hamming distance</h2>
+
+<p>Every error-detecting or error-correcting scheme adds <strong>redundant</strong> bits. A <strong>block code</strong> takes m data
+bits, computes r check bits from them, and sends an n-bit <strong>codeword</strong>, n = m + r. Of the 2<sup>n</sup> possible n-bit
+words only 2<sup>m</sup> are valid codewords. An error is <em>detected</em> when the received word is not a valid codeword; it is
+<em>corrected</em> by replacing the received word with the nearest valid codeword. What "nearest" means is the Hamming distance.</p>
+
+<div class="callout def">
+  <div class="callout-title">Definitions</div>
+  <ul>
+    <li><strong>Hamming weight</strong> w(x): the number of 1s in x.</li>
+    <li><strong>Hamming distance</strong> d(x, y): the number of bit positions in which two equal-length words differ, d(x, y) = w(x ⊕ y).
+    Example: d(10110, 11011) = w(01101) = 3.</li>
+    <li><strong>Minimum distance</strong> d<sub>min</sub> of a code: the smallest distance between any two <em>different</em> valid codewords.
+    It is the number of bit flips needed to turn one valid codeword into another, i.e. to fool the receiver.</li>
+    <li><strong>Code rate</strong> = m / n (fraction of useful bits); <strong>redundancy</strong> = r / n.</li>
+  </ul>
+</div>
+
+<h3 id="dmin-rules">What d<sub>min</sub> buys you</h3>
+<div class="formula-grid">
+  <div class="formula">
+    <div class="f-name">Detect up to s errors</div>
+    <div class="f-expr">d<sub>min</sub> ≥ s + 1</div>
+    <div class="f-where">s or fewer flips can never reach another codeword, so the receiver always sees an invalid word.</div>
+  </div>
+  <div class="formula">
+    <div class="f-name">Correct up to t errors</div>
+    <div class="f-expr">d<sub>min</sub> ≥ 2t + 1</div>
+    <div class="f-where">Spheres of radius t around codewords do not overlap, so the nearest codeword is unique and correct.</div>
+  </div>
+  <div class="formula">
+    <div class="f-name">Correct t and also detect s (s ≥ t)</div>
+    <div class="f-expr">d<sub>min</sub> ≥ s + t + 1</div>
+    <div class="f-where">E.g. d<sub>min</sub> = 4: correct 1 and detect 2 at the same time (SEC-DED).</div>
+  </div>
+  <div class="formula">
+    <div class="f-name">Given d<sub>min</sub> = d</div>
+    <div class="f-expr">s = d − 1,&nbsp; t = ⌊<span class="frac"><span>d − 1</span><span>2</span></span>⌋</div>
+    <div class="f-where">Guaranteed capabilities when the code is used only for detection (s) or only for correction (t).</div>
+  </div>
+</div>
+
+<h3 id="sphere-view">The sphere picture</h3>
+<p>Think of every n-bit word as a point; one bit flip moves you one step. Draw a "sphere" of radius t around each codeword: all words within
+t flips of it. If the spheres do not overlap, any word received with ≤ t errors lies in exactly one sphere and is decoded to its centre.
+With d<sub>min</sub> = 2t + 1 the spheres just fail to touch; with d<sub>min</sub> = 2t + 2 there is a gap of words that belong to no sphere,
+and landing there means "error detected but not correctable".</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 264" role="img" aria-label="Decoding spheres for minimum distance 2, 3 and 4">
+<ellipse class="box c2 dash" cx="70" cy="46" rx="20" ry="24"/><ellipse class="box c4 dash" cx="194" cy="46" rx="20" ry="24"/><line class="ln faint" x1="70" y1="46" x2="194" y2="46"/><circle class="dotm c2" cx="70" cy="46" r="8"/><text class="txt tiny mid bold c2" x="70" y="16">A</text><circle class="dotm c5" cx="132" cy="46" r="4.5"/><text class="txt tiny mid c5" x="132" y="84">1 from A</text><circle class="dotm c4" cx="194" cy="46" r="8"/><text class="txt tiny mid bold c4" x="194" y="16">B</text><text class="txt small bold" x="20" y="50">(a)</text><text class="txt small" x="400" y="42">d<tspan baseline-shift="sub" font-size="70%">min</tspan> = 2: one flip lands on a non-codeword → detected.</text><text class="txt small muted" x="400" y="60">It is 1 away from both A and B → cannot be corrected.</text><ellipse class="box c2 dash" cx="70" cy="126" rx="82" ry="24"/><ellipse class="box c4 dash" cx="256" cy="126" rx="82" ry="24"/><line class="ln faint" x1="70" y1="126" x2="256" y2="126"/><circle class="dotm c2" cx="70" cy="126" r="8"/><text class="txt tiny mid bold c2" x="70" y="96">A</text><circle class="dotm c1" cx="132" cy="126" r="4.5"/><text class="txt tiny mid muted" x="132" y="164">1 from A</text><circle class="dotm c1" cx="194" cy="126" r="4.5"/><text class="txt tiny mid muted" x="194" y="164">2 from A</text><circle class="dotm c4" cx="256" cy="126" r="8"/><text class="txt tiny mid bold c4" x="256" y="96">B</text><text class="txt small bold" x="20" y="130">(b)</text><text class="txt small" x="400" y="122">d<tspan baseline-shift="sub" font-size="70%">min</tspan> = 3 = 2·1 + 1: radius-1 spheres do not overlap.</text><text class="txt small muted" x="400" y="140">One flip → nearest codeword is unique → corrected.</text><ellipse class="box c2 dash" cx="70" cy="206" rx="82" ry="24"/><ellipse class="box c4 dash" cx="318" cy="206" rx="82" ry="24"/><line class="ln faint" x1="70" y1="206" x2="318" y2="206"/><circle class="dotm c2" cx="70" cy="206" r="8"/><text class="txt tiny mid bold c2" x="70" y="176">A</text><circle class="dotm c1" cx="132" cy="206" r="4.5"/><text class="txt tiny mid muted" x="132" y="244">1 from A</text><circle class="dotm c5" cx="194" cy="206" r="4.5"/><text class="txt tiny mid c5" x="194" y="244">2 from A</text><circle class="dotm c1" cx="256" cy="206" r="4.5"/><text class="txt tiny mid muted" x="256" y="244">3 from A</text><circle class="dotm c4" cx="318" cy="206" r="8"/><text class="txt tiny mid bold c4" x="318" y="176">B</text><text class="txt small bold" x="20" y="210">(c)</text><text class="txt small" x="400" y="202">d<tspan baseline-shift="sub" font-size="70%">min</tspan> = 4: two flips can land on the middle word,</text><text class="txt small muted" x="400" y="220">which is in no sphere → detected but not correctable.</text><text class="txt tiny muted" x="400" y="254">Big dots: codewords. Small dots: non-codewords one flip apart. Dashed: decoding spheres of radius t.</text>
+</svg>
+<figcaption><b>Figure 3.6</b> The sphere picture along a shortest path between two codewords. Detect s errors needs d<sub>min</sub> ≥ s + 1; correct t errors needs d<sub>min</sub> ≥ 2t + 1; red words belong to no sphere and can only be flagged.</figcaption>
+</figure>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th class="num">d<sub>min</sub></th><th>Detect only (s)</th><th>Correct only (t)</th><th>Correct t and detect s together</th><th>Example code</th></tr></thead>
+<tbody>
+<tr><td class="num">1</td><td>0</td><td>0</td><td>—</td><td>no redundancy</td></tr>
+<tr><td class="num">2</td><td>1</td><td>0</td><td>—</td><td>single parity bit</td></tr>
+<tr><td class="num">3</td><td>2</td><td>1</td><td>—</td><td>Hamming code, triple repetition</td></tr>
+<tr class="hl"><td class="num">4</td><td>3</td><td>1</td><td>t = 1, s = 2</td><td>extended Hamming (SEC-DED), 2-D parity</td></tr>
+<tr><td class="num">5</td><td>4</td><td>2</td><td>t = 1, s = 3</td><td>5-fold repetition</td></tr>
+<tr><td class="num">6</td><td>5</td><td>2</td><td>t = 1, s = 4; t = 2, s = 3</td><td></td></tr>
+<tr><td class="num">7</td><td>6</td><td>3</td><td>t = 1, s = 5; t = 2, s = 4</td><td>Golay (23, 12)</td></tr>
+</tbody></table></div>
+
+<h3 id="dmin-example">Worked: d<sub>min</sub> of a small code</h3>
+<div class="q">
+  <div class="q-head"><span class="q-tag">Worked</span><span class="q-marks">distance</span></div>
+  <p>A code has the four codewords <code>000000</code>, <code>010101</code>, <code>101011</code>, <code>111110</code>. Find d<sub>min</sub>,
+  its detecting and correcting power, and decode the received word <code>011101</code>.</p>
+  <details class="solution" open><summary>Solution</summary><div>
+    <div class="tbl-wrap"><table class="tbl">
+    <thead><tr><th>Pair</th><th>XOR</th><th class="num">Distance</th></tr></thead>
+    <tbody>
+    <tr><td class="bitcell">000000, 010101</td><td class="bitcell">010101</td><td class="num">3</td></tr>
+    <tr><td class="bitcell">000000, 101011</td><td class="bitcell">101011</td><td class="num">4</td></tr>
+    <tr><td class="bitcell">000000, 111110</td><td class="bitcell">111110</td><td class="num">5</td></tr>
+    <tr><td class="bitcell">010101, 101011</td><td class="bitcell">111110</td><td class="num">5</td></tr>
+    <tr><td class="bitcell">010101, 111110</td><td class="bitcell">101011</td><td class="num">4</td></tr>
+    <tr><td class="bitcell">101011, 111110</td><td class="bitcell">010101</td><td class="num">3</td></tr>
+    </tbody></table></div>
+    <p>d<sub>min</sub> = <b>3</b> → detects up to 2 errors, or corrects 1. Received <code>011101</code> is at distances 4, 1, 4, 3 from the
+    four codewords, so it is decoded as <span class="ans">010101</span> (one error, in bit 3).</p>
+    <p class="small muted">Shortcut: this code is <em>linear</em> (the XOR of any two codewords is again a codeword, as the XOR column shows).
+    For a linear code d<sub>min</sub> = the smallest weight of a non-zero codeword = min(3, 4, 5) = 3, which needs no pairwise table.</p>
+  </div></details>
+</div>
+
+<div class="formula">
+  <div class="f-name">Check bits needed to correct every single-bit error</div>
+  <div class="f-expr">(m + r + 1) ≤ 2<sup>r</sup></div>
+  <div class="f-where">Each of the 2<sup>m</sup> codewords needs its own n + 1 patterns (itself and the n words one flip away), and all of them
+  must fit in 2<sup>n</sup>: (n + 1)·2<sup>m</sup> ≤ 2<sup>n</sup> ⇒ n + 1 ≤ 2<sup>r</sup>. The Hamming code (§9) meets this bound with
+  equality when n = 2<sup>r</sup> − 1. Example: m = 4 → r = 3 (8 ≥ 8).</div>
+</div>
+
+<div class="callout trap">
+  <div class="callout-title">Trap · you cannot have both maxima at once</div>
+  <p>A code with d<sub>min</sub> = 3 can <em>either</em> detect every double error <em>or</em> correct every single error. If the receiver
+  corrects, a double error is "corrected" to the wrong codeword silently. Likewise d<sub>min</sub> = 4 does <strong>not</strong> correct 2 errors
+  (2t + 1 = 5 &gt; 4).</p>
+</div>
+
+<div class="widget" id="dmin-lab">
+  <div class="widget-head">Interactive · Hamming distance and minimum distance</div>
+  <div class="widget-body">
+    <div class="w-row">
+      <label class="w-field">Codewords (space-separated, equal length)<input type="text" id="dm-code" value="000000 010101 101011 111110" style="width:330px"></label>
+      <label class="w-field">Received word (optional)<input type="text" id="dm-rx" value="011101" style="width:140px"></label>
+      <button class="btn" type="button" id="dm-go">Analyse</button>
+    </div>
+    <div class="w-out" id="dm-out"></div>
+    <div class="w-note">Shows every pairwise distance, d<sub>min</sub>, the guaranteed detect / correct capability, and nearest-codeword decoding
+    (ties are reported as "detected, not correctable").</div>
+  </div>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="parity">
+<h2>Parity checks</h2>
+
+<h3 id="single-parity">Single parity bit</h3>
+<p>Append one bit so that the total number of 1s in the codeword (data + parity) is <strong>even</strong> (even parity) or
+<strong>odd</strong> (odd parity). For even parity the parity bit is simply the XOR of all data bits. The receiver XORs all received bits:
+0 means "passes" for even parity.</p>
+<div class="grid-2">
+  <div class="card c2">
+    <h4>Example: ASCII 'G' = 1000111</h4>
+    <p>Four 1s. Even parity bit = 0 → send <span class="bits">1000111<span class="b-ok">0</span></span>. Odd parity bit = 1 → send
+    <span class="bits">1000111<span class="b-ok">1</span></span>.</p>
+  </div>
+  <div class="card c5">
+    <h4>Capability</h4>
+    <p>d<sub>min</sub> = 2. Detects <strong>every odd number</strong> of bit errors (1, 3, 5 …) and <strong>misses every even number</strong>
+    (2, 4 …), because flipping two bits leaves the count of 1s with the same parity. Corrects nothing. Rate m / (m + 1).</p>
+  </div>
+</div>
+<div class="formula">
+  <div class="f-name">Probability that single parity misses an error</div>
+  <div class="f-expr">P(undetected) = Σ<sub>k even, k ≥ 2</sub> C(n, k) p<sup>k</sup>(1 − p)<sup>n−k</sup> ≈ C(n, 2) p<sup>2</sup></div>
+  <div class="f-where">n = codeword length, p = independent bit-error probability. For n = 8, p = 0.01: ≈ 28 × 10<sup>−4</sup> × 0.99<sup>6</sup>
+  ≈ 0.0026, about 1 frame in 380 slips through.</div>
+</div>
+<p class="small muted">Single even parity is exactly the CRC with generator G(x) = x + 1 (bit pattern 11): dividing by x + 1 leaves remainder
+equal to the XOR of all the bits.</p>
+
+<h3 id="two-d-parity">Two-dimensional parity</h3>
+<p>Arrange the data as a table of a rows × b columns. Add a parity bit to every row, a parity bit to every column, and a corner bit that is
+the parity of the parity row (which equals the parity of the parity column). Overhead: a + b + 1 bits for a·b data bits.</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 200" role="img" aria-label="Two-dimensional parity: detection, location and an undetected pattern">
+<text class="txt bold small" x="34" y="22">(a) Sent block (even parity)</text><rect class="box c1" x="34" y="34" width="17" height="17" rx="3"/><text class="txt mono tiny mid" x="42.5" y="47">1</text><rect class="box c1" x="53" y="34" width="17" height="17" rx="3"/><text class="txt mono tiny mid" x="61.5" y="47">1</text><rect class="box c1" x="72" y="34" width="17" height="17" rx="3"/><text class="txt mono tiny mid" x="80.5" y="47">0</text><rect class="box c1" x="91" y="34" width="17" height="17" rx="3"/><text class="txt mono tiny mid" x="99.5" y="47">0</text><rect class="box c1" x="110" y="34" width="17" height="17" rx="3"/><text class="txt mono tiny mid" x="118.5" y="47">1</text><rect class="box c1" x="129" y="34" width="17" height="17" rx="3"/><text class="txt mono tiny mid" x="137.5" y="47">1</text><rect class="box c1" x="148" y="34" width="17" height="17" rx="3"/><text class="txt mono tiny mid" x="156.5" y="47">1</text><rect class="box c3" x="172" y="34" width="17" height="17" rx="3"/><text class="txt mono tiny mid" x="180.5" y="47">1</text><rect class="box c1" x="34" y="53" width="17" height="17" rx="3"/><text class="txt mono tiny mid" x="42.5" y="66">1</text><rect class="box c1" x="53" y="53" width="17" height="17" rx="3"/><text class="txt mono tiny mid" x="61.5" y="66">0</text><rect class="box c1" x="72" y="53" width="17" height="17" rx="3"/><text class="txt mono tiny mid" x="80.5" y="66">1</text><rect class="box c1" x="91" y="53" width="17" height="17" rx="3"/><text class="txt mono tiny mid" x="99.5" y="66">1</text><rect class="box c1" x="110" y="53" width="17" height="17" rx="3"/><text class="txt mono tiny mid" x="118.5" y="66">1</text><rect class="box c1" x="129" y="53" width="17" height="17" rx="3"/><text class="txt mono tiny mid" x="137.5" y="66">0</text><rect class="box c1" x="148" y="53" width="17" height="17" rx="3"/><text class="txt mono tiny mid" x="156.5" y="66">1</text><rect class="box c3" x="172" y="53" width="17" height="17" rx="3"/><text class="txt mono tiny mid" x="180.5" y="66">1</text><rect class="box c1" x="34" y="72" width="17" height="17" rx="3"/><text class="txt mono tiny mid" x="42.5" y="85">0</text><rect class="box c1" x="53" y="72" width="17" height="17" rx="3"/><text class="txt mono tiny mid" x="61.5" y="85">1</text><rect class="box c1" x="72" y="72" width="17" height="17" rx="3"/><text class="txt mono tiny mid" x="80.5" y="85">1</text><rect class="box c1" x="91" y="72" width="17" height="17" rx="3"/><text class="txt mono tiny mid" x="99.5" y="85">1</text><rect class="box c1" x="110" y="72" width="17" height="17" rx="3"/><text class="txt mono tiny mid" x="118.5" y="85">0</text><rect class="box c1" x="129" y="72" width="17" height="17" rx="3"/><text class="txt mono tiny mid" x="137.5" y="85">0</text><rect class="box c1" x="148" y="72" width="17" height="17" rx="3"/><text class="txt mono tiny mid" x="156.5" y="85">1</text><rect class="box c3" x="172" y="72" width="17" height="17" rx="3"/><text class="txt mono tiny mid" x="180.5" y="85">0</text><rect class="box c1" x="34" y="91" width="17" height="17" rx="3"/><text class="txt mono tiny mid" x="42.5" y="104">0</text><rect class="box c1" x="53" y="91" width="17" height="17" rx="3"/><text class="txt mono tiny mid" x="61.5" y="104">1</text><rect class="box c1" x="72" y="91" width="17" height="17" rx="3"/><text class="txt mono tiny mid" x="80.5" y="104">0</text><rect class="box c1" x="91" y="91" width="17" height="17" rx="3"/><text class="txt mono tiny mid" x="99.5" y="104">1</text><rect class="box c1" x="110" y="91" width="17" height="17" rx="3"/><text class="txt mono tiny mid" x="118.5" y="104">0</text><rect class="box c1" x="129" y="91" width="17" height="17" rx="3"/><text class="txt mono tiny mid" x="137.5" y="104">0</text><rect class="box c1" x="148" y="91" width="17" height="17" rx="3"/><text class="txt mono tiny mid" x="156.5" y="104">1</text><rect class="box c3" x="172" y="91" width="17" height="17" rx="3"/><text class="txt mono tiny mid" x="180.5" y="104">1</text><rect class="box c3" x="34" y="115" width="17" height="17" rx="3"/><text class="txt mono tiny mid" x="42.5" y="128">0</text><rect class="box c3" x="53" y="115" width="17" height="17" rx="3"/><text class="txt mono tiny mid" x="61.5" y="128">1</text><rect class="box c3" x="72" y="115" width="17" height="17" rx="3"/><text class="txt mono tiny mid" x="80.5" y="128">0</text><rect class="box c3" x="91" y="115" width="17" height="17" rx="3"/><text class="txt mono tiny mid" x="99.5" y="128">1</text><rect class="box c3" x="110" y="115" width="17" height="17" rx="3"/><text class="txt mono tiny mid" x="118.5" y="128">0</text><rect class="box c3" x="129" y="115" width="17" height="17" rx="3"/><text class="txt mono tiny mid" x="137.5" y="128">1</text><rect class="box c3" x="148" y="115" width="17" height="17" rx="3"/><text class="txt mono tiny mid" x="156.5" y="128">0</text><rect class="box c3" x="172" y="115" width="17" height="17" rx="3"/><text class="txt mono tiny mid" x="180.5" y="128">1</text><text class="txt bold small" x="290" y="22">(b) One bit flipped</text><rect class="box c1" x="290" y="34" width="17" height="17" rx="3"/><text class="txt mono tiny mid" x="298.5" y="47">1</text><rect class="box c1" x="309" y="34" width="17" height="17" rx="3"/><text class="txt mono tiny mid" x="317.5" y="47">1</text><rect class="box c1" x="328" y="34" width="17" height="17" rx="3"/><text class="txt mono tiny mid" x="336.5" y="47">0</text><rect class="box c1" x="347" y="34" width="17" height="17" rx="3"/><text class="txt mono tiny mid" x="355.5" y="47">0</text><rect class="box c1" x="366" y="34" width="17" height="17" rx="3"/><text class="txt mono tiny mid" x="374.5" y="47">1</text><rect class="box c1" x="385" y="34" width="17" height="17" rx="3"/><text class="txt mono tiny mid" x="393.5" y="47">1</text><rect class="box c1" x="404" y="34" width="17" height="17" rx="3"/><text class="txt mono tiny mid" x="412.5" y="47">1</text><rect class="box c3" x="428" y="34" width="17" height="17" rx="3"/><text class="txt mono tiny mid" x="436.5" y="47">1</text><rect class="box c1" x="290" y="53" width="17" height="17" rx="3"/><text class="txt mono tiny mid" x="298.5" y="66">1</text><rect class="box c1" x="309" y="53" width="17" height="17" rx="3"/><text class="txt mono tiny mid" x="317.5" y="66">0</text><rect class="box solid c5" x="328" y="53" width="17" height="17" rx="3"/><text class="txt mono tiny mid bold white" x="336.5" y="66">0</text><rect class="box c1" x="347" y="53" width="17" height="17" rx="3"/><text class="txt mono tiny mid" x="355.5" y="66">1</text><rect class="box c1" x="366" y="53" width="17" height="17" rx="3"/><text class="txt mono tiny mid" x="374.5" y="66">1</text><rect class="box c1" x="385" y="53" width="17" height="17" rx="3"/><text class="txt mono tiny mid" x="393.5" y="66">0</text><rect class="box c1" x="404" y="53" width="17" height="17" rx="3"/><text class="txt mono tiny mid" x="412.5" y="66">1</text><rect class="box c3" x="428" y="53" width="17" height="17" rx="3"/><text class="txt mono tiny mid" x="436.5" y="66">1</text><rect class="box c1" x="290" y="72" width="17" height="17" rx="3"/><text class="txt mono tiny mid" x="298.5" y="85">0</text><rect class="box c1" x="309" y="72" width="17" height="17" rx="3"/><text class="txt mono tiny mid" x="317.5" y="85">1</text><rect class="box c1" x="328" y="72" width="17" height="17" rx="3"/><text class="txt mono tiny mid" x="336.5" y="85">1</text><rect class="box c1" x="347" y="72" width="17" height="17" rx="3"/><text class="txt mono tiny mid" x="355.5" y="85">1</text><rect class="box c1" x="366" y="72" width="17" height="17" rx="3"/><text class="txt mono tiny mid" x="374.5" y="85">0</text><rect class="box c1" x="385" y="72" width="17" height="17" rx="3"/><text class="txt mono tiny mid" x="393.5" y="85">0</text><rect class="box c1" x="404" y="72" width="17" height="17" rx="3"/><text class="txt mono tiny mid" x="412.5" y="85">1</text><rect class="box c3" x="428" y="72" width="17" height="17" rx="3"/><text class="txt mono tiny mid" x="436.5" y="85">0</text><rect class="box c1" x="290" y="91" width="17" height="17" rx="3"/><text class="txt mono tiny mid" x="298.5" y="104">0</text><rect class="box c1" x="309" y="91" width="17" height="17" rx="3"/><text class="txt mono tiny mid" x="317.5" y="104">1</text><rect class="box c1" x="328" y="91" width="17" height="17" rx="3"/><text class="txt mono tiny mid" x="336.5" y="104">0</text><rect class="box c1" x="347" y="91" width="17" height="17" rx="3"/><text class="txt mono tiny mid" x="355.5" y="104">1</text><rect class="box c1" x="366" y="91" width="17" height="17" rx="3"/><text class="txt mono tiny mid" x="374.5" y="104">0</text><rect class="box c1" x="385" y="91" width="17" height="17" rx="3"/><text class="txt mono tiny mid" x="393.5" y="104">0</text><rect class="box c1" x="404" y="91" width="17" height="17" rx="3"/><text class="txt mono tiny mid" x="412.5" y="104">1</text><rect class="box c3" x="428" y="91" width="17" height="17" rx="3"/><text class="txt mono tiny mid" x="436.5" y="104">1</text><rect class="box c3" x="290" y="115" width="17" height="17" rx="3"/><text class="txt mono tiny mid" x="298.5" y="128">0</text><rect class="box c3" x="309" y="115" width="17" height="17" rx="3"/><text class="txt mono tiny mid" x="317.5" y="128">1</text><rect class="box c3" x="328" y="115" width="17" height="17" rx="3"/><text class="txt mono tiny mid" x="336.5" y="128">0</text><rect class="box c3" x="347" y="115" width="17" height="17" rx="3"/><text class="txt mono tiny mid" x="355.5" y="128">1</text><rect class="box c3" x="366" y="115" width="17" height="17" rx="3"/><text class="txt mono tiny mid" x="374.5" y="128">0</text><rect class="box c3" x="385" y="115" width="17" height="17" rx="3"/><text class="txt mono tiny mid" x="393.5" y="128">1</text><rect class="box c3" x="404" y="115" width="17" height="17" rx="3"/><text class="txt mono tiny mid" x="412.5" y="128">0</text><rect class="box c3" x="428" y="115" width="17" height="17" rx="3"/><text class="txt mono tiny mid" x="436.5" y="128">1</text><text class="txt tiny bold c2" x="456" y="47">✓</text><text class="txt tiny bold c5" x="456" y="66">✗</text><text class="txt tiny bold c2" x="456" y="85">✓</text><text class="txt tiny bold c2" x="456" y="104">✓</text><text class="txt tiny bold c2" x="456" y="128">✓</text><text class="txt tiny mid bold c2" x="298.5" y="149">✓</text><text class="txt tiny mid bold c2" x="317.5" y="149">✓</text><text class="txt tiny mid bold c5" x="336.5" y="149">✗</text><text class="txt tiny mid bold c2" x="355.5" y="149">✓</text><text class="txt tiny mid bold c2" x="374.5" y="149">✓</text><text class="txt tiny mid bold c2" x="393.5" y="149">✓</text><text class="txt tiny mid bold c2" x="412.5" y="149">✓</text><text class="txt tiny mid bold c2" x="436.5" y="149">✓</text><text class="txt bold small" x="546" y="22">(c) Four flips at rectangle corners</text><rect class="box c1" x="546" y="34" width="17" height="17" rx="3"/><text class="txt mono tiny mid" x="554.5" y="47">1</text><rect class="box solid c5" x="565" y="34" width="17" height="17" rx="3"/><text class="txt mono tiny mid bold white" x="573.5" y="47">0</text><rect class="box c1" x="584" y="34" width="17" height="17" rx="3"/><text class="txt mono tiny mid" x="592.5" y="47">0</text><rect class="box c1" x="603" y="34" width="17" height="17" rx="3"/><text class="txt mono tiny mid" x="611.5" y="47">0</text><rect class="box solid c5" x="622" y="34" width="17" height="17" rx="3"/><text class="txt mono tiny mid bold white" x="630.5" y="47">0</text><rect class="box c1" x="641" y="34" width="17" height="17" rx="3"/><text class="txt mono tiny mid" x="649.5" y="47">1</text><rect class="box c1" x="660" y="34" width="17" height="17" rx="3"/><text class="txt mono tiny mid" x="668.5" y="47">1</text><rect class="box c3" x="684" y="34" width="17" height="17" rx="3"/><text class="txt mono tiny mid" x="692.5" y="47">1</text><rect class="box c1" x="546" y="53" width="17" height="17" rx="3"/><text class="txt mono tiny mid" x="554.5" y="66">1</text><rect class="box c1" x="565" y="53" width="17" height="17" rx="3"/><text class="txt mono tiny mid" x="573.5" y="66">0</text><rect class="box c1" x="584" y="53" width="17" height="17" rx="3"/><text class="txt mono tiny mid" x="592.5" y="66">1</text><rect class="box c1" x="603" y="53" width="17" height="17" rx="3"/><text class="txt mono tiny mid" x="611.5" y="66">1</text><rect class="box c1" x="622" y="53" width="17" height="17" rx="3"/><text class="txt mono tiny mid" x="630.5" y="66">1</text><rect class="box c1" x="641" y="53" width="17" height="17" rx="3"/><text class="txt mono tiny mid" x="649.5" y="66">0</text><rect class="box c1" x="660" y="53" width="17" height="17" rx="3"/><text class="txt mono tiny mid" x="668.5" y="66">1</text><rect class="box c3" x="684" y="53" width="17" height="17" rx="3"/><text class="txt mono tiny mid" x="692.5" y="66">1</text><rect class="box c1" x="546" y="72" width="17" height="17" rx="3"/><text class="txt mono tiny mid" x="554.5" y="85">0</text><rect class="box solid c5" x="565" y="72" width="17" height="17" rx="3"/><text class="txt mono tiny mid bold white" x="573.5" y="85">0</text><rect class="box c1" x="584" y="72" width="17" height="17" rx="3"/><text class="txt mono tiny mid" x="592.5" y="85">1</text><rect class="box c1" x="603" y="72" width="17" height="17" rx="3"/><text class="txt mono tiny mid" x="611.5" y="85">1</text><rect class="box solid c5" x="622" y="72" width="17" height="17" rx="3"/><text class="txt mono tiny mid bold white" x="630.5" y="85">1</text><rect class="box c1" x="641" y="72" width="17" height="17" rx="3"/><text class="txt mono tiny mid" x="649.5" y="85">0</text><rect class="box c1" x="660" y="72" width="17" height="17" rx="3"/><text class="txt mono tiny mid" x="668.5" y="85">1</text><rect class="box c3" x="684" y="72" width="17" height="17" rx="3"/><text class="txt mono tiny mid" x="692.5" y="85">0</text><rect class="box c1" x="546" y="91" width="17" height="17" rx="3"/><text class="txt mono tiny mid" x="554.5" y="104">0</text><rect class="box c1" x="565" y="91" width="17" height="17" rx="3"/><text class="txt mono tiny mid" x="573.5" y="104">1</text><rect class="box c1" x="584" y="91" width="17" height="17" rx="3"/><text class="txt mono tiny mid" x="592.5" y="104">0</text><rect class="box c1" x="603" y="91" width="17" height="17" rx="3"/><text class="txt mono tiny mid" x="611.5" y="104">1</text><rect class="box c1" x="622" y="91" width="17" height="17" rx="3"/><text class="txt mono tiny mid" x="630.5" y="104">0</text><rect class="box c1" x="641" y="91" width="17" height="17" rx="3"/><text class="txt mono tiny mid" x="649.5" y="104">0</text><rect class="box c1" x="660" y="91" width="17" height="17" rx="3"/><text class="txt mono tiny mid" x="668.5" y="104">1</text><rect class="box c3" x="684" y="91" width="17" height="17" rx="3"/><text class="txt mono tiny mid" x="692.5" y="104">1</text><rect class="box c3" x="546" y="115" width="17" height="17" rx="3"/><text class="txt mono tiny mid" x="554.5" y="128">0</text><rect class="box c3" x="565" y="115" width="17" height="17" rx="3"/><text class="txt mono tiny mid" x="573.5" y="128">1</text><rect class="box c3" x="584" y="115" width="17" height="17" rx="3"/><text class="txt mono tiny mid" x="592.5" y="128">0</text><rect class="box c3" x="603" y="115" width="17" height="17" rx="3"/><text class="txt mono tiny mid" x="611.5" y="128">1</text><rect class="box c3" x="622" y="115" width="17" height="17" rx="3"/><text class="txt mono tiny mid" x="630.5" y="128">0</text><rect class="box c3" x="641" y="115" width="17" height="17" rx="3"/><text class="txt mono tiny mid" x="649.5" y="128">1</text><rect class="box c3" x="660" y="115" width="17" height="17" rx="3"/><text class="txt mono tiny mid" x="668.5" y="128">0</text><rect class="box c3" x="684" y="115" width="17" height="17" rx="3"/><text class="txt mono tiny mid" x="692.5" y="128">1</text><text class="txt tiny bold c2" x="712" y="47">✓</text><text class="txt tiny bold c2" x="712" y="66">✓</text><text class="txt tiny bold c2" x="712" y="85">✓</text><text class="txt tiny bold c2" x="712" y="104">✓</text><text class="txt tiny bold c2" x="712" y="128">✓</text><text class="txt tiny mid bold c2" x="554.5" y="149">✓</text><text class="txt tiny mid bold c2" x="573.5" y="149">✓</text><text class="txt tiny mid bold c2" x="592.5" y="149">✓</text><text class="txt tiny mid bold c2" x="611.5" y="149">✓</text><text class="txt tiny mid bold c2" x="630.5" y="149">✓</text><text class="txt tiny mid bold c2" x="649.5" y="149">✓</text><text class="txt tiny mid bold c2" x="668.5" y="149">✓</text><text class="txt tiny mid bold c2" x="692.5" y="149">✓</text><text class="txt tiny muted" x="34" y="172">Orange: row parity, column parity and corner bit.</text><text class="txt tiny c5" x="290" y="172">Row 2 and column 3 fail: the bad bit</text><text class="txt tiny c5" x="290" y="186">is at their crossing → located, even fixed.</text><text class="txt tiny c2" x="546" y="172">Every row and column still has even parity:</text><text class="txt tiny c5" x="546" y="186">the 4-bit error goes undetected.</text>
+</svg>
+<figcaption><b>Figure 3.7</b> Two-dimensional parity on a 4 × 7 block. Any 1, 2 or 3 bit errors are detected and a single error is located; four errors at the corners of a rectangle cancel in every row and column and are missed.</figcaption>
+</figure>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Error pattern</th><th>Result with 2-D parity</th></tr></thead>
+<tbody>
+<tr><td>1 bit</td><td>One row check and one column check fail; their intersection locates the bit → <strong>corrected</strong></td></tr>
+<tr><td>2 bits</td><td>Always <strong>detected</strong> (same row → two column checks fail; same column → two row checks; otherwise two of each). Not correctable: two candidate pairs fit.</td></tr>
+<tr><td>3 bits</td><td>Always <strong>detected</strong>: some row or column contains exactly one of them.</td></tr>
+<tr><td>4 bits</td><td>Usually detected, but <strong>missed</strong> if they sit on the four corners of a rectangle (each affected row and column has two flips).</td></tr>
+<tr><td>Burst, data sent row by row</td><td>A single burst no longer than one row hits each column at most once → detected by the column checks.</td></tr>
+</tbody></table></div>
+<div class="callout remember">
+  <div class="callout-title">Must remember</div>
+  <p>2-D parity (with the corner bit) has d<sub>min</sub> = 4: it detects all 1-, 2- and 3-bit errors, corrects any single-bit error, and the
+  smallest undetectable pattern has <strong>4</strong> bits. Single parity has d<sub>min</sub> = 2.</p>
+</div>
+</section>
+
+<!--@@P3@@-->
+
+<!-- ============================================================ -->
+<section id="checksum">
+<h2>Internet checksum</h2>
+
+<p>The Internet checksum (RFC 1071) protects the IPv4 header, ICMP messages, UDP and TCP. It is weaker than a CRC but is cheap to compute
+in software with ordinary integer additions, which is why the upper layers use it while the link layer uses a CRC in hardware.</p>
+
+<h3 id="ones-complement">One's-complement addition in one minute</h3>
+<ul>
+  <li>Add the 16-bit words as unsigned numbers. Whenever the sum carries out of bit 15, cut the carry off and <strong>add it back into
+  the least significant bit</strong> (the <em>end-around</em> or <em>wrap-around</em> carry).</li>
+  <li>The final 16-bit value is the <strong>one's-complement sum</strong>. Arithmetically it is the ordinary total taken mod
+  (2<sup>16</sup> − 1) = 65535, with a non-zero total that is a multiple of 65535 shown as <code>FFFF</code>.</li>
+  <li>The one's complement (bitwise NOT) of a word w is <code>FFFF − w</code>. In one's-complement arithmetic both <code>0000</code> and
+  <code>FFFF</code> represent zero (+0 and −0).</li>
+</ul>
+
+<h3 id="checksum-algorithm">Sender and receiver</h3>
+<div class="grid-2">
+  <div class="card c1">
+    <h4>Sender</h4>
+    <ol>
+      <li>Set the checksum field to 0.</li>
+      <li>Split the covered bytes into 16-bit words (pad an odd final byte with a zero byte, not transmitted).</li>
+      <li>Add all words with wrap-around carry → sum S.</li>
+      <li>Checksum = NOT S (one's complement). Put it in the checksum field.</li>
+    </ol>
+  </div>
+  <div class="card c2">
+    <h4>Receiver</h4>
+    <ol>
+      <li>Add all received words, <em>including</em> the checksum, with wrap-around carry.</li>
+      <li>Error-free data gives <code>FFFF</code> (all 1s), because S + NOT S = FFFF.</li>
+      <li>Complement the result: <code>0000</code> → accept; anything else → discard.</li>
+    </ol>
+  </div>
+</div>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 320" role="img" aria-label="Internet checksum at the sender and at the receiver">
+  <text class="txt bold mid c1" x="185" y="22">Sender</text>
+  <text class="txt bold mid c2" x="575" y="22">Receiver</text>
+  <rect class="box c1" x="40" y="34" width="290" height="50" rx="8"/>
+  <text class="txt mid bold" x="185" y="55">Split into 16-bit words, checksum = 0</text>
+  <text class="txt mid small mono muted" x="185" y="73">8F5A  B3C4  6E07  9D88</text>
+  <rect class="box c1" x="40" y="104" width="290" height="50" rx="8"/>
+  <text class="txt mid bold" x="185" y="125">One's-complement sum (wrap carries)</text>
+  <text class="txt mid small mono muted" x="185" y="143">8F5A + B3C4 = 1431E → 431F … = 4EAF</text>
+  <rect class="box c1" x="40" y="174" width="290" height="50" rx="8"/>
+  <text class="txt mid bold" x="185" y="195">Checksum = NOT(sum)</text>
+  <text class="txt mid small mono muted" x="185" y="213">NOT 4EAF = B150</text>
+  <rect class="box c1" x="40" y="244" width="290" height="50" rx="8"/>
+  <text class="txt mid bold" x="185" y="265">Send data words + checksum</text>
+  <text class="txt mid small mono muted" x="185" y="283">8F5A B3C4 6E07 9D88 B150</text>
+  <line class="ln c1" x1="185" y1="85" x2="185" y2="102" marker-end="url(#arr-c1)"/>
+  <line class="ln c1" x1="185" y1="155" x2="185" y2="172" marker-end="url(#arr-c1)"/>
+  <line class="ln c1" x1="185" y1="225" x2="185" y2="242" marker-end="url(#arr-c1)"/>
+
+  <rect class="box c2" x="430" y="34" width="290" height="50" rx="8"/>
+  <text class="txt mid bold" x="575" y="55">Receive all words incl. checksum</text>
+  <text class="txt mid small mono muted" x="575" y="73">8F5A B3C4 6E07 9D88 B150</text>
+  <rect class="box c2" x="430" y="104" width="290" height="50" rx="8"/>
+  <text class="txt mid bold" x="575" y="125">One's-complement sum of all words</text>
+  <text class="txt mid small mono muted" x="575" y="143">4EAF + B150 = FFFF</text>
+  <rect class="box c2" x="430" y="174" width="290" height="50" rx="8"/>
+  <text class="txt mid bold" x="575" y="195">Complement the sum</text>
+  <text class="txt mid small mono muted" x="575" y="213">NOT FFFF = 0000</text>
+  <rect class="box c2" x="430" y="244" width="290" height="50" rx="8"/>
+  <text class="txt mid bold" x="575" y="265">0000 → accept; otherwise discard</text>
+  <text class="txt mid small mono muted" x="575" y="283">here: accept</text>
+  <line class="ln c2" x1="575" y1="85" x2="575" y2="102" marker-end="url(#arr-c2)"/>
+  <line class="ln c2" x1="575" y1="155" x2="575" y2="172" marker-end="url(#arr-c2)"/>
+  <line class="ln c2" x1="575" y1="225" x2="575" y2="242" marker-end="url(#arr-c2)"/>
+
+  <path class="ln dash" d="M332,269 H380 V59 H426" marker-end="url(#arr)"/>
+  <text class="txt small mid muted" transform="translate(370,164) rotate(-90)">network</text>
+  <text class="txt small mid muted" x="380" y="312">The checksum makes the receiver's total S + NOT S = FFFF whenever nothing changed.</text>
+</svg>
+<figcaption><b>Figure 3.8</b> Checksum flow for the worked example below (values in hex).</figcaption>
+</figure>
+
+<h3 id="checksum-example">Worked example (hex, step by step)</h3>
+<p>Compute the Internet checksum of the four 16-bit words <code>8F5A</code>, <code>B3C4</code>, <code>6E07</code>, <code>9D88</code>.</p>
+<pre class="ldiv">    8F5A
+  + B3C4
+  ------
+   1431E    <span class="c5">carry out of bit 15</span> → 431E + 1 = <b>431F</b>
+  + 6E07
+  ------
+    B126    no carry
+  + 9D88
+  ------
+   14EAE    <span class="c5">carry</span> → 4EAE + 1 = <b>4EAF</b>
+
+  sum S    = 4EAF = 0100 1110 1010 1111
+  checksum = NOT S = 1011 0001 0101 0000 = <span class="c2"><b>B150</b></span>
+
+  receiver: 4EAF + B150 = FFFF → NOT FFFF = 0000 → accept</pre>
+<p class="small muted">Decimal cross-check: 36698 + 46020 + 28167 + 40328 = 151213; 151213 mod 65535 = 20143 = 0x4EAF. If one bit of
+<code>6E07</code> arrives as <code>6E17</code>, the receiver's sum is <code>0010</code>, its complement <code>FFEF</code> ≠ 0, so the datagram is
+dropped.</p>
+
+<div class="callout tip">
+  <div class="callout-title">Speed trick for exam arithmetic</div>
+  <p>The one's-complement sum of n-bit words = (ordinary total) mod (2<sup>n</sup> − 1), written as all 1s if that is 0 for a non-zero total.
+  So you can add everything in decimal and take mod 65535 (16-bit), mod 255 (8-bit) or mod 15 (4-bit). The checksum is then
+  (2<sup>n</sup> − 1) − sum.</p>
+</div>
+
+<h3 id="checksum-where">Where the Internet checksum is used</h3>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Protocol</th><th>What the checksum covers</th><th>Notes</th></tr></thead>
+<tbody>
+<tr><td><b>IPv4</b></td><td>Header only (not the payload)</td><td>Recomputed by every router because TTL changes at each hop. IPv6 dropped the header checksum.</td></tr>
+<tr><td><b>ICMP</b></td><td>Whole ICMP message</td><td></td></tr>
+<tr><td><b>UDP</b></td><td>Pseudo-header + UDP header + data</td><td>Optional over IPv4 (0 means "not computed"; a computed 0 is sent as FFFF). Mandatory over IPv6.</td></tr>
+<tr><td><b>TCP</b></td><td>Pseudo-header + TCP header + data</td><td>Mandatory.</td></tr>
+</tbody></table></div>
+<p>The <strong>pseudo-header</strong> (IPv4) is 12 bytes taken from the IP layer: source IP (4), destination IP (4), a zero byte, the protocol
+number (1) and the TCP/UDP length (2). It is never transmitted; including it in the sum lets the receiver catch a segment delivered to the
+wrong host or protocol. Full header layouts are in <a href="08-ipv4.html">Chapter 08</a> and <a href="09-transport-tcp-udp.html">Chapter 09</a>.</p>
+
+<h3 id="checksum-weak">What the checksum detects and misses</h3>
+<div class="grid-2">
+  <div class="card c2">
+    <h4>Always detected</h4>
+    <ul>
+      <li>Every single-bit error.</li>
+      <li>Every burst of 15 bits or fewer (the change to the total is a non-zero value smaller than 65535 in magnitude, times a power of 2).</li>
+      <li>Most random multi-bit errors (an error slips through with probability about 2<sup>−16</sup>).</li>
+    </ul>
+  </div>
+  <div class="card c5">
+    <h4>Not detected</h4>
+    <ul>
+      <li><strong>Reordering</strong> of 16-bit words: addition is commutative (8F5A 6E07 B3C4 9D88 + B150 still sums to FFFF).</li>
+      <li>Two flips in the <strong>same bit position</strong> of two words, one 0→1 and one 1→0: the changes cancel.</li>
+      <li>Inserting or deleting all-zero words.</li>
+      <li>A word changing between <code>0000</code> and <code>FFFF</code> (both are zero).</li>
+    </ul>
+  </div>
+</div>
+
+<h3 id="nbit-checksum">The n-bit checksum in textbook questions</h3>
+<p>Some questions use small words so the arithmetic fits on paper. The algorithm is identical: n-bit words, wrap every carry, complement.</p>
+<div class="grid-2">
+  <div class="q">
+    <div class="q-head"><span class="q-tag">Worked</span><span class="q-marks">4-bit, decimal</span></div>
+    <p>Data 9, 14, 5, 11 as 4-bit words. Find the checksum.</p>
+    <details class="solution" open><summary>Solution</summary><div>
+      <p>Total = 39 = <code>10 0111</code>₂. Wrap the carry bits: 0111 + 10 = 1001 = 9 (or 39 mod 15 = 9). Checksum = 15 − 9 =
+      <span class="ans">6</span>. Receiver: 9 + 14 + 5 + 11 + 6 = 45 → 45 mod 15 = 0 with a non-zero total → 1111 → complement 0 ✓.</p>
+    </div></details>
+  </div>
+  <div class="q">
+    <div class="q-head"><span class="q-tag">Worked</span><span class="q-marks">8-bit, hex</span></div>
+    <p>Bytes A7, 5C, E3, 2D. Find the 8-bit checksum.</p>
+    <details class="solution" open><summary>Solution</summary><div>
+      <p>A7 + 5C = 103 → 03 + 1 = 04; 04 + E3 = E7; E7 + 2D = 114 → 14 + 1 = 15. Sum = 0x15, checksum = NOT 0x15 =
+      <span class="ans">0xEA</span> (234). Check: 531 mod 255 = 21 = 0x15 ✓.</p>
+    </div></details>
+  </div>
+</div>
+<div class="callout trap">
+  <div class="callout-title">Trap · forgetting the end-around carry</div>
+  <p>Plain 16-bit addition that throws carries away (two's-complement style) gives a different answer. For words 7A3C, E1B5, 4D92 the
+  correct one's-complement sum is A984 (checksum 567B); dropping the carry gives A983 and checksum 567C. Unless the question explicitly
+  defines a different scheme, always wrap the carry back in.</p>
+</div>
+
+<div class="widget" id="csum-lab">
+  <div class="widget-head">Interactive · Internet checksum calculator</div>
+  <div class="widget-body">
+    <div class="w-row">
+      <label class="w-field">Words in hex (space- or comma-separated)<input type="text" id="cs-words" value="8F5A B3C4 6E07 9D88" style="width:320px"></label>
+      <label class="w-field">Word size
+        <select id="cs-size">
+          <option value="16">16-bit (Internet)</option>
+          <option value="8">8-bit</option>
+          <option value="4">4-bit</option>
+        </select></label>
+      <label class="w-field" style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" id="cs-rx"> receiver check (last word is the checksum)</label>
+    </div>
+    <div class="w-out" id="cs-out"></div>
+    <div class="w-note">Each line adds one word; a carry out of the top bit is wrapped back into bit 0. Tick "receiver check" and append the
+    checksum (e.g. <code>B150</code>) to see the all-1s result; change a digit to see the error caught.</div>
+  </div>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="crc">
+<h2>Cyclic redundancy check (CRC)</h2>
+
+<p>CRC is the error-detection code of almost every data link layer: Ethernet and Wi-Fi (CRC-32), HDLC and PPP (CRC-16-CCITT or CRC-32).
+The CRC bits form the frame trailer called the <strong>FCS</strong> (frame check sequence). It is computed by polynomial division over
+GF(2), which hardware does with a shift register and a few XOR gates at line speed.</p>
+
+<h3 id="crc-poly">Bit strings as polynomials, mod-2 arithmetic</h3>
+<ul>
+  <li>A k-bit string is a polynomial of degree k − 1 whose coefficients are the bits; the leftmost bit is the highest power.
+  <code>10011</code> ↔ x<sup>4</sup> + x + 1; <code>1011011101</code> ↔ x<sup>9</sup> + x<sup>7</sup> + x<sup>6</sup> + x<sup>4</sup> + x<sup>3</sup> + x<sup>2</sup> + 1.</li>
+  <li>Coefficients are added <strong>mod 2</strong>: addition and subtraction are both XOR, with no carries or borrows (x<sup>3</sup> + x<sup>3</sup> = 0).</li>
+  <li>Multiplying by x<sup>r</sup> shifts left by r bits, i.e. appends r zeros.</li>
+  <li><strong>Mod-2 long division</strong>: line the divisor up under the current leading bit; if that bit is 1, XOR the divisor in; if it is 0, just
+  move one place right (equivalently XOR with zeros). No magnitude comparison is ever needed.</li>
+</ul>
+<div class="callout def">
+  <div class="callout-title">Generator G(x)</div>
+  <p>Sender and receiver agree on a generator (divisor) polynomial G(x) of <strong>degree r</strong>, written with <strong>r + 1 bits</strong>
+  whose first bit is 1 (and, for a useful generator, whose last bit is also 1). It produces an <strong>r-bit CRC</strong>. Example: G = 10011
+  (5 bits) has degree 4 → 4 CRC bits.</p>
+</div>
+
+<h3 id="crc-encode">Encoding at the sender</h3>
+<div class="formula">
+  <div class="f-name">CRC codeword</div>
+  <div class="f-expr">T(x) = x<sup>r</sup>·M(x) + R(x),&nbsp;&nbsp; R(x) = x<sup>r</sup>·M(x) mod G(x)</div>
+  <div class="f-where">M(x) = m-bit message, r = degree of G, R(x) = remainder (exactly r bits, leading zeros kept). Because subtraction is
+  addition mod 2, T(x) = x<sup>r</sup>M(x) − R(x) is an exact multiple of G(x). On the wire: the m message bits followed by the r CRC bits.</div>
+</div>
+<ol class="steps">
+  <li>r = degree of G = (number of bits in G) − 1.</li>
+  <li>Append r zeros to the message.</li>
+  <li>Divide the result by G using mod-2 long division; ignore the quotient.</li>
+  <li>The remainder R (r bits) replaces the appended zeros. Transmit M followed by R.</li>
+</ol>
+
+<figure class="diagram">
+<svg viewBox="0 0 780 300" role="img" aria-label="CRC encoder at the sender and checker at the receiver">
+  <text class="txt bold c1" x="20" y="22">Sender</text>
+  <rect class="box c1" x="20" y="32" width="170" height="52" rx="8"/>
+  <text class="txt mid bold" x="105" y="54">Data M (m bits)</text><text class="txt mid small mono muted" x="105" y="72">1011011101</text>
+  <rect class="box c1" x="210" y="32" width="170" height="52" rx="8"/>
+  <text class="txt mid bold" x="295" y="54">Append r zeros</text><text class="txt mid small mono muted" x="295" y="72">10110111010000</text>
+  <rect class="box c4" x="400" y="32" width="170" height="52" rx="8"/>
+  <text class="txt mid bold" x="485" y="54">Divide by G (mod 2)</text><text class="txt mid small mono muted" x="485" y="72">G = 10011, r = 4</text>
+  <rect class="box c4" x="590" y="32" width="170" height="52" rx="8"/>
+  <text class="txt mid bold" x="675" y="54">Remainder R</text><text class="txt mid small mono muted" x="675" y="72">R = 0101 (4 bits)</text>
+  <line class="ln c1" x1="190" y1="58" x2="208" y2="58" marker-end="url(#arr-c1)"/>
+  <line class="ln c1" x1="380" y1="58" x2="398" y2="58" marker-end="url(#arr-c1)"/>
+  <line class="ln c4" x1="570" y1="58" x2="588" y2="58" marker-end="url(#arr-c4)"/>
+
+  <rect class="box c2" x="210" y="112" width="360" height="44" rx="8"/>
+  <text class="txt mid bold" x="390" y="131">Transmit T = M followed by R</text>
+  <text class="txt mid small mono muted" x="390" y="148">1011011101 0101   (T mod G = 0)</text>
+  <path class="ln c4" d="M675,86 V134 H574" marker-end="url(#arr-c4)"/>
+  <path class="ln c5 dash" d="M300,158 V182 H105 V208" marker-end="url(#arr-c5)"/>
+  <text class="txt small c5" x="312" y="186">channel may add an error pattern E</text>
+
+  <text class="txt bold c2" x="20" y="202">Receiver</text>
+  <rect class="box c2" x="20" y="212" width="170" height="52" rx="8"/>
+  <text class="txt mid bold" x="105" y="234">Received word</text><text class="txt mid small mono muted" x="105" y="252">T + E</text>
+  <rect class="box c4" x="210" y="212" width="170" height="52" rx="8"/>
+  <text class="txt mid bold" x="295" y="234">Divide by G (mod 2)</text><text class="txt mid small muted" x="295" y="252">no zeros appended</text>
+  <rect class="box c4" x="400" y="212" width="170" height="52" rx="8"/>
+  <text class="txt mid bold" x="485" y="234">Remainder</text><text class="txt mid small mono muted" x="485" y="252">= E(x) mod G(x)</text>
+  <rect class="box c2" x="590" y="212" width="170" height="52" rx="8"/>
+  <text class="txt mid bold" x="675" y="234">0 → accept</text><text class="txt mid small muted" x="675" y="252">non-zero → discard</text>
+  <line class="ln c2" x1="190" y1="238" x2="208" y2="238" marker-end="url(#arr-c2)"/>
+  <line class="ln c4" x1="380" y1="238" x2="398" y2="238" marker-end="url(#arr-c4)"/>
+  <line class="ln c4" x1="570" y1="238" x2="588" y2="238" marker-end="url(#arr-c4)"/>
+  <text class="txt small mid muted" x="390" y="290">An error escapes only when E(x) is a non-zero multiple of G(x).</text>
+</svg>
+<figcaption><b>Figure 3.9</b> CRC encoder and checker, with the values of the worked example below.</figcaption>
+</figure>
+
+<h3 id="crc-division">Full long division</h3>
+<p>M = <code>1011011101</code> (10 bits), G = <code>10011</code> = x<sup>4</sup> + x + 1, so r = 4. Dividend = M followed by four zeros.
+Each step XORs G under the current leading 1; the working value is then rewritten starting from its next leading 1.</p>
+<pre class="ldiv">  10110111010000   <span class="muted">← M followed by 4 zeros</span>
+  <span class="c4">10011</span>            <span class="muted">← leading bit is 1: XOR G</span>
+  -----
+    101111010000   <span class="muted">← result, rewritten from its next leading 1</span>
+    <span class="c4">10011</span>
+    -----
+      1001010000
+      <span class="c4">10011</span>
+      -----
+          110000   <span class="muted">← three leading 0s skipped (each is an XOR with 00000)</span>
+          <span class="c4">10011</span>
+          -----
+           10110
+           <span class="c4">10011</span>
+           -----
+            <span class="c5"><b>0101</b></span>   <span class="muted">← fewer than 5 bits left: this is the remainder R</span></pre>
+<p>R = <code>0101</code> → transmitted frame T = <span class="bits">1011011101<span class="b-pad">0101</span></span> (14 bits).</p>
+<div class="callout trap">
+  <div class="callout-title">Trap · count r correctly and keep leading zeros</div>
+  <ul>
+    <li>Append <strong>r = (bits in G) − 1</strong> zeros, not as many zeros as G has bits. G = 10011 → 4 zeros.</li>
+    <li>The CRC is always exactly r bits: write <code>0101</code>, not <code>101</code>. An option ending in <code>…101</code> with one bit
+    missing is a classic distractor.</li>
+    <li>The degree comes from the polynomial: x<sup>4</sup> + x + 1 is <code>10011</code> (the missing x<sup>3</sup> and x<sup>2</sup> are 0s).</li>
+  </ul>
+</div>
+
+<h3 id="crc-receiver">Checking at the receiver</h3>
+<p>The receiver divides the <em>whole received frame</em> (data + CRC, with no zeros appended) by G. Remainder 0 → accept; otherwise the frame
+is damaged. (Equivalent alternative: recompute the CRC of the received data bits and compare with the received CRC.)</p>
+<pre class="ldiv">  10110111010101   <span class="muted">← received T, nothing appended</span>
+  <span class="c4">10011</span>
+  -----
+    101111010101
+    <span class="c4">10011</span>
+    -----
+      1001010101
+      <span class="c4">10011</span>
+      -----
+          110101
+          <span class="c4">10011</span>
+          -----
+           10011
+           <span class="c4">10011</span>
+           -----
+            <span class="c2"><b>0000</b></span>   <span class="muted">← zero remainder: accept</span></pre>
+
+<div class="formula">
+  <div class="f-name">When does an error escape?</div>
+  <div class="f-expr">received = T(x) + E(x)&nbsp; ⇒ &nbsp;remainder = E(x) mod G(x)</div>
+  <div class="f-where">T(x) contributes nothing to the remainder, so the check depends only on the error pattern E(x). The error is
+  <strong>undetected if and only if E(x) ≠ 0 is a multiple of G(x)</strong>. Example: E = <code>00000100110000</code> = x<sup>4</sup>·G(x) turns
+  T into <code>10110011100101</code>, whose remainder is 0000, so this 3-bit error is accepted.</div>
+</div>
+
+<h3 id="crc-hardware">Hardware: the shift-register divider</h3>
+<p>Division by G(x) of degree r needs r one-bit registers. The bit leaving the top register is the feedback; it is XORed into the input of
+every stage where G has a 1 (the x<sup>r</sup> term is the feedback itself). Feed in the message followed by r zeros, one bit per clock;
+afterwards the registers hold the remainder.</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 236" role="img" aria-label="Shift-register CRC divider for G(x) = x cubed + x + 1">
+  <text class="txt small mono" x="20" y="118">in: M then 000</text>
+  <line class="ln" x1="20" y1="130" x2="134" y2="130" marker-end="url(#arr)"/>
+  <circle class="box plain" cx="150" cy="130" r="14"/>
+  <line class="ln" x1="140" y1="130" x2="160" y2="130"/><line class="ln" x1="150" y1="120" x2="150" y2="140"/>
+  <line class="ln" x1="164" y1="130" x2="198" y2="130" marker-end="url(#arr)"/>
+  <rect class="box c1" x="200" y="110" width="80" height="40" rx="5"/><text class="txt mid bold mono" x="240" y="135">r0</text>
+  <line class="ln" x1="280" y1="130" x2="324" y2="130" marker-end="url(#arr)"/>
+  <circle class="box plain" cx="340" cy="130" r="14"/>
+  <line class="ln" x1="330" y1="130" x2="350" y2="130"/><line class="ln" x1="340" y1="120" x2="340" y2="140"/>
+  <line class="ln" x1="354" y1="130" x2="388" y2="130" marker-end="url(#arr)"/>
+  <rect class="box c1" x="390" y="110" width="80" height="40" rx="5"/><text class="txt mid bold mono" x="430" y="135">r1</text>
+  <line class="ln" x1="470" y1="130" x2="518" y2="130" marker-end="url(#arr)"/>
+  <rect class="box c1" x="520" y="110" width="80" height="40" rx="5"/><text class="txt mid bold mono" x="560" y="135">r2</text>
+  <path class="ln c5" d="M600,130 H660 V60 H150 V114" marker-end="url(#arr-c5)"/>
+  <line class="ln c5" x1="340" y1="60" x2="340" y2="114" marker-end="url(#arr-c5)"/>
+  <circle class="dotm c5" cx="340" cy="60" r="3.5"/>
+  <text class="txt small mid c5 bold" x="405" y="52">feedback = old r2 (the x³ term of G)</text>
+  <text class="txt small mid muted" x="240" y="168">x⁰ stage</text>
+  <text class="txt small mid muted" x="430" y="168">x¹ stage</text>
+  <text class="txt small mid muted" x="560" y="168">x² stage</text>
+  <text class="txt small mid muted" x="150" y="168">XOR</text>
+  <text class="txt small mid muted" x="340" y="168">XOR</text>
+  <text class="txt small mid" x="380" y="198">G(x) = x³ + x + 1 = 1011: XOR gates sit before the x¹ and x⁰ stages (G has 1s there), none before x² (its coefficient is 0).</text>
+  <text class="txt small mid" x="380" y="218">Each clock: r2 ← r1,  r1 ← r0 ⊕ fb,  r0 ← in ⊕ fb, where fb = old r2.  After m + 3 clocks, r2 r1 r0 = CRC.</text>
+</svg>
+<figcaption><b>Figure 3.10</b> A 3-stage linear feedback shift register that divides by x³ + x + 1. Real Ethernet hardware does the same
+with 32 stages (often several bits per clock).</figcaption>
+</figure>
+
+<div class="tbl-wrap"><table class="tbl">
+<caption>Trace for M = 1110010, G = 1011. The final state 001 equals the remainder from long division of 1110010000 by 1011.</caption>
+<thead><tr><th class="num">Clock</th><th class="num">Input bit</th><th class="num">fb = old r2</th><th>r2 r1 r0 after the clock</th></tr></thead>
+<tbody>
+<tr><td class="num">1</td><td class="num">1</td><td class="num">0</td><td class="bitcell">0 0 1</td></tr>
+<tr><td class="num">2</td><td class="num">1</td><td class="num">0</td><td class="bitcell">0 1 1</td></tr>
+<tr><td class="num">3</td><td class="num">1</td><td class="num">0</td><td class="bitcell">1 1 1</td></tr>
+<tr><td class="num">4</td><td class="num">0</td><td class="num">1</td><td class="bitcell">1 0 1</td></tr>
+<tr><td class="num">5</td><td class="num">0</td><td class="num">1</td><td class="bitcell">0 0 1</td></tr>
+<tr><td class="num">6</td><td class="num">1</td><td class="num">0</td><td class="bitcell">0 1 1</td></tr>
+<tr><td class="num">7</td><td class="num">0</td><td class="num">0</td><td class="bitcell">1 1 0</td></tr>
+<tr><td class="num">8</td><td class="num">0 (pad)</td><td class="num">1</td><td class="bitcell">1 1 1</td></tr>
+<tr><td class="num">9</td><td class="num">0 (pad)</td><td class="num">1</td><td class="bitcell">1 0 1</td></tr>
+<tr class="hl"><td class="num">10</td><td class="num">0 (pad)</td><td class="num">1</td><td class="bitcell">0 0 1 ← CRC</td></tr>
+</tbody></table></div>
+
+<h3 id="crc-properties">Which errors a CRC is guaranteed to catch</h3>
+<p>Everything follows from "undetected ⇔ G(x) divides E(x)". Write a burst or a set of flipped bits as a polynomial and ask whether G can
+divide it.</p>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Error type</th><th>E(x)</th><th>Detected if …</th><th>Reason</th></tr></thead>
+<tbody>
+<tr><td><b>Any single-bit error</b></td><td>x<sup>i</sup></td><td>G(x) has at least two terms</td><td>A product G·Q with G having ≥ 2 terms always has ≥ 2 terms, so it is never a single x<sup>i</sup>.</td></tr>
+<tr><td><b>Two isolated bit errors</b></td><td>x<sup>i</sup> + x<sup>j</sup> = x<sup>j</sup>(x<sup>k</sup> + 1), k = i − j</td><td>G has a +1 term and does not divide x<sup>k</sup> + 1 for any k up to the frame length</td><td>x<sup>j</sup> shares no factor with G; only x<sup>k</sup> + 1 could be a multiple.</td></tr>
+<tr class="hl"><td><b>Any odd number of errors</b></td><td>odd number of terms</td><td>(x + 1) is a factor of G(x)</td><td>An odd-term E has E(1) = 1, but every multiple of (x + 1) is 0 at x = 1.</td></tr>
+<tr class="hl"><td><b>Burst of length L ≤ r</b></td><td>x<sup>i</sup>(x<sup>L−1</sup> + … + 1)</td><td>always (G of degree r with a +1 term)</td><td>The bracket has degree L − 1 &lt; r, so G cannot divide it, and G shares no factor with x<sup>i</sup>.</td></tr>
+<tr><td><b>Burst of length r + 1</b></td><td>degree-r bracket</td><td>with probability 1 − (½)<sup>r−1</sup></td><td>Undetected only if the burst equals G exactly; first and last bits are 1, so r − 1 middle bits must match.</td></tr>
+<tr><td><b>Burst longer than r + 1</b></td><td></td><td>with probability 1 − (½)<sup>r</sup></td><td>The r-bit remainder is effectively random: 1 chance in 2<sup>r</sup> of being 0.</td></tr>
+</tbody></table></div>
+
+<div class="formula-grid">
+  <div class="formula">
+    <div class="f-name">Burst of length r + 1 slips through</div>
+    <div class="f-expr">P<sub>undetected</sub> = (½)<sup>r−1</sup></div>
+    <div class="f-where">r = number of CRC bits. CRC-16, burst of 17 bits: 2<sup>−15</sup> ≈ 3.05 × 10<sup>−5</sup>.</div>
+  </div>
+  <div class="formula">
+    <div class="f-name">Burst longer than r + 1 slips through</div>
+    <div class="f-expr">P<sub>undetected</sub> = (½)<sup>r</sup></div>
+    <div class="f-where">CRC-32, burst of 40 bits: 2<sup>−32</sup> ≈ 2.3 × 10<sup>−10</sup>.</div>
+  </div>
+</div>
+
+<div class="callout tip">
+  <div class="callout-title">Quick tests on a generator</div>
+  <ul>
+    <li><strong>(x + 1) is a factor ⇔ G(1) = 0 ⇔ G has an even number of 1 bits.</strong> x<sup>4</sup> + x<sup>3</sup> + x + 1 (4 terms) has it;
+    x<sup>3</sup> + x + 1 (3 terms) does not.</li>
+    <li>A generator with a single term (like x<sup>5</sup>, <code>100000</code>) misses single-bit errors, because x<sup>5</sup> divides every x<sup>i</sup> with i ≥ 5.</li>
+    <li>A good generator: at least two terms, a 1 in the x<sup>0</sup> position, does not divide x<sup>k</sup> + 1 for 2 ≤ k ≤ frame length,
+    and has (x + 1) as a factor.</li>
+    <li>G(x) = x + 1 (<code>11</code>) gives a 1-bit CRC that is exactly the even parity bit.</li>
+    <li>CRC is linear: CRC(A ⊕ B) = CRC(A) ⊕ CRC(B) for equal-length messages, and an all-zero message has an all-zero CRC.</li>
+  </ul>
+</div>
+
+<div class="callout trap">
+  <div class="callout-title">Trap · x<sup>k</sup> + 1 generators and double errors</div>
+  <p>G(x) = x<sup>3</sup> + 1 (<code>1001</code>) has 2 terms and the factor (x + 1), so it catches all single errors, all odd-numbered errors and
+  all bursts of length ≤ 3. But it <em>misses</em> two errors exactly 3 positions apart: E = x<sup>i</sup>(x<sup>3</sup> + 1) is a multiple of G.</p>
+</div>
+
+<h3 id="crc-standard">Standard generator polynomials</h3>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Name</th><th>G(x)</th><th class="num">r</th><th>(x+1) factor?</th><th>Used in</th></tr></thead>
+<tbody>
+<tr><td>CRC-8 (ATM HEC)</td><td>x<sup>8</sup> + x<sup>2</sup> + x + 1</td><td class="num">8</td><td>yes (4 terms)</td><td>ATM cell header</td></tr>
+<tr><td>CRC-12</td><td>x<sup>12</sup> + x<sup>11</sup> + x<sup>3</sup> + x<sup>2</sup> + x + 1</td><td class="num">12</td><td>yes (6 terms)</td><td>older 6-bit character streams</td></tr>
+<tr><td>CRC-16 (ANSI / IBM)</td><td>x<sup>16</sup> + x<sup>15</sup> + x<sup>2</sup> + 1</td><td class="num">16</td><td>yes</td><td>BISYNC, USB data packets</td></tr>
+<tr><td>CRC-16-CCITT</td><td>x<sup>16</sup> + x<sup>12</sup> + x<sup>5</sup> + 1</td><td class="num">16</td><td>yes</td><td>HDLC, PPP (16-bit FCS), X.25, Bluetooth</td></tr>
+<tr class="hl"><td>CRC-32 (IEEE 802)</td><td>x<sup>32</sup> + x<sup>26</sup> + x<sup>23</sup> + x<sup>22</sup> + x<sup>16</sup> + x<sup>12</sup> + x<sup>11</sup> + x<sup>10</sup> + x<sup>8</sup> + x<sup>7</sup> + x<sup>5</sup> + x<sup>4</sup> + x<sup>2</sup> + x + 1</td><td class="num">32</td><td>no (15 terms)</td><td>Ethernet FCS, Wi-Fi, PPP option, ZIP, PNG</td></tr>
+</tbody></table></div>
+<p class="small muted">CRC-32 lacks the (x + 1) factor, yet for Ethernet-sized frames it still has minimum distance 4 (all 1-, 2- and 3-bit
+errors caught) and catches every burst of 32 bits or fewer. Ethernet's 4-byte FCS is this CRC (see <a href="06-ethernet-lan.html">Chapter 06</a>).</p>
+
+<h3 id="crc-question-types">The three CRC question types</h3>
+<div class="grid-3">
+  <div class="card c1"><h4>"What is transmitted?"</h4><p>Append r zeros, divide, write the r-bit remainder after the <em>original</em> message.
+  Eliminate options of the wrong length first.</p></div>
+  <div class="card c2"><h4>"Which received word is accepted?"</h4><p>Divide each candidate by G with nothing appended; the one with remainder 0 is
+  accepted. Divide all four: more than one may pass.</p></div>
+  <div class="card c4"><h4>"Is this error caught?"</h4><p>Write the error pattern E(x). Detected unless G divides E. Use the property table for
+  singles, doubles, odd counts and bursts.</p></div>
+</div>
+
+<div class="widget" id="crc-lab">
+  <div class="widget-head">Interactive · CRC long-division stepper</div>
+  <div class="widget-body">
+    <div class="w-row">
+      <label class="w-field">Data bits M<input type="text" id="crc-data" value="1011011101" style="width:240px"></label>
+      <label class="w-field">Generator G<input type="text" id="crc-gen" value="10011" style="width:140px"></label>
+      <button class="btn" type="button" id="crc-go">Compute CRC</button>
+    </div>
+    <div class="w-out" id="crc-out"></div>
+    <div class="strip-label">Received frame: click any bit to flip it, then check (purple = CRC bits)</div>
+    <div class="bitstrip" id="crc-rx"></div>
+    <div class="w-row">
+      <button class="btn" type="button" id="crc-check">Check received frame</button>
+      <button class="btn ghost" type="button" id="crc-reset">Reset to transmitted</button>
+    </div>
+    <div class="w-out" id="crc-rx-out"></div>
+    <div class="w-note">Try flipping one bit (always caught), or flip bits 6, 9 and 10 of the default frame: that error pattern is x<sup>4</sup>·G(x),
+    so it is accepted. Bits are numbered from 1 at the left.</div>
+  </div>
+</div>
+</section>
+
+<!--@@P4@@-->
+
+<!-- ============================================================ -->
+<section id="hamming-code">
+<h2>Hamming code (single-error correction)</h2>
+
+<p>A Hamming code adds r check bits to m data bits so that d<sub>min</sub> = 3. Its trick is the placement: each check bit watches a
+different set of positions, chosen so that when one bit flips, the pattern of failed checks spells out the <em>binary position</em> of that
+bit. The receiver can then flip it back without a retransmission.</p>
+
+<h3 id="ham-check-bits">How many check bits?</h3>
+<div class="formula">
+  <div class="f-name">Number of check bits r for m data bits</div>
+  <div class="f-expr">smallest r with&nbsp; 2<sup>r</sup> ≥ m + r + 1</div>
+  <div class="f-where">The r checks give 2<sup>r</sup> syndrome values; they must name each of the n = m + r positions plus "no error". Example:
+  m = 7 → r = 3 gives 8 &lt; 11 ✗, r = 4 gives 16 ≥ 12 ✓ → n = 11.</div>
+</div>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Data bits m</th><th class="num">Check bits r</th><th>Codeword n = m + r</th><th>Common case</th></tr></thead>
+<tbody>
+<tr><td>1</td><td class="num">2</td><td>3</td><td>triple repetition</td></tr>
+<tr><td>2 – 4</td><td class="num">3</td><td>5 – 7</td><td>Hamming(7, 4)</td></tr>
+<tr><td>5 – 11</td><td class="num">4</td><td>9 – 15</td><td>7-bit ASCII → 11; 8 bits → 12; Hamming(15, 11)</td></tr>
+<tr><td>12 – 26</td><td class="num">5</td><td>17 – 31</td><td>16 bits → 21</td></tr>
+<tr><td>27 – 57</td><td class="num">6</td><td>33 – 63</td><td>32 bits → 38</td></tr>
+<tr><td>58 – 120</td><td class="num">7</td><td>65 – 127</td><td>64 bits → 71 (+1 overall parity = 72 in ECC memory)</td></tr>
+</tbody></table></div>
+
+<h3 id="ham-positions">Positions and coverage</h3>
+<ul>
+  <li>Number the codeword positions <strong>1, 2, …, n from the left</strong> (position 1 is sent first).</li>
+  <li><strong>Check bits</strong> sit at the powers of two: 1, 2, 4, 8, 16, … <strong>Data bits</strong> fill the remaining positions in order:
+  3, 5, 6, 7, 9, 10, 11, 12, …</li>
+  <li>The check bit at position 2<sup>k</sup> covers every position whose binary index has bit k set (itself included):
+    <ul>
+      <li>P1: 1, 3, 5, 7, 9, 11, 13, 15, …</li>
+      <li>P2: 2, 3, 6, 7, 10, 11, 14, 15, …</li>
+      <li>P4: 4, 5, 6, 7, 12, 13, 14, 15, …</li>
+      <li>P8: 8 – 15, 24 – 31, …</li>
+    </ul></li>
+  <li>So a data position is checked by exactly the parity bits that add up to it: 11 = 8 + 2 + 1 → checked by P8, P2 and P1.</li>
+</ul>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 252" role="img" aria-label="Which positions each Hamming check bit covers, positions 1 to 12">
+<rect class="box c4 dash" x="627" y="96" width="46" height="140" rx="6"/><text class="txt small bold muted" x="20" y="30">position</text><text class="txt small bold muted" x="20" y="56">binary</text><text class="txt small bold muted" x="20" y="82">bit</text><text class="txt small mid bold" x="130" y="30">1</text><text class="txt tiny mid mono muted" x="130" y="56">0001</text><rect class="box c1" x="108" y="66" width="44" height="24" rx="3"/><text class="txt small mid bold c1" x="130" y="82.5">P1</text><text class="txt small mid bold" x="182" y="30">2</text><text class="txt tiny mid mono muted" x="182" y="56">0010</text><rect class="box c1" x="160" y="66" width="44" height="24" rx="3"/><text class="txt small mid bold c1" x="182" y="82.5">P2</text><text class="txt small mid bold" x="234" y="30">3</text><text class="txt tiny mid mono muted" x="234" y="56">0011</text><rect class="box c2" x="212" y="66" width="44" height="24" rx="3"/><text class="txt small mid bold c2" x="234" y="82.5">D1</text><text class="txt small mid bold" x="286" y="30">4</text><text class="txt tiny mid mono muted" x="286" y="56">0100</text><rect class="box c1" x="264" y="66" width="44" height="24" rx="3"/><text class="txt small mid bold c1" x="286" y="82.5">P4</text><text class="txt small mid bold" x="338" y="30">5</text><text class="txt tiny mid mono muted" x="338" y="56">0101</text><rect class="box c2" x="316" y="66" width="44" height="24" rx="3"/><text class="txt small mid bold c2" x="338" y="82.5">D2</text><text class="txt small mid bold" x="390" y="30">6</text><text class="txt tiny mid mono muted" x="390" y="56">0110</text><rect class="box c2" x="368" y="66" width="44" height="24" rx="3"/><text class="txt small mid bold c2" x="390" y="82.5">D3</text><text class="txt small mid bold" x="442" y="30">7</text><text class="txt tiny mid mono muted" x="442" y="56">0111</text><rect class="box c2" x="420" y="66" width="44" height="24" rx="3"/><text class="txt small mid bold c2" x="442" y="82.5">D4</text><text class="txt small mid bold" x="494" y="30">8</text><text class="txt tiny mid mono muted" x="494" y="56">1000</text><rect class="box c1" x="472" y="66" width="44" height="24" rx="3"/><text class="txt small mid bold c1" x="494" y="82.5">P8</text><text class="txt small mid bold" x="546" y="30">9</text><text class="txt tiny mid mono muted" x="546" y="56">1001</text><rect class="box c2" x="524" y="66" width="44" height="24" rx="3"/><text class="txt small mid bold c2" x="546" y="82.5">D5</text><text class="txt small mid bold" x="598" y="30">10</text><text class="txt tiny mid mono muted" x="598" y="56">1010</text><rect class="box c2" x="576" y="66" width="44" height="24" rx="3"/><text class="txt small mid bold c2" x="598" y="82.5">D6</text><text class="txt small mid bold" x="650" y="30">11</text><text class="txt tiny mid mono muted" x="650" y="56">1011</text><rect class="box c2" x="628" y="66" width="44" height="24" rx="3"/><text class="txt small mid bold c2" x="650" y="82.5">D7</text><text class="txt small mid bold" x="702" y="30">12</text><text class="txt tiny mid mono muted" x="702" y="56">1100</text><rect class="box c2" x="680" y="66" width="44" height="24" rx="3"/><text class="txt small mid bold c2" x="702" y="82.5">D8</text><text class="txt small bold c1" x="20" y="125">P1 checks</text><line class="ln faint thin" x1="104" y1="120" x2="728" y2="120"/><circle class="dotm c1" cx="130" cy="120" r="7"/><circle class="dotm c2" cx="234" cy="120" r="5.5"/><circle class="dotm c2" cx="338" cy="120" r="5.5"/><circle class="dotm c2" cx="442" cy="120" r="5.5"/><circle class="dotm c2" cx="546" cy="120" r="5.5"/><circle class="dotm c2" cx="650" cy="120" r="5.5"/><text class="txt tiny muted" x="736" y="124"></text><text class="txt small bold c1" x="20" y="155">P2 checks</text><line class="ln faint thin" x1="104" y1="150" x2="728" y2="150"/><circle class="dotm c1" cx="182" cy="150" r="7"/><circle class="dotm c2" cx="234" cy="150" r="5.5"/><circle class="dotm c2" cx="390" cy="150" r="5.5"/><circle class="dotm c2" cx="442" cy="150" r="5.5"/><circle class="dotm c2" cx="598" cy="150" r="5.5"/><circle class="dotm c2" cx="650" cy="150" r="5.5"/><text class="txt tiny muted" x="736" y="154"></text><text class="txt small bold c1" x="20" y="185">P4 checks</text><line class="ln faint thin" x1="104" y1="180" x2="728" y2="180"/><circle class="dotm c1" cx="286" cy="180" r="7"/><circle class="dotm c2" cx="338" cy="180" r="5.5"/><circle class="dotm c2" cx="390" cy="180" r="5.5"/><circle class="dotm c2" cx="442" cy="180" r="5.5"/><circle class="dotm c2" cx="702" cy="180" r="5.5"/><text class="txt tiny muted" x="736" y="184"></text><text class="txt small bold c1" x="20" y="215">P8 checks</text><line class="ln faint thin" x1="104" y1="210" x2="728" y2="210"/><circle class="dotm c1" cx="494" cy="210" r="7"/><circle class="dotm c2" cx="546" cy="210" r="5.5"/><circle class="dotm c2" cx="598" cy="210" r="5.5"/><circle class="dotm c2" cx="650" cy="210" r="5.5"/><circle class="dotm c2" cx="702" cy="210" r="5.5"/><text class="txt tiny muted" x="736" y="214"></text><text class="txt tiny mid c4" x="650" y="242">11 = 8 + 2 + 1</text><text class="txt tiny mid muted" x="312" y="242">a position is checked by the parity bits whose values add up to it (its 1-bits in binary)</text>
+</svg>
+<figcaption><b>Figure 3.11</b> Coverage in Hamming(12, 8). Check bit P<sub>k</sub> sits at position k = 1, 2, 4, 8 and covers every position whose binary form has that bit set. If position 11 flips, exactly P1, P2 and P8 fail, and the syndrome 1011 spells out 11.</figcaption>
+</figure>
+
+<div class="callout note">
+  <div class="callout-title">Conventions (read the question)</div>
+  <ul>
+    <li><strong>Even parity</strong> is the default (Tanenbaum, most GATE questions): each check bit makes its group's count of 1s even. With
+    odd parity the same positions are used; only the target count changes.</li>
+    <li>These notes number positions from the left. Some books (e.g. older Forouzan editions) number from the right, so position 1 is the
+    rightmost bit. The arithmetic is identical; only the written order is reversed. If a question labels the positions, follow its labels.</li>
+  </ul>
+</div>
+
+<h3 id="ham-encode">Encoding example: 7 data bits</h3>
+<p>Encode data <code>1011001</code> with even parity. m = 7 → r = 4 → n = 11. Place the data bits in positions 3, 5, 6, 7, 9, 10, 11:</p>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Position</th><th class="num">1</th><th class="num">2</th><th class="num">3</th><th class="num">4</th><th class="num">5</th><th class="num">6</th><th class="num">7</th><th class="num">8</th><th class="num">9</th><th class="num">10</th><th class="num">11</th></tr></thead>
+<tbody>
+<tr><td>Binary</td><td class="num">0001</td><td class="num">0010</td><td class="num">0011</td><td class="num">0100</td><td class="num">0101</td><td class="num">0110</td><td class="num">0111</td><td class="num">1000</td><td class="num">1001</td><td class="num">1010</td><td class="num">1011</td></tr>
+<tr><td>Role</td><td class="num c1">P1</td><td class="num c1">P2</td><td class="num c2">D</td><td class="num c1">P4</td><td class="num c2">D</td><td class="num c2">D</td><td class="num c2">D</td><td class="num c1">P8</td><td class="num c2">D</td><td class="num c2">D</td><td class="num c2">D</td></tr>
+<tr><td>Data placed</td><td class="num">?</td><td class="num">?</td><td class="num">1</td><td class="num">?</td><td class="num">0</td><td class="num">1</td><td class="num">1</td><td class="num">?</td><td class="num">0</td><td class="num">0</td><td class="num">1</td></tr>
+<tr class="hl"><td>Codeword</td><td class="num">1</td><td class="num">0</td><td class="num">1</td><td class="num">0</td><td class="num">0</td><td class="num">1</td><td class="num">1</td><td class="num">1</td><td class="num">0</td><td class="num">0</td><td class="num">1</td></tr>
+</tbody></table></div>
+<ol class="steps">
+  <li>P1 = b3 ⊕ b5 ⊕ b7 ⊕ b9 ⊕ b11 = 1 ⊕ 0 ⊕ 1 ⊕ 0 ⊕ 1 = <b>1</b></li>
+  <li>P2 = b3 ⊕ b6 ⊕ b7 ⊕ b10 ⊕ b11 = 1 ⊕ 1 ⊕ 1 ⊕ 0 ⊕ 1 = <b>0</b></li>
+  <li>P4 = b5 ⊕ b6 ⊕ b7 = 0 ⊕ 1 ⊕ 1 = <b>0</b></li>
+  <li>P8 = b9 ⊕ b10 ⊕ b11 = 0 ⊕ 0 ⊕ 1 = <b>1</b></li>
+  <li>Codeword = <span class="bits"><span class="b-pad">10</span>1<span class="b-pad">0</span>011<span class="b-pad">1</span>001</span> = <code>10100111001</code>.</li>
+</ol>
+
+<h3 id="ham-decode">Decoding: the syndrome points at the error</h3>
+<p>The receiver recomputes every check over its whole group, <em>including</em> the check bit: c<sub>1</sub> = XOR of positions 1, 3, 5, 7, 9, 11;
+c<sub>2</sub> = XOR of 2, 3, 6, 7, 10, 11; c<sub>4</sub> = XOR of 4, 5, 6, 7; c<sub>8</sub> = XOR of 8, 9, 10, 11. The <strong>syndrome</strong> is the
+binary number c<sub>8</sub>c<sub>4</sub>c<sub>2</sub>c<sub>1</sub>.</p>
+<div class="formula">
+  <div class="f-name">Syndrome decoding (even parity)</div>
+  <div class="f-expr">S = c<sub>8</sub> c<sub>4</sub> c<sub>2</sub> c<sub>1</sub> (binary) &nbsp;⇒&nbsp; S = 0: no error;&nbsp; S = j: flip bit j</div>
+  <div class="f-where">A flip at position j upsets exactly the checks whose bit is set in j, so the failed checks write j in binary. If S is a power of
+  two, only a check bit was hit and the data is intact. If S &gt; n (possible when n &lt; 2<sup>r</sup> − 1), at least two bits are wrong.</div>
+</div>
+<div class="q">
+  <div class="q-head"><span class="q-tag">Worked</span><span class="q-marks">syndrome</span></div>
+  <p>The codeword <code>10100111001</code> is received as <code>10100011001</code>. Locate and correct the error.</p>
+  <details class="solution" open><summary>Solution</summary><div>
+    <ol class="steps">
+      <li>c<sub>1</sub>: positions 1, 3, 5, 7, 9, 11 = 1, 1, 0, 1, 0, 1 → four 1s → <b>0</b></li>
+      <li>c<sub>2</sub>: positions 2, 3, 6, 7, 10, 11 = 0, 1, 0, 1, 0, 1 → three 1s → <b>1</b></li>
+      <li>c<sub>4</sub>: positions 4, 5, 6, 7 = 0, 0, 0, 1 → <b>1</b></li>
+      <li>c<sub>8</sub>: positions 8, 9, 10, 11 = 1, 0, 0, 1 → <b>0</b></li>
+      <li>S = c<sub>8</sub>c<sub>4</sub>c<sub>2</sub>c<sub>1</sub> = 0110 = <b>6</b>: flip bit 6 → <code>10100111001</code>; data (positions 3, 5, 6, 7, 9, 10, 11) =
+      <span class="ans">1011001</span>.</li>
+    </ol>
+    <p class="small muted">If bits 3 and 6 had both flipped, the syndrome would be 3 ⊕ 6 = 0011 ⊕ 0110 = 0101 = 5, and the decoder would "correct" bit 5,
+    producing a third wrong bit. A plain Hamming code cannot tell a double error from a single one.</p>
+  </div></details>
+</div>
+
+<h3 id="ham-74">Hamming(7, 4): the whole code</h3>
+<p>With 4 data bits d<sub>1</sub>d<sub>2</sub>d<sub>3</sub>d<sub>4</sub> at positions 3, 5, 6, 7: p<sub>1</sub> = d<sub>1</sub> ⊕ d<sub>2</sub> ⊕ d<sub>4</sub>,
+p<sub>2</sub> = d<sub>1</sub> ⊕ d<sub>3</sub> ⊕ d<sub>4</sub>, p<sub>4</sub> = d<sub>2</sub> ⊕ d<sub>3</sub> ⊕ d<sub>4</sub>, and the codeword is
+p<sub>1</sub> p<sub>2</sub> d<sub>1</sub> p<sub>4</sub> d<sub>2</sub> d<sub>3</sub> d<sub>4</sub>.</p>
+<div class="grid-2">
+<div class="tbl-wrap"><table class="tbl"><thead><tr><th>d<sub>1</sub>d<sub>2</sub>d<sub>3</sub>d<sub>4</sub></th><th>p<sub>1</sub>p<sub>2</sub>d<sub>1</sub>p<sub>4</sub>d<sub>2</sub>d<sub>3</sub>d<sub>4</sub></th><th class="num">weight</th></tr></thead><tbody>
+<tr class="hl"><td class="mono">0000</td><td class="mono"><span class="c1"><b>0</b></span><span class="c1"><b>0</b></span>0<span class="c1"><b>0</b></span>000</td><td class="num">0</td></tr>
+<tr><td class="mono">0001</td><td class="mono"><span class="c1"><b>1</b></span><span class="c1"><b>1</b></span>0<span class="c1"><b>1</b></span>001</td><td class="num">4</td></tr>
+<tr><td class="mono">0010</td><td class="mono"><span class="c1"><b>0</b></span><span class="c1"><b>1</b></span>0<span class="c1"><b>1</b></span>010</td><td class="num">3</td></tr>
+<tr><td class="mono">0011</td><td class="mono"><span class="c1"><b>1</b></span><span class="c1"><b>0</b></span>0<span class="c1"><b>0</b></span>011</td><td class="num">3</td></tr>
+<tr><td class="mono">0100</td><td class="mono"><span class="c1"><b>1</b></span><span class="c1"><b>0</b></span>0<span class="c1"><b>1</b></span>100</td><td class="num">3</td></tr>
+<tr><td class="mono">0101</td><td class="mono"><span class="c1"><b>0</b></span><span class="c1"><b>1</b></span>0<span class="c1"><b>0</b></span>101</td><td class="num">3</td></tr>
+<tr><td class="mono">0110</td><td class="mono"><span class="c1"><b>1</b></span><span class="c1"><b>1</b></span>0<span class="c1"><b>0</b></span>110</td><td class="num">4</td></tr>
+<tr><td class="mono">0111</td><td class="mono"><span class="c1"><b>0</b></span><span class="c1"><b>0</b></span>0<span class="c1"><b>1</b></span>111</td><td class="num">4</td></tr>
+</tbody></table></div>
+<div class="tbl-wrap"><table class="tbl"><thead><tr><th>d<sub>1</sub>d<sub>2</sub>d<sub>3</sub>d<sub>4</sub></th><th>p<sub>1</sub>p<sub>2</sub>d<sub>1</sub>p<sub>4</sub>d<sub>2</sub>d<sub>3</sub>d<sub>4</sub></th><th class="num">weight</th></tr></thead><tbody>
+<tr><td class="mono">1000</td><td class="mono"><span class="c1"><b>1</b></span><span class="c1"><b>1</b></span>1<span class="c1"><b>0</b></span>000</td><td class="num">3</td></tr>
+<tr><td class="mono">1001</td><td class="mono"><span class="c1"><b>0</b></span><span class="c1"><b>0</b></span>1<span class="c1"><b>1</b></span>001</td><td class="num">3</td></tr>
+<tr><td class="mono">1010</td><td class="mono"><span class="c1"><b>1</b></span><span class="c1"><b>0</b></span>1<span class="c1"><b>1</b></span>010</td><td class="num">4</td></tr>
+<tr><td class="mono">1011</td><td class="mono"><span class="c1"><b>0</b></span><span class="c1"><b>1</b></span>1<span class="c1"><b>0</b></span>011</td><td class="num">4</td></tr>
+<tr><td class="mono">1100</td><td class="mono"><span class="c1"><b>0</b></span><span class="c1"><b>1</b></span>1<span class="c1"><b>1</b></span>100</td><td class="num">4</td></tr>
+<tr><td class="mono">1101</td><td class="mono"><span class="c1"><b>1</b></span><span class="c1"><b>0</b></span>1<span class="c1"><b>0</b></span>101</td><td class="num">4</td></tr>
+<tr><td class="mono">1110</td><td class="mono"><span class="c1"><b>0</b></span><span class="c1"><b>0</b></span>1<span class="c1"><b>0</b></span>110</td><td class="num">3</td></tr>
+<tr class="hl"><td class="mono">1111</td><td class="mono"><span class="c1"><b>1</b></span><span class="c1"><b>1</b></span>1<span class="c1"><b>1</b></span>111</td><td class="num">7</td></tr>
+</tbody></table></div>
+</div>
+<p class="w-note">All 16 Hamming(7, 4) codewords with even parity; check bits in blue. Any two codewords differ in at least 3 places.</p>
+<div class="callout remember">
+  <div class="callout-title">Must remember</div>
+  <ul>
+    <li>Weights of the 16 codewords: one of weight 0, seven of weight 3, seven of weight 4, one of weight 7. The code is linear, so
+    d<sub>min</sub> = 3: corrects 1 error <em>or</em> detects 2.</li>
+    <li>Rate 4/7 ≈ 0.57. It is a <strong>perfect</strong> code: the 16 spheres of radius 1 (8 words each) fill all 2<sup>7</sup> = 128 words exactly.</li>
+  </ul>
+</div>
+
+<h3 id="sec-ded">Extended Hamming code: SEC-DED</h3>
+<p>Add one more bit P0, the even parity of the <em>entire</em> Hamming codeword. The minimum distance rises from 3 to 4, enough to correct one
+error and detect two at the same time (single-error-correcting, double-error-detecting).</p>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Syndrome S</th><th>Overall parity check</th><th>Decision</th></tr></thead>
+<tbody>
+<tr><td>0</td><td>passes</td><td>No error</td></tr>
+<tr><td>≠ 0</td><td>fails</td><td>Single error at position S: correct it</td></tr>
+<tr><td>0</td><td>fails</td><td>Single error in P0 itself: data is fine</td></tr>
+<tr class="hl"><td>≠ 0</td><td>passes</td><td>Double error: detected, not correctable (retransmit / report)</td></tr>
+</tbody></table></div>
+<p class="small muted">ECC main memory uses exactly this: 64 data bits + 7 Hamming bits + 1 overall parity = 72-bit words.</p>
+
+<h3 id="ham-burst">Correcting bursts by interleaving</h3>
+<p>A Hamming code corrects only one error per codeword, but bursts are the common case. Put k codewords in the rows of a k × n matrix and
+transmit it <em>column by column</em>. A burst of length ≤ k then damages at most one bit in each codeword, and every row corrects its own
+single error. The cost is delay: the whole matrix must arrive before decoding.</p>
+
+<div class="widget" id="ham-lab">
+  <div class="widget-head">Interactive · Hamming code encoder and decoder</div>
+  <div class="widget-body">
+    <div class="w-row">
+      <label class="w-field">Data bits (1–57)<input type="text" id="hm-data" value="1011001" style="width:200px"></label>
+      <label class="w-field">Parity
+        <select id="hm-par">
+          <option value="even">even</option>
+          <option value="odd">odd</option>
+        </select></label>
+      <label class="w-field">Flip positions (e.g. 6 or 3,6)<input type="text" id="hm-err" value="6" style="width:110px"></label>
+      <label class="w-field" style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" id="hm-ded"> add overall parity P0 (SEC-DED)</label>
+      <button class="btn" type="button" id="hm-go">Encode &amp; transmit</button>
+    </div>
+    <div class="strip-label">Codeword sent (blue = check bits, green = data bits, purple = P0)</div>
+    <div class="bitstrip" id="hm-tx"></div>
+    <div class="w-out" id="hm-enc"></div>
+    <div class="strip-label">Received word: click any bit to flip it (red outline = differs from what was sent)</div>
+    <div class="bitstrip" id="hm-rx"></div>
+    <div class="w-out" id="hm-dec"></div>
+    <div class="w-note">Positions are numbered from 1 at the left. With SEC-DED ticked, position 0 in the flip list means the overall parity bit P0
+    (drawn last). Try "3,6" with and without SEC-DED to see a mis-correction turn into a detected double error.</div>
+  </div>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="fec-arq">
+<h2>Detection + retransmission vs forward error correction</h2>
+
+<div class="vs">
+  <div class="card c1">
+    <h4>Error detection + ARQ</h4>
+    <p>Add a few check bits (a CRC), discard damaged frames and <strong>retransmit</strong> them (Automatic Repeat reQuest, see
+    <a href="04-flow-control-arq.html">Chapter 04</a>).</p>
+    <ul>
+      <li>Low overhead: 32 bits protect a 12 000-bit Ethernet frame.</li>
+      <li>Needs a reverse channel and costs at least one round trip per error.</li>
+      <li>Best for links with low error rates and modest delay: wired LANs, fibre, and end to end in TCP.</li>
+    </ul>
+  </div>
+  <div class="vs-mid">vs</div>
+  <div class="card c3">
+    <h4>Forward error correction (FEC)</h4>
+    <p>Send enough redundancy for the <strong>receiver to repair</strong> errors itself.</p>
+    <ul>
+      <li>No feedback needed; constant delay.</li>
+      <li>More check bits on every frame, used or not.</li>
+      <li>Best for long delays (satellite, deep space), one-way or broadcast links, real-time audio/video, noisy wireless links and memory (ECC).
+      Practical codes: Reed–Solomon, convolutional, LDPC.</li>
+    </ul>
+  </div>
+</div>
+<p>Modern wireless (Wi-Fi, LTE) uses <strong>hybrid ARQ</strong>: FEC repairs most errors and a retransmission is requested only when the
+correction fails.</p>
+
+<div class="q">
+  <div class="q-head"><span class="q-tag nat">Worked · NAT</span><span class="q-marks">overhead</span></div>
+  <p>A link has bit-error rate 10<sup>−6</sup> (errors isolated). 10<sup>6</sup> data bits are sent in 2000-bit blocks. Compare the check bits needed per
+  10<sup>6</sup> data bits for (a) a Hamming SEC code on every block and (b) one parity bit per block with retransmission of bad blocks.</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <ol class="steps">
+      <li>(a) m = 2000: r = 10 gives 1024 &lt; 2011 ✗; r = 11 gives 2048 ≥ 2012 ✓. 500 blocks × 11 = <b>5500</b> check bits.</li>
+      <li>(b) 500 blocks × 1 parity bit = 500 bits. At BER 10<sup>−6</sup> about one block in the 10<sup>6</sup> bits is bad and is resent:
+      2000 + 1 = 2001 bits. Total ≈ <b>2501</b> bits.</li>
+      <li>Detection + retransmission costs less than half as much here. If the error rate were high enough that most blocks were hit, the
+      retransmissions (which may fail again) would dominate and FEC would win.</li>
+    </ol>
+  </div></details>
+</div>
+
+<h3 id="methods-compared">All methods side by side</h3>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Method</th><th>Check bits</th><th class="num">d<sub>min</sub></th><th>Guaranteed detection</th><th>Corrects</th><th>Typical use</th></tr></thead>
+<tbody>
+<tr><td><b>Single parity</b> (VRC)</td><td>1</td><td class="num">2</td><td>any odd number of errors</td><td>—</td><td>serial characters, simple memory</td></tr>
+<tr><td><b>2-D parity</b> (VRC + LRC)</td><td>a + b + 1</td><td class="num">4</td><td>all 1-, 2-, 3-bit errors; bursts ≤ one row</td><td>1 bit</td><td>historical block codes</td></tr>
+<tr><td><b>Internet checksum</b></td><td>16</td><td class="num">2</td><td>single bits, bursts ≤ 15</td><td>—</td><td>IPv4 header, ICMP, UDP, TCP</td></tr>
+<tr><td><b>CRC</b> (degree r)</td><td>r</td><td class="num">depends on G</td><td>singles (≥ 2 terms), odd counts (x + 1 factor), bursts ≤ r</td><td>—</td><td>Ethernet, Wi-Fi, HDLC, PPP</td></tr>
+<tr><td><b>Hamming</b></td><td>r: 2<sup>r</sup> ≥ m + r + 1</td><td class="num">3</td><td>2 (if not correcting)</td><td>1 bit</td><td>ECC, teaching</td></tr>
+<tr><td><b>Extended Hamming</b></td><td>r + 1</td><td class="num">4</td><td>2 while correcting 1</td><td>1 bit</td><td>ECC RAM (72, 64)</td></tr>
+</tbody></table></div>
+<p class="small muted">VRC (vertical redundancy check) is Forouzan's name for a per-character parity bit; LRC (longitudinal redundancy check) for the
+column parity of a block.</p>
+</section>
+
+<!--@@P5@@-->
+
+<!-- ============================================================ -->
+<section id="worked">
+<h2>Worked GATE-style problems</h2>
+<p class="muted small">Original problems in the patterns GATE uses. Try each before opening the solution.</p>
+
+<div class="q nat" data-answer="35">
+  <div class="q-head"><span class="q-num">W1</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>An HDLC-style protocol frames data with the flag 01111110 and uses bit stuffing. The data field consists of sixteen consecutive 1s and
+  nothing else is placed between the flags. How many bits are transmitted for this frame, including the opening and closing flags?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <ol class="steps">
+      <li>A run of 16 ones: a 0 is stuffed after the 5th, 10th and 15th one (the counter restarts after each stuffed 0) → ⌊16/5⌋ = 3 stuffed bits.</li>
+      <li>Stuffed field: <code>11111 0 11111 0 11111 0 1</code> = 19 bits.</li>
+      <li>Total = 8 + 19 + 8 = <span class="ans">35 bits</span>.</li>
+    </ol>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W2</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>A byte-oriented protocol uses FLAG as the frame delimiter and ESC as the escape byte. The payload is the byte sequence
+  <code>A ESC FLAG B ESC</code>. Which byte sequence is sent on the line, including the delimiters?</p>
+  <ol class="opts">
+    <li><code>FLAG A ESC FLAG B ESC FLAG</code></li>
+    <li><code>FLAG A ESC ESC ESC FLAG B ESC ESC FLAG</code></li>
+    <li><code>FLAG A ESC ESC FLAG B ESC FLAG</code></li>
+    <li><code>FLAG A ESC ESC ESC FLAG B ESC FLAG</code></li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Every data ESC becomes ESC ESC and every data FLAG becomes ESC FLAG: A → A; ESC → ESC ESC; FLAG → ESC FLAG; B → B; ESC → ESC ESC.
+    Payload = <code>A ESC ESC ESC FLAG B ESC ESC</code>, wrapped in FLAGs. (D) forgets the final ESC; (A) and (C) skip stuffing an ESC.
+    <span class="ans">Answer: (B)</span></p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W3</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>The message <code>1101101</code> is protected by a CRC with generator polynomial G(x) = x<sup>3</sup> + x + 1. Which bit string is transmitted?</p>
+  <ol class="opts">
+    <li><code>1101101011</code></li>
+    <li><code>1101101111</code></li>
+    <li><code>1101101110</code></li>
+    <li><code>1101101101</code></li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>G = <code>1011</code>, degree r = 3 → append three zeros and divide:</p>
+<pre class="ldiv">  1101101000
+  <span class="c4">1011</span>
+  ----
+   110101000
+   <span class="c4">1011</span>
+   ----
+    11001000
+    <span class="c4">1011</span>
+    ----
+     1111000
+     <span class="c4">1011</span>
+     ----
+      100000
+      <span class="c4">1011</span>
+      ----
+        1100
+        <span class="c4">1011</span>
+        ----
+         <span class="c5"><b>111</b></span>   <span class="muted">← remainder</span></pre>
+    <p>Transmit <code>1101101</code> + <code>111</code>. Distractors: (C) uses <code>1101</code> (x<sup>3</sup> + x<sup>2</sup> + 1) by misreading the
+    polynomial; (D) appends four zeros instead of three. <span class="ans">Answer: (B)</span></p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">W4</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>A link uses CRC with generator x<sup>4</sup> + x + 1. Which of these received frames (data followed by CRC) will the receiver accept?</p>
+  <ol class="opts">
+    <li><code>10110111011101</code></li>
+    <li><code>10110111010111</code></li>
+    <li><code>10011010111110</code></li>
+    <li><code>10110101010101</code></li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Divide each whole frame by <code>10011</code> with nothing appended. Remainders: (A) 1000, (B) 0010, (C) 0000, (D) 1011. Division for (C):</p>
+<pre class="ldiv">  10011010111110
+  <span class="c4">10011</span>
+  -----
+        10111110   <span class="muted">← five leading zeros skipped</span>
+        <span class="c4">10011</span>
+        -----
+          100110
+          <span class="c4">10011</span>
+          -----
+            <span class="c2"><b>0000</b></span></pre>
+    <p class="small muted">(A), (B) and (D) are each the valid frame <code>10110111010101</code> from §8 with one bit flipped, and a generator with two
+    or more terms always catches a single-bit error.</p>
+    <p><span class="ans">Answer: (C)</span></p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="6">
+  <div class="q-head"><span class="q-num">W5</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>What is the minimum number of check bits a Hamming code needs to correct any single-bit error in a 32-bit data word?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Need 2<sup>r</sup> ≥ 32 + r + 1. r = 5: 32 ≥ 38? No. r = 6: 64 ≥ 39 ✓. <span class="ans">6</span> (codeword length 38).</p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W6</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>An 11-bit Hamming code with even parity has check bits at positions 1, 2, 4 and 8 (positions numbered from the left, starting at 1) and the
+  data bits, in order, at positions 3, 5, 6, 7, 9, 10, 11. The word <code>10100111011</code> is received, and at most one bit is in error. What
+  7-bit data word was sent?</p>
+  <ol class="opts">
+    <li><code>1011011</code></li>
+    <li><code>1011001</code></li>
+    <li><code>1111011</code></li>
+    <li><code>1011101</code></li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <ol class="steps">
+      <li>c<sub>1</sub> (1, 3, 5, 7, 9, 11) = 1, 1, 0, 1, 0, 1 → 0</li>
+      <li>c<sub>2</sub> (2, 3, 6, 7, 10, 11) = 0, 1, 1, 1, 1, 1 → 1</li>
+      <li>c<sub>4</sub> (4, 5, 6, 7) = 0, 0, 1, 1 → 0</li>
+      <li>c<sub>8</sub> (8, 9, 10, 11) = 1, 0, 1, 1 → 1</li>
+      <li>Syndrome c<sub>8</sub>c<sub>4</sub>c<sub>2</sub>c<sub>1</sub> = 1010 = 10. Flip bit 10 → <code>10100111001</code>; data = positions 3, 5, 6, 7, 9, 10, 11 = <code>1011001</code>.</li>
+    </ol>
+    <p>(A) is the uncorrected data; (C) comes from reading the syndrome backwards (0101 = 5). <span class="ans">Answer: (B)</span></p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="A,B,C">
+  <div class="q-head"><span class="q-num">W7</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>A CRC uses the generator G(x) = x<sup>3</sup> + 1. Which of the following error patterns is it guaranteed to detect, for frames of any length?</p>
+  <ol class="opts">
+    <li>Every single-bit error</li>
+    <li>Every error that flips an odd number of bits</li>
+    <li>Every burst error of length 3 or less</li>
+    <li>Every pair of bit errors that are exactly 3 positions apart</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <ul>
+      <li>(A) ✓ G has two terms.</li>
+      <li>(B) ✓ G(1) = 1 + 1 = 0, so (x + 1) is a factor: x<sup>3</sup> + 1 = (x + 1)(x<sup>2</sup> + x + 1).</li>
+      <li>(C) ✓ degree r = 3 with a +1 term → every burst of length ≤ 3 is caught.</li>
+      <li>(D) ✗ E(x) = x<sup>i</sup>(x<sup>3</sup> + 1) = x<sup>i</sup>·G(x) is a multiple of G and is accepted.</li>
+    </ul>
+    <p><span class="ans">Answer: A, B, C</span></p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">W8</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>Using the Internet checksum algorithm (16-bit one's-complement sum, then complement), what is the checksum of the three words
+  <code>9A2F</code>, <code>7C41</code>, <code>C5D8</code> (hex)?</p>
+  <ol class="opts">
+    <li><code>DC49</code></li>
+    <li><code>23B7</code></li>
+    <li><code>23B6</code></li>
+    <li><code>DC48</code></li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div>
+<pre class="ldiv">    9A2F
+  + 7C41
+  ------
+   11670   carry → 1670 + 1 = 1671
+  + C5D8
+  ------
+    DC49   no carry          sum S = DC49
+  checksum = NOT DC49 = <span class="c2"><b>23B6</b></span></pre>
+    <p>(A) is the sum, not its complement. (B) and (D) come from discarding the carry (sum DC48). Check: DC49 + 23B6 = FFFF ✓.
+    <span class="ans">Answer: (C)</span></p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="3">
+  <div class="q-head"><span class="q-num">W9</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>A code has exactly four codewords: <code>10101010</code>, <code>01010101</code>, <code>11110000</code>, <code>00001111</code>. What is the largest
+  number s such that every pattern of s or fewer bit errors is guaranteed to be detected?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Pairwise distances: 8, 4, 4, 4, 4, 8 → d<sub>min</sub> = 4. Detect s = d<sub>min</sub> − 1 = <span class="ans">3</span>. (Correction capability
+    would be ⌊3/2⌋ = 1.)</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="8">
+  <div class="q-head"><span class="q-num">W10</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>The 16-bit word <code>1011001011000111</code> is sent and <code>1011101001010111</code> is received. What is the length of the burst error?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>XOR = <code>0000100010010000</code>: bits 5, 9 and 12 (from the left) differ. Burst length = 12 − 5 + 1 = <span class="ans">8</span>, even though
+    only 3 bits are wrong.</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="0.90,0.91">
+  <div class="q-head"><span class="q-num">W11</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Bit errors occur independently with probability 10<sup>−4</sup>. What is the probability that a 1000-bit frame arrives with no bit in error?
+  (two decimal places)</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>(1 − 10<sup>−4</sup>)<sup>1000</sup> ≈ e<sup>−0.1</sup> = <span class="ans">0.905</span> (accept 0.90 – 0.91).</p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">W12</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Data is protected by two-dimensional even parity (a parity bit for every row and every column, plus the corner bit). The smallest number
+  of bit errors that can go undetected is</p>
+  <ol class="opts"><li>2</li><li>3</li><li>4</li><li>5</li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Four errors at the corners of a rectangle leave every row and column with an even number of flips. Any 1, 2 or 3 errors leave at least one
+    row or column with a single flip. <span class="ans">Answer: (C)</span></p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="15">
+  <div class="q-head"><span class="q-num">W13</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>A link uses a 16-bit CRC whose generator has degree 16 and a non-zero constant term. A single burst error of length exactly 17 occurs, with
+  the bits inside the burst random. The probability that the CRC fails to detect it is 2<sup>−k</sup>. Find k.</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Burst length r + 1 = 17: undetected only if the 17-bit burst pattern equals G. Its first and last bits are 1 by definition of a burst, so
+    the 15 middle bits must match: probability (½)<sup>r−1</sup> = 2<sup>−15</sup>. k = <span class="ans">15</span>. (For a burst of 18 or more bits it
+    would be 2<sup>−16</sup>.)</p>
+  </div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="practice">
+<h2>Practice set</h2>
+<p class="muted small">Click an option to check an MCQ; MSQs need the Check button; NAT boxes accept a number.</p>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P1</span><span class="q-tag">MCQ</span></div>
+  <p>The HDLC flag pattern is</p>
+  <ol class="opts"><li><code>01111111</code></li><li><code>01111110</code></li><li><code>11111110</code></li><li><code>10000001</code></li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>0x7E: a 0, six 1s, a 0. <span class="ans">(B)</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="3">
+  <div class="q-head"><span class="q-num">P2</span><span class="q-tag nat">NAT</span></div>
+  <p>How many 0s are stuffed when the bit string <code>0111111001111101111110</code> is transmitted with HDLC bit stuffing?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Maximal runs of 1s: 6, 5, 6 → ⌊6/5⌋ + ⌊5/5⌋ + ⌊6/5⌋ = <span class="ans">3</span>. Output: <code>011111<b>0</b>10011111<b>0</b>011111<b>0</b>10</code> (25 bits).</p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P3</span><span class="q-tag">MCQ</span></div>
+  <p>A receiver using HDLC bit stuffing gets <code>011111011111011111010</code> between the flags. The original data was</p>
+  <ol class="opts">
+    <li><code>011111111111111110</code></li>
+    <li><code>0111111111111111010</code></li>
+    <li><code>01111101111101111110</code></li>
+    <li><code>011111111111111111</code></li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Delete the 0 after each run of five 1s: <code>0 11111 <s>0</s> 11111 <s>0</s> 11111 <s>0</s> 10</code> → 18 bits. <span class="ans">(A)</span></p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="262">
+  <div class="q-head"><span class="q-num">P4</span><span class="q-tag nat">NAT</span></div>
+  <p>A 250-byte payload contains 7 bytes equal to FLAG and 3 bytes equal to ESC. With byte stuffing and one FLAG at each end, how many bytes are sent?</p>
+  <details class="solution"><summary>Solution</summary><div><p>250 + 7 + 3 + 2 = <span class="ans">262</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P5</span><span class="q-tag">MCQ</span></div>
+  <p>PPP on an asynchronous link sends the data bytes <code>41 7E 7D 42</code> (hex). The stuffed byte sequence (excluding flags) is</p>
+  <ol class="opts">
+    <li><code>41 7D 7E 7D 7D 42</code></li>
+    <li><code>41 7D 5E 7D 5D 42</code></li>
+    <li><code>41 7E 5E 7D 5D 42</code></li>
+    <li><code>41 7D 5E 7D 42</code></li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div><p>PPP sends 0x7D followed by the byte XOR 0x20: 7E → 7D 5E, 7D → 7D 5D. <span class="ans">(B)</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P6</span><span class="q-tag">MCQ</span></div>
+  <p>A block code has minimum distance 6. Which capability does it guarantee?</p>
+  <ol class="opts"><li>Correct 3 errors</li><li>Correct 2 errors and detect 3 errors simultaneously</li><li>Detect 6 errors</li><li>Correct 2 errors and detect 4 errors simultaneously</li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Correct t and detect s together needs d ≥ s + t + 1: (B) 3 + 2 + 1 = 6 ✓; (D) needs 7; (A) needs 7; (C) needs 7. <span class="ans">(B)</span></p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="8">
+  <div class="q-head"><span class="q-num">P7</span><span class="q-tag nat">NAT</span></div>
+  <p>What minimum Hamming distance must a code have to correct up to 2 errors and, at the same time, detect up to 5 errors?</p>
+  <details class="solution"><summary>Solution</summary><div><p>d ≥ s + t + 1 = 5 + 2 + 1 = <span class="ans">8</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="25">
+  <div class="q-head"><span class="q-num">P8</span><span class="q-tag nat">NAT</span></div>
+  <p>20 data bits are encoded with a single-error-correcting Hamming code. What is the total codeword length?</p>
+  <details class="solution"><summary>Solution</summary><div><p>r = 4: 16 ≥ 25? No. r = 5: 32 ≥ 26 ✓. n = 20 + 5 = <span class="ans">25</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P9</span><span class="q-tag">MCQ</span></div>
+  <p>A character is sent with a single even-parity bit. Which error pattern is <em>not</em> detected?</p>
+  <ol class="opts"><li>One bit flipped</li><li>Three bits flipped</li><li>Two bits flipped</li><li>Five bits flipped</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>An even number of flips keeps the parity. <span class="ans">(C)</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P10</span><span class="q-tag">MCQ</span></div>
+  <p>The CRC of the message <code>1100101</code> with generator <code>1011</code> is</p>
+  <ol class="opts"><li><code>101</code></li><li><code>010</code></li><li><code>0101</code></li><li><code>110</code></li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Divide <code>1100101000</code> by <code>1011</code>: working values 1100101000 → 111101000 → 10001000 → 111000 → 10100 → remainder <code>010</code>.
+    (C) has 4 bits, impossible for a degree-3 generator. <span class="ans">(B)</span></p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="B,D">
+  <div class="q-head"><span class="q-num">P11</span><span class="q-tag msq">MSQ</span></div>
+  <p>Which generator polynomials detect every error that flips an odd number of bits?</p>
+  <ol class="opts"><li>x<sup>3</sup> + x + 1</li><li>x<sup>4</sup> + x<sup>3</sup> + x + 1</li><li>x<sup>5</sup> + x<sup>2</sup> + 1</li><li>x<sup>2</sup> + 1</li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Need (x + 1) as a factor, i.e. an even number of terms: (B) has 4 terms, (D) = (x + 1)<sup>2</sup> has 2. (A) and (C) have 3 terms. <span class="ans">B, D</span></p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="6">
+  <div class="q-head"><span class="q-num">P12</span><span class="q-tag nat">NAT</span></div>
+  <p>A Hamming(7, 4) code with even parity (check bits at positions 1, 2, 4, numbered from the left) receives <code>1001110</code>. Which bit position is in
+  error? (Enter 0 if none.)</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>c<sub>1</sub> (1, 3, 5, 7) = 1, 0, 1, 0 → 0; c<sub>2</sub> (2, 3, 6, 7) = 0, 0, 1, 0 → 1; c<sub>4</sub> (4, 5, 6, 7) = 1, 1, 1, 0 → 1. Syndrome 110 = <span class="ans">6</span>.
+    Corrected word 1001100, data 0100.</p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P13</span><span class="q-tag">MCQ</span></div>
+  <p>With the same code as P12, the word <code>0111001</code> is received. Assuming at most one error, the data bits d<sub>1</sub>d<sub>2</sub>d<sub>3</sub>d<sub>4</sub> are</p>
+  <ol class="opts"><li><code>1001</code></li><li><code>1101</code></li><li><code>0001</code></li><li><code>1011</code></li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>c<sub>1</sub> = 0, 1, 0, 1 → 0; c<sub>2</sub> = 1, 1, 0, 1 → 1; c<sub>4</sub> = 1, 0, 0, 1 → 0. Syndrome 010 = 2: the check bit P2 was hit, so the
+    data bits (positions 3, 5, 6, 7) are untouched: 1001. <span class="ans">(A)</span></p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P14</span><span class="q-tag">MCQ</span></div>
+  <p>Using Hamming(7, 4) with <strong>odd</strong> parity (layout p<sub>1</sub>p<sub>2</sub>d<sub>1</sub>p<sub>4</sub>d<sub>2</sub>d<sub>3</sub>d<sub>4</sub>), the data 1001 is encoded as</p>
+  <ol class="opts"><li><code>0011001</code></li><li><code>1110001</code></li><li><code>1100001</code></li><li><code>0011000</code></li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Even-parity values would be p<sub>1</sub> = 1⊕0⊕1 = 0, p<sub>2</sub> = 1⊕0⊕1 = 0, p<sub>4</sub> = 0⊕0⊕1 = 1 (giving (A)). Odd parity inverts each:
+    p<sub>1</sub> = 1, p<sub>2</sub> = 1, p<sub>4</sub> = 0 → 1 1 1 0 0 0 1. <span class="ans">(B)</span></p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="8">
+  <div class="q-head"><span class="q-num">P15</span><span class="q-tag nat">NAT</span></div>
+  <p>Using 4-bit words and one's-complement arithmetic, compute the checksum of the decimal values 12, 7, 15, 3 (answer in decimal).</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Total 37 = 10 0101₂ → 0101 + 10 = 0111 = 7 (or 37 mod 15 = 7). Checksum = 15 − 7 = <span class="ans">8</span>.</p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P16</span><span class="q-tag">MCQ</span></div>
+  <p>The words <code>8F5A B3C4 6E07 9D88</code> were sent with checksum <code>B150</code>. The receiver gets <code>8F5A B3C4 6E17 9D88 B150</code>. What happens?</p>
+  <ol class="opts">
+    <li>Accepted: the one's-complement sum is FFFF</li>
+    <li>Rejected: the complemented sum is FFEF</li>
+    <li>Accepted: the complemented sum is 0000</li>
+    <li>Rejected: the sum is 0000</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>The error adds 0x0010 to the total: FFFF + 0010 → wraps to 0010; NOT 0010 = FFEF ≠ 0. <span class="ans">(B)</span></p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="A,B">
+  <div class="q-head"><span class="q-num">P17</span><span class="q-tag msq">MSQ</span></div>
+  <p>Which statements about the 16-bit Internet checksum are true?</p>
+  <ol class="opts">
+    <li>Swapping two 16-bit words of the data is not detected.</li>
+    <li>Every single-bit error is detected.</li>
+    <li>Every 2-bit error is detected.</li>
+    <li>The IPv4 header checksum also covers the datagram's payload.</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>(C) fails when the same bit position flips 0→1 in one word and 1→0 in another. (D): IPv4 checks only its header. <span class="ans">A, B</span></p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="12">
+  <div class="q-head"><span class="q-num">P18</span><span class="q-tag nat">NAT</span></div>
+  <p>Sent: <code>1100101011100101</code>. Received: <code>1000001011001101</code>. What is the burst length?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Differences at bits 2, 5, 11, 13 → 13 − 2 + 1 = <span class="ans">12</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P19</span><span class="q-tag">MCQ</span></div>
+  <p>In character-count framing, noise changes the count field of one frame. What is the consequence?</p>
+  <ol class="opts">
+    <li>Only that frame is lost; the receiver resynchronises at the next frame.</li>
+    <li>The receiver loses frame synchronisation and misreads the frames that follow.</li>
+    <li>The CRC corrects the count and nothing is lost.</li>
+    <li>The receiver waits for the next FLAG byte and continues.</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div><p>There is no delimiter to fall back on, so the next "count" is just a data byte. <span class="ans">(B)</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="249">
+  <div class="q-head"><span class="q-num">P20</span><span class="q-tag nat">NAT</span></div>
+  <p>Compute the 8-bit one's-complement checksum of the bytes <code>3F D2 88 6B</code> (hex). Give the answer in decimal.</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>3F + D2 = 111 → 11 + 1 = 12; 12 + 88 = 9A; 9A + 6B = 105 → 05 + 1 = 06. Sum = 0x06 (check in decimal: 63 + 210 + 136 + 107 = 516,
+    516 mod 255 = 6 ✓). Checksum = 255 − 6 = <span class="ans">249</span> (0xF9).</p>
+  </div></details>
+</div>
+</section>
+
+<!--@@P6@@-->
+
+<!-- ============================================================ -->
+<section id="revision" class="no-num">
+<h2>Quick revision</h2>
+<div class="quick-rev">
+  <h3>One-liners for the night before</h3>
+  <ol>
+    <li>Framing methods: character count (one bad count desynchronises everything after it), FLAG + byte stuffing, 01111110 + bit stuffing, line-code violations, fixed size (ATM cell = 5 + 48 = 53 bytes).</li>
+    <li>Byte stuffing: put ESC before every FLAG <em>and</em> every ESC in the data; the receiver deletes an ESC and keeps the next byte. PPP: flag 0x7E, escape 0x7D, escaped byte XOR 0x20.</li>
+    <li>Bit stuffing: insert 0 after every five consecutive 1s, even if the next bit is 0. Stuffed bits = Σ ⌊k/5⌋ over runs of k ones. Receiver: 11111 then 0 → delete the 0; 0111111 0 → flag; seven 1s → abort.</li>
+    <li>Bits on the wire for an HDLC frame = data + stuffed bits + 16 flag bits (+ stuffed header/FCS if given).</li>
+    <li>Burst length = first to last corrupted bit, inclusive. Bits hit by noise ≈ data rate × noise duration. P(n-bit frame error-free) = (1 − p)<sup>n</sup>.</li>
+    <li>d(x, y) = weight(x ⊕ y); d<sub>min</sub> = smallest distance between distinct codewords (= smallest non-zero weight for a linear code).</li>
+    <li>Detect s: d<sub>min</sub> ≥ s + 1. Correct t: d<sub>min</sub> ≥ 2t + 1. Both together: d<sub>min</sub> ≥ s + t + 1.</li>
+    <li>Single parity: d<sub>min</sub> = 2, catches every odd number of errors, misses every even number. 2-D parity: d<sub>min</sub> = 4, detects ≤ 3, corrects 1, misses 4 errors on a rectangle.</li>
+    <li>Internet checksum: 16-bit one's-complement sum with end-around carry; checksum = NOT sum; receiver's total including the checksum = FFFF. Shortcut: total mod 65535.</li>
+    <li>Checksum misses word reordering, cancelling flips in the same bit position, 0000 ↔ FFFF. IPv4 covers the header only; TCP and UDP add a 12-byte pseudo-header.</li>
+    <li>CRC: G of degree r has r + 1 bits; append r zeros, divide mod 2, keep the r-bit remainder (with leading zeros), send M followed by R. The receiver divides the whole frame; remainder 0 → accept.</li>
+    <li>An error E(x) escapes the CRC iff G(x) divides E(x). G with ≥ 2 terms → all single errors; (x + 1) factor (even number of terms) → all odd-count errors; all bursts ≤ r.</li>
+    <li>Burst of length r + 1 escapes with probability 2<sup>−(r−1)</sup>; longer bursts 2<sup>−r</sup>.</li>
+    <li>CRC-32 (Ethernet, 15 terms, no x + 1 factor); CRC-16-CCITT x<sup>16</sup> + x<sup>12</sup> + x<sup>5</sup> + 1 (HDLC, PPP); CRC-8 x<sup>8</sup> + x<sup>2</sup> + x + 1 (ATM HEC). G = x + 1 gives the even parity bit.</li>
+    <li>Hamming: smallest r with 2<sup>r</sup> ≥ m + r + 1 (m = 4 → 3, 7 → 4, 8 → 4, 16 → 5, 32 → 6, 64 → 7). Check bits at 1, 2, 4, 8, …; P(2<sup>k</sup>) covers positions with bit k set.</li>
+    <li>Syndrome c<sub>8</sub>c<sub>4</sub>c<sub>2</sub>c<sub>1</sub> = position of a single error; a power of 2 means only a check bit was hit. Two errors give a wrong "correction".</li>
+    <li>Extended Hamming (+ overall parity) has d<sub>min</sub> = 4 = SEC-DED; syndrome ≠ 0 with overall parity OK means a double error.</li>
+    <li>ARQ (detect + resend) suits clean links with a return path; FEC suits long delays, one-way links, real-time traffic and noisy channels.</li>
+  </ol>
+</div>
+</section>
+
+<p class="footer-note">GATE CSE · Computer Networks notes · Chapter 03</p>
+</main>
+
+<aside id="toc" aria-label="On this page"></aside>
+</div>
+
+<script src="assets/cn.js"></script>
+<script>
+/* ---------- Bit stuffing / destuffing tool ---------- */
+(function () {
+  var g = function (id) { return document.getElementById(id); };
+  var lastOut = "";
+  function cellHtml(c) { return '<span class="bb' + (c[1] ? " " + c[1] : "") + '">' + c[0] + "</span>"; }
+  function flagCells() { var s = "", f = "01111110"; for (var i = 0; i < 8; i++) s += cellHtml([f.charAt(i), "flag"]); return s; }
+  function run() {
+    var bits = g("st-in").value.replace(/[^01]/g, "").slice(0, 400), mode = g("st-mode").value, fl = g("st-flags").checked;
+    var strip = g("st-strip"), out = g("st-out");
+    if (!bits.length) { strip.innerHTML = ""; out.innerHTML = '<span class="bad">Enter a string of 0s and 1s.</span>'; lastOut = ""; return; }
+    var cells = [], kept = [], res = "", ones = 0, k = 0, i, j, b, msg = "";
+    if (mode === "stuff") {
+      for (i = 0; i < bits.length; i++) {
+        b = bits.charAt(i); res += b; cells.push([b, ""]);
+        if (b === "1") { ones++; if (ones === 5) { res += "0"; cells.push(["0", "stuf"]); k++; ones = 0; } } else ones = 0;
+      }
+      var body = cells.map(cellHtml).join("");
+      strip.innerHTML = fl ? flagCells() + '<span class="sep">|</span>' + body + '<span class="sep">|</span>' + flagCells() : body;
+      lastOut = res;
+      out.innerHTML = '<span class="k">data     </span> ' + bits + "  (" + bits.length + " bits)\n" +
+        '<span class="k">stuffed  </span> ' + res + "  (" + res.length + " bits)\n" +
+        '<span class="k">inserted </span> <span class="hl">' + k + "</span> zero(s)" +
+        (fl ? "\n" + '<span class="k">on wire  </span> 01111110 ' + res + " 01111110 = " + (res.length + 16) + " bits" : "");
+      return;
+    }
+    for (i = 0; i < bits.length; i++) {
+      b = bits.charAt(i);
+      if (ones === 5) {
+        if (b === "0") { cells.push([b, "gone"]); k++; ones = 0; continue; }
+        var nx = bits.charAt(i + 1);
+        if (nx === "0") {
+          /* 0111111 0: the five 1s already kept (and the 0 before them) belong to a flag */
+          var first5 = kept[kept.length - 5], take = 5;
+          for (j = kept.length - 5; j < kept.length; j++) cells[kept[j]][1] = "flag";
+          if (first5 > 0 && cells[first5 - 1][0] === "0") {
+            if (cells[first5 - 1][1] === "gone") k--; else take = 6;
+            cells[first5 - 1][1] = "flag";
+          }
+          res = res.slice(0, res.length - take);
+          cells.push([b, "flag"]); cells.push(["0", "flag"]);
+          for (j = i + 2; j < bits.length; j++) cells.push([bits.charAt(j), "mute"]);
+          msg = '<span class="hl">Flag 01111110 found (ends at bit ' + (i + 2) + ")</span>: end of frame. Data = the bits before it.";
+        } else {
+          for (j = i; j < bits.length; j++) cells.push([bits.charAt(j), "mute"]);
+          msg = nx === "1" ? '<span class="bad">Seven consecutive 1s at bit ' + (i + 2) + "</span>: abort / line error." :
+            '<span class="bad">Six 1s at the end of the input</span>: a correct sender never produces this inside a frame.';
+        }
+        break;
+      }
+      kept.push(cells.length); cells.push([b, ""]); res += b;
+      ones = b === "1" ? ones + 1 : 0;
+    }
+    strip.innerHTML = cells.map(cellHtml).join("");
+    lastOut = res;
+    out.innerHTML = '<span class="k">received </span> ' + bits + "  (" + bits.length + " bits)\n" +
+      '<span class="k">destuffed</span> ' + res + "  (" + res.length + " bits)\n" +
+      '<span class="k">removed  </span> <span class="hl">' + k + "</span> stuffed zero(s)" + (msg ? "\n" + msg : "");
+  }
+  ["st-in", "st-mode", "st-flags"].forEach(function (id) { g(id).addEventListener("input", run); g(id).addEventListener("change", run); });
+  g("st-swap").addEventListener("click", function () {
+    if (!lastOut) return;
+    g("st-in").value = lastOut;
+    g("st-mode").value = g("st-mode").value === "stuff" ? "destuff" : "stuff";
+    run();
+  });
+  run();
+})();
+
+/* ---------- Hamming distance / d_min analyser ---------- */
+(function () {
+  var g = function (id) { return document.getElementById(id); };
+  function dist(a, b) { var d = 0; for (var i = 0; i < a.length; i++) if (a.charAt(i) !== b.charAt(i)) d++; return d; }
+  function run() {
+    var out = g("dm-out");
+    var words = g("dm-code").value.trim().split(/[\s,]+/).filter(function (w) { return w.length; }).slice(0, 16);
+    if (words.length < 2) { out.innerHTML = '<span class="bad">Enter at least two codewords.</span>'; return; }
+    if (words.some(function (w) { return /[^01]/.test(w); })) { out.innerHTML = '<span class="bad">Codewords may contain only 0 and 1.</span>'; return; }
+    var n = words[0].length;
+    if (words.some(function (w) { return w.length !== n; })) { out.innerHTML = '<span class="bad">All codewords must have the same length.</span>'; return; }
+    var lines = [], dmin = Infinity, i, j, d, shown = 0;
+    for (i = 0; i < words.length; i++) for (j = i + 1; j < words.length; j++) {
+      d = dist(words[i], words[j]);
+      if (d < dmin) dmin = d;
+      if (shown < 30) { lines.push("d(" + words[i] + ", " + words[j] + ") = " + d); shown++; }
+    }
+    if (shown === 30) lines.push("… (remaining pairs not listed)");
+    if (dmin === 0) { out.innerHTML = '<span class="bad">Two codewords are identical (distance 0).</span>'; return; }
+    var s = dmin - 1, t = Math.floor((dmin - 1) / 2), combos = [];
+    for (var tt = 1; tt <= t; tt++) { var ss = dmin - 1 - tt; if (ss > tt) combos.push("correct " + tt + " + detect " + ss); }
+    lines.push("");
+    lines.push('<span class="k">d_min</span>        = <span class="hl">' + dmin + "</span>");
+    lines.push('<span class="k">detect only</span>  up to ' + s + " error(s)   (d_min ≥ s + 1)");
+    lines.push('<span class="k">correct only</span> up to ' + t + " error(s)   (d_min ≥ 2t + 1)");
+    if (combos.length) lines.push('<span class="k">together</span>     ' + combos.join(";  ") + "   (d_min ≥ s + t + 1)");
+    var rx = g("dm-rx").value.replace(/[^01]/g, "");
+    if (rx.length) {
+      lines.push("");
+      if (rx.length !== n) lines.push('<span class="bad">Received word must have ' + n + " bits.</span>");
+      else {
+        var ds = words.map(function (w) { return dist(w, rx); }), best = Math.min.apply(null, ds);
+        var near = words.filter(function (w, k) { return ds[k] === best; });
+        lines.push('<span class="k">received</span>     ' + rx + "   distances: " + ds.join(", "));
+        if (best === 0) lines.push('<span class="ok">It is a valid codeword: no error detected.</span>');
+        else if (near.length > 1) lines.push('<span class="hl">Error detected</span>, but ' + near.join(" and ") + " are equally near (" + best + "): cannot correct.");
+        else lines.push('<span class="ok">Error detected; nearest codeword ' + near[0] + "</span> at distance " + best +
+          (best <= t ? " (within the guaranteed correction radius t = " + t + ")." : " (beyond t = " + t + ", so this decoding may be wrong)."));
+      }
+    }
+    out.innerHTML = lines.join("\n");
+  }
+  g("dm-go").addEventListener("click", run);
+  ["dm-code", "dm-rx"].forEach(function (id) { g(id).addEventListener("change", run); });
+  run();
+})();
+
+/* ---------- Internet checksum calculator ---------- */
+(function () {
+  var g = function (id) { return document.getElementById(id); };
+  function hex(v, d) { var s = v.toString(16).toUpperCase(); while (s.length < d) s = "0" + s; return s; }
+  function bin(v, n) { var s = v.toString(2); while (s.length < n) s = "0" + s; return s.replace(/(.{4})(?=.)/g, "$1 "); }
+  function run() {
+    var size = +g("cs-size").value, M = Math.pow(2, size) - 1, dig = size / 4, out = g("cs-out"), rx = g("cs-rx").checked;
+    var toks = g("cs-words").value.trim().split(/[\s,]+/).filter(function (w) { return w.length; }).slice(0, 40), words = [], i;
+    if (!toks.length) { out.innerHTML = '<span class="bad">Enter some hex words.</span>'; return; }
+    for (i = 0; i < toks.length; i++) {
+      var t = toks[i].replace(/^0x/i, "");
+      if (!/^[0-9a-fA-F]+$/.test(t)) { out.innerHTML = '<span class="bad">"' + toks[i] + '" is not a hex number.</span>'; return; }
+      var v = parseInt(t, 16);
+      if (v > M) { out.innerHTML = '<span class="bad">' + toks[i] + " does not fit in a " + size + "-bit word (max " + hex(M, dig) + ").</span>"; return; }
+      words.push(v);
+    }
+    var dec = size <= 8, lines = [], s = 0;
+    lines.push("  " + hex(0, dig) + "   start");
+    words.forEach(function (w, k) {
+      var tot = s + w, line = "+ " + hex(w, dig) + (dec ? " (" + w + ")" : "") + "  =  " + hex(tot, dig);
+      if (tot > M) {
+        var wrapped = (tot & M) + Math.floor(tot / (M + 1));
+        line += '   <span class="hl">carry</span> → ' + hex(tot & M, dig) + " + 1 = <b>" + hex(wrapped, dig) + "</b>";
+        tot = wrapped;
+      }
+      if (rx && k === words.length - 1) line += "   ← checksum word";
+      s = tot; lines.push(line);
+    });
+    var ck = M - s;
+    lines.push("");
+    if (!rx) {
+      lines.push('<span class="k">sum</span>       = ' + hex(s, dig) + "  = " + bin(s, size) + (dec ? "  (" + s + ")" : ""));
+      lines.push('<span class="k">checksum</span>  = NOT sum = ' + bin(ck, size) + " = <span class=\"ok\">" + hex(ck, dig) + "</span>" + (dec ? "  (" + ck + ")" : ""));
+      lines.push('<span class="k">send</span>      ' + words.map(function (w) { return hex(w, dig); }).join(" ") + " " + hex(ck, dig));
+    } else {
+      lines.push('<span class="k">sum incl. checksum</span> = ' + hex(s, dig) + "  = " + bin(s, size));
+      lines.push(s === M ? '<span class="ok">All 1s → complement = ' + hex(0, dig) + " → accept.</span>" :
+        '<span class="bad">Complement = ' + hex(ck, dig) + " ≠ 0 → error detected, discard.</span>");
+    }
+    out.innerHTML = lines.join("\n");
+  }
+  ["cs-words", "cs-size", "cs-rx"].forEach(function (id) { g(id).addEventListener("input", run); g(id).addEventListener("change", run); });
+  run();
+})();
+
+/* ---------- CRC long-division stepper ---------- */
+(function () {
+  var g = function (id) { return document.getElementById(id); };
+  var tx = [], gen = [], m = 0, r = 0, rxb = [];
+  function sp(n) { return new Array(n + 1).join(" "); }
+  function rep(c, n) { return new Array(n + 1).join(c); }
+  function poly(bits) {
+    var n = bits.length - 1, terms = [];
+    bits.forEach(function (b, i) { if (b) { var p = n - i; terms.push(p === 0 ? "1" : p === 1 ? "x" : "x<sup>" + p + "</sup>"); } });
+    return terms.length ? terms.join(" + ") : "0";
+  }
+  function divide(a0, gb, label) {
+    var a = a0.slice(), rr = gb.length - 1, n = a.length, lines = [], first = true, i, j;
+    lines.push("  " + a.join("") + "   " + label);
+    for (i = 0; i + rr < n; i++) {
+      if (!a[i]) continue;
+      if (!first) lines.push("  " + sp(i) + a.slice(i).join(""));
+      first = false;
+      lines.push("  " + sp(i) + '<span class="k">' + gb.join("") + "</span>");
+      lines.push("  " + sp(i) + rep("-", rr + 1));
+      for (j = 0; j <= rr; j++) a[i + j] ^= gb[j];
+    }
+    var rem = a.slice(n - rr);
+    lines.push("  " + sp(n - rr) + '<span class="hl">' + rem.join("") + "</span>   ← remainder");
+    return { rem: rem, lines: lines };
+  }
+  function drawRx() {
+    var html = "";
+    rxb.forEach(function (b, i) {
+      html += '<button type="button" class="bb' + (i >= m ? " crc" : "") + (b !== tx[i] ? " flip" : "") + '" data-i="' + i + '">' + b + "<small>" + (i + 1) + "</small></button>";
+    });
+    g("crc-rx").innerHTML = html;
+  }
+  function check() {
+    if (!tx.length) return;
+    var res = divide(rxb, gen, "← received frame, nothing appended");
+    var zero = res.rem.every(function (b) { return b === 0; });
+    var E = rxb.map(function (b, i) { return b ^ tx[i]; }), nE = 0, f = -1, l = -1;
+    E.forEach(function (b, i) { if (b) { nE++; if (f < 0) f = i; l = i; } });
+    var lines = res.lines.slice();
+    lines.push("");
+    lines.push("remainder " + res.rem.join("") + (zero ? ' = 0 → <span class="ok">accepted</span>' : ' ≠ 0 → <span class="bad">rejected (error detected)</span>'));
+    if (nE === 0) lines.push("No bits flipped: this is the transmitted frame.");
+    else {
+      lines.push('<span class="k">error pattern E</span> = ' + E.join("") + "  (" + nE + " bit(s) flipped, burst length " + (l - f + 1) + ")");
+      lines.push("E(x) = " + poly(E));
+      lines.push(zero ? '<span class="bad">UNDETECTED: E(x) is a multiple of G(x).</span>' : '<span class="ok">Caught: G(x) does not divide E(x).</span>');
+    }
+    g("crc-rx-out").innerHTML = lines.join("\n");
+  }
+  function compute() {
+    var d = g("crc-data").value.replace(/[^01]/g, "").slice(0, 64), G = g("crc-gen").value.replace(/[^01]/g, "").slice(0, 33), out = g("crc-out");
+    if (!d.length) { out.innerHTML = '<span class="bad">Enter data bits.</span>'; tx = []; g("crc-rx").innerHTML = ""; g("crc-rx-out").innerHTML = ""; return; }
+    if (G.length < 2 || G.charAt(0) !== "1") { out.innerHTML = '<span class="bad">The generator needs at least 2 bits and must start with 1.</span>'; tx = []; g("crc-rx").innerHTML = ""; g("crc-rx-out").innerHTML = ""; return; }
+    m = d.length; r = G.length - 1; gen = G.split("").map(Number);
+    var mb = d.split("").map(Number), res = divide(mb.concat(new Array(r).fill(0)), gen, "← M followed by " + r + " zero" + (r > 1 ? "s" : ""));
+    tx = mb.concat(res.rem);
+    var ones = gen.reduce(function (a, b) { return a + b; }, 0), notes = [];
+    if (gen[gen.length - 1] === 0) notes.push('<span class="bad">G has no constant term: weak generator (x is a factor).</span>');
+    if (ones % 2 === 0) notes.push("G has an even number of terms → (x + 1) is a factor → every odd-count error is caught.");
+    else notes.push("G has an odd number of terms → (x + 1) is not a factor.");
+    notes.push("Every burst of length ≤ " + r + " is caught" + (gen[gen.length - 1] ? "." : " only if G has a constant term."));
+    out.innerHTML = "G(x) = " + poly(gen) + "   degree r = " + r + " → " + r + "-bit CRC\n" +
+      "M(x) = " + poly(mb) + "\n\n" + res.lines.join("\n") + "\n\n" +
+      '<span class="k">CRC R</span>     = <span class="hl">' + res.rem.join("") + "</span>\n" +
+      '<span class="k">transmit T</span> = ' + d + ' <span class="hl">' + res.rem.join("") + "</span>   (" + (m + r) + " bits)\n\n" + notes.join("\n");
+    rxb = tx.slice(); drawRx();
+    g("crc-rx-out").innerHTML = "Click bits in the frame above to flip them; the check runs after every click.";
+  }
+  g("crc-go").addEventListener("click", compute);
+  ["crc-data", "crc-gen"].forEach(function (id) { g(id).addEventListener("change", compute); });
+  g("crc-check").addEventListener("click", check);
+  g("crc-reset").addEventListener("click", function () { rxb = tx.slice(); drawRx(); check(); });
+  g("crc-rx").addEventListener("click", function (e) {
+    var b = e.target.closest ? e.target.closest("button[data-i]") : null;
+    if (!b) return;
+    var i = +b.getAttribute("data-i"); rxb[i] ^= 1; drawRx(); check();
+  });
+  compute();
+})();
+
+/* ---------- Hamming code encoder / decoder ---------- */
+(function () {
+  var g = function (id) { return document.getElementById(id); };
+  function isP(p) { return (p & (p - 1)) === 0; }
+  function pad(s, n) { while (s.length < n) s = "0" + s; return s; }
+  var st = null;
+  function cell(i, b, cls, label) {
+    return '<button type="button" class="bb ' + cls + '" data-i="' + i + '">' + b + "<small>" + label + "</small></button>";
+  }
+  function drawTx() {
+    var html = "", q;
+    for (q = 1; q <= st.n; q++) html += '<span class="bb ' + (isP(q) ? "par" : "dat") + '">' + st.tx[q] + "<small>" + q + "</small></span>";
+    if (st.ded) html += '<span class="sep">|</span><span class="bb p0">' + st.p0 + "<small>P0</small></span>";
+    g("hm-tx").innerHTML = html;
+  }
+  function drawRx(fixPos) {
+    var html = "", q;
+    for (q = 1; q <= st.n; q++) {
+      html += cell(q, st.rx[q], (isP(q) ? "par" : "dat") + (st.rx[q] !== st.tx[q] ? " flip" : "") + (fixPos === q ? " fixd" : ""), q);
+    }
+    if (st.ded) html += '<span class="sep">|</span>' + cell(0, st.rp0, "p0" + (st.rp0 !== st.p0 ? " flip" : "") + (fixPos === 0 ? " fixd" : ""), "P0");
+    g("hm-rx").innerHTML = html;
+  }
+  function decode() {
+    var n = st.n, rx = st.rx, s = 0, lines = [], i, p, q;
+    for (i = 0; (1 << i) <= n; i++) {
+      p = 1 << i; var x = st.odd ? 1 : 0, pos = [];
+      for (q = 1; q <= n; q++) if (q & p) { x ^= rx[q]; pos.push(q); }
+      lines.push("c" + p + " = XOR of positions " + pos.join(",") + (st.odd ? " ⊕ 1 (odd parity)" : "") + " = " + x);
+      if (x) s |= p;
+    }
+    var fixed = rx.slice(), fixPos = -1, verdict, overall = 0, uncorrectable = false;
+    lines.push('<span class="k">syndrome</span> = ' + pad(s.toString(2), st.r) + " (binary) = " + s);
+    if (st.ded) {
+      overall = st.rp0; for (q = 1; q <= n; q++) overall ^= rx[q];
+      lines.push('<span class="k">overall parity</span> (all bits incl. P0) ' + (overall ? '<span class="bad">fails</span>' : '<span class="ok">passes</span>'));
+    }
+    if (!st.ded) {
+      if (s === 0) verdict = "Syndrome 0 → no error detected.";
+      else if (s <= n) { fixPos = s; fixed[s] ^= 1; verdict = "Syndrome " + s + " → flip bit " + s + (isP(s) ? " (a check bit; data untouched)." : "."); }
+      else { verdict = "Syndrome " + s + " > n = " + n + ": no such position → at least two errors (detected, not correctable)."; uncorrectable = true; }
+    } else {
+      if (s === 0 && !overall) verdict = "Syndrome 0 and overall parity OK → no error.";
+      else if (s !== 0 && overall) {
+        if (s <= n) { fixPos = s; fixed[s] ^= 1; verdict = "Single error at position " + s + " → corrected."; }
+        else { verdict = "Syndrome points beyond the codeword → multiple errors (detected)."; uncorrectable = true; }
+      } else if (s === 0 && overall) { fixPos = 0; verdict = "Only P0 is wrong → data intact."; }
+      else { verdict = "Syndrome ≠ 0 but overall parity OK → DOUBLE error detected; cannot correct (retransmit)."; uncorrectable = true; }
+    }
+    var data = "", cw = "";
+    for (q = 1; q <= n; q++) { cw += fixed[q]; if (!isP(q)) data += fixed[q]; }
+    var flipped = [];
+    for (q = 1; q <= n; q++) if (rx[q] !== st.tx[q]) flipped.push(q);
+    if (st.ded && st.rp0 !== st.p0) flipped.push("P0");
+    lines.push('<span class="k">decision</span> ' + verdict);
+    lines.push('<span class="k">bits actually flipped</span> ' + (flipped.length ? flipped.join(", ") : "none"));
+    if (uncorrectable) lines.push('<span class="hl">Frame flagged as bad; the receiver must ask for a retransmission.</span>');
+    else {
+      lines.push('<span class="k">codeword after decoding</span> ' + cw);
+      lines.push('<span class="k">data extracted</span> ' + data + (data === st.data ? '   <span class="ok">✓ matches the data sent</span>' :
+        '   <span class="bad">✗ wrong data (mis-correction: more errors than the code can handle)</span>'));
+    }
+    g("hm-dec").innerHTML = lines.join("\n");
+    drawRx(fixPos);
+  }
+  function encode() {
+    var d = g("hm-data").value.replace(/[^01]/g, "").slice(0, 57);
+    if (!d.length) { g("hm-enc").innerHTML = '<span class="bad">Enter data bits.</span>'; g("hm-tx").innerHTML = ""; g("hm-rx").innerHTML = ""; g("hm-dec").innerHTML = ""; st = null; return; }
+    var m = d.length, r = 0;
+    while ((1 << r) < m + r + 1) r++;
+    var n = m + r, c = [0], k = 0, p, q, i, odd = g("hm-par").value === "odd", ded = g("hm-ded").checked, eq = [];
+    for (p = 1; p <= n; p++) c[p] = isP(p) ? 0 : +d.charAt(k++);
+    for (i = 0; i < r; i++) {
+      p = 1 << i; var x = 0, cov = [];
+      for (q = 1; q <= n; q++) if ((q & p) && q !== p) { x ^= c[q]; cov.push("b" + q); }
+      var raw = x; if (odd) x ^= 1; c[p] = x;
+      eq.push("P" + p + " = " + (cov.length ? cov.join(" ⊕ ") : "0") + " = " + raw + (odd ? " → inverted for odd parity = " + x : ""));
+    }
+    var p0 = 0; for (q = 1; q <= n; q++) p0 ^= c[q];
+    st = { n: n, r: r, m: m, odd: odd, ded: ded, tx: c.slice(), p0: p0, data: d };
+    var cw = c.slice(1).join("");
+    var why = "2^" + r + " = " + (1 << r) + " ≥ " + m + " + " + r + " + 1 = " + (m + r + 1);
+    if (r > 1) why += ";  2^" + (r - 1) + " = " + (1 << (r - 1)) + " < " + (m + r);
+    g("hm-enc").innerHTML = '<span class="k">m</span> = ' + m + " data bits → <span class=\"k\">r</span> = " + r + " check bits   (" + why + ")\n" +
+      '<span class="k">n</span> = ' + n + ";  check bits at positions " + eq.map(function (e, j) { return 1 << j; }).join(", ") + "\n" + eq.join("\n") + "\n" +
+      '<span class="k">codeword</span> = <span class="hl">' + cw + "</span>" + (ded ? "   + P0 = " + p0 + " (even parity over all " + n + " bits)" : "");
+    st.rx = c.slice(); st.rp0 = p0;
+    g("hm-err").value.split(/[\s,]+/).filter(function (w) { return w.length; }).forEach(function (w) {
+      var f = parseInt(w, 10);
+      if (f >= 1 && f <= n) st.rx[f] ^= 1; else if (f === 0 && ded) st.rp0 ^= 1;
+    });
+    drawTx(); decode();
+  }
+  g("hm-go").addEventListener("click", encode);
+  ["hm-data", "hm-par", "hm-err", "hm-ded"].forEach(function (id) { g(id).addEventListener("change", encode); });
+  g("hm-rx").addEventListener("click", function (e) {
+    var b = e.target.closest ? e.target.closest("button[data-i]") : null;
+    if (!b || !st) return;
+    var i = +b.getAttribute("data-i");
+    if (i === 0) st.rp0 ^= 1; else st.rx[i] ^= 1;
+    decode();
+  });
+  encode();
+})();
+</script>
+</body>
+</html>

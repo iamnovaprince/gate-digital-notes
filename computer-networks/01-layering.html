@@ -1,0 +1,1037 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>01 · Principles of Layering — GATE CSE Computer Networks</title>
+<script>(function(){try{var t=localStorage.getItem('cn-theme');if(!t)t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.setAttribute('data-theme',t);}catch(e){}})();</script>
+<link rel="stylesheet" href="assets/cn.css">
+</head>
+<body data-page="01">
+<svg class="svg-defs" aria-hidden="true" focusable="false"><defs>
+  <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c1" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c2" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c3" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c4" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c5" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c6" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c6" d="M0,0 L10,5 L0,10 z"/></marker>
+</defs></svg>
+
+<div class="app">
+<nav id="sidebar" aria-label="Chapters"></nav>
+
+<main class="content">
+
+<header class="chapter-hero">
+  <div class="eyebrow">Chapter 01 · Foundations</div>
+  <h1>Principles of Layering</h1>
+  <p class="lede">Every other chapter in this subject lives at one layer. This chapter covers why networks are layered, the
+  vocabulary GATE uses (service, interface, protocol, PDU, SAP), the OSI and TCP/IP models, which layer does what,
+  which device works at which layer, where tricky protocols such as ARP, ICMP, RIP, OSPF and BGP sit, and the
+  header-overhead numericals.</p>
+  <div class="meta-row">
+    <span class="chip c1"><b>Syllabus</b> Principles of Layering</span>
+    <span class="chip c4"><b>GATE weight</b> ≈ 0–1 direct question / year</span>
+    <span class="chip c2"><b>Reading</b> ~45 min</span>
+  </div>
+</header>
+
+<div class="radar">
+  <div class="radar-title">🎯 Exam radar: how GATE tests this chapter</div>
+  <ul>
+    <li><span class="r-topic">"Which layer does X?"</span><span class="r-bar" style="--v:90%"></span><span class="r-note">Match function / PDU / device / address to its layer. Most common pattern.</span></li>
+    <li><span class="r-topic">Protocol placement</span><span class="r-bar" style="--v:70%"></span><span class="r-note">RIP over UDP, OSPF directly over IP, BGP over TCP, ICMP inside IP, DNS over UDP 53.</span></li>
+    <li><span class="r-topic">What a device reads / rewrites</span><span class="r-bar" style="--v:55%"></span><span class="r-note">Router rewrites MAC addresses, TTL and checksum; IP addresses unchanged (no NAT).</span></li>
+    <li><span class="r-topic">Header-overhead numericals</span><span class="r-bar" style="--v:40%"></span><span class="r-note">Fraction of bandwidth used by headers; frames on the wire with a lower-layer size limit.</span></li>
+    <li><span class="r-topic">OSI vs TCP/IP</span><span class="r-bar" style="--v:30%"></span><span class="r-note">Layer counts, where connection-oriented service exists, mapping of layers.</span></li>
+  </ul>
+</div>
+
+<!-- ============================================================ -->
+<section id="why-layering">
+<h2>Why layer a network at all?</h2>
+
+<p>Moving a byte from a browser in Delhi to a server in Chennai involves electrical signals, shared wires, addressing, path
+selection across many independent networks, retransmission after loss, matching data to the right program, and the
+meaning of the data itself. Designing all of that as one block of software is unmanageable. <strong>Layering</strong> splits
+the problem into a stack of smaller problems, each solved by one layer that</p>
+<ul>
+  <li><strong>uses</strong> the services of the layer directly below it, and</li>
+  <li><strong>offers</strong> a richer service to the layer directly above it,</li>
+  <li>while <strong>hiding</strong> how it does so (abstraction / information hiding).</li>
+</ul>
+
+<div class="callout def">
+  <div class="callout-title">Core vocabulary (Tanenbaum's definitions, used by GATE)</div>
+  <ul>
+    <li><strong>Layer n entity</strong>: the active element (process, hardware chip) that implements layer n.</li>
+    <li><strong>Peer entities</strong>: entities at the <em>same</em> layer on different machines.</li>
+    <li><strong>Protocol</strong>: the rules (message format, meaning, order, actions) that <em>peer</em> entities use to talk to each other. It is <em>horizontal</em>.</li>
+    <li><strong>Service</strong>: the set of operations a layer provides to the layer above. It is <em>vertical</em>. A service says <em>what</em>, not <em>how</em>.</li>
+    <li><strong>Interface</strong>: the boundary between two adjacent layers that defines which primitive operations and services the lower layer makes available.</li>
+    <li><strong>SAP (Service Access Point)</strong>: the address at the interface through which the upper layer reaches the service (for example a port number is the transport SAP; an IP protocol number or EtherType identifies the upper protocol).</li>
+    <li><strong>Network architecture</strong>: the set of layers and protocols. Implementation details and interface specifications are <em>not</em> part of the architecture.</li>
+    <li><strong>Protocol stack</strong>: the list of protocols used by a system, one per layer.</li>
+  </ul>
+</div>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 320" role="img" aria-label="Layers, peer protocols and interfaces between two hosts">
+  <text class="txt bold mid" x="200" y="20">Host A (sender)</text>
+  <text class="txt bold mid" x="560" y="20">Host B (receiver)</text>
+  <!-- stacks -->
+  <rect class="box c1" x="110" y="30" width="180" height="46" rx="8"/>
+  <text class="txt mid bold" x="200" y="58">Layer n+1 entity</text>
+  <rect class="box c2" x="110" y="108" width="180" height="46" rx="8"/>
+  <text class="txt mid bold" x="200" y="136">Layer n entity</text>
+  <rect class="box c3" x="110" y="186" width="180" height="46" rx="8"/>
+  <text class="txt mid bold" x="200" y="214">Layer n−1 entity</text>
+
+  <rect class="box c1" x="470" y="30" width="180" height="46" rx="8"/>
+  <text class="txt mid bold" x="560" y="58">Layer n+1 entity</text>
+  <rect class="box c2" x="470" y="108" width="180" height="46" rx="8"/>
+  <text class="txt mid bold" x="560" y="136">Layer n entity</text>
+  <rect class="box c3" x="470" y="186" width="180" height="46" rx="8"/>
+  <text class="txt mid bold" x="560" y="214">Layer n−1 entity</text>
+
+  <!-- peer protocols -->
+  <line class="ln dash c1" x1="296" y1="53" x2="464" y2="53" marker-start="url(#arr-c1)" marker-end="url(#arr-c1)"/>
+  <text class="txt small mid c1" x="380" y="45">layer n+1 protocol (virtual)</text>
+  <line class="ln dash c2" x1="296" y1="131" x2="464" y2="131" marker-start="url(#arr-c2)" marker-end="url(#arr-c2)"/>
+  <text class="txt small mid c2" x="380" y="123">layer n protocol (virtual)</text>
+  <line class="ln dash c3" x1="296" y1="209" x2="464" y2="209" marker-start="url(#arr-c3)" marker-end="url(#arr-c3)"/>
+  <text class="txt small mid c3" x="380" y="201">layer n−1 protocol (virtual)</text>
+
+  <!-- interfaces / services -->
+  <line class="ln" x1="200" y1="78" x2="200" y2="105" marker-end="url(#arr)"/>
+  <line class="ln" x1="200" y1="156" x2="200" y2="183" marker-end="url(#arr)"/>
+  <line class="ln" x1="560" y1="105" x2="560" y2="79" marker-end="url(#arr)"/>
+  <line class="ln" x1="560" y1="183" x2="560" y2="157" marker-end="url(#arr)"/>
+  <circle class="box c4" cx="200" cy="92" r="5"/><circle class="box c4" cx="560" cy="92" r="5"/>
+  <circle class="box c4" cx="200" cy="170" r="5"/><circle class="box c4" cx="560" cy="170" r="5"/>
+  <text class="txt small end muted" x="102" y="88">interface n / n+1</text>
+  <text class="txt small end c4" x="102" y="101">SAP ●</text>
+  <text class="txt small end muted" x="102" y="166">interface n−1 / n</text>
+  <text class="txt small end c4" x="102" y="179">SAP ●</text>
+  <text class="txt small muted" x="658" y="88">service offered</text>
+  <text class="txt small muted" x="658" y="101">upward ↑</text>
+
+  <!-- physical medium -->
+  <path class="ln thick c6" d="M200,234 V278 H560 V234" marker-end="url(#arr-c6)"/>
+  <text class="txt small mid c6 bold" x="380" y="298">physical medium — the only place data really moves horizontally</text>
+</svg>
+<figcaption><b>Figure 1.1</b> Protocols are horizontal agreements between peers; services flow vertically through interfaces.
+Data actually goes <i>down</i> the sender's stack, across the medium, and <i>up</i> the receiver's stack.</figcaption>
+</figure>
+
+<div class="callout trap">
+  <div class="callout-title">Trap · service ≠ protocol</div>
+  <p>A layer may change its <strong>protocol</strong> freely (e.g. swap one error-detection method for another) as long as the
+  <strong>service</strong> it offers upward is unchanged. The layers above never notice. Statements like "changing the
+  protocol of layer n forces changes in layer n+1" are <em>false</em>; that independence is the main point of layering.</p>
+</div>
+
+<h3 id="benefits-costs">Benefits and costs</h3>
+<div class="grid-2">
+  <div class="card c2">
+    <h4>Advantages</h4>
+    <ul>
+      <li><strong>Modularity</strong>: each layer is designed, tested and replaced independently.</li>
+      <li><strong>Abstraction</strong>: a layer sees only the service of the layer below.</li>
+      <li><strong>Interoperability / standardisation</strong>: vendors build one layer to a standard.</li>
+      <li><strong>Easier debugging</strong>: faults are isolated to a layer.</li>
+      <li><strong>Reuse</strong>: many applications share one TCP; TCP runs over any link technology.</li>
+    </ul>
+  </div>
+  <div class="card c5">
+    <h4>Disadvantages</h4>
+    <ul>
+      <li><strong>Header overhead</strong>: every layer adds control bytes (see §8).</li>
+      <li><strong>Duplicated functions</strong>: error and flow control appear at both data link and transport layers.</li>
+      <li><strong>Performance loss</strong>: data is copied and processed once per layer.</li>
+      <li><strong>Information hiding hurts optimisation</strong>: TCP cannot tell a wireless loss from congestion.</li>
+      <li>Strict layering is often violated in practice (NAT rewrites L4 ports, firewalls look at L7).</li>
+    </ul>
+  </div>
+</div>
+
+<h3 id="design-issues">Design issues that some layer must solve</h3>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Design issue</th><th>Meaning</th><th>Main layer(s) that handle it</th></tr></thead>
+<tbody>
+<tr><td>Addressing</td><td>identify sender and receiver</td><td>DLL (MAC), Network (IP), Transport (port)</td></tr>
+<tr><td>Error control</td><td>detect / correct / retransmit</td><td>DLL (hop-to-hop), Transport (end-to-end)</td></tr>
+<tr><td>Flow control</td><td>a fast sender must not swamp a slow receiver</td><td>DLL (hop-to-hop), Transport (end-to-end)</td></tr>
+<tr><td>Congestion control</td><td>the <em>network</em> must not be overloaded</td><td>Transport (TCP) in the Internet; Network in VC networks</td></tr>
+<tr><td>Multiplexing</td><td>many conversations share one connection or link</td><td>Transport (ports), DLL / Physical (FDM, TDM)</td></tr>
+<tr><td>Routing</td><td>choose a path through the network</td><td>Network</td></tr>
+<tr><td>Fragmentation / segmentation</td><td>split data to fit a size limit</td><td>Network (fragmentation), Transport (segmentation)</td></tr>
+<tr><td>Ordering</td><td>deliver in sequence</td><td>Transport (sequence numbers)</td></tr>
+<tr><td>Security</td><td>confidentiality, integrity, authentication</td><td>Presentation in OSI; in practice TLS (between app &amp; transport), IPsec (network)</td></tr>
+</tbody></table></div>
+
+<div class="callout exam">
+  <div class="callout-title">GATE focus · "flow control vs congestion control"</div>
+  <p><strong>Flow control</strong> protects the <em>receiver</em> (one sender, one receiver; TCP uses the receiver's advertised
+  window <code>rwnd</code>). <strong>Congestion control</strong> protects the <em>network</em> (routers' buffers; TCP uses
+  <code>cwnd</code>). TCP sends at most <code>min(rwnd, cwnd)</code> unacknowledged bytes.</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="encapsulation">
+<h2>Encapsulation and PDUs</h2>
+
+<p>As data moves <strong>down</strong> the sender's stack, each layer treats everything handed to it as opaque payload
+(<strong>SDU</strong>, service data unit) and prepends its own <strong>header</strong> (the data link layer usually appends a
+<strong>trailer</strong> too). Header + payload is that layer's <strong>PDU</strong> (protocol data unit). The receiver
+reverses the process (<strong>decapsulation</strong>) moving <strong>up</strong> the stack, each layer reading and stripping
+only its own header.</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 790 290" role="img" aria-label="Encapsulation of data down the layers">
+  <!-- labels -->
+  <text class="txt bold" x="10" y="43">Application</text><text class="txt small muted" x="10" y="57">PDU: message / data</text>
+  <text class="txt bold" x="10" y="97">Transport</text><text class="txt small muted" x="10" y="111">PDU: segment / user datagram</text>
+  <text class="txt bold" x="10" y="151">Network</text><text class="txt small muted" x="10" y="165">PDU: packet / datagram</text>
+  <text class="txt bold" x="10" y="205">Data link</text><text class="txt small muted" x="10" y="219">PDU: frame</text>
+  <text class="txt bold" x="10" y="259">Physical</text><text class="txt small muted" x="10" y="273">PDU: bits / symbols</text>
+
+  <!-- row 1 -->
+  <rect class="box c1" x="440" y="22" width="240" height="36" rx="5"/><text class="txt mid bold c1" x="560" y="45">Data</text>
+  <!-- row 2 -->
+  <rect class="box c2" x="390" y="76" width="50" height="36" rx="5"/><text class="txt mid bold c2" x="415" y="99">TH</text>
+  <rect class="box c1" x="440" y="76" width="240" height="36" rx="5"/><text class="txt mid c1" x="560" y="99">Data</text>
+  <!-- row 3 -->
+  <rect class="box c3" x="340" y="130" width="50" height="36" rx="5"/><text class="txt mid bold c3" x="365" y="153">NH</text>
+  <rect class="box c2" x="390" y="130" width="50" height="36" rx="5"/><text class="txt mid c2" x="415" y="153">TH</text>
+  <rect class="box c1" x="440" y="130" width="240" height="36" rx="5"/><text class="txt mid c1" x="560" y="153">Data</text>
+  <!-- row 4 -->
+  <rect class="box c4" x="290" y="184" width="50" height="36" rx="5"/><text class="txt mid bold c4" x="315" y="207">FH</text>
+  <rect class="box c3" x="340" y="184" width="50" height="36" rx="5"/><text class="txt mid c3" x="365" y="207">NH</text>
+  <rect class="box c2" x="390" y="184" width="50" height="36" rx="5"/><text class="txt mid c2" x="415" y="207">TH</text>
+  <rect class="box c1" x="440" y="184" width="240" height="36" rx="5"/><text class="txt mid c1" x="560" y="207">Data</text>
+  <rect class="box c4" x="680" y="184" width="40" height="36" rx="5"/><text class="txt mid bold c4" x="700" y="207">FT</text>
+  <!-- row 5 -->
+  <rect class="box c6 dash" x="290" y="238" width="430" height="36" rx="5"/>
+  <text class="txt mid mono c6" x="505" y="261">0110 1000 1101 0010 1110 0001 … (signals)</text>
+
+  <!-- sender / receiver arrows -->
+  <line class="ln c5" x1="230" y1="28" x2="230" y2="270" marker-end="url(#arr-c5)"/>
+  <text class="txt small c5 bold" transform="translate(250,150) rotate(90)" text-anchor="middle">sender: add headers ↓</text>
+  <line class="ln c2" x1="750" y1="270" x2="750" y2="28" marker-end="url(#arr-c2)"/>
+  <text class="txt small c2 bold" transform="translate(770,150) rotate(90)" text-anchor="middle">receiver: strip headers ↑</text>
+</svg>
+<figcaption><b>Figure 1.2</b> TH, NH, FH = transport, network, frame headers; FT = frame trailer (CRC / FCS). Only the data
+link layer adds a trailer, because the CRC is computed over the whole frame and is easiest to append at the end while transmitting.</figcaption>
+</figure>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Layer (TCP/IP 5-layer)</th><th>PDU name</th><th>Address used</th><th>Address size</th><th>Typical header</th></tr></thead>
+<tbody>
+<tr><td>Application</td><td>message</td><td>names: URL, e-mail address, host name (DNS)</td><td>variable</td><td>protocol-specific (HTTP text headers)</td></tr>
+<tr><td>Transport</td><td>segment (TCP), user datagram (UDP)</td><td>port number</td><td>16 bits</td><td>TCP 20–60 B, UDP 8 B</td></tr>
+<tr><td>Network</td><td>packet / datagram</td><td>IP (logical) address</td><td>32 bits (IPv4)</td><td>IPv4 20–60 B</td></tr>
+<tr><td>Data link</td><td>frame</td><td>MAC (physical / hardware) address</td><td>48 bits</td><td>Ethernet 14 B header + 4 B FCS</td></tr>
+<tr><td>Physical</td><td>bit / symbol</td><td>—</td><td>—</td><td>preamble, line coding</td></tr>
+</tbody></table></div>
+
+<div class="callout remember">
+  <div class="callout-title">Must remember</div>
+  <ul>
+    <li>The <strong>n-PDU</strong> becomes the <strong>(n−1)-SDU</strong>: the lower layer does not look inside it.</li>
+    <li>A layer may <strong>split</strong> one SDU into several PDUs (transport segmentation, IP fragmentation) or <strong>combine</strong> several SDUs into one PDU (blocking). Each piece gets its own copy of the lower headers, which is why fragmentation increases overhead.</li>
+    <li>Headers are <strong>prepended</strong> on the way down and <strong>removed in reverse order</strong> on the way up: the last header added (frame header) is the first one read.</li>
+  </ul>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="osi">
+<h2>The OSI reference model (7 layers)</h2>
+
+<p>The ISO <strong>Open Systems Interconnection</strong> model is a <em>reference model</em>: it defines what each layer should do, not
+the exact protocols. Its protocols are rarely used, but its layer numbering ("L2 switch", "L3 router", "L7 load balancer")
+and its function list are examined constantly.</p>
+
+<div class="grid-2">
+  <div class="callout tip" style="margin:0">
+    <div class="callout-title">Mnemonic · top → down (7 → 1)</div>
+    <p><strong>A</strong>ll <strong>P</strong>eople <strong>S</strong>eem <strong>T</strong>o <strong>N</strong>eed <strong>D</strong>ata <strong>P</strong>rocessing</p>
+  </div>
+  <div class="callout tip" style="margin:0">
+    <div class="callout-title">Mnemonic · bottom → up (1 → 7)</div>
+    <p><strong>P</strong>lease <strong>D</strong>o <strong>N</strong>ot <strong>T</strong>hrow <strong>S</strong>ausage <strong>P</strong>izza <strong>A</strong>way</p>
+  </div>
+</div>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>#</th><th>Layer</th><th>Key responsibilities (GATE keywords in bold)</th><th>Delivery scope</th><th>Devices / examples</th></tr></thead>
+<tbody>
+<tr><td class="num">7</td><td><b>Application</b></td><td>Network services to the user: <b>file transfer, e-mail, remote login, directory services</b>, web</td><td>—</td><td>HTTP, FTP, SMTP, DNS, Telnet, SNMP; gateway</td></tr>
+<tr><td class="num">6</td><td><b>Presentation</b></td><td><b>Translation</b> (data representation, e.g. ASCII ↔ EBCDIC, syntax &amp; semantics), <b>encryption / decryption</b>, <b>compression</b></td><td>—</td><td>JPEG, MPEG, XDR, ASN.1; SSL/TLS often listed here</td></tr>
+<tr><td class="num">5</td><td><b>Session</b></td><td><b>Dialog control</b> (who talks when: half/full duplex), <b>synchronization</b> (checkpoints so a long transfer can resume), <b>token management</b></td><td>—</td><td>RPC, NetBIOS, SQL session, PPTP</td></tr>
+<tr><td class="num">4</td><td><b>Transport</b></td><td><b>Process-to-process</b> (end-to-end) delivery, <b>port addressing</b>, <b>segmentation &amp; reassembly</b>, connection control, end-to-end <b>flow</b> and <b>error control</b>, <b>congestion control</b> (TCP), multiplexing</td><td>end-to-end (process ↔ process)</td><td>TCP, UDP, SCTP</td></tr>
+<tr><td class="num">3</td><td><b>Network</b></td><td><b>Host-to-host</b> (source-to-destination) delivery, <b>logical addressing</b>, <b>routing</b>, forwarding, <b>fragmentation</b>, congestion control (in VC networks)</td><td>source → destination across networks</td><td>IP, ICMP, IGMP, OSPF; router</td></tr>
+<tr><td class="num">2</td><td><b>Data link</b></td><td><b>Framing</b>, <b>physical (MAC) addressing</b>, hop-to-hop <b>flow control</b> and <b>error control</b> (CRC trailer), <b>medium access control</b></td><td>hop-to-hop (node ↔ adjacent node)</td><td>Ethernet, PPP, HDLC, 802.11; bridge, switch, NIC</td></tr>
+<tr><td class="num">1</td><td><b>Physical</b></td><td>Transmission of raw <b>bits</b> over the medium: <b>line coding</b>, voltage levels, bit duration (<b>data rate</b>), <b>bit synchronisation</b>, connectors, topology, transmission mode (simplex / half / full duplex)</td><td>—</td><td>cables, connectors, repeater, hub, modem</td></tr>
+</tbody></table></div>
+
+<p>The IEEE 802 standards split the data link layer into two sublayers:</p>
+<div class="grid-2">
+  <div class="card c4"><h4>LLC (Logical Link Control), upper</h4><p>Flow and error control, multiplexing of network-layer protocols; common to all 802 LANs (802.2).</p></div>
+  <div class="card c4"><h4>MAC (Medium Access Control), lower</h4><p>Who may transmit on the shared medium (CSMA/CD, CSMA/CA, token passing), framing details, MAC addresses. Specific to each LAN type (802.3 Ethernet, 802.11 Wi-Fi).</p></div>
+</div>
+
+<h3 id="delivery-scopes">Three kinds of delivery</h3>
+<figure class="diagram">
+<svg viewBox="0 0 780 235" role="img" aria-label="Hop-to-hop, host-to-host and process-to-process delivery">
+  <rect class="box" x="20" y="20" width="110" height="72" rx="8"/>
+  <rect class="box c2" x="30" y="28" width="90" height="24" rx="5"/><text class="txt small mid mono c2" x="75" y="44">P1 :52000</text>
+  <text class="txt mid bold" x="75" y="80">Host A</text>
+  <circle class="box c3" cx="270" cy="56" r="26"/><text class="txt mid bold" x="270" y="61">R1</text>
+  <circle class="box c3" cx="490" cy="56" r="26"/><text class="txt mid bold" x="490" y="61">R2</text>
+  <rect class="box" x="630" y="20" width="110" height="72" rx="8"/>
+  <rect class="box c2" x="640" y="28" width="90" height="24" rx="5"/><text class="txt small mid mono c2" x="685" y="44">P2 :80</text>
+  <text class="txt mid bold" x="685" y="80">Host B</text>
+  <line class="ln thick" x1="130" y1="56" x2="244" y2="56"/>
+  <line class="ln thick" x1="296" y1="56" x2="464" y2="56"/>
+  <line class="ln thick" x1="516" y1="56" x2="630" y2="56"/>
+
+  <path class="ln c4" d="M132,104 v8 h110 v-8"/><path class="ln c4" d="M298,104 v8 h164 v-8"/><path class="ln c4" d="M518,104 v8 h110 v-8"/>
+  <text class="txt small mid c4 bold" x="390" y="130">Data link · hop-to-hop (node-to-node): frames, MAC addresses change every hop</text>
+
+  <path class="ln c3" d="M75,146 v10 h610 v-10"/>
+  <text class="txt small mid c3 bold" x="390" y="174">Network · host-to-host (source-to-destination): packets, IP addresses stay the same end to end</text>
+
+  <path class="ln c2" d="M40,190 v10 h690 v-10"/>
+  <text class="txt small mid c2 bold" x="390" y="220">Transport · process-to-process (end-to-end): segments, port numbers pick the process</text>
+</svg>
+<figcaption><b>Figure 1.3</b> Layers 1–3 are "chained" (present in every router on the path); layers 4–7 are end-to-end (only in hosts).</figcaption>
+</figure>
+
+<div class="callout trap">
+  <div class="callout-title">Trap · encryption and "dialog control"</div>
+  <ul>
+    <li>In the <strong>OSI model</strong>, encryption, compression and translation belong to the <strong>presentation</strong> layer. GATE answers follow OSI unless the question says TCP/IP.</li>
+    <li><strong>Dialog control</strong> and <strong>synchronization / checkpointing</strong> belong to the <strong>session</strong> layer, not transport.</li>
+    <li>"<strong>End-to-end</strong>" error / flow control → transport. "<strong>Hop-by-hop</strong>" or "between adjacent nodes" → data link.</li>
+    <li><strong>Bit</strong> synchronisation is physical; <strong>frame</strong> synchronisation (finding frame boundaries) is data link; <strong>session</strong> synchronisation (checkpoints) is session.</li>
+  </ul>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="tcpip">
+<h2>The TCP/IP model and the 5-layer hybrid</h2>
+
+<p>The Internet's architecture came from working protocols, not from a committee model. RFC 1122 describes <strong>4 layers</strong>:
+Application, Transport, Internet, Link (also called host-to-network / network access). Textbooks such as Kurose-Ross and
+Forouzan teach a <strong>5-layer hybrid</strong> that splits Link into Data link + Physical. GATE questions almost always mean the
+5-layer view when they say "TCP/IP stack".</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 790 320" role="img" aria-label="Mapping OSI layers to TCP/IP layers">
+  <text class="txt bold mid" x="135" y="26">OSI (7)</text>
+  <text class="txt bold mid" x="395" y="26">TCP/IP (4, RFC 1122)</text>
+  <text class="txt bold mid" x="655" y="26">Hybrid (5, textbooks)</text>
+  <!-- OSI -->
+  <rect class="box c1" x="40" y="40" width="190" height="36" rx="5"/><text class="txt mid" x="135" y="63">7 Application</text>
+  <rect class="box c1" x="40" y="78" width="190" height="36" rx="5"/><text class="txt mid" x="135" y="101">6 Presentation</text>
+  <rect class="box c1" x="40" y="116" width="190" height="36" rx="5"/><text class="txt mid" x="135" y="139">5 Session</text>
+  <rect class="box c2" x="40" y="154" width="190" height="36" rx="5"/><text class="txt mid" x="135" y="177">4 Transport</text>
+  <rect class="box c3" x="40" y="192" width="190" height="36" rx="5"/><text class="txt mid" x="135" y="215">3 Network</text>
+  <rect class="box c4" x="40" y="230" width="190" height="36" rx="5"/><text class="txt mid" x="135" y="253">2 Data link</text>
+  <rect class="box c6" x="40" y="268" width="190" height="36" rx="5"/><text class="txt mid" x="135" y="291">1 Physical</text>
+  <!-- TCP/IP 4 -->
+  <rect class="box c1" x="300" y="40" width="190" height="112" rx="5"/><text class="txt mid bold" x="395" y="94">Application</text>
+  <text class="txt small mid muted" x="395" y="112">(HTTP, DNS, SMTP …)</text>
+  <rect class="box c2" x="300" y="154" width="190" height="36" rx="5"/><text class="txt mid bold" x="395" y="177">Transport</text>
+  <rect class="box c3" x="300" y="192" width="190" height="36" rx="5"/><text class="txt mid bold" x="395" y="215">Internet</text>
+  <rect class="box c4" x="300" y="230" width="190" height="74" rx="5"/><text class="txt mid bold" x="395" y="264">Link</text>
+  <text class="txt small mid muted" x="395" y="281">(host-to-network)</text>
+  <!-- Hybrid 5 -->
+  <rect class="box c1" x="560" y="40" width="190" height="112" rx="5"/><text class="txt mid bold" x="655" y="100">Application</text>
+  <rect class="box c2" x="560" y="154" width="190" height="36" rx="5"/><text class="txt mid bold" x="655" y="177">Transport</text>
+  <rect class="box c3" x="560" y="192" width="190" height="36" rx="5"/><text class="txt mid bold" x="655" y="215">Network</text>
+  <rect class="box c4" x="560" y="230" width="190" height="36" rx="5"/><text class="txt mid bold" x="655" y="253">Data link</text>
+  <rect class="box c6" x="560" y="268" width="190" height="36" rx="5"/><text class="txt mid bold" x="655" y="291">Physical</text>
+  <!-- guides -->
+  <line class="ln dot faint" x1="230" y1="40" x2="300" y2="40"/><line class="ln dot faint" x1="230" y1="153" x2="300" y2="153"/>
+  <line class="ln dot faint" x1="230" y1="191" x2="300" y2="191"/><line class="ln dot faint" x1="230" y1="229" x2="300" y2="229"/>
+  <line class="ln dot faint" x1="230" y1="304" x2="300" y2="304"/>
+  <line class="ln dot faint" x1="490" y1="40" x2="560" y2="40"/><line class="ln dot faint" x1="490" y1="153" x2="560" y2="153"/>
+  <line class="ln dot faint" x1="490" y1="191" x2="560" y2="191"/><line class="ln dot faint" x1="490" y1="229" x2="560" y2="229"/>
+  <line class="ln dot faint" x1="490" y1="304" x2="560" y2="304"/>
+</svg>
+<figcaption><b>Figure 1.4</b> OSI layers 5–7 collapse into the TCP/IP application layer; OSI layers 1–2 collapse into the TCP/IP link layer.</figcaption>
+</figure>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Point of comparison</th><th>OSI</th><th>TCP/IP</th></tr></thead>
+<tbody>
+<tr><td>Number of layers</td><td>7</td><td>4 (RFC 1122) / 5 (hybrid)</td></tr>
+<tr><td>Came first</td><td>Model first, protocols later</td><td>Protocols first, model describes them</td></tr>
+<tr><td>Service / interface / protocol</td><td>Clearly distinguished (its main contribution)</td><td>Not clearly distinguished</td></tr>
+<tr><td>Network-layer service</td><td><strong>Both</strong> connectionless and connection-oriented</td><td><strong>Connectionless only</strong> (IP)</td></tr>
+<tr><td>Transport-layer service</td><td><strong>Connection-oriented only</strong></td><td><strong>Both</strong>: TCP (connection-oriented), UDP (connectionless)</td></tr>
+<tr><td>Session &amp; presentation</td><td>Separate layers</td><td>Left to the application</td></tr>
+<tr><td>Generality</td><td>Generic, protocol-independent</td><td>Specific to TCP/IP; poor at describing other stacks</td></tr>
+</tbody></table></div>
+
+<div class="callout exam">
+  <div class="callout-title">GATE focus</div>
+  <p>The service-type row is the classic comparison: <strong>OSI network = both, OSI transport = connection-oriented only;
+  TCP/IP network = connectionless only, TCP/IP transport = both.</strong> Users see the transport service, so TCP/IP giving them a
+  choice (TCP or UDP) is the more useful design.</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="protocol-placement">
+<h2>Where every protocol sits (and what carries it)</h2>
+
+<p>GATE likes protocols whose <em>function</em> belongs to one layer but whose <em>packets</em> are carried by another. The
+rule: a protocol's "layer" is decided by what it does, but the question "is it carried over TCP, UDP or IP directly?" has
+a single factual answer you must memorise.</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 330" role="img" aria-label="The Internet protocol hourglass">
+  <polygon class="box c1" points="40,20 720,20 650,90 110,90"/>
+  <text class="txt mid bold c1" x="380" y="40">APPLICATION</text>
+  <text class="txt mid small" x="380" y="60">over TCP: HTTP 80 · HTTPS 443 · FTP 20/21 · SMTP 25 · Telnet 23 · SSH 22 · POP3 110 · IMAP 143 · BGP 179</text>
+  <text class="txt mid small" x="380" y="78">over UDP: DNS 53 · DHCP 67/68 · TFTP 69 · SNMP 161/162 · RIP 520 · NTP 123</text>
+  <polygon class="box c2" points="110,96 650,96 560,150 200,150"/>
+  <text class="txt mid bold c2" x="380" y="114">TRANSPORT</text>
+  <text class="txt mid" x="300" y="138">TCP (IP proto 6)</text>
+  <text class="txt mid" x="460" y="138">UDP (IP proto 17)</text>
+  <rect class="box c3" x="270" y="156" width="220" height="44" rx="6"/>
+  <text class="txt mid bold c3" x="380" y="176">IP · the narrow waist</text>
+  <text class="txt mid small" x="380" y="192">"IP over everything, everything over IP"</text>
+  <text class="txt small end c3 bold" x="262" y="172">ICMP (proto 1), IGMP (proto 2)</text>
+  <text class="txt small end muted" x="262" y="188">carried inside IP datagrams</text>
+  <text class="txt small c3 bold" x="498" y="172">OSPF (proto 89)</text>
+  <text class="txt small muted" x="498" y="188">directly in IP, no TCP/UDP</text>
+  <polygon class="box c4" points="200,206 560,206 650,260 110,260"/>
+  <text class="txt mid bold c4" x="380" y="224">LINK</text>
+  <text class="txt mid small" x="380" y="246">Ethernet · Wi-Fi (802.11) · PPP · HDLC · ARP rides directly in the frame (EtherType 0x0806)</text>
+  <polygon class="box c6" points="110,266 650,266 720,320 40,320"/>
+  <text class="txt mid bold c6" x="380" y="288">PHYSICAL</text>
+  <text class="txt mid small" x="380" y="306">copper · optical fibre · radio · line coding (Manchester, NRZ, 4B/5B …)</text>
+</svg>
+<figcaption><b>Figure 1.5</b> The hourglass: many applications and many link technologies, one network-layer protocol in the middle.</figcaption>
+</figure>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Protocol</th><th>Function / layer it belongs to</th><th>Carried by</th><th>Port / number</th><th>Why GATE asks</th></tr></thead>
+<tbody>
+<tr class="hl"><td><b>RIP</b></td><td>Routing (network-layer function), implemented as an application process</td><td><b>UDP</b></td><td>520</td><td>"RIP is network layer, so it runs over IP": wrong, it uses UDP</td></tr>
+<tr class="hl"><td><b>OSPF</b></td><td>Routing (link state)</td><td><b>IP directly</b></td><td>protocol 89</td><td>No TCP/UDP; does its own reliable flooding</td></tr>
+<tr class="hl"><td><b>BGP</b></td><td>Inter-domain routing (path vector)</td><td><b>TCP</b></td><td>179</td><td>Needs reliable delivery of large tables</td></tr>
+<tr><td><b>ICMP</b></td><td>Network-layer error / diagnostic messages</td><td>IP</td><td>protocol 1</td><td>Network layer, yet encapsulated in IP</td></tr>
+<tr><td><b>IGMP</b></td><td>Multicast group membership</td><td>IP</td><td>protocol 2</td><td></td></tr>
+<tr><td><b>ARP</b></td><td>IP → MAC resolution (between L2 and L3; Forouzan lists it in the network layer)</td><td><b>Ethernet frame directly</b></td><td>EtherType 0x0806</td><td>Not inside IP; request is broadcast, reply unicast</td></tr>
+<tr><td><b>DHCP</b></td><td>Address configuration (application)</td><td>UDP</td><td>67 server / 68 client</td><td>Client has no IP yet; uses 0.0.0.0 → 255.255.255.255</td></tr>
+<tr><td><b>DNS</b></td><td>Name resolution (application)</td><td>UDP (TCP for zone transfers and large replies)</td><td>53</td><td>Both transports</td></tr>
+<tr><td><b>HTTP / HTTPS</b></td><td>Web (application)</td><td>TCP</td><td>80 / 443</td><td>HTTP/3 uses QUIC over UDP (out of syllabus)</td></tr>
+<tr><td><b>FTP</b></td><td>File transfer</td><td>TCP</td><td>21 control, 20 data</td><td>Out-of-band control: two connections</td></tr>
+<tr><td><b>SMTP / POP3 / IMAP</b></td><td>Mail send / retrieve</td><td>TCP</td><td>25 / 110 / 143</td><td>SMTP is push, POP3/IMAP pull</td></tr>
+<tr><td><b>TFTP, SNMP</b></td><td>Simple file transfer, management</td><td>UDP</td><td>69; 161 / 162 (trap)</td><td></td></tr>
+<tr><td><b>Telnet, SSH</b></td><td>Remote login</td><td>TCP</td><td>23, 22</td><td></td></tr>
+</tbody></table></div>
+
+<div class="callout remember">
+  <div class="callout-title">Demultiplexing keys: how each layer knows whom to hand data to</div>
+  <p>Ethernet <strong>EtherType</strong> (0x0800 IPv4, 0x0806 ARP, 0x86DD IPv6) → IP <strong>Protocol</strong> field (1 ICMP, 2 IGMP,
+  6 TCP, 17 UDP, 89 OSPF) → TCP/UDP <strong>destination port</strong> → the application process. These fields are the SAPs of
+  Figure 1.1 in real headers.</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="devices">
+<h2>Devices and the layers they implement</h2>
+
+<p>A device "works at layer n" when it implements layers 1 through n: it must decapsulate up to layer n to read that
+layer's header, decide, then re-encapsulate.</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 800 305" role="img" aria-label="Data path through a switch and a router">
+  <text class="txt bold mid" x="90" y="28">Host A</text>
+  <text class="txt bold mid" x="295" y="28">Switch (L2)</text>
+  <text class="txt bold mid" x="495" y="28">Router (L3)</text>
+  <text class="txt bold mid" x="710" y="28">Host B</text>
+  <!-- Host A -->
+  <rect class="box c1" x="30" y="40" width="120" height="34" rx="5"/><text class="txt mid small" x="84" y="61">Application</text>
+  <rect class="box c2" x="30" y="76" width="120" height="34" rx="5"/><text class="txt mid small" x="84" y="97">Transport</text>
+  <rect class="box c3" x="30" y="112" width="120" height="34" rx="5"/><text class="txt mid small" x="84" y="126">Network</text>
+  <rect class="box c4" x="30" y="148" width="120" height="34" rx="5"/><text class="txt mid small" x="84" y="162">Data link</text>
+  <rect class="box c6" x="30" y="184" width="120" height="34" rx="5"/><text class="txt mid small" x="84" y="198">Physical</text>
+  <!-- Switch -->
+  <rect class="box c4" x="240" y="148" width="110" height="34" rx="5"/><text class="txt mid small" x="295" y="162">Data link</text>
+  <rect class="box c6" x="240" y="184" width="110" height="34" rx="5"/><text class="txt mid small" x="295" y="198">Physical</text>
+  <!-- Router -->
+  <rect class="box c3" x="440" y="112" width="110" height="34" rx="5"/><text class="txt mid small" x="495" y="126">Network</text>
+  <rect class="box c4" x="440" y="148" width="110" height="34" rx="5"/><text class="txt mid small" x="495" y="162">Data link</text>
+  <rect class="box c6" x="440" y="184" width="110" height="34" rx="5"/><text class="txt mid small" x="495" y="198">Physical</text>
+  <!-- Host B -->
+  <rect class="box c1" x="650" y="40" width="120" height="34" rx="5"/><text class="txt mid small" x="716" y="61">Application</text>
+  <rect class="box c2" x="650" y="76" width="120" height="34" rx="5"/><text class="txt mid small" x="716" y="97">Transport</text>
+  <rect class="box c3" x="650" y="112" width="120" height="34" rx="5"/><text class="txt mid small" x="716" y="126">Network</text>
+  <rect class="box c4" x="650" y="148" width="120" height="34" rx="5"/><text class="txt mid small" x="716" y="162">Data link</text>
+  <rect class="box c6" x="650" y="184" width="120" height="34" rx="5"/><text class="txt mid small" x="716" y="198">Physical</text>
+  <!-- data path -->
+  <path class="ln thick c5" d="M138,57 V232 H262 V174 H328 V232 H462 V138 H528 V232 H662 V60" marker-end="url(#arr-c5)"/>
+  <!-- annotations -->
+  <text class="txt small mid mono" x="200" y="252">MAC: A → R1</text>
+  <text class="txt small mid mono" x="395" y="252">MAC: A → R1 (unchanged)</text>
+  <text class="txt small mid mono" x="595" y="252">MAC: R2 → B (new frame)</text>
+  <text class="txt small mid c3 bold" x="400" y="280">IP header on every link: src = IP(A), dst = IP(B). The router changes only TTL (−1) and the header checksum.</text>
+  <text class="txt tiny mid muted" x="400" y="296">(R1 / R2 = the router's MAC addresses on its left / right interfaces)</text>
+</svg>
+<figcaption><b>Figure 1.6</b> A switch climbs to layer 2, a router to layer 3. The frame is rebuilt at every router; the IP
+datagram travels end to end (absent NAT).</figcaption>
+</figure>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Device</th><th>Layer(s)</th><th>Reads</th><th>Collision domains</th><th>Broadcast domains</th><th>Notes</th></tr></thead>
+<tbody>
+<tr><td><b>Repeater</b></td><td>1</td><td>nothing (bits)</td><td>does not split</td><td>does not split</td><td>Regenerates the signal (not just amplifies)</td></tr>
+<tr><td><b>Hub</b></td><td>1</td><td>nothing</td><td>1 for all ports</td><td>1</td><td>Multiport repeater; half duplex; every frame to every port</td></tr>
+<tr><td><b>Bridge</b></td><td>1–2</td><td>MAC addresses</td><td>1 per port</td><td>1</td><td>Filters/forwards by MAC; learns addresses (transparent bridge)</td></tr>
+<tr><td><b>Switch</b></td><td>1–2</td><td>MAC addresses</td><td>1 per port</td><td>1 (unless VLANs)</td><td>Multiport bridge; full duplex removes collisions</td></tr>
+<tr><td><b>Router</b></td><td>1–3</td><td>IP header</td><td>1 per port</td><td>1 per port</td><td>Does not forward broadcasts; routing table, TTL, fragmentation</td></tr>
+<tr><td><b>L3 switch</b></td><td>1–3</td><td>IP header</td><td>1 per port</td><td>per VLAN / subnet</td><td>Routing done in switching hardware</td></tr>
+<tr><td><b>Gateway</b></td><td>1–7 (all)</td><td>everything</td><td>—</td><td>—</td><td>Protocol converter between different architectures</td></tr>
+</tbody></table></div>
+
+<div class="callout trap">
+  <div class="callout-title">Trap · what does a router change?</div>
+  <p>For an ordinary router (no NAT): <strong>source and destination MAC addresses</strong> (a brand-new frame header and FCS),
+  <strong>TTL</strong> (decremented), <strong>IP header checksum</strong> (recomputed because TTL changed), and possibly fragments
+  the datagram. <strong>Source and destination IP addresses and port numbers do not change.</strong> A NAT router additionally
+  rewrites the source IP (and source port in NAPT), plus the TCP/UDP checksum.</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="services">
+<h2>Kinds of service a layer can offer</h2>
+
+<div class="vs">
+  <div class="card c1">
+    <h4>Connection-oriented</h4>
+    <p>Establish → use → release (like a telephone call). Data arrives <strong>in order</strong>; state is kept for the connection.</p>
+    <p class="small muted">Examples: TCP; virtual-circuit network layer (ATM, X.25, MPLS); OSI transport.</p>
+  </div>
+  <div class="vs-mid">vs</div>
+  <div class="card c3">
+    <h4>Connectionless</h4>
+    <p>Each message carries the full destination address and is handled independently (like postal mail). May arrive <strong>out of order</strong>.</p>
+    <p class="small muted">Examples: UDP; IP (datagram network); Ethernet.</p>
+  </div>
+</div>
+
+<p><strong>Reliable</strong> (acknowledged, never loses data) is a separate property from connection-oriented. All four
+combinations exist:</p>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th></th><th>Service</th><th>Example</th></tr></thead>
+<tbody>
+<tr><td rowspan="3">Connection-oriented</td><td>Reliable message stream (message boundaries preserved)</td><td>sequence of pages of a book</td></tr>
+<tr><td>Reliable byte stream (no boundaries)</td><td>TCP: file / movie download</td></tr>
+<tr><td>Unreliable connection</td><td>digitised voice: late data is worse than lost data</td></tr>
+<tr><td rowspan="3">Connectionless</td><td>Unreliable datagram</td><td>UDP, IP, electronic junk mail</td></tr>
+<tr><td>Acknowledged datagram</td><td>registered mail (802.11 MAC-level ACKs)</td></tr>
+<tr><td>Request-reply</td><td>database query, DNS lookup</td></tr>
+</tbody></table></div>
+
+<h3 id="primitives">Service primitives</h3>
+<p>The OSI model describes a confirmed service with four primitives. A connection setup uses all four; an <em>unconfirmed</em>
+service uses only request and indication.</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 780 225" role="img" aria-label="Request, indication, response and confirm primitives">
+  <text class="txt bold mid" x="120" y="22">Service user A (layer n+1)</text>
+  <text class="txt bold mid" x="390" y="22">Service provider (layer n and below)</text>
+  <text class="txt bold mid" x="660" y="22">Service user B (layer n+1)</text>
+  <line class="ln faint" x1="120" y1="32" x2="120" y2="210"/>
+  <rect class="box c4 dash" x="300" y="32" width="180" height="178" rx="8"/>
+  <line class="ln faint" x1="660" y1="32" x2="660" y2="210"/>
+  <line class="ln c1" x1="120" y1="60" x2="298" y2="72" marker-end="url(#arr-c1)"/>
+  <text class="txt small c1 bold" x="135" y="55">1. CONNECT.request</text>
+  <line class="ln c1" x1="482" y1="92" x2="660" y2="104" marker-end="url(#arr-c1)"/>
+  <text class="txt small c1 bold" x="500" y="87">2. CONNECT.indication</text>
+  <line class="ln c2" x1="660" y1="134" x2="482" y2="146" marker-end="url(#arr-c2)"/>
+  <text class="txt small c2 bold end" x="645" y="129">3. CONNECT.response</text>
+  <line class="ln c2" x1="298" y1="166" x2="120" y2="178" marker-end="url(#arr-c2)"/>
+  <text class="txt small c2 bold end" x="285" y="161">4. CONNECT.confirm</text>
+  <line class="ln dot c4" x1="300" y1="72" x2="482" y2="92"/>
+  <line class="ln dot c4" x1="482" y1="146" x2="300" y2="166"/>
+  <text class="txt small mid muted" x="390" y="200">time ↓ (provider carries the messages)</text>
+</svg>
+<figcaption><b>Figure 1.7</b> Request and response go <i>into</i> the provider; indication and confirm come <i>out</i> of it.</figcaption>
+</figure>
+
+<p class="small muted">Tanenbaum's socket-like primitives for a simple connection-oriented service are LISTEN, CONNECT,
+ACCEPT, RECEIVE, SEND, DISCONNECT; Chapter 10 (Socket API) builds on them.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="overhead">
+<h2>Header-overhead numericals</h2>
+
+<div class="formula-grid">
+  <div class="formula">
+    <div class="f-name">Header fraction, n layers, one PDU</div>
+    <div class="f-expr">fraction = <span class="frac"><span>n·h</span><span>M + n·h</span></span></div>
+    <div class="f-where">M = application message (bytes), h = header added by each of n layers.</div>
+  </div>
+  <div class="formula">
+    <div class="f-name">Efficiency (useful fraction)</div>
+    <div class="f-expr">η = <span class="frac"><span>useful payload</span><span>total bytes sent</span></span></div>
+    <div class="f-where">Throughput seen by the application = η × link rate.</div>
+  </div>
+</div>
+
+<div class="formula">
+  <div class="f-name">When a lower layer has a size limit (fragmentation / segmentation)</div>
+  <div class="f-expr">pieces k = ⌈ <span class="frac"><span>size handed down</span><span>max payload of that layer</span></span> ⌉ ,&nbsp;&nbsp; total = data + k·(headers of that layer and every layer below)</div>
+  <div class="f-where">Each piece carries its own copy of every lower header. For IPv4 fragmentation the payload per fragment (except the last) must be a multiple of 8 bytes.</div>
+</div>
+
+<div class="q">
+  <div class="q-head"><span class="q-tag nat">Worked · NAT</span><span class="q-marks">1 mark</span></div>
+  <p>A system has a 5-layer protocol hierarchy. Applications generate 500-byte messages and each layer adds a 20-byte
+  header. What percentage of the network bandwidth is consumed by headers?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Headers = 5 × 20 = 100 B; frame = 600 B. Fraction = 100 / 600 = <span class="ans">16.67 %</span>.</p>
+    <p class="small muted">If the question says "4 layers add headers and the physical layer adds none", use n = 4. Read which layers add headers.</p>
+  </div></details>
+</div>
+
+<div class="q">
+  <div class="q-head"><span class="q-tag nat">Worked · NAT</span><span class="q-marks">2 marks</span></div>
+  <p>An application hands a 1600-byte message to the transport layer, which adds a 20-byte header. The network layer can carry at
+  most 820 bytes per packet <em>including</em> its 20-byte header, and must split data into pieces whose sizes are multiples of 8
+  (except the last). The data link layer adds 18 bytes per frame (header + trailer). How many bytes reach the physical layer?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <ol class="steps">
+      <li>Segment handed to the network layer = 1600 + 20 = <b>1620 B</b>.</li>
+      <li>Max data per packet = 820 − 20 = 800 B (800 is a multiple of 8 ✓). Pieces: 800 + 800 + 20 → <b>k = 3</b> packets.</li>
+      <li>Network headers = 3 × 20 = 60 B; link overhead = 3 × 18 = 54 B.</li>
+      <li>Total = 1620 + 60 + 54 = <span class="ans">1734 bytes</span>. Efficiency = 1600 / 1734 ≈ 92.3 %.</li>
+    </ol>
+  </div></details>
+</div>
+
+<div class="q">
+  <div class="q-head"><span class="q-tag nat">Worked · NAT</span><span class="q-marks">2 marks</span></div>
+  <p>A bulk TCP transfer over Ethernet sends 1460-byte segments of data. TCP and IP headers are 20 bytes each (no options);
+  Ethernet adds 14 bytes of header and 4 bytes of FCS, plus an 8-byte preamble/SFD and a 12-byte inter-frame gap on the wire.
+  What is the maximum useful throughput on a 100 Mbps link (in Mbps, two decimals)?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Bytes on the wire per segment = 1460 + 20 + 20 + 14 + 4 + 8 + 12 = 1538 B.</p>
+    <p>η = 1460 / 1538 = 0.9493 → throughput = 0.9493 × 100 = <span class="ans">94.93 Mbps</span>.</p>
+    <p class="small muted">Ignoring preamble and gap: 1460 / 1518 = 96.18 %. Read whether the question counts them.</p>
+  </div></details>
+</div>
+
+<div class="widget" id="enc-lab">
+  <div class="widget-head">Interactive · Encapsulation &amp; overhead lab</div>
+  <div class="widget-body">
+    <div class="w-row">
+      <label class="w-field">App message M (bytes)<input type="number" id="enc-m" value="4000" min="1" style="width:120px"></label>
+      <label class="w-field">Transport
+        <select id="enc-mode">
+          <option value="tcp">TCP 20 B · segments to MSS</option>
+          <option value="udp">UDP 8 B · IP fragments</option>
+        </select></label>
+      <label class="w-field">IP header (B)<input type="number" id="enc-iph" value="20" min="20" max="60" style="width:80px"></label>
+      <label class="w-field">MTU (B)<input type="number" id="enc-mtu" value="1500" min="68" style="width:90px"></label>
+      <label class="w-field">L2 hdr+trailer (B)<input type="number" id="enc-l2" value="18" min="0" style="width:80px"></label>
+      <label class="w-field" style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" id="enc-wire"> + preamble &amp; IFG (20 B)</label>
+    </div>
+    <div class="legend">
+      <span><i class="seg-c4"></i>L2 overhead</span><span><i class="seg-c3"></i>IP header</span>
+      <span><i class="seg-c2"></i>TCP/UDP header</span><span><i class="seg-c1"></i>application data</span>
+    </div>
+    <div id="enc-bars"></div>
+    <div class="w-out" id="enc-out"></div>
+    <div class="w-note">TCP mode: MSS = MTU − IP header − 20, so IP never fragments. UDP mode: one 8-byte UDP header for the whole
+    message, then IP fragments carry ⌊(MTU − IP header)/8⌋·8 data bytes each; only the first fragment carries the UDP header.</div>
+  </div>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="end-to-end">
+<h2>The end-to-end argument and duplicated functions</h2>
+<p>The <strong>end-to-end principle</strong> (Saltzer, Reed, Clark): a function such as reliable delivery can be implemented
+<em>completely and correctly</em> only with the knowledge of the application at the endpoints. Lower layers may still do part
+of it <em>as a performance optimisation</em>. That is why the Internet keeps the core simple (IP is best-effort) and puts
+reliability in TCP at the hosts, while lossy links (Wi-Fi) also retransmit at the data link layer to avoid slow end-to-end
+recovery.</p>
+<div class="grid-3">
+  <div class="card c4"><h4>Error control</h4><p>DLL: CRC + (sometimes) ARQ per hop.<br>Transport: checksum + retransmission end to end.<br>IP: checks only its <em>header</em> checksum.</p></div>
+  <div class="card c2"><h4>Flow control</h4><p>DLL: between adjacent nodes (stop-and-wait, sliding window).<br>Transport: between processes (TCP <code>rwnd</code>).</p></div>
+  <div class="card c3"><h4>Addressing</h4><p>MAC (hop) → IP (host) → port (process) → name (application). Each layer needs its own because each delivers to a different scope.</p></div>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="drill">
+<h2>Drill: which layer?</h2>
+<p>Classify each statement into its OSI layer. Twenty seconds each is exam pace.</p>
+<div class="widget" id="layer-drill">
+  <div class="widget-head">Interactive · Which-layer drill (OSI)</div>
+  <div class="widget-body">
+    <div class="drill-card" id="drill-q"></div>
+    <div class="choice-row" id="drill-choices"></div>
+    <div class="w-out" id="drill-out">Pick a layer.</div>
+    <div class="w-row" style="margin-top:10px"><button class="btn" id="drill-next" type="button">Next statement →</button><span class="muted small" id="drill-score"></span></div>
+  </div>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="worked">
+<h2>Worked GATE-style problems</h2>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W1</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Match the function with the OSI layer.<br>
+  P. Dialog control &nbsp; Q. Translation and encryption &nbsp; R. Routing &nbsp; S. Framing<br>
+  1. Data link &nbsp; 2. Network &nbsp; 3. Presentation &nbsp; 4. Session</p>
+  <ol class="opts">
+    <li>P-3, Q-4, R-2, S-1</li>
+    <li>P-4, Q-3, R-2, S-1</li>
+    <li>P-4, Q-3, R-1, S-2</li>
+    <li>P-2, Q-3, R-4, S-1</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Dialog control → session (4); translation and encryption → presentation (3); routing → network (2); framing → data link (1).
+    <span class="ans">Answer: (B)</span></p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">W2</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Which of the following correctly lists what carries RIP, OSPF and BGP messages, in that order?</p>
+  <ol class="opts">
+    <li>TCP, UDP, IP</li>
+    <li>IP, IP, TCP</li>
+    <li>UDP, IP, TCP</li>
+    <li>UDP, TCP, TCP</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>RIP → UDP port 520; OSPF → directly over IP (protocol 89); BGP → TCP port 179. <span class="ans">Answer: (C)</span></p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W3</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Host A sends an IP datagram to host B through one Ethernet switch and then one router (no NAT). Which fields of the
+  packet <em>as received by B</em> differ from the packet as sent by A?</p>
+  <ol class="opts">
+    <li>Source IP address and TTL</li>
+    <li>Source MAC address, destination MAC address, TTL and IP header checksum</li>
+    <li>Only the destination MAC address</li>
+    <li>Destination IP address and source port</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>The switch forwards the frame unchanged. The router builds a new frame (new source MAC = its outgoing interface, new
+    destination MAC = B), decrements TTL and recomputes the header checksum. IP addresses and ports are untouched.
+    <span class="ans">Answer: (B)</span></p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">W4</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Which statement about the OSI and TCP/IP reference models is correct?</p>
+  <ol class="opts">
+    <li>The OSI network layer supports both connectionless and connection-oriented communication; the OSI transport layer supports only connection-oriented communication.</li>
+    <li>The TCP/IP network layer supports both connectionless and connection-oriented communication.</li>
+    <li>The OSI transport layer supports both connectionless and connection-oriented communication; TCP/IP transport supports only connection-oriented.</li>
+    <li>Both models have exactly seven layers.</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>OSI: network = both, transport = connection-oriented only. TCP/IP: network (IP) = connectionless only, transport = both (TCP and UDP).
+    <span class="ans">Answer: (A)</span></p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="A,B,D">
+  <div class="q-head"><span class="q-num">W5</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>Which of the following are performed by <em>both</em> the data link layer and the transport layer in the Internet stack?</p>
+  <ol class="opts">
+    <li>Error detection</li>
+    <li>Flow control</li>
+    <li>Routing</li>
+    <li>Addressing (each with its own address type)</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Error detection: CRC (DLL) and checksum (TCP/UDP). Flow control: sliding window per hop (DLL) and <code>rwnd</code> end to end (TCP).
+    Addressing: MAC (DLL) and port (transport). Routing is only network layer. <span class="ans">Answer: A, B, D</span></p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="3">
+  <div class="q-head"><span class="q-num">W6</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>A packet travels from host A to host B through hub H, switch S, router R1 and router R2 (in that order). How many of these
+  four intermediate devices read the frame's destination MAC address?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Hub: layer 1, reads nothing. Switch: reads MAC to forward. R1 and R2: each receives the frame (checks the destination MAC
+    is its own interface) before passing the datagram up. Count = <span class="ans">3</span>.</p>
+  </div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="practice">
+<h2>Practice set</h2>
+<p class="muted small">Click an option to check an MCQ; MSQs need the Check button; NAT boxes accept a number.</p>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P1</span><span class="q-tag">MCQ</span></div>
+  <p>The PDU of the transport layer when TCP is used is called a</p>
+  <ol class="opts"><li>frame</li><li>datagram</li><li>segment</li><li>packet</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>TCP PDU = segment (UDP's is a user datagram). <span class="ans">(C)</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">P2</span><span class="q-tag">MCQ</span></div>
+  <p>Which device breaks up broadcast domains?</p>
+  <ol class="opts"><li>Hub</li><li>Repeater</li><li>Switch without VLANs</li><li>Router</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Routers do not forward link-layer broadcasts. <span class="ans">(D)</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A,B,D">
+  <div class="q-head"><span class="q-num">P3</span><span class="q-tag msq">MSQ</span></div>
+  <p>Which of these are data link layer functions?</p>
+  <ol class="opts"><li>Framing</li><li>Hop-to-hop error control</li><li>Choosing a path through the network</li><li>Controlling access to a shared medium</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Path selection is routing (network layer). <span class="ans">A, B, D</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P4</span><span class="q-tag">MCQ</span></div>
+  <p>OSPF messages are carried in</p>
+  <ol class="opts"><li>UDP segments, port 89</li><li>IP datagrams with protocol number 89</li><li>TCP segments, port 179</li><li>Ethernet frames directly</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>OSPF runs directly on IP. <span class="ans">(B)</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="9.09" data-tol="0.02">
+  <div class="q-head"><span class="q-num">P5</span><span class="q-tag nat">NAT</span></div>
+  <p>Each of 4 layers adds a 25-byte header to a 1000-byte message. What percentage of transmitted bytes are headers? (two decimals)</p>
+  <details class="solution"><summary>Solution</summary><div><p>100 / 1100 = <span class="ans">9.09 %</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P6</span><span class="q-tag">MCQ</span></div>
+  <p>Which layer adds a trailer to its PDU?</p>
+  <ol class="opts"><li>Data link</li><li>Network</li><li>Transport</li><li>Application</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>The frame check sequence (CRC) is a trailer. <span class="ans">(A)</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P7</span><span class="q-tag">MCQ</span></div>
+  <p>In the OSI model, compression of data before transmission is a function of the</p>
+  <ol class="opts"><li>application layer</li><li>session layer</li><li>presentation layer</li><li>transport layer</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Translation, encryption and compression are presentation-layer functions. <span class="ans">(C)</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A,C,D">
+  <div class="q-head"><span class="q-num">P8</span><span class="q-tag msq">MSQ</span></div>
+  <p>Which statements about layering are true?</p>
+  <ol class="opts">
+    <li>A layer uses the layer below only through the interface between them.</li>
+    <li>Changing the protocol of layer n requires changing the protocol of layer n+1.</li>
+    <li>Peer entities on different machines use the same protocol.</li>
+    <li>Per-layer headers reduce the fraction of bandwidth available to user data.</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div><p>(B) is false: protocols can change as long as the service stays the same. <span class="ans">A, C, D</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="96.18" data-tol="0.02">
+  <div class="q-head"><span class="q-num">P9</span><span class="q-tag nat">NAT</span></div>
+  <p>Data 1460 B, TCP 20 B, IP 20 B, Ethernet header 14 B and FCS 4 B. Ignoring preamble and inter-frame gap, what percentage of each
+  frame is application data? (two decimals)</p>
+  <details class="solution"><summary>Solution</summary><div><p>1460 / 1518 = <span class="ans">96.18 %</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P10</span><span class="q-tag">MCQ</span></div>
+  <p>All 10 PCs on a LAN are connected to a single 10-port hub. The number of collision domains and broadcast domains are</p>
+  <ol class="opts"><li>10 and 1</li><li>1 and 1</li><li>10 and 10</li><li>1 and 10</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>A hub is one shared medium. With a switch instead, it would be 10 and 1. <span class="ans">(B)</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">P11</span><span class="q-tag">MCQ</span></div>
+  <p>ARP request messages are sent</p>
+  <ol class="opts"><li>inside UDP datagrams to port 68</li><li>inside IP datagrams with protocol 1</li><li>as unicast Ethernet frames</li><li>as broadcast link-layer frames carried directly (EtherType 0x0806)</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>ARP is not carried in IP. Requests are broadcast; replies are unicast. <span class="ans">(D)</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P12</span><span class="q-tag">MCQ</span></div>
+  <p>Process-to-process delivery, host-to-host delivery and node-to-node delivery are the responsibilities of, respectively,</p>
+  <ol class="opts"><li>network, transport, data link</li><li>transport, data link, network</li><li>transport, network, data link</li><li>application, network, physical</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">(C)</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="1734">
+  <div class="q-head"><span class="q-num">P13</span><span class="q-tag nat">NAT</span></div>
+  <p>Re-do the 2-mark worked example above without looking: 1600-byte message, 20 B transport header, network max packet 820 B
+  including its 20 B header (8-byte rule), 18 B link overhead per frame. Total bytes to the physical layer?</p>
+  <details class="solution"><summary>Solution</summary><div><p>1620 + 3·20 + 3·18 = <span class="ans">1734</span></p></div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="revision" class="no-num">
+<h2>Quick revision</h2>
+<div class="quick-rev">
+  <h3>One-liners for the night before</h3>
+  <ol>
+    <li>Protocol = horizontal (peers); service = vertical (adjacent layers); interface = boundary; SAP = address at the interface.</li>
+    <li>Changing a protocol does not affect other layers if the service is unchanged.</li>
+    <li>OSI top-down: Application, Presentation, Session, Transport, Network, Data link, Physical.</li>
+    <li>PDUs: message → segment / user datagram → packet / datagram → frame → bits. Only the DLL adds a trailer.</li>
+    <li>Presentation: translation, encryption, compression. Session: dialog control, synchronisation (checkpoints), token management.</li>
+    <li>Transport = process-to-process (ports); network = host-to-host (IP); data link = hop-to-hop (MAC).</li>
+    <li>Error and flow control exist at both DLL (per hop) and transport (end to end); routing only at the network layer.</li>
+    <li>OSI: network both / transport connection-oriented only. TCP/IP: network connectionless only / transport both.</li>
+    <li>RIP over UDP 520; OSPF over IP (89); BGP over TCP 179; ICMP over IP (1); ARP directly in the frame (0x0806); DHCP UDP 67/68; DNS UDP/TCP 53.</li>
+    <li>Hub/repeater L1; bridge/switch L2; router L3; gateway all layers.</li>
+    <li>Hub: 1 collision + 1 broadcast domain. Switch: 1 collision domain per port, 1 broadcast domain. Router: 1 broadcast domain per port.</li>
+    <li>A router rewrites both MAC addresses, TTL and IP checksum; IP addresses and ports stay (unless NAT).</li>
+    <li>Header fraction = n·h / (M + n·h); with fragmentation, every piece pays every lower header again.</li>
+    <li>IP fragment data size (except the last) must be a multiple of 8 bytes.</li>
+  </ol>
+</div>
+</section>
+
+<p class="footer-note">GATE CSE · Computer Networks notes · Chapter 01</p>
+</main>
+
+<aside id="toc" aria-label="On this page"></aside>
+</div>
+
+<script src="assets/cn.js"></script>
+<script>
+/* ---------- Encapsulation & overhead lab ---------- */
+(function () {
+  var g = function (id) { return document.getElementById(id); };
+  function seg(cls, bytes, scale, label) {
+    var w = Math.max(0.4, bytes / scale * 100);
+    return '<span class="' + cls + '" style="width:' + w + '%" title="' + label + ': ' + bytes + ' B">' + (w > 6 ? bytes : "") + "</span>";
+  }
+  function run() {
+    var M = Math.max(1, Math.floor(+g("enc-m").value || 1));
+    var mode = g("enc-mode").value;
+    var IPH = Math.min(60, Math.max(20, Math.floor(+g("enc-iph").value || 20)));
+    var MTU = Math.max(68, Math.floor(+g("enc-mtu").value || 1500));
+    var L2 = Math.max(0, Math.floor(+g("enc-l2").value || 0)) + (g("enc-wire").checked ? 20 : 0);
+    var frames = [], i, left;
+    if (mode === "tcp") {
+      var mss = MTU - IPH - 20;
+      if (mss <= 0) { g("enc-out").innerHTML = '<span class="bad">MTU too small for the headers.</span>'; g("enc-bars").innerHTML = ""; return; }
+      left = M;
+      while (left > 0) { var d = Math.min(mss, left); left -= d; frames.push({ l2: L2, ip: IPH, th: 20, data: d }); }
+    } else {
+      var maxd = Math.floor((MTU - IPH) / 8) * 8;
+      if (maxd <= 8) { g("enc-out").innerHTML = '<span class="bad">MTU too small for the headers.</span>'; g("enc-bars").innerHTML = ""; return; }
+      left = M + 8; var first = true;
+      while (left > 0) {
+        var piece = Math.min(maxd, left); left -= piece;
+        frames.push({ l2: L2, ip: IPH, th: first ? 8 : 0, data: first ? piece - 8 : piece });
+        first = false;
+      }
+    }
+    var tot = 0, hdr = 0, maxF = 0;
+    frames.forEach(function (f) { var s = f.l2 + f.ip + f.th + f.data; tot += s; hdr += f.l2 + f.ip + f.th; if (s > maxF) maxF = s; });
+    var html = "";
+    frames.slice(0, 14).forEach(function (f, k) {
+      var s = f.l2 + f.ip + f.th + f.data;
+      html += '<div class="bar-row"><span>frame ' + (k + 1) + '</span><div class="stackbar" style="width:' + (s / maxF * 100) + '%">' +
+        seg("seg-c4", f.l2, s, "L2") + seg("seg-c3", f.ip, s, "IP") + (f.th ? seg("seg-c2", f.th, s, "Transport") : "") +
+        seg("seg-c1", f.data, s, "Data") + "</div><span>" + s + " B</span></div>";
+    });
+    if (frames.length > 14) html += '<div class="w-note">… ' + (frames.length - 14) + " more frames not drawn</div>";
+    g("enc-bars").innerHTML = html;
+    g("enc-out").innerHTML =
+      '<span class="k">frames</span>      = ' + frames.length + (mode === "tcp" ? "   (MSS = " + (MTU - IPH - 20) + " B)" : "   (data per fragment ≤ " + (Math.floor((MTU - IPH) / 8) * 8) + " B)") + "\n" +
+      '<span class="k">bytes sent</span>  = ' + tot + "   (headers/overhead = " + hdr + " B)\n" +
+      '<span class="k">efficiency</span>  = ' + M + " / " + tot + " = <span class=\"hl\">" + (100 * M / tot).toFixed(2) + " %</span>";
+  }
+  ["enc-m", "enc-mode", "enc-iph", "enc-mtu", "enc-l2", "enc-wire"].forEach(function (id) {
+    g(id).addEventListener("input", run); g(id).addEventListener("change", run);
+  });
+  run();
+})();
+
+/* ---------- Which-layer drill ---------- */
+(function () {
+  var L = ["Physical", "Data link", "Network", "Transport", "Session", "Presentation", "Application"];
+  var Q = [
+    ["Framing: dividing the bit stream into frames", 1, "Frame boundaries are a DLL job (bit/byte stuffing, flags)."],
+    ["Routing packets from source host to destination host across several networks", 2, "Path selection = network layer."],
+    ["Process-to-process delivery using port numbers", 3, "Ports identify processes: transport."],
+    ["Dialog control: deciding whose turn it is to transmit", 4, "Session layer manages dialogs."],
+    ["Encryption of user data (OSI model)", 5, "OSI places encryption in the presentation layer."],
+    ["Translating character codes, e.g. ASCII to EBCDIC", 5, "Data representation = presentation."],
+    ["Defining voltage levels, bit duration and connector pins", 0, "Electrical / mechanical specs = physical."],
+    ["Hop-to-hop error detection using a CRC trailer", 1, "The FCS trailer belongs to the frame."],
+    ["Deciding which station may transmit on a shared broadcast channel", 1, "Medium access control is a DLL sublayer."],
+    ["Logical (IP) addressing", 2, "IP addresses are network-layer addresses."],
+    ["Physical (MAC) addressing", 1, "MAC addresses are DLL addresses."],
+    ["Segmenting a message and reassembling it in order at the receiving process", 3, "Segmentation & reassembly with sequence numbers = transport."],
+    ["End-to-end congestion control by adjusting a sender's window (TCP)", 3, "TCP does congestion control in the Internet."],
+    ["Fragmenting packets to fit the next link's MTU", 2, "IP fragmentation is network layer."],
+    ["Line coding such as Manchester encoding", 0, "Signal encoding = physical."],
+    ["Token management so that two sides never attempt the same critical operation at once", 4, "Session layer."],
+    ["Providing e-mail, file transfer and remote login services to users", 6, "User-facing services = application."],
+    ["A repeater regenerating a weakened signal", 0, "Repeaters work on bits."],
+    ["A switch choosing the output port for a frame", 1, "Switches forward on MAC addresses."],
+    ["A router choosing the outgoing interface for a packet", 2, "Routers forward on IP addresses."],
+    ["Bit synchronisation between sender and receiver clocks", 0, "Bit-level timing = physical."],
+    ["Multiplexing many applications' data over one network connection using ports", 3, "Port multiplexing = transport."],
+    ["Resolving a host name to an IP address (DNS)", 6, "DNS is an application-layer protocol."],
+    ["Flow control between two adjacent nodes on a link", 1, "Hop-by-hop flow control = DLL."],
+    ["Flow control between two communicating processes", 3, "End-to-end flow control = transport."],
+    ["Inserting checkpoints into a long transfer so it can resume after a crash", 4, "Synchronisation points = session."],
+    ["Compressing data before transmission (OSI model)", 5, "Compression = presentation."],
+    ["Detecting duplicate segments and reordering data end to end", 3, "Sequence numbers and reordering = transport."],
+    ["Swapping virtual-circuit identifiers at each switch on the path", 2, "VC switching is a network-layer service."],
+    ["Deciding the syntax and semantics of the information exchanged", 5, "Representation of data = presentation."]
+  ];
+  var order = Q.map(function (_, i) { return i; }).sort(function () { return Math.random() - 0.5; });
+  var pos = 0, score = 0, seen = 0, answered = false;
+  var qEl = document.getElementById("drill-q"), ch = document.getElementById("drill-choices"),
+      out = document.getElementById("drill-out"), sc = document.getElementById("drill-score");
+  L.forEach(function (name, i) {
+    var b = document.createElement("button"); b.type = "button"; b.textContent = (i + 1) + " · " + name;
+    b.addEventListener("click", function () {
+      if (answered) return; answered = true; seen++;
+      var q = Q[order[pos]], ok = i === q[1];
+      if (ok) score++;
+      b.classList.add(ok ? "correct" : "wrong");
+      ch.children[q[1]].classList.add("correct");
+      out.innerHTML = (ok ? '<span class="ok">✓ Correct.</span> ' : '<span class="bad">✗ It is the ' + L[q[1]] + " layer.</span> ") + q[2];
+      sc.textContent = "Score: " + score + " / " + seen;
+    });
+    ch.appendChild(b);
+  });
+  function show() {
+    answered = false;
+    Array.prototype.forEach.call(ch.children, function (b) { b.classList.remove("correct", "wrong"); });
+    qEl.textContent = "“" + Q[order[pos]][0] + "”";
+    out.textContent = "Pick a layer.";
+  }
+  document.getElementById("drill-next").addEventListener("click", function () { pos = (pos + 1) % order.length; show(); });
+  show();
+})();
+</script>
+</body>
+</html>

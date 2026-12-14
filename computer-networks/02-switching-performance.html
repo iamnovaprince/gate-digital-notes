@@ -1,0 +1,2431 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>02 · Switching &amp; Performance Metrics — GATE CSE Computer Networks</title>
+<script>(function(){try{var t=localStorage.getItem('cn-theme');if(!t)t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.setAttribute('data-theme',t);}catch(e){}})();</script>
+<link rel="stylesheet" href="assets/cn.css">
+<style>
+  /* Chapter 02 only: plot area for widget-generated SVG, centred VC tables, wider bar labels */
+  .wsvg { display: block; width: 100%; height: auto; margin-top: 8px; background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px; }
+  .tbl.vc th, .tbl.vc td { text-align: center; }
+  .bar-row.wide { grid-template-columns: 78px 1fr 92px; }
+</style>
+</head>
+<body data-page="02">
+<svg class="svg-defs" aria-hidden="true" focusable="false"><defs>
+  <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c1" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c2" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c3" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c4" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c5" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c6" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c6" d="M0,0 L10,5 L0,10 z"/></marker>
+</defs></svg>
+
+<div class="app">
+<nav id="sidebar" aria-label="Chapters"></nav>
+
+<main class="content">
+
+<header class="chapter-hero">
+  <div class="eyebrow">Chapter 02 · Foundations</div>
+  <h1>Switching &amp; Performance Metrics</h1>
+  <p class="lede">Almost every delay numerical in GATE networks is built from four quantities (transmission, propagation,
+  queueing and processing delay) applied link by link. This chapter derives them from the three ways a network can share its
+  links (circuit switching, datagram packet switching and virtual circuits), then covers store-and-forward pipelining with
+  headers, the optimal packet size, throughput and the bottleneck link, bandwidth-delay product, RTT, traffic intensity, loss,
+  jitter and the unit conversions that quietly cost marks.</p>
+  <div class="meta-row">
+    <span class="chip c1"><b>Syllabus</b> Basics of switching (circuit, packet, virtual circuit) · performance metrics</span>
+    <span class="chip c4"><b>GATE weight</b> ≈ 1–2 questions / year, mostly NAT</span>
+    <span class="chip c2"><b>Reading</b> ~75 min</span>
+  </div>
+</header>
+
+<div class="radar">
+  <div class="radar-title">🎯 Exam radar: how GATE tests this chapter</div>
+  <ul>
+    <li><span class="r-topic">Store-and-forward delay over N links</span><span class="r-bar" style="--v:90%"></span><span class="r-note">N·L/R + N·T<sub>p</sub> (+ processing at N−1 routers); first-bit and last-bit timing at a router.</span></li>
+    <li><span class="r-topic">Message split into packets</span><span class="r-bar" style="--v:80%"></span><span class="r-note">(N + P − 1)·(p + h)/R + N·T<sub>p</sub>; header overhead; optimal packet size; message switching as the P = 1 case.</span></li>
+    <li><span class="r-topic">Circuit vs datagram vs VC facts</span><span class="r-bar" style="--v:60%"></span><span class="r-note">Which needs setup, keeps per-connection state, may reorder, can reserve resources; VCI swapping tables.</span></li>
+    <li><span class="r-topic">T<sub>t</sub> vs T<sub>p</sub>, BDP, RTT, a</span><span class="r-bar" style="--v:55%"></span><span class="r-note">Bits in flight; feeds stop-and-wait / sliding window (Ch. 04) and CSMA/CD (Ch. 05).</span></li>
+    <li><span class="r-topic">Throughput and bottleneck</span><span class="r-bar" style="--v:40%"></span><span class="r-note">min(R<sub>1</sub>, …, R<sub>N</sub>); shared link R/k; file time = F / bottleneck; unequal-rate pipelines.</span></li>
+    <li><span class="r-topic">Statistical multiplexing, traffic intensity</span><span class="r-bar" style="--v:25%"></span><span class="r-note">Users supported (binomial argument), on-off sources with and without buffers, La/R → 1.</span></li>
+  </ul>
+</div>
+
+<!-- ============================================================ -->
+<section id="overview">
+<h2>Switching: how a network shares its links</h2>
+
+<p>A network of n hosts cannot give every pair its own wire: a full mesh needs n(n−1)/2 links. Instead hosts attach to
+<strong>switches</strong> (routers) that are joined by links, and every link is shared by many conversations. The network must
+decide <em>how</em> a link's capacity is divided among them. There are two fundamental answers:</p>
+<ul>
+  <li><strong>Reserve in advance</strong> (circuit switching): before the conversation starts, a fixed slice of every link on the
+  path is set aside for it, and stays reserved whether or not data is flowing.</li>
+  <li><strong>Share on demand</strong> (packet switching): data is cut into packets that carry headers; each link transmits
+  whatever packets are waiting for it, one after another, at the full link rate.</li>
+</ul>
+<p>Packet switching comes in two flavours: <strong>datagram</strong> (no connection; every packet is routed independently, as IP
+does) and <strong>virtual circuit</strong> (a connection is set up first and every packet follows that path, as in X.25, Frame
+Relay, ATM and MPLS). <strong>Message switching</strong>, store-and-forward of whole messages, is the historical ancestor of packet
+switching.</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 780 250" role="img" aria-label="Taxonomy of switching techniques">
+  <rect class="box" x="290" y="12" width="200" height="38" rx="8"/>
+  <text class="txt bold mid" x="390" y="36">Switched networks</text>
+  <path class="ln" d="M390,50 V66 H140 V86" marker-end="url(#arr)"/>
+  <path class="ln" d="M390,50 V86" marker-end="url(#arr)"/>
+  <path class="ln" d="M390,66 H640 V86" marker-end="url(#arr)"/>
+  <rect class="box c1" x="40" y="88" width="200" height="38" rx="8"/>
+  <text class="txt bold mid c1" x="140" y="112">Circuit-switched</text>
+  <rect class="box c2" x="290" y="88" width="200" height="38" rx="8"/>
+  <text class="txt bold mid c2" x="390" y="112">Packet-switched</text>
+  <rect class="box c3" x="540" y="88" width="200" height="38" rx="8"/>
+  <text class="txt bold mid c3" x="640" y="112">Message-switched</text>
+  <path class="ln c1" d="M140,126 V140 H85 V156" marker-end="url(#arr-c1)"/>
+  <path class="ln c1" d="M140,140 H195 V156" marker-end="url(#arr-c1)"/>
+  <rect class="box c1" x="40" y="158" width="90" height="32" rx="6"/>
+  <text class="txt mid" x="85" y="179">FDM</text>
+  <rect class="box c1" x="150" y="158" width="90" height="32" rx="6"/>
+  <text class="txt mid" x="195" y="179">TDM</text>
+  <path class="ln c2" d="M390,126 V140 H322 V156" marker-end="url(#arr-c2)"/>
+  <path class="ln c2" d="M390,140 H458 V156" marker-end="url(#arr-c2)"/>
+  <rect class="box c2" x="262" y="158" width="120" height="32" rx="6"/>
+  <text class="txt mid" x="322" y="179">Datagram</text>
+  <rect class="box c2" x="398" y="158" width="120" height="32" rx="6"/>
+  <text class="txt mid" x="458" y="179">Virtual circuit</text>
+  <text class="txt small mid muted" x="640" y="150">whole message stored at each node</text>
+  <text class="txt small mid muted" x="640" y="166">no setup, no pipelining</text>
+  <text class="txt small mid" x="140" y="210">telephone network (PSTN)</text>
+  <text class="txt small mid" x="322" y="210">IP / the Internet</text>
+  <text class="txt small mid" x="458" y="210">X.25 · FR · ATM · MPLS</text>
+  <text class="txt small mid" x="640" y="210">telegraph, e-mail relays</text>
+  <text class="txt tiny mid muted" x="390" y="240">Forouzan: circuit switching ≈ physical layer · datagram and VC ≈ network layer · message switching ≈ application layer</text>
+</svg>
+<figcaption><b>Figure 2.1</b> The switching family tree. Circuit switching divides a link by frequency (FDM) or time (TDM);
+packet switching shares it on demand, with or without a connection.</figcaption>
+</figure>
+
+<div class="callout def">
+  <div class="callout-title">Definitions used throughout this chapter</div>
+  <ul>
+    <li><strong>Circuit switching</strong>: a dedicated end-to-end path whose resources (an FDM band or a TDM slot on every link)
+    are reserved during a setup phase, held for the whole call, and released at teardown.</li>
+    <li><strong>Packet switching</strong>: data is sent as packets (header + payload); link capacity is used on demand; switches
+    <strong>store and forward</strong> each packet.</li>
+    <li><strong>Store-and-forward</strong>: a switch must receive the <em>entire</em> packet before it starts transmitting any bit
+    of it on the outgoing link.</li>
+    <li><strong>Datagram network</strong>: connectionless packet switching; every packet carries the full destination address and is
+    routed on its own.</li>
+    <li><strong>Virtual-circuit (VC) network</strong>: connection-oriented packet switching; a path is fixed at setup, packets carry
+    a short VC identifier, and every switch on the path keeps state for the connection.</li>
+  </ul>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="circuit">
+<h2>Circuit switching</h2>
+
+<p>Circuit switching is how the classic telephone network works. Before any data moves, the network builds a dedicated
+end-to-end connection, the <strong>circuit</strong>, and reserves on every link of the path a fixed share of that link's
+capacity. Once the circuit exists, bits flow along it at a guaranteed constant rate, exactly as if the two ends were joined by
+a private wire of that rate.</p>
+
+<h3 id="circuit-phases">The three phases</h3>
+<ol class="steps">
+  <li><b>Setup (connection establishment).</b> A signalling message carrying the destination address travels switch by switch.
+  Each switch checks that the next link has a free band or slot, reserves it, and records the input-to-output mapping in its
+  switching fabric. The callee's accept (acknowledgement) travels back along the path. Only then may data flow. If some link has
+  no free capacity the call is <strong>blocked</strong> (the "busy signal").</li>
+  <li><b>Data transfer.</b> Bits stream continuously at the reserved rate. Switches do not buffer, inspect or route individual
+  pieces of data: there are no per-packet headers, no queueing and <strong>no store-and-forward</strong>. Data arrive in order with
+  a constant delay (no jitter).</li>
+  <li><b>Teardown (release).</b> Either end signals the release; every switch frees the band or slot so that other calls can use it.</li>
+</ol>
+
+<div class="grid-2">
+  <div class="card c2">
+    <h4>Strengths</h4>
+    <ul>
+      <li>Guaranteed, constant rate: predictable quality of service.</li>
+      <li>Constant, minimal delay during transfer: no queueing, no jitter.</li>
+      <li>In-order delivery; no per-packet header overhead or routing decisions.</li>
+      <li>Simple switch work during the transfer phase.</li>
+    </ul>
+  </div>
+  <div class="card c5">
+    <h4>Weaknesses</h4>
+    <ul>
+      <li>Setup delay before the first bit can be sent.</li>
+      <li>Reserved capacity is <strong>wasted during silent periods</strong>, which dominate bursty data traffic.</li>
+      <li>Blocking when resources are exhausted, even if other circuits sit idle.</li>
+      <li>A circuit cannot borrow idle capacity; a switch failure tears down every circuit through it.</li>
+    </ul>
+  </div>
+</div>
+
+<h3 id="fdm-tdm">Reserving capacity: FDM and TDM</h3>
+<p>A link carries several circuits by <strong>frequency-division multiplexing</strong> (FDM: the link's spectrum is cut into bands,
+one band per circuit for the whole call, as in analog telephony and radio) or <strong>time-division multiplexing</strong> (TDM: time
+is cut into repeating <em>frames</em> of n <em>slots</em>; a circuit owns one slot in every frame and transmits at full link speed
+during its slot).</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 780 250" role="img" aria-label="FDM bands versus TDM slots">
+  <text class="txt bold mid c1" x="200" y="20">FDM: each circuit owns a frequency band</text>
+  <line class="ln" x1="60" y1="200" x2="60" y2="34" marker-end="url(#arr)"/>
+  <line class="ln" x1="60" y1="200" x2="352" y2="200" marker-end="url(#arr)"/>
+  <text class="txt small muted mid" x="46" y="120" transform="rotate(-90 46 120)">frequency</text>
+  <text class="txt small muted end" x="350" y="216">time</text>
+  <rect class="box c1" x="64" y="44" width="276" height="34" rx="4"/><text class="txt small mid c1 bold" x="202" y="65">circuit 1 · band f1</text>
+  <rect class="box c2" x="64" y="82" width="276" height="34" rx="4"/><text class="txt small mid c2 bold" x="202" y="103">circuit 2 · band f2</text>
+  <rect class="box c3" x="64" y="120" width="276" height="34" rx="4"/><text class="txt small mid c3 bold" x="202" y="141">circuit 3 · band f3</text>
+  <rect class="box c4" x="64" y="158" width="276" height="34" rx="4"/><text class="txt small mid c4 bold" x="202" y="179">circuit 4 · band f4</text>
+
+  <text class="txt bold mid c3" x="592" y="20">TDM: each circuit owns a slot in every frame</text>
+  <line class="ln" x1="430" y1="200" x2="764" y2="200" marker-end="url(#arr)"/>
+  <text class="txt small muted end" x="762" y="216">time</text>
+  <path class="ln thin" d="M434,104 v-6 h76 v6"/><text class="txt tiny mid muted" x="472" y="90">frame 1</text>
+  <path class="ln thin" d="M514,104 v-6 h76 v6"/><text class="txt tiny mid muted" x="552" y="90">frame 2</text>
+  <path class="ln thin" d="M594,104 v-6 h76 v6"/><text class="txt tiny mid muted" x="632" y="90">frame 3</text>
+  <path class="ln thin" d="M674,104 v-6 h76 v6"/><text class="txt tiny mid muted" x="712" y="90">frame 4</text>
+  <rect class="box c1" x="432" y="110" width="20" height="50"/><text class="txt small mid" x="442" y="140">1</text>
+  <rect class="box c2" x="452" y="110" width="20" height="50"/><text class="txt small mid" x="462" y="140">2</text>
+  <rect class="box c3" x="472" y="110" width="20" height="50"/><text class="txt small mid" x="482" y="140">3</text>
+  <rect class="box c4" x="492" y="110" width="20" height="50"/><text class="txt small mid" x="502" y="140">4</text>
+  <rect class="box c1" x="512" y="110" width="20" height="50"/><text class="txt small mid" x="522" y="140">1</text>
+  <rect class="box c2" x="532" y="110" width="20" height="50"/><text class="txt small mid" x="542" y="140">2</text>
+  <rect class="box c3" x="552" y="110" width="20" height="50"/><text class="txt small mid" x="562" y="140">3</text>
+  <rect class="box c4" x="572" y="110" width="20" height="50"/><text class="txt small mid" x="582" y="140">4</text>
+  <rect class="box c1" x="592" y="110" width="20" height="50"/><text class="txt small mid" x="602" y="140">1</text>
+  <rect class="box c2" x="612" y="110" width="20" height="50"/><text class="txt small mid" x="622" y="140">2</text>
+  <rect class="box c3" x="632" y="110" width="20" height="50"/><text class="txt small mid" x="642" y="140">3</text>
+  <rect class="box c4" x="652" y="110" width="20" height="50"/><text class="txt small mid" x="662" y="140">4</text>
+  <rect class="box c1" x="672" y="110" width="20" height="50"/><text class="txt small mid" x="682" y="140">1</text>
+  <rect class="box c2" x="692" y="110" width="20" height="50"/><text class="txt small mid" x="702" y="140">2</text>
+  <rect class="box c3" x="712" y="110" width="20" height="50"/><text class="txt small mid" x="722" y="140">3</text>
+  <rect class="box c4" x="732" y="110" width="20" height="50"/><text class="txt small mid" x="742" y="140">4</text>
+  <text class="txt small mid" x="592" y="182">slot time = frame time / 4</text>
+
+  <text class="txt small mid muted" x="200" y="238">each band carries one circuit for the whole call</text>
+  <text class="txt small mid muted" x="592" y="238">n slots per frame ⇒ each circuit gets R/n of link rate R</text>
+</svg>
+<figcaption><b>Figure 2.2</b> Two ways to reserve a slice of one link for four circuits. Either way, a circuit's share is
+fixed and stays reserved while the circuit exists.</figcaption>
+</figure>
+
+<div class="formula-grid">
+  <div class="formula">
+    <div class="f-name">Rate of one TDM (or FDM) circuit</div>
+    <div class="f-expr">r = <span class="frac"><span>R</span><span>n</span></span></div>
+    <div class="f-where">R = link rate (bps), n = number of equal slots per frame (circuits the link can carry), r in bps. Applies when
+    every slot carries the same number of bits and framing bits are ignored. Use: 2.048 Mbps split into 32 slots → 64 kbps per circuit.</div>
+  </div>
+  <div class="formula">
+    <div class="f-name">Synchronous TDM frame arithmetic</div>
+    <div class="f-expr">T<sub>frame</sub> = <span class="frac"><span>b</span><span>r<sub>in</sub></span></span> ,&nbsp; R = n·r<sub>in</sub> ,&nbsp; T<sub>slot</sub> = <span class="frac"><span>T<sub>frame</sub></span><span>n</span></span></div>
+    <div class="f-where">n inputs of rate r<sub>in</sub> each, b bits per slot. Add framing bits × frames/s to R if the question has them.
+    Use: 4 inputs × 250 kbps, 1 byte per slot → T<sub>frame</sub> = 8/250 000 = 32 µs, R = 1 Mbps, T<sub>slot</sub> = 8 µs.</div>
+  </div>
+</div>
+
+<div class="callout note">
+  <div class="callout-title">Standard digital carriers (useful constants)</div>
+  <p><strong>T1</strong> (North America): 24 voice channels × 8 bits + 1 framing bit = 193 bits per frame, 8000 frames/s →
+  <strong>1.544 Mbps</strong>; each channel 64 kbps. Kurose-Ross rounds this to 1.536 Mbps = 24 × 64 kbps (framing ignored).
+  <strong>E1</strong> (Europe, India): 32 slots × 8 bits × 8000 frames/s = <strong>2.048 Mbps</strong> (30 voice channels plus 2 for
+  framing and signalling). The 8000 frames/s comes from sampling a 4 kHz voice channel at twice its bandwidth.</p>
+</div>
+
+<h3 id="circuit-delay">Time to send a file over a circuit</h3>
+<p>Once the circuit exists the sender pushes the file out at the circuit rate r, and every bit flows straight through all the
+switches. The file is therefore transmitted <strong>once</strong>, not once per link: the number of hops adds setup time and
+propagation time but never extra transmission time.</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 436" role="img" aria-label="Space-time diagram of circuit switching: setup, data transfer, teardown">
+<text class="txt bold mid" x="200" y="24">Host A</text>
+<line class="ln faint" x1="200" y1="34" x2="200" y2="410"/>
+<text class="txt bold mid" x="340" y="24">Switch S1</text>
+<line class="ln faint" x1="340" y1="34" x2="340" y2="410"/>
+<text class="txt bold mid" x="480" y="24">Switch S2</text>
+<line class="ln faint" x1="480" y1="34" x2="480" y2="410"/>
+<text class="txt bold mid" x="620" y="24">Host B</text>
+<line class="ln faint" x1="620" y1="34" x2="620" y2="410"/>
+<line class="ln thin" x1="24" y1="40" x2="24" y2="400" marker-end="url(#arr)"/>
+<text class="txt small muted mid" x="16" y="220" transform="rotate(-90 16 220)">time</text>
+<line class="ln c4" x1="200" y1="46" x2="338" y2="60" marker-end="url(#arr-c4)"/>
+<line class="ln c4" x1="340" y1="64" x2="478" y2="78" marker-end="url(#arr-c4)"/>
+<line class="ln c4" x1="480" y1="82" x2="618" y2="96" marker-end="url(#arr-c4)"/>
+<line class="ln c2" x1="620" y1="102" x2="482" y2="116" marker-end="url(#arr-c2)"/>
+<line class="ln c2" x1="480" y1="120" x2="342" y2="134" marker-end="url(#arr-c2)"/>
+<line class="ln c2" x1="340" y1="138" x2="202" y2="152" marker-end="url(#arr-c2)"/>
+<text class="txt small c4" x="632" y="98">setup request</text>
+<text class="txt small c2" x="632" y="114">accept / ACK</text>
+<polygon class="box c1" points="200,160 620,202 620,332 200,290"/>
+<text class="txt bold mid c1" x="410" y="244">data (M bits) streams through</text>
+<text class="txt small mid" x="410" y="262">switches do not store it: no store-and-forward</text>
+<line class="ln dot faint" x1="206" y1="160" x2="700" y2="160"/>
+<line class="ln thin c6" x1="640" y1="162" x2="640" y2="200" marker-start="url(#arr-c6)" marker-end="url(#arr-c6)"/>
+<text class="txt small c6 bold" x="648" y="185">3·Tp</text>
+<line class="ln thin c1" x1="640" y1="204" x2="640" y2="330" marker-start="url(#arr-c1)" marker-end="url(#arr-c1)"/>
+<text class="txt small c1 bold" x="648" y="271">M/R</text>
+<line class="ln dash c5" x1="200" y1="350" x2="338" y2="364" marker-end="url(#arr-c5)"/>
+<line class="ln dash c5" x1="340" y1="368" x2="478" y2="382" marker-end="url(#arr-c5)"/>
+<line class="ln dash c5" x1="480" y1="386" x2="618" y2="400" marker-end="url(#arr-c5)"/>
+<text class="txt small c5" x="632" y="398">release</text>
+<path class="ln c4" d="M182,46 H176 V152 H182"/>
+<text class="txt bold end c4" x="168" y="97">Setup</text>
+<text class="txt small end muted" x="168" y="113">signalling, reserve</text>
+<path class="ln c1" d="M182,160 H176 V332 H182"/>
+<text class="txt bold end c1" x="168" y="244">Data transfer</text>
+<text class="txt small end muted" x="168" y="260">M/R + N·Tp</text>
+<path class="ln c5" d="M182,350 H176 V400 H182"/>
+<text class="txt bold end c5" x="168" y="373">Teardown</text>
+<text class="txt small end muted" x="168" y="389">free resources</text>
+<text class="txt small mid muted" x="390" y="428">Total = setup + M/R + N·Tp (+ teardown). More hops add setup and propagation time, never extra transmission time.</text>
+</svg>
+<figcaption><b>Figure 2.3</b> Circuit switching on a three-link path (time runs downward). Setup costs a signalling round trip; then the M bits are transmitted once at the circuit rate and stream through both switches; teardown frees the reserved slots.</figcaption>
+</figure>
+
+<div class="formula">
+  <div class="f-name">Circuit-switched transfer time</div>
+  <div class="f-expr">T<sub>circuit</sub> = T<sub>setup</sub> + <span class="frac"><span>M</span><span>r</span></span> + Σ<sub>i=1..N</sub> <span class="frac"><span>d<sub>i</sub></span><span>s</span></span> &nbsp;(+ T<sub>teardown</sub>)</div>
+  <div class="f-where">M = file size (bits), r = circuit rate (bps; R/n for a TDM slot), N = number of links, d<sub>i</sub> = length of link i
+  (m), s = signal speed (m/s). T<sub>setup</sub> is either given, or computed as the signalling round trip (request out, accept back:
+  about 2·N·T<sub>p</sub> plus processing). Teardown is counted only if the question asks for the time until resources are released.</div>
+</div>
+
+<div class="q">
+  <div class="q-head"><span class="q-tag nat">Worked · NAT</span><span class="q-marks">1 mark</span></div>
+  <p>A file of 1.2 × 10<sup>6</sup> bits is sent from A to B over a circuit that crosses three links. Every link is a 1.536 Mbps TDM
+  link with 24 slots, and the circuit uses one slot on each link. Setting up the circuit takes 250 ms and the total propagation
+  delay of the path is 5 ms. How long after the request does B receive the last bit?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <ol class="steps">
+      <li>Circuit rate r = 1.536 × 10<sup>6</sup> / 24 = 64 000 bps.</li>
+      <li>Transmission (once, end to end) = 1.2 × 10<sup>6</sup> / 64 000 = 18.75 s. Three links do <em>not</em> make it 3 × 18.75.</li>
+      <li>T = 0.25 + 18.75 + 0.005 = <span class="ans">19.005 s</span>.</li>
+    </ol>
+    <p class="small muted">With FDM into 24 equal 64 kbps bands the answer is identical: FDM and TDM give a circuit the same rate R/n.</p>
+  </div></details>
+</div>
+
+<div class="callout trap">
+  <div class="callout-title">Traps · circuit switching</div>
+  <ul>
+    <li><strong>Do not multiply M/r by the number of links.</strong> There is no store-and-forward in circuit switching.</li>
+    <li>Use the <strong>circuit's</strong> rate (R/n), not the link rate R, unless the circuit is given the whole link.</li>
+    <li>"Packets of a circuit-switched call may arrive out of order" is false; so is "circuit switching uses capacity efficiently for bursty traffic".</li>
+    <li>Resources stay reserved even when the users are silent; that idle capacity cannot be lent to anyone else.</li>
+  </ul>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="message-switching">
+<h2>Message switching</h2>
+
+<p>In <strong>message switching</strong> there is no setup and no reserved path. The whole message, with the destination address
+in its header, is sent to the first node, which <strong>stores the complete message</strong> (historically on disk), then forwards it
+to the next node when that link is free, and so on. Telegraph networks (torn-tape relay centres) worked this way, and e-mail relaying
+between mail servers is message switching at the application layer.</p>
+
+<div class="formula">
+  <div class="f-name">Message switching over N links (store-and-forward of the whole message)</div>
+  <div class="f-expr">T<sub>msg</sub> = N · <span class="frac"><span>M + h</span><span>R</span></span> + N·T<sub>p</sub> &nbsp;(+ (N − 1)·T<sub>proc</sub>)</div>
+  <div class="f-where">M = message bits, h = header bits, R = rate of each link (bps), T<sub>p</sub> = propagation delay per link. This is the
+  packet-switching formula with a single packet (P = 1).</div>
+</div>
+
+<figure class="diagram">
+<svg viewBox="0 0 780 420" role="img" aria-label="Message switching versus packet switching timing">
+<text class="txt bold mid c3" x="195" y="18">Message switching (whole message)</text>
+<text class="txt bold mid c2" x="585" y="18">Packet switching (3 packets)</text>
+<text class="txt bold mid" x="60" y="40">A</text>
+<line class="ln faint" x1="60" y1="48" x2="60" y2="372"/>
+<text class="txt bold mid" x="150" y="40">R1</text>
+<line class="ln faint" x1="150" y1="48" x2="150" y2="372"/>
+<text class="txt bold mid" x="240" y="40">R2</text>
+<line class="ln faint" x1="240" y1="48" x2="240" y2="372"/>
+<text class="txt bold mid" x="330" y="40">B</text>
+<line class="ln faint" x1="330" y1="48" x2="330" y2="372"/>
+<text class="txt bold mid" x="450" y="40">A</text>
+<line class="ln faint" x1="450" y1="48" x2="450" y2="250"/>
+<text class="txt bold mid" x="540" y="40">R1</text>
+<line class="ln faint" x1="540" y1="48" x2="540" y2="250"/>
+<text class="txt bold mid" x="630" y="40">R2</text>
+<line class="ln faint" x1="630" y1="48" x2="630" y2="250"/>
+<text class="txt bold mid" x="720" y="40">B</text>
+<line class="ln faint" x1="720" y1="48" x2="720" y2="250"/>
+<polygon class="box c3" points="60,56 150,64 150,160 60,152"/>
+<text class="txt bold mid c3" x="105" y="112">M</text>
+<polygon class="box c3" points="150,160 240,168 240,264 150,256"/>
+<text class="txt bold mid c3" x="195" y="216">M</text>
+<polygon class="box c3" points="240,264 330,272 330,368 240,360"/>
+<text class="txt bold mid c3" x="285" y="320">M</text>
+<line class="ln dash c3" x1="60" y1="368" x2="330" y2="368"/>
+<text class="txt small mid c3 bold" x="195" y="386">T = 3·(M/R) + 3·Tp</text>
+<polygon class="box c2" points="450,56 540,64 540,96 450,88"/>
+<text class="txt small bold mid c2" x="495" y="80">1</text>
+<polygon class="box c2" points="540,96 630,104 630,136 540,128"/>
+<text class="txt small bold mid c2" x="585" y="120">1</text>
+<polygon class="box c2" points="630,136 720,144 720,176 630,168"/>
+<text class="txt small bold mid c2" x="675" y="160">1</text>
+<polygon class="box c2" points="450,88 540,96 540,128 450,120"/>
+<text class="txt small bold mid c2" x="495" y="112">2</text>
+<polygon class="box c2" points="540,128 630,136 630,168 540,160"/>
+<text class="txt small bold mid c2" x="585" y="152">2</text>
+<polygon class="box c2" points="630,168 720,176 720,208 630,200"/>
+<text class="txt small bold mid c2" x="675" y="192">2</text>
+<polygon class="box c2" points="450,120 540,128 540,160 450,152"/>
+<text class="txt small bold mid c2" x="495" y="144">3</text>
+<polygon class="box c2" points="540,160 630,168 630,200 540,192"/>
+<text class="txt small bold mid c2" x="585" y="184">3</text>
+<polygon class="box c2" points="630,200 720,208 720,240 630,232"/>
+<text class="txt small bold mid c2" x="675" y="224">3</text>
+<line class="ln dash c2" x1="450" y1="240" x2="720" y2="240"/>
+<text class="txt small mid c2 bold" x="585" y="258">T = (3 + 3 − 1)·(M/3)/R + 3·Tp</text>
+<line class="ln c2" x1="766" y1="242" x2="766" y2="366" marker-start="url(#arr-c2)" marker-end="url(#arr-c2)"/>
+<text class="txt small mid c2 bold" x="585" y="304">time saved by pipelining</text>
+<text class="txt small mid c2" x="585" y="320">= (N − 1)·(M/R)·(1 − 1/P)</text>
+<line class="ln dot faint" x1="450" y1="368" x2="720" y2="368"/>
+<text class="txt tiny mid muted" x="585" y="362">(message switching would finish here)</text>
+<text class="txt small mid muted" x="390" y="412">Same message, same links (Tp exaggerated). Splitting lets all three links work at the same time.</text>
+</svg>
+<figcaption><b>Figure 2.4</b> Message switching sends the whole message over each link in turn (3 × M/R). Cutting it into three packets lets the links overlap, so the transfer ends after (3 + 3 − 1) packet-times.</figcaption>
+</figure>
+
+<p>Packet switching replaced message switching because cutting the message into packets fixes all of its problems:</p>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Problem with whole messages</th><th>How packets fix it</th></tr></thead>
+<tbody>
+<tr><td>Each link sits idle until the previous node has the <em>whole</em> message: delay ≈ N·M/R</td><td><strong>Pipelining</strong>: all links work on different packets at the same time; delay ≈ M/R + (N − 1)·(packet)/R</td></tr>
+<tr><td>Every node needs buffer space for the largest message</td><td>Buffers sized for one packet</td></tr>
+<tr><td>One long message monopolises a link for a long time; short interactive messages wait behind it</td><td>Packets of different users interleave: fairness and low delay for short messages</td></tr>
+<tr><td>A single bit error forces retransmission of the whole message</td><td>Only the damaged packet is resent</td></tr>
+</tbody></table></div>
+
+<div class="callout exam">
+  <div class="callout-title">GATE focus</div>
+  <p>Questions phrased as "the message is sent as a single packet" or "without splitting" are message switching: put P = 1 in the
+  pipelining formula of §8. Ignoring headers and propagation, splitting into P packets saves (N − 1)·(M/R)·(1 − 1/P); headers eat into
+  that saving, which is why an <a href="#optimal-packet">optimal packet size</a> exists.</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="datagram">
+<h2>Packet switching: the datagram approach</h2>
+
+<p>The source breaks a long message into <strong>packets</strong>. Each packet carries a header with the full destination address
+(and source address, sequence information and so on). Links transmit packets at the full link rate R, one at a time; when a packet
+arrives at a busy output link it waits in that link's <strong>output buffer</strong> (queue). The Internet's network layer (IP) is a
+datagram network, and its packets are called <strong>datagrams</strong>.</p>
+
+<h3 id="store-forward">Store-and-forward transmission</h3>
+<p>A packet switch receives a packet completely before it begins to send it on: it must read the header to choose the output
+link, it must check the frame's error-detecting code (the CRC sits at the end of the frame), and the output link may be busy anyway.
+Consequently a packet of L bits pays its transmission time L/R <strong>again on every link</strong>.</p>
+
+<div class="formula">
+  <div class="f-name">One packet across N store-and-forward links (no queueing)</div>
+  <div class="f-expr">T = Σ<sub>i=1..N</sub> <span class="frac"><span>L</span><span>R<sub>i</sub></span></span> + Σ<sub>i=1..N</sub> T<sub>p,i</sub> + (N − 1)·T<sub>proc</sub> &nbsp;=&nbsp; N·<span class="frac"><span>L</span><span>R</span></span> + N·T<sub>p</sub> + (N − 1)·T<sub>proc</sub> &nbsp;(identical links)</div>
+  <div class="f-where">L = packet size including headers (bits), R<sub>i</sub> = rate of link i (bps), T<sub>p,i</sub> = propagation delay of link i,
+  T<sub>proc</sub> = processing time per router. N links means N − 1 routers between the two hosts. Use: 1500 B over 4 links of
+  10 Mbps, 2 ms each, 0.2 ms per router → 4(1.2) + 4(2) + 3(0.2) = 13.4 ms (worked problem W2).</div>
+</div>
+
+<div class="callout note">
+  <div class="callout-title">Aside · cut-through switching</div>
+  <p>A cut-through switch starts forwarding as soon as it has read the destination address, without waiting for the rest of the
+  packet. Over N links it takes roughly L/R + (N − 1)·(header)/R + ΣT<sub>p</sub>. Some Ethernet switches do this. GATE assumes
+  <strong>store-and-forward</strong> unless the question says otherwise.</p>
+</div>
+
+<h3 id="datagram-forwarding">Datagram forwarding: no connection, no per-flow state</h3>
+<ul>
+  <li>Every router keeps a <strong>forwarding table</strong> that maps destination addresses (in IP, address prefixes matched by
+  longest prefix: see <a href="08-ipv4.html">Chapter 08</a>) to output links. Routing protocols (<a href="07-routing.html">Chapter 07</a>)
+  update the table, so it can change while a flow is in progress.</li>
+  <li>Each packet is forwarded <strong>independently</strong>: packets of the same flow may take <strong>different paths</strong>,
+  arrive <strong>out of order</strong>, be <strong>lost</strong> (buffer overflow) or even duplicated. The service is <strong>best effort</strong>;
+  ordering and reliability are left to the end hosts (TCP, <a href="09-transport-tcp-udp.html">Chapter 09</a>).</li>
+  <li>Routers keep <strong>no state about connections</strong>. If a router fails, only the packets inside it are lost; the routing
+  protocol finds another path and later packets flow around the failure.</li>
+  <li>No setup phase: the first packet can leave immediately.</li>
+</ul>
+
+<div class="callout exam">
+  <div class="callout-title">GATE focus · "packets of the same session may take different paths"</div>
+  <p>Because IP is a datagram service, this is true for <strong>both TCP and UDP</strong>. TCP provides a connection only between the
+  two end hosts; the routers in between neither know nor care. TCP reorders segments at the receiver using sequence numbers.</p>
+</div>
+
+<h3 id="stat-mux">Statistical multiplexing</h3>
+<p>Packet switching does not cut a link into fixed slices. Whoever has packets uses the whole link; a user who is silent consumes
+nothing. This on-demand sharing is called <strong>statistical multiplexing</strong>, and it is the reason packet switching wins for
+bursty data traffic. The price: when the combined arrival rate briefly exceeds R, packets queue (variable delay) and, if the buffer
+fills, are dropped (loss). There are no guarantees.</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 780 232" role="img" aria-label="TDM slots versus statistical multiplexing of the same traffic">
+<text class="txt bold" x="10" y="62">TDM (circuit)</text>
+<text class="txt small muted" x="10" y="78">fixed slot per user</text>
+<path class="ln thin" d="M162,40 v-6 h140 v6"/>
+<text class="txt tiny mid muted" x="232" y="28">frame 1</text>
+<path class="ln thin" d="M306,40 v-6 h140 v6"/>
+<text class="txt tiny mid muted" x="376" y="28">frame 2</text>
+<path class="ln thin" d="M450,40 v-6 h140 v6"/>
+<text class="txt tiny mid muted" x="520" y="28">frame 3</text>
+<path class="ln thin" d="M594,40 v-6 h140 v6"/>
+<text class="txt tiny mid muted" x="664" y="28">frame 4</text>
+<rect class="box c1" x="160" y="44" width="36" height="40"/>
+<text class="txt small bold mid c1" x="178" y="68">A1</text>
+<rect class="box plain dash" x="196" y="44" width="36" height="40"/>
+<text class="txt tiny mid muted" x="214" y="67">B idle</text>
+<rect class="box c3" x="232" y="44" width="36" height="40"/>
+<text class="txt small bold mid c3" x="250" y="68">C1</text>
+<rect class="box plain dash" x="268" y="44" width="36" height="40"/>
+<text class="txt tiny mid muted" x="286" y="67">D idle</text>
+<rect class="box c1" x="304" y="44" width="36" height="40"/>
+<text class="txt small bold mid c1" x="322" y="68">A2</text>
+<rect class="box plain dash" x="340" y="44" width="36" height="40"/>
+<text class="txt tiny mid muted" x="358" y="67">B idle</text>
+<rect class="box plain dash" x="376" y="44" width="36" height="40"/>
+<text class="txt tiny mid muted" x="394" y="67">C idle</text>
+<rect class="box c4" x="412" y="44" width="36" height="40"/>
+<text class="txt small bold mid c4" x="430" y="68">D1</text>
+<rect class="box c1" x="448" y="44" width="36" height="40"/>
+<text class="txt small bold mid c1" x="466" y="68">A3</text>
+<rect class="box plain dash" x="484" y="44" width="36" height="40"/>
+<text class="txt tiny mid muted" x="502" y="67">B idle</text>
+<rect class="box c3" x="520" y="44" width="36" height="40"/>
+<text class="txt small bold mid c3" x="538" y="68">C2</text>
+<rect class="box c4" x="556" y="44" width="36" height="40"/>
+<text class="txt small bold mid c4" x="574" y="68">D2</text>
+<rect class="box plain dash" x="592" y="44" width="36" height="40"/>
+<text class="txt tiny mid muted" x="610" y="67">A idle</text>
+<rect class="box plain dash" x="628" y="44" width="36" height="40"/>
+<text class="txt tiny mid muted" x="646" y="67">B idle</text>
+<rect class="box plain dash" x="664" y="44" width="36" height="40"/>
+<text class="txt tiny mid muted" x="682" y="67">C idle</text>
+<rect class="box c4" x="700" y="44" width="36" height="40"/>
+<text class="txt small bold mid c4" x="718" y="68">D3</text>
+<text class="txt bold" x="10" y="142">Statistical mux</text>
+<text class="txt small muted" x="10" y="158">packets on demand</text>
+<rect class="box c1" x="160" y="124" width="36" height="40"/>
+<rect class="box solid c5" x="160" y="124" width="5" height="40"/>
+<text class="txt small bold mid c1" x="181" y="148">A1</text>
+<rect class="box c3" x="196" y="124" width="36" height="40"/>
+<rect class="box solid c5" x="196" y="124" width="5" height="40"/>
+<text class="txt small bold mid c3" x="217" y="148">C1</text>
+<rect class="box c1" x="232" y="124" width="36" height="40"/>
+<rect class="box solid c5" x="232" y="124" width="5" height="40"/>
+<text class="txt small bold mid c1" x="253" y="148">A2</text>
+<rect class="box c4" x="268" y="124" width="36" height="40"/>
+<rect class="box solid c5" x="268" y="124" width="5" height="40"/>
+<text class="txt small bold mid c4" x="289" y="148">D1</text>
+<rect class="box c1" x="304" y="124" width="36" height="40"/>
+<rect class="box solid c5" x="304" y="124" width="5" height="40"/>
+<text class="txt small bold mid c1" x="325" y="148">A3</text>
+<rect class="box c3" x="340" y="124" width="36" height="40"/>
+<rect class="box solid c5" x="340" y="124" width="5" height="40"/>
+<text class="txt small bold mid c3" x="361" y="148">C2</text>
+<rect class="box c4" x="376" y="124" width="36" height="40"/>
+<rect class="box solid c5" x="376" y="124" width="5" height="40"/>
+<text class="txt small bold mid c4" x="397" y="148">D2</text>
+<rect class="box c4" x="412" y="124" width="36" height="40"/>
+<rect class="box solid c5" x="412" y="124" width="5" height="40"/>
+<text class="txt small bold mid c4" x="433" y="148">D3</text>
+<rect class="box plain dash" x="448" y="124" width="288" height="40"/>
+<text class="txt small mid muted" x="592" y="148">capacity free for other users</text>
+<text class="txt small mid" x="390" y="196">Same traffic: TDM wastes 8 of 16 slots; statistical multiplexing needs 8 packet-times and frees the rest.</text>
+<rect class="box solid c5" x="214" y="210" width="5" height="13"/>
+<text class="txt small muted" x="226" y="221">packet header with the destination address (needed because there is no fixed slot)</text>
+</svg>
+<figcaption><b>Figure 2.5</b> Four users A–D, only some of them active. TDM gives every user its slot whether it is used or not; statistical multiplexing sends only real packets, each with a header.</figcaption>
+</figure>
+
+<div class="q">
+  <div class="q-head"><span class="q-tag nat">Worked · NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Twenty users share a 2 Mbps link. One user suddenly has 500 packets of 2000 bits to send while the other 19 are silent. How long
+  does the burst take (a) with TDM circuit switching, one of 20 equal slots per user, and (b) with packet switching?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Burst = 500 × 2000 = 10<sup>6</sup> bits.</p>
+    <p>(a) The user's slot gives 2 Mbps / 20 = 100 kbps, even though 19 slots are idle: 10<sup>6</sup> / 10<sup>5</sup> = <span class="ans">10 s</span>.</p>
+    <p>(b) The user gets the whole link: 10<sup>6</sup> / (2 × 10<sup>6</sup>) = <span class="ans">0.5 s</span>, twenty times faster.</p>
+  </div></details>
+</div>
+
+<h3 id="users-supported">How many users can one link support?</h3>
+<p>This classic comparison (popularised by Kurose-Ross) shows statistical multiplexing quantitatively. A link of R = 1 Mbps is shared
+by users who each transmit at r = 100 kbps <em>when active</em> and are active only 10 % of the time, independently of each other.</p>
+<div class="grid-2">
+  <div class="card c1">
+    <h4>Circuit switching</h4>
+    <p>Every user needs a reserved 100 kbps whether active or not, so the link carries at most R/r = <strong>10 users</strong>.</p>
+  </div>
+  <div class="card c2">
+    <h4>Packet switching</h4>
+    <p>With n users the number active at an instant is X ~ Binomial(n, 0.1). Trouble (queueing that keeps growing) happens only when
+    X ≥ 11. For n = 35, P(X ≥ 11) ≈ <strong>0.0004</strong>: 35 users get essentially circuit-like performance.</p>
+  </div>
+</div>
+
+<div class="formula">
+  <div class="f-name">Probability that demand exceeds capacity (independent on-off users)</div>
+  <div class="f-expr">P(overflow) = Σ<sub>k=C+1..n</sub> <span class="frac"><span>n!</span><span>k!(n − k)!</span></span> p<sup>k</sup>(1 − p)<sup>n−k</sup> ,&nbsp;&nbsp; C = ⌊R / r⌋</div>
+  <div class="f-where">n = users, p = probability a user is active, r = a user's rate when active (bps), R = link rate (bps), C = how many
+  users can be active at once without exceeding R. Use: n = 35, p = 0.1, C = 10 → 1 − Σ<sub>k=0..10</sub>(…) ≈ 4.2 × 10<sup>−4</sup>.</div>
+</div>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th class="num">Users n</th><th class="num">Mean active (n·p)</th><th class="num">P(more than 10 active)</th><th>Verdict</th></tr></thead>
+<tbody>
+<tr><td class="num">10</td><td class="num">1.0</td><td class="num">0</td><td>circuit-switching limit</td></tr>
+<tr><td class="num">20</td><td class="num">2.0</td><td class="num">7.1 × 10<sup>−7</sup></td><td>negligible</td></tr>
+<tr><td class="num">30</td><td class="num">3.0</td><td class="num">8.9 × 10<sup>−5</sup></td><td>negligible</td></tr>
+<tr class="hl"><td class="num">35</td><td class="num">3.5</td><td class="num">4.2 × 10<sup>−4</sup></td><td>the textbook figure (≈ 0.0004)</td></tr>
+<tr><td class="num">40</td><td class="num">4.0</td><td class="num">1.5 × 10<sup>−3</sup></td><td>starting to matter</td></tr>
+<tr><td class="num">50</td><td class="num">5.0</td><td class="num">9.4 × 10<sup>−3</sup></td><td>about 1 % of the time</td></tr>
+</tbody></table></div>
+
+<div class="widget" id="mux-lab">
+  <div class="widget-head">Interactive · Circuit vs packet switching: users supported</div>
+  <div class="widget-body">
+    <div class="w-row">
+      <label class="w-field">Link rate R (Mbps)<input type="number" id="mx-R" value="1" min="0.001" step="any" style="width:100px"></label>
+      <label class="w-field">Rate when active r (kbps)<input type="number" id="mx-r" value="100" min="0.001" step="any" style="width:110px"></label>
+      <label class="w-field">P(active) p<input type="number" id="mx-p" value="0.1" min="0" max="1" step="0.01" style="width:90px"></label>
+      <label class="w-field">Users n<input type="number" id="mx-n" value="35" min="1" max="3000" style="width:90px"></label>
+      <label class="w-field">Target overflow ε<input type="number" id="mx-eps" value="0.001" min="0" max="1" step="any" style="width:100px"></label>
+    </div>
+    <div class="w-out" id="mx-out"></div>
+    <div id="mx-plot"></div>
+    <div class="w-note">Bars show P(exactly k users active); red bars are the states where demand exceeds R. Defaults reproduce the
+    1 Mbps / 100 kbps / 10 % example above.</div>
+  </div>
+</div>
+
+<div class="callout exam">
+  <div class="callout-title">PYQ pattern · on-off sources, with and without a buffer</div>
+  <p>Sources send at a peak rate r<sub>peak</sub> while "on" and nothing while "off". With <strong>no buffer</strong>, no data may be lost even
+  if every source is on at once, so n ≤ R / r<sub>peak</sub>. With a <strong>large buffer</strong>, bursts can wait, and only the
+  <em>average</em> rate must fit: n · r<sub>peak</sub> · f<sub>on</sub> ≤ R, where f<sub>on</sub> is the fraction of time a source is on.</p>
+  <p><strong>Duty-cycle trap:</strong> "on : off = 1 : 2" means f<sub>on</sub> = 1/3, not 1/2. Worked problem W11 uses this pattern.</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="virtual-circuit">
+<h2>Virtual-circuit packet switching</h2>
+
+<p>A virtual-circuit network is a packet-switched network that borrows the <em>connection</em> idea from circuit switching. Data still
+travel as packets that are stored and forwarded and may queue, but all packets of a connection follow one path fixed at setup time.
+Following Kurose-Ross, a VC consists of:</p>
+<ol>
+  <li>a <strong>path</strong> (a series of links and switches) between source and destination;</li>
+  <li>a <strong>VC identifier (VCI, VC number)</strong> for <em>each link</em> along the path;</li>
+  <li>an <strong>entry in the VC table</strong> of <em>each switch</em> along the path.</li>
+</ol>
+
+<h3 id="vc-phases">Setup, data transfer, teardown</h3>
+<ol class="steps">
+  <li><b>Setup (signalling).</b> The source sends a setup request carrying the full destination address. It is routed hop by hop like a
+  datagram. Each switch chooses the output port (using its routing table), allocates a VCI that is free on the relevant link, creates a
+  table entry, and may reserve bandwidth and buffers for the VC. The destination accepts and the acknowledgement travels back; in
+  Forouzan's description the acknowledgement carries each downstream switch's chosen incoming VCI back to the upstream switch, which
+  records it as its outgoing VCI. The source learns the VCI to put on its first link.</li>
+  <li><b>Data transfer.</b> Every packet carries only the short <strong>VCI</strong>, not the destination address. A switch looks up
+  the pair (incoming port, incoming VCI), finds (outgoing port, outgoing VCI), <strong>rewrites the VCI field</strong> and forwards the packet.
+  This is <strong>label swapping</strong>. Since every packet takes the same path, packets arrive <strong>in order</strong>.</li>
+  <li><b>Teardown.</b> A release message removes the entry (and any reservation) at each switch.</li>
+</ol>
+
+<h3 id="label-swapping">VC tables and label swapping</h3>
+<figure class="diagram">
+<svg viewBox="0 0 780 280" role="img" aria-label="Virtual circuit with per-link VCIs and the VC table at each switch">
+  <line class="ln c2" x1="40" y1="34" x2="730" y2="34" marker-end="url(#arr-c2)"/>
+  <text class="txt small mid c2 bold" x="390" y="24">direction of the data packets of this VC</text>
+  <rect class="box" x="10" y="50" width="60" height="50" rx="8"/><text class="txt small bold mid" x="40" y="80">Host A</text>
+  <rect class="box c4" x="170" y="50" width="60" height="50" rx="8"/><text class="txt bold mid c4" x="200" y="80">S1</text>
+  <rect class="box c4" x="350" y="50" width="60" height="50" rx="8"/><text class="txt bold mid c4" x="380" y="80">S2</text>
+  <rect class="box c4" x="530" y="50" width="60" height="50" rx="8"/><text class="txt bold mid c4" x="560" y="80">S3</text>
+  <rect class="box" x="700" y="50" width="60" height="50" rx="8"/><text class="txt small bold mid" x="730" y="80">Host B</text>
+  <line class="ln thick" x1="70" y1="88" x2="170" y2="88"/>
+  <line class="ln thick" x1="230" y1="88" x2="350" y2="88"/>
+  <line class="ln thick" x1="410" y1="88" x2="530" y2="88"/>
+  <line class="ln thick" x1="590" y1="88" x2="700" y2="88"/>
+  <rect class="box c3" x="86" y="56" width="68" height="20" rx="10"/><text class="txt small bold mid c3" x="120" y="70">VCI 12</text>
+  <rect class="box c3" x="256" y="56" width="68" height="20" rx="10"/><text class="txt small bold mid c3" x="290" y="70">VCI 23</text>
+  <rect class="box c3" x="436" y="56" width="68" height="20" rx="10"/><text class="txt small bold mid c3" x="470" y="70">VCI 41</text>
+  <rect class="box c3" x="611" y="56" width="68" height="20" rx="10"/><text class="txt small bold mid c3" x="645" y="70">VCI 77</text>
+  <text class="txt small end muted" x="166" y="106">port 1</text><text class="txt small muted" x="234" y="106">port 3</text>
+  <text class="txt small end muted" x="346" y="106">port 1</text><text class="txt small muted" x="414" y="106">port 2</text>
+  <text class="txt small end muted" x="526" y="106">port 2</text><text class="txt small muted" x="594" y="106">port 3</text>
+
+  <text class="txt small bold mid c4" x="200" y="130">S1 VC table</text>
+  <text class="txt small bold mid c4" x="380" y="130">S2 VC table</text>
+  <text class="txt small bold mid c4" x="560" y="130">S3 VC table</text>
+  <rect class="box" x="116" y="136" width="168" height="20"/><rect class="box" x="296" y="136" width="168" height="20"/><rect class="box" x="476" y="136" width="168" height="20"/>
+  <text class="txt tiny bold mid" x="137" y="150">in-P</text><text class="txt tiny bold mid" x="179" y="150">in-VCI</text><text class="txt tiny bold mid" x="221" y="150">out-P</text><text class="txt tiny bold mid" x="263" y="150">out-VCI</text>
+  <text class="txt tiny bold mid" x="317" y="150">in-P</text><text class="txt tiny bold mid" x="359" y="150">in-VCI</text><text class="txt tiny bold mid" x="401" y="150">out-P</text><text class="txt tiny bold mid" x="443" y="150">out-VCI</text>
+  <text class="txt tiny bold mid" x="497" y="150">in-P</text><text class="txt tiny bold mid" x="539" y="150">in-VCI</text><text class="txt tiny bold mid" x="581" y="150">out-P</text><text class="txt tiny bold mid" x="623" y="150">out-VCI</text>
+  <rect class="box c3" x="116" y="156" width="168" height="20"/><rect class="box c3" x="296" y="156" width="168" height="20"/><rect class="box c3" x="476" y="156" width="168" height="20"/>
+  <text class="txt small mono mid" x="137" y="170">1</text><text class="txt small mono mid" x="179" y="170">12</text><text class="txt small mono mid" x="221" y="170">3</text><text class="txt small mono mid" x="263" y="170">23</text>
+  <text class="txt small mono mid" x="317" y="170">1</text><text class="txt small mono mid" x="359" y="170">23</text><text class="txt small mono mid" x="401" y="170">2</text><text class="txt small mono mid" x="443" y="170">41</text>
+  <text class="txt small mono mid" x="497" y="170">2</text><text class="txt small mono mid" x="539" y="170">41</text><text class="txt small mono mid" x="581" y="170">3</text><text class="txt small mono mid" x="623" y="170">77</text>
+  <rect class="box plain" x="116" y="176" width="168" height="20"/><rect class="box plain" x="296" y="176" width="168" height="20"/><rect class="box plain" x="476" y="176" width="168" height="20"/>
+  <text class="txt small mono mid muted" x="137" y="190">2</text><text class="txt small mono mid muted" x="179" y="190">7</text><text class="txt small mono mid muted" x="221" y="190">3</text><text class="txt small mono mid muted" x="263" y="190">24</text>
+  <text class="txt small mono mid muted" x="317" y="190">1</text><text class="txt small mono mid muted" x="359" y="190">24</text><text class="txt small mono mid muted" x="401" y="190">3</text><text class="txt small mono mid muted" x="443" y="190">12</text>
+  <text class="txt small mono mid muted" x="497" y="190">1</text><text class="txt small mono mid muted" x="539" y="190">30</text><text class="txt small mono mid muted" x="581" y="190">3</text><text class="txt small mono mid muted" x="623" y="190">78</text>
+
+  <text class="txt small mid" x="390" y="222">Each switch looks up (in-port, in-VCI) and sends the packet on out-port with the VCI rewritten: label swapping.</text>
+  <text class="txt small mid muted" x="390" y="242">S2's second VC leaves with VCI 12, the same number A uses on another link: VCIs have only local (per-link) meaning.</text>
+  <text class="txt small mid muted" x="390" y="262">Entries are created during setup and deleted at teardown; the highlighted row of each table belongs to the A → B circuit.</text>
+</svg>
+<figcaption><b>Figure 2.6</b> One virtual circuit A → S1 → S2 → S3 → B. The packet's VCI changes on every link
+(12 → 23 → 41 → 77); the second row of each table belongs to some other VC passing through that switch.</figcaption>
+</figure>
+
+<div class="q">
+  <div class="q-head"><span class="q-tag">Worked · trace</span><span class="q-marks">1 mark</span></div>
+  <p>Using Figure 2.6, trace a data packet that host A sends with VCI 12. What VCI does it carry on each link, and what VCI does B see?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <ol class="steps">
+      <li>Arrives at S1 on port 1 with VCI 12 → entry (1, 12) → out on port 3 with VCI <b>23</b>.</li>
+      <li>Port 3 of S1 is wired to port 1 of S2, so S2 sees (1, 23) → out on port 2 with VCI <b>41</b>.</li>
+      <li>S3 sees (2, 41) → out on port 3 with VCI <b>77</b>. B receives the packet labelled <span class="ans">VCI 77</span>.</li>
+    </ol>
+    <p class="small muted">Always key the lookup on the <em>pair</em> (incoming port, incoming VCI). The same VCI arriving on a different port is a different VC.</p>
+  </div></details>
+</div>
+
+<div class="callout remember">
+  <div class="callout-title">Why VCIs are local, and what that costs</div>
+  <ul>
+    <li><strong>Local significance</strong>: a VCI only has to be unique on one link, so (1) the field can be short (it only distinguishes
+    VCs sharing that link) and (2) setup is simple: each link picks any free number without network-wide agreement. A single global
+    number would have to be free on every link of the path at once.</li>
+    <li><strong>State</strong>: every switch on the path holds one table entry per VC through it, so total entries = Σ over VCs of
+    (switches on that VC's path). A switch failure destroys every VC through it; they must be set up again.</li>
+    <li><strong>Resources can be reserved</strong> per VC at setup (bandwidth, buffers), which makes quality-of-service and congestion
+    control (admission control: refuse new VCs when full) much easier than in a datagram network.</li>
+    <li>Packets are still <strong>store-and-forwarded</strong> and may still queue: a VC is not a circuit.</li>
+  </ul>
+</div>
+
+<h3 id="vc-examples">Real VC networks</h3>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Technology</th><th>Label</th><th>Notes</th></tr></thead>
+<tbody>
+<tr><td><b>X.25</b></td><td>logical channel number</td><td>Early public data networks; hop-by-hop error and flow control at every switch.</td></tr>
+<tr><td><b>Frame Relay</b></td><td>DLCI (10 bits in the default 2-byte address)</td><td>Simplified X.25: no hop-by-hop error recovery.</td></tr>
+<tr><td><b>ATM</b></td><td>VPI / VCI (8 / 16 bits at the user-network interface)</td><td>Fixed 53-byte cells: 5-byte header + 48-byte payload.</td></tr>
+<tr><td><b>MPLS</b></td><td>20-bit label in a 4-byte shim header</td><td>Label switching inside ISP networks, between the link and IP headers ("layer 2.5").</td></tr>
+</tbody></table></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="comparison">
+<h2>Circuit vs datagram vs virtual circuit</h2>
+
+<p>Figure 2.7 shows the same message crossing the same three links under each technique (propagation exaggerated so the slopes are
+visible). Circuit switching and virtual circuits both pay a setup round trip; circuit switching then transmits the message once,
+while both packet techniques pay store-and-forward at every switch but overlap the links through pipelining.</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 780 480" role="img" aria-label="Space-time diagrams of circuit switching, virtual-circuit and datagram packet switching">
+<text class="txt bold mid c1" x="140" y="20">Circuit switching</text>
+<text class="txt small bold mid" x="50" y="40">A</text>
+<line class="ln faint" x1="50" y1="48" x2="50" y2="430"/>
+<text class="txt small bold mid" x="110" y="40">S1</text>
+<line class="ln faint" x1="110" y1="48" x2="110" y2="430"/>
+<text class="txt small bold mid" x="170" y="40">S2</text>
+<line class="ln faint" x1="170" y1="48" x2="170" y2="430"/>
+<text class="txt small bold mid" x="230" y="40">B</text>
+<line class="ln faint" x1="230" y1="48" x2="230" y2="430"/>
+<line class="ln thin c4" x1="50" y1="56" x2="108" y2="66" marker-end="url(#arr-c4)"/>
+<line class="ln thin c4" x1="110" y1="68" x2="168" y2="78" marker-end="url(#arr-c4)"/>
+<line class="ln thin c4" x1="170" y1="80" x2="228" y2="90" marker-end="url(#arr-c4)"/>
+<line class="ln thin c2" x1="230" y1="92" x2="172" y2="102" marker-end="url(#arr-c2)"/>
+<line class="ln thin c2" x1="170" y1="104" x2="112" y2="114" marker-end="url(#arr-c2)"/>
+<line class="ln thin c2" x1="110" y1="116" x2="52" y2="126" marker-end="url(#arr-c2)"/>
+<text class="txt tiny end c4" x="44" y="84">setup</text>
+<polygon class="box c1" points="50,134 230,164 230,260 50,230"/>
+<text class="txt small bold mid c1" x="140" y="200">M bits</text>
+<text class="txt tiny end c1" x="44" y="184">data</text>
+<line class="ln dot c1" x1="50" y1="260" x2="244" y2="260"/>
+<line class="ln thin dash c5" x1="50" y1="270" x2="108" y2="280" marker-end="url(#arr-c5)"/>
+<line class="ln thin dash c5" x1="110" y1="282" x2="168" y2="292" marker-end="url(#arr-c5)"/>
+<line class="ln thin dash c5" x1="170" y1="294" x2="228" y2="304" marker-end="url(#arr-c5)"/>
+<text class="txt tiny end c5" x="44" y="290">release</text>
+<text class="txt bold mid c4" x="400" y="20">Virtual circuit</text>
+<text class="txt small bold mid" x="310" y="40">A</text>
+<line class="ln faint" x1="310" y1="48" x2="310" y2="430"/>
+<text class="txt small bold mid" x="370" y="40">S1</text>
+<line class="ln faint" x1="370" y1="48" x2="370" y2="430"/>
+<text class="txt small bold mid" x="430" y="40">S2</text>
+<line class="ln faint" x1="430" y1="48" x2="430" y2="430"/>
+<text class="txt small bold mid" x="490" y="40">B</text>
+<line class="ln faint" x1="490" y1="48" x2="490" y2="430"/>
+<line class="ln thin c4" x1="310" y1="56" x2="368" y2="66" marker-end="url(#arr-c4)"/>
+<line class="ln thin c4" x1="370" y1="68" x2="428" y2="78" marker-end="url(#arr-c4)"/>
+<line class="ln thin c4" x1="430" y1="80" x2="488" y2="90" marker-end="url(#arr-c4)"/>
+<line class="ln thin c2" x1="490" y1="92" x2="432" y2="102" marker-end="url(#arr-c2)"/>
+<line class="ln thin c2" x1="430" y1="104" x2="372" y2="114" marker-end="url(#arr-c2)"/>
+<line class="ln thin c2" x1="370" y1="116" x2="312" y2="126" marker-end="url(#arr-c2)"/>
+<text class="txt tiny end c4" x="304" y="84">setup</text>
+<polygon class="box c4" points="310,134 370,144 370,176 310,166"/>
+<text class="txt tiny bold mid c4" x="340" y="158">1</text>
+<polygon class="box c4" points="370,176 430,186 430,218 370,208"/>
+<text class="txt tiny bold mid c4" x="400" y="200">1</text>
+<polygon class="box c4" points="430,218 490,228 490,260 430,250"/>
+<text class="txt tiny bold mid c4" x="460" y="242">1</text>
+<polygon class="box c4" points="310,166 370,176 370,208 310,198"/>
+<text class="txt tiny bold mid c4" x="340" y="190">2</text>
+<polygon class="box c4" points="370,208 430,218 430,250 370,240"/>
+<text class="txt tiny bold mid c4" x="400" y="232">2</text>
+<polygon class="box c4" points="430,250 490,260 490,292 430,282"/>
+<text class="txt tiny bold mid c4" x="460" y="274">2</text>
+<polygon class="box c4" points="310,198 370,208 370,240 310,230"/>
+<text class="txt tiny bold mid c4" x="340" y="222">3</text>
+<polygon class="box c4" points="370,240 430,250 430,282 370,272"/>
+<text class="txt tiny bold mid c4" x="400" y="264">3</text>
+<polygon class="box c4" points="430,282 490,292 490,324 430,314"/>
+<text class="txt tiny bold mid c4" x="460" y="306">3</text>
+<text class="txt tiny end c4" x="304" y="184">data</text>
+<line class="ln dot c4" x1="310" y1="324" x2="504" y2="324"/>
+<line class="ln thin dash c5" x1="310" y1="334" x2="368" y2="344" marker-end="url(#arr-c5)"/>
+<line class="ln thin dash c5" x1="370" y1="346" x2="428" y2="356" marker-end="url(#arr-c5)"/>
+<line class="ln thin dash c5" x1="430" y1="358" x2="488" y2="368" marker-end="url(#arr-c5)"/>
+<text class="txt tiny end c5" x="304" y="354">release</text>
+<text class="txt bold mid c2" x="660" y="20">Datagram</text>
+<text class="txt small bold mid" x="570" y="40">A</text>
+<line class="ln faint" x1="570" y1="48" x2="570" y2="430"/>
+<text class="txt small bold mid" x="630" y="40">S1</text>
+<line class="ln faint" x1="630" y1="48" x2="630" y2="430"/>
+<text class="txt small bold mid" x="690" y="40">S2</text>
+<line class="ln faint" x1="690" y1="48" x2="690" y2="430"/>
+<text class="txt small bold mid" x="750" y="40">B</text>
+<line class="ln faint" x1="750" y1="48" x2="750" y2="430"/>
+<polygon class="box c2" points="570,56 630,66 630,98 570,88"/>
+<text class="txt tiny bold mid c2" x="600" y="80">1</text>
+<polygon class="box c2" points="630,98 690,108 690,140 630,130"/>
+<text class="txt tiny bold mid c2" x="660" y="122">1</text>
+<polygon class="box c2" points="690,140 750,150 750,182 690,172"/>
+<text class="txt tiny bold mid c2" x="720" y="164">1</text>
+<polygon class="box c2" points="570,88 630,98 630,130 570,120"/>
+<text class="txt tiny bold mid c2" x="600" y="112">2</text>
+<polygon class="box c2" points="630,130 690,140 690,172 630,162"/>
+<text class="txt tiny bold mid c2" x="660" y="154">2</text>
+<polygon class="box c2" points="690,172 750,182 750,214 690,204"/>
+<text class="txt tiny bold mid c2" x="720" y="196">2</text>
+<polygon class="box c2" points="570,120 630,130 630,162 570,152"/>
+<text class="txt tiny bold mid c2" x="600" y="144">3</text>
+<polygon class="box c2" points="630,162 690,172 690,204 630,194"/>
+<text class="txt tiny bold mid c2" x="660" y="186">3</text>
+<polygon class="box c2" points="690,204 750,214 750,246 690,236"/>
+<text class="txt tiny bold mid c2" x="720" y="228">3</text>
+<text class="txt tiny end c2" x="564" y="106">data</text>
+<line class="ln dot c2" x1="570" y1="246" x2="764" y2="246"/>
+<text class="txt small mid bold c1" x="140" y="452">setup + M/R + N·Tp</text>
+<text class="txt tiny mid muted" x="140" y="468">one transmission, no per-hop storing</text>
+<text class="txt small mid bold c4" x="400" y="452">setup + (N+P−1)·L/R + N·Tp</text>
+<text class="txt tiny mid muted" x="400" y="468">store-and-forward after a setup phase</text>
+<text class="txt small mid bold c2" x="660" y="452">(N+P−1)·L/R + N·Tp</text>
+<text class="txt tiny mid muted" x="660" y="468">no setup; each packet routed alone</text>
+</svg>
+<figcaption><b>Figure 2.7</b> One message over three links (time runs downward). Purple: setup request; green arrows: accept; red dashed: release. The dotted line in each panel marks when B holds the whole message.</figcaption>
+</figure>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Property</th><th>Circuit switching</th><th>Datagram packet switching</th><th>Virtual-circuit packet switching</th></tr></thead>
+<tbody>
+<tr><td><b>Connection setup</b></td><td>required (signalling)</td><td>none</td><td>required (signalling)</td></tr>
+<tr><td><b>Resource reservation</b></td><td>yes, fixed band / slot on every link</td><td>no</td><td>possible (bandwidth, buffers per VC)</td></tr>
+<tr><td><b>Path</b></td><td>fixed for the call</td><td>chosen per packet; may differ</td><td>fixed at setup for the VC</td></tr>
+<tr><td><b>Addressing in each unit of data</b></td><td>none (address used only at setup)</td><td>full source and destination address in every packet</td><td>short VCI, local to the link, rewritten at each switch</td></tr>
+<tr><td><b>State in switches</b></td><td>per circuit</td><td>none per flow (only the forwarding table)</td><td>per VC (VC-table entry)</td></tr>
+<tr><td><b>Store-and-forward</b></td><td>no</td><td>yes</td><td>yes</td></tr>
+<tr><td><b>Order of arrival</b></td><td>in order</td><td>may be out of order</td><td>in order</td></tr>
+<tr><td><b>Delay during transfer</b></td><td>constant; no queueing, no jitter</td><td>variable queueing; jitter</td><td>variable queueing (bounded if resources reserved)</td></tr>
+<tr><td><b>Effect of a switch failure</b></td><td>all circuits through it are lost</td><td>only packets inside it are lost; traffic is re-routed</td><td>all VCs through it are lost</td></tr>
+<tr><td><b>Congestion control</b></td><td>at setup (call blocking)</td><td>difficult; done end to end (TCP)</td><td>easier: admission control, reserved buffers</td></tr>
+<tr><td><b>Quality of service</b></td><td>guaranteed</td><td>difficult</td><td>easy if resources are reserved per VC</td></tr>
+<tr><td><b>Efficiency for bursty data</b></td><td>low (idle reserved capacity)</td><td>high (statistical multiplexing)</td><td>high (unless capacity is reserved)</td></tr>
+<tr><td><b>Header overhead</b></td><td>none during transfer</td><td>largest</td><td>small</td></tr>
+<tr><td><b>Typical charging</b></td><td>by connection time</td><td>by volume</td><td>by volume and/or time</td></tr>
+<tr><td><b>Layer (Forouzan)</b></td><td>physical</td><td>network</td><td>network (Frame Relay, ATM also at data link)</td></tr>
+<tr><td><b>Examples</b></td><td>telephone network (PSTN), ISDN</td><td>IP (the Internet)</td><td>X.25, Frame Relay, ATM, MPLS</td></tr>
+</tbody></table></div>
+
+<div class="q">
+  <div class="q-head"><span class="q-tag nat">Worked · four techniques</span><span class="q-marks">2 marks</span></div>
+  <p>A 50 000-byte message goes from A to B over 3 links (2 switches). Every link is 10 Mbps and 1000 km long (s = 2 × 10<sup>8</sup> m/s).
+  Setting up a circuit or a virtual circuit takes 40 ms (a 30 ms signalling round trip plus processing). Packets carry 1000 bytes of
+  data plus a 25-byte header; processing and queueing are negligible. Compare the time for B to receive the whole message with
+  (a) circuit switching using the full link rate, (b) datagram switching, (c) a virtual circuit with the same 25-byte header, and
+  (d) message switching (one 25-byte header).</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <ol class="steps">
+      <li>T<sub>p</sub> per link = 10<sup>6</sup> m / 2 × 10<sup>8</sup> m/s = 5 ms; three links → 15 ms. M/R = 400 000 / 10<sup>7</sup> = 40 ms.</li>
+      <li>P = 50 000 / 1000 = 50 packets; t = 1025 × 8 / 10<sup>7</sup> = 0.82 ms per packet per link.</li>
+      <li>(a) Circuit: 40 + 40 + 15 = <b>95 ms</b>.</li>
+      <li>(b) Datagram: (3 + 50 − 1) × 0.82 + 15 = 42.64 + 15 = <b>57.64 ms</b>.</li>
+      <li>(c) VC: 40 + 57.64 = <b>97.64 ms</b>.</li>
+      <li>(d) Message: 3 × (50 025 × 8 / 10<sup>7</sup>) + 15 = 3 × 40.02 + 15 = <b>135.06 ms</b>.</li>
+    </ol>
+    <p><span class="ans">Datagram 57.64 ms &lt; circuit 95 ms &lt; VC 97.64 ms &lt; message 135.06 ms.</span> For one short message, the
+    setup round trip dominates; packet switching beats circuit switching whenever T<sub>setup</sub> exceeds the extra pipeline and header
+    time. Reproduce or vary this example in the <a href="#delay-lab">delay lab</a>.</p>
+  </div></details>
+</div>
+
+<div class="callout exam">
+  <div class="callout-title">GATE focus · when is packet switching faster than circuit switching?</div>
+  <p>For an x-bit message over k hops, packet payload p bits (headers ignored), rate b, setup s, propagation d per hop:
+  circuit = s + x/b + k·d; packet = x/b + (k − 1)·p/b + k·d. Packet switching is faster exactly when
+  <strong>s &gt; (k − 1)·p/b</strong>. This is a standard Tanenbaum exercise (worked problem W7).</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="delays">
+<h2>The four components of delay</h2>
+
+<p>As a packet travels from host to host it suffers, at every node, four kinds of delay. Their sum at one node is the
+<strong>nodal delay</strong>; adding the nodal delays of all nodes on the path gives the <strong>end-to-end delay</strong>. Nearly
+every numerical in this chapter (and in Chapters <a href="04-flow-control-arq.html">04</a>, <a href="05-mac-protocols.html">05</a> and
+<a href="09-transport-tcp-udp.html">09</a>) is an exercise in adding these four terms correctly.</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 780 252" role="img" aria-label="Processing, queueing, transmission and propagation delay at one router">
+  <circle class="box c1" cx="36" cy="100" r="24"/><text class="txt bold mid c1" x="36" y="105">A</text>
+  <line class="ln thick" x1="60" y1="100" x2="128" y2="100" marker-end="url(#arr)"/>
+  <rect class="box plain dash" x="130" y="40" width="370" height="120" rx="12"/>
+  <text class="txt small bold muted" x="142" y="58">Router</text>
+  <rect class="box c4" x="146" y="78" width="90" height="44" rx="6"/>
+  <text class="txt small bold mid c4" x="191" y="97">process</text>
+  <text class="txt tiny mid" x="191" y="112">read header</text>
+  <line class="ln" x1="236" y1="100" x2="262" y2="100" marker-end="url(#arr)"/>
+  <path class="ln" d="M266,82 H396 V118 H266"/>
+  <rect class="box c3" x="306" y="86" width="18" height="28" rx="2"/>
+  <rect class="box c3" x="328" y="86" width="18" height="28" rx="2"/>
+  <rect class="box c3" x="350" y="86" width="18" height="28" rx="2"/>
+  <rect class="box c3" x="372" y="86" width="18" height="28" rx="2"/>
+  <text class="txt tiny mid muted" x="331" y="134">output buffer (queue)</text>
+  <rect class="box c1" x="400" y="86" width="26" height="28" rx="2"/>
+  <line class="ln thick" x1="426" y1="100" x2="712" y2="100" marker-end="url(#arr)"/>
+  <rect class="box c1" x="540" y="90" width="44" height="20" rx="2"/>
+  <text class="txt tiny mid c1" x="562" y="84">bits on the wire</text>
+  <circle class="box c2" cx="740" cy="100" r="24"/><text class="txt bold mid c2" x="740" y="105">B</text>
+
+  <path class="ln c4" d="M146,172 v8 h90 v-8"/>
+  <text class="txt small bold mid c4" x="191" y="198">processing</text>
+  <text class="txt tiny mid muted" x="191" y="213">header check, lookup</text>
+  <path class="ln c3" d="M266,172 v8 h130 v-8"/>
+  <text class="txt small bold mid c3" x="331" y="198">queueing</text>
+  <text class="txt tiny mid muted" x="331" y="213">wait for the link</text>
+  <path class="ln c1" d="M400,172 v8 h26 v-8"/>
+  <text class="txt small bold mid c1" x="413" y="198">transmission</text>
+  <text class="txt tiny mid muted" x="413" y="213">L / R</text>
+  <path class="ln c6" d="M440,172 v8 h272 v-8"/>
+  <text class="txt small bold mid c6" x="577" y="198">propagation</text>
+  <text class="txt tiny mid muted" x="577" y="213">d / s</text>
+  <text class="txt bold mid" x="390" y="242">nodal delay = processing + queueing + transmission + propagation</text>
+</svg>
+<figcaption><b>Figure 2.8</b> The four delays a packet meets at one router. Transmission happens at the router's output port;
+propagation happens on the link between the two nodes.</figcaption>
+</figure>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Delay</th><th>Cause</th><th>Formula</th><th>Depends on</th><th>Typical size</th></tr></thead>
+<tbody>
+<tr><td><b>Processing</b> d<sub>proc</sub></td><td>examine header, check bit errors, look up output link</td><td>given</td><td>router hardware</td><td>µs or less</td></tr>
+<tr><td><b>Queueing</b> d<sub>queue</sub></td><td>wait for the packets ahead of it on the output link</td><td>depends on traffic (see §11)</td><td>traffic intensity, burstiness</td><td>0 to many ms; varies packet to packet</td></tr>
+<tr><td><b>Transmission</b> d<sub>trans</sub></td><td>push all bits of the packet onto the link</td><td>L / R</td><td>packet length, link rate</td><td>1500 B: 1.2 ms at 10 Mbps, 12 µs at 1 Gbps</td></tr>
+<tr><td><b>Propagation</b> d<sub>prop</sub></td><td>a bit travels from one end of the link to the other</td><td>d / s</td><td>distance, medium</td><td>5 µs per km of fibre; ≈ 120 ms up to a geostationary satellite</td></tr>
+</tbody></table></div>
+
+<h3 id="trans-vs-prop">Transmission vs propagation</h3>
+
+<div class="formula-grid">
+  <div class="formula">
+    <div class="f-name">Transmission delay</div>
+    <div class="f-expr">T<sub>t</sub> = <span class="frac"><span>L</span><span>R</span></span></div>
+    <div class="f-where">L = packet length (bits, headers included), R = link rate (bps). Time from the first bit to the last bit leaving the
+    sender. Use: 1000 bytes at 1 Mbps → 8000 / 10<sup>6</sup> = 8 ms.</div>
+  </div>
+  <div class="formula">
+    <div class="f-name">Propagation delay</div>
+    <div class="f-expr">T<sub>p</sub> = <span class="frac"><span>d</span><span>s</span></span></div>
+    <div class="f-where">d = link length (m), s = signal speed (m/s): ≈ 2 × 10<sup>8</sup> in copper and fibre (about 2/3 of c),
+    3 × 10<sup>8</sup> in free space (radio, satellite). Use: 2000 km of fibre → 2 × 10<sup>6</sup> / 2 × 10<sup>8</sup> = 10 ms.</div>
+  </div>
+</div>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 280" role="img" aria-label="Timing of one packet on one link">
+  <text class="txt bold mid" x="250" y="24">Sender A</text>
+  <text class="txt bold mid" x="510" y="24">Receiver B</text>
+  <line class="ln faint" x1="250" y1="34" x2="250" y2="252"/>
+  <line class="ln faint" x1="510" y1="34" x2="510" y2="252"/>
+  <line class="ln dot faint" x1="256" y1="50" x2="740" y2="50"/>
+  <polygon class="box c1" points="250,50 510,130 510,230 250,150"/>
+  <text class="txt bold mid c1" x="380" y="145">L bits</text>
+  <text class="txt small end" x="240" y="54">t = 0: first bit leaves</text>
+  <text class="txt small end" x="240" y="154">t = L/R: last bit leaves</text>
+  <line class="ln thin c1" x1="84" y1="52" x2="84" y2="148" marker-start="url(#arr-c1)" marker-end="url(#arr-c1)"/>
+  <text class="txt small bold end c1" x="76" y="104">Tt = L/R</text>
+  <text class="txt small" x="520" y="134">t = Tp: first bit arrives</text>
+  <text class="txt small" x="520" y="234">t = L/R + Tp: last bit arrives</text>
+  <line class="ln dot faint" x1="696" y1="130" x2="740" y2="130"/>
+  <line class="ln thin c6" x1="730" y1="52" x2="730" y2="128" marker-start="url(#arr-c6)" marker-end="url(#arr-c6)"/>
+  <text class="txt small bold end c6" x="724" y="94">Tp</text>
+  <text class="txt small mid muted" x="380" y="270">Transmission depends only on L and R; propagation depends only on d and s. Time runs downward.</text>
+</svg>
+<figcaption><b>Figure 2.9</b> One packet on one link. The receiver has the whole packet at T<sub>t</sub> + T<sub>p</sub>. Here
+T<sub>t</sub> &gt; T<sub>p</sub>, so the first bit arrives before the last bit has left; with T<sub>t</sub> &lt; T<sub>p</sub> the whole
+packet would be "in the air" at once.</figcaption>
+</figure>
+
+<div class="callout tip">
+  <div class="callout-title">Analogy · a caravan of cars on a toll road</div>
+  <p>Cars are bits, a toll booth is a transmitter, the road to the next booth is the link. A booth lets one car through every
+  15 s, and a caravan of 8 cars must all pass before the caravan is "transmitted": 8 × 15 s = 2 min (that is L/R). Each car then
+  drives 60 km at 90 km/h: 40 min (that is d/s). The whole caravan is lined up at the next booth after 2 + 40 = 42 min. A faster booth
+  (higher R) shortens the 2 minutes but not the 40; a shorter road (smaller d) shortens the 40 but not the 2.</p>
+</div>
+
+<div class="callout trap">
+  <div class="callout-title">Traps · transmission vs propagation</div>
+  <ul>
+    <li>Transmission delay does <strong>not</strong> depend on distance. Propagation delay does <strong>not</strong> depend on packet
+    size or link rate. "Increasing bandwidth reduces latency" is only half true: it cuts T<sub>t</sub>, never T<sub>p</sub>.</li>
+    <li>Use the signal speed the question gives. If it says "speed of light", use 3 × 10<sup>8</sup> m/s; if it says "signals travel at
+    2 × 10<sup>5</sup> km/s", that is 2 × 10<sup>8</sup> m/s.</li>
+    <li>L includes every header and trailer that is on the wire, unless the question says to ignore them.</li>
+  </ul>
+</div>
+
+<h3 id="nodal-delay">Nodal and end-to-end delay</h3>
+
+<div class="formula-grid">
+  <div class="formula">
+    <div class="f-name">Nodal delay (one node)</div>
+    <div class="f-expr">d<sub>nodal</sub> = d<sub>proc</sub> + d<sub>queue</sub> + <span class="frac"><span>L</span><span>R</span></span> + <span class="frac"><span>d</span><span>s</span></span></div>
+    <div class="f-where">All in seconds. The last two refer to the outgoing link of that node.</div>
+  </div>
+  <div class="formula">
+    <div class="f-name">End-to-end, N identical links, no queueing</div>
+    <div class="f-expr">d<sub>e2e</sub> = N·<span class="frac"><span>L</span><span>R</span></span> + N·T<sub>p</sub> + (N − 1)·d<sub>proc</sub></div>
+    <div class="f-where">N links = N − 1 routers. Kurose-Ross writes N(d<sub>proc</sub> + d<sub>trans</sub> + d<sub>prop</sub>), counting
+    processing at the source as well; follow the question's wording.</div>
+  </div>
+</div>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Event (one packet, A → router → B, store-and-forward)</th><th>Time measured from A's first bit</th></tr></thead>
+<tbody>
+<tr><td>first bit reaches the router</td><td>T<sub>p1</sub></td></tr>
+<tr><td>last bit reaches the router (router now has the packet)</td><td>T<sub>t1</sub> + T<sub>p1</sub></td></tr>
+<tr><td>router starts transmitting on link 2</td><td>T<sub>t1</sub> + T<sub>p1</sub> + d<sub>proc</sub> (+ d<sub>queue</sub>)</td></tr>
+<tr><td>first bit reaches B</td><td>T<sub>t1</sub> + T<sub>p1</sub> + d<sub>proc</sub> + T<sub>p2</sub></td></tr>
+<tr class="hl"><td>last bit reaches B</td><td>T<sub>t1</sub> + T<sub>p1</sub> + d<sub>proc</sub> + T<sub>t2</sub> + T<sub>p2</sub></td></tr>
+</tbody></table></div>
+
+<div class="q">
+  <div class="q-head"><span class="q-tag nat">Worked · NAT</span><span class="q-marks">1 mark</span></div>
+  <p>A 1250-byte packet goes from A to router R over a 100 Mbps link 10 km long, then from R to B over a 10 Mbps link 1000 km long.
+  Signals travel at 2 × 10<sup>8</sup> m/s and R needs 50 µs to process the packet. When (in ms) does B have the whole packet?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <ol class="steps">
+      <li>L = 10 000 bits. T<sub>t1</sub> = 10<sup>4</sup> / 10<sup>8</sup> = 0.1 ms; T<sub>p1</sub> = 10<sup>4</sup> m / 2 × 10<sup>8</sup> = 0.05 ms.</li>
+      <li>Processing = 0.05 ms.</li>
+      <li>T<sub>t2</sub> = 10<sup>4</sup> / 10<sup>7</sup> = 1 ms; T<sub>p2</sub> = 10<sup>6</sup> / 2 × 10<sup>8</sup> = 5 ms.</li>
+      <li>Total = 0.1 + 0.05 + 0.05 + 1 + 5 = <span class="ans">6.2 ms</span>. The slow, long second link dominates.</li>
+    </ol>
+  </div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="pipelining">
+<h2>Message split into packets: pipelining</h2>
+
+<p>The single most examined numerical in this chapter: a message of M bits is cut into P packets, each with p bits of payload
+(P = ⌈M/p⌉) and an h-bit header, and sent over N store-and-forward links of rate R each, with no other traffic. Because each router
+forwards packet 1 while it is still receiving packet 2, all links work in parallel: the transfer behaves like an assembly line.</p>
+
+<h3 id="pipeline-formula">Deriving T = (N + P − 1)·t + N·T<sub>p</sub></h3>
+<ol class="steps">
+  <li>Every packet is p + h bits, so it occupies each link for t = (p + h)/R.</li>
+  <li>Packet 1 crosses the N links one after another: it reaches B at N·t + N·T<sub>p</sub>.</li>
+  <li>Packet 2 left the source exactly t after packet 1 and is never held up (each link finishes packet 1 just as packet 2 is ready),
+  so it reaches B exactly t after packet 1. The same holds for every later packet: the last link is busy back to back.</li>
+  <li>The last of the P packets therefore arrives (P − 1)·t after the first:
+  T = N·t + (P − 1)·t + N·T<sub>p</sub> = <strong>(N + P − 1)·t + N·T<sub>p</sub></strong>.</li>
+</ol>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 272" role="img" aria-label="Pipelining of 4 packets over 3 store-and-forward links">
+<text class="txt small bold" x="20" y="62">Link 1 (A→R1)</text>
+<rect class="box plain" x="150" y="40" width="552" height="34" rx="4"/>
+<rect class="box c1" x="152" y="43" width="88" height="28" rx="4"/>
+<text class="txt bold mid c1" x="196" y="62">P1</text>
+<rect class="box c2" x="244" y="43" width="88" height="28" rx="4"/>
+<text class="txt bold mid c2" x="288" y="62">P2</text>
+<rect class="box c3" x="336" y="43" width="88" height="28" rx="4"/>
+<text class="txt bold mid c3" x="380" y="62">P3</text>
+<rect class="box c4" x="428" y="43" width="88" height="28" rx="4"/>
+<text class="txt bold mid c4" x="472" y="62">P4</text>
+<text class="txt small bold" x="20" y="110">Link 2 (R1→R2)</text>
+<rect class="box plain" x="150" y="88" width="552" height="34" rx="4"/>
+<rect class="box c1" x="244" y="91" width="88" height="28" rx="4"/>
+<text class="txt bold mid c1" x="288" y="110">P1</text>
+<rect class="box c2" x="336" y="91" width="88" height="28" rx="4"/>
+<text class="txt bold mid c2" x="380" y="110">P2</text>
+<rect class="box c3" x="428" y="91" width="88" height="28" rx="4"/>
+<text class="txt bold mid c3" x="472" y="110">P3</text>
+<rect class="box c4" x="520" y="91" width="88" height="28" rx="4"/>
+<text class="txt bold mid c4" x="564" y="110">P4</text>
+<text class="txt small bold" x="20" y="158">Link 3 (R2→B)</text>
+<rect class="box plain" x="150" y="136" width="552" height="34" rx="4"/>
+<rect class="box c1" x="336" y="139" width="88" height="28" rx="4"/>
+<text class="txt bold mid c1" x="380" y="158">P1</text>
+<rect class="box c2" x="428" y="139" width="88" height="28" rx="4"/>
+<text class="txt bold mid c2" x="472" y="158">P2</text>
+<rect class="box c3" x="520" y="139" width="88" height="28" rx="4"/>
+<text class="txt bold mid c3" x="564" y="158">P3</text>
+<rect class="box c4" x="612" y="139" width="88" height="28" rx="4"/>
+<text class="txt bold mid c4" x="656" y="158">P4</text>
+<line class="ln dash c1" x1="426" y1="34" x2="426" y2="176"/>
+<line class="ln " x1="150" y1="190" x2="722" y2="190" marker-end="url(#arr)"/>
+<text class="txt small muted" x="726" y="194">time</text>
+<line class="ln " x1="150" y1="186" x2="150" y2="194"/>
+<text class="txt small mid mono" x="150" y="208">0</text>
+<line class="ln " x1="242" y1="186" x2="242" y2="194"/>
+<text class="txt small mid mono" x="242" y="208">t</text>
+<line class="ln " x1="334" y1="186" x2="334" y2="194"/>
+<text class="txt small mid mono" x="334" y="208">2t</text>
+<line class="ln " x1="426" y1="186" x2="426" y2="194"/>
+<text class="txt small mid mono" x="426" y="208">3t</text>
+<line class="ln " x1="518" y1="186" x2="518" y2="194"/>
+<text class="txt small mid mono" x="518" y="208">4t</text>
+<line class="ln " x1="610" y1="186" x2="610" y2="194"/>
+<text class="txt small mid mono" x="610" y="208">5t</text>
+<line class="ln " x1="702" y1="186" x2="702" y2="194"/>
+<text class="txt small mid mono" x="702" y="208">6t</text>
+<path class="ln c1" d="M150,218 v6 h276 v-6"/>
+<text class="txt small mid c1 bold" x="288" y="240">first packet: N·t = 3t</text>
+<path class="ln c2" d="M430,218 v6 h272 v-6"/>
+<text class="txt small mid c2 bold" x="564" y="240">P − 1 = 3 more packets: +t each</text>
+<text class="txt mid bold" x="380" y="264">T = (N + P − 1)·t + N·Tp,   t = (payload + header)/R</text>
+</svg>
+<figcaption><b>Figure 2.10</b> Four packets over three links (T<sub>p</sub> = 0 for clarity). Each column is one packet-time t; the last link finishes after N + P − 1 = 6 columns instead of the N·P = 12 needed without pipelining.</figcaption>
+</figure>
+
+<div class="formula-grid">
+  <div class="formula">
+    <div class="f-name">Pipelined transfer time</div>
+    <div class="f-expr">T = (N + P − 1)·<span class="frac"><span>p + h</span><span>R</span></span> + N·T<sub>p</sub> + (N − 1)·d<sub>proc</sub></div>
+    <div class="f-where">N = links, P = ⌈M/p⌉ packets, p = payload bits, h = header bits, R = link rate (bps), T<sub>p</sub> = propagation per
+    link. Processing adds only once per router because it overlaps with transmission of the previous packet.</div>
+  </div>
+  <div class="formula">
+    <div class="f-name">Overhead and efficiency</div>
+    <div class="f-expr">bits sent = M + P·h ,&nbsp; η = <span class="frac"><span>p</span><span>p + h</span></span></div>
+    <div class="f-where">η = fraction of each packet that is useful data; goodput on a busy link = η·R.</div>
+  </div>
+  <div class="formula">
+    <div class="f-name">Special cases</div>
+    <div class="f-expr">P = 1: T = N·<span class="frac"><span>M + h</span><span>R</span></span> + N·T<sub>p</sub> &nbsp;·&nbsp; N = 1: T = <span class="frac"><span>M + P·h</span><span>R</span></span> + T<sub>p</sub></div>
+    <div class="f-where">One packet = message switching. One link = splitting only adds headers, with nothing to pipeline.</div>
+  </div>
+</div>
+
+<div class="q">
+  <div class="q-head"><span class="q-tag nat">Worked · NAT</span><span class="q-marks">2 marks</span></div>
+  <p>A 4000-byte message is sent from A to B through two routers (three links). Each link is 8 Mbps with a propagation delay of
+  0.5 ms. The message is split into packets of 1000 data bytes, each with a 100-byte header. Ignoring processing and queueing, how
+  long does the transfer take? Compare with sending the message as one packet with one 100-byte header.</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <ol class="steps">
+      <li>P = 4000 / 1000 = 4 packets of 1100 B = 8800 bits; t = 8800 / (8 × 10<sup>6</sup>) = 1.1 ms.</li>
+      <li>T = (3 + 4 − 1) × 1.1 + 3 × 0.5 = 6.6 + 1.5 = <span class="ans">8.1 ms</span>.</li>
+      <li>As one packet: 4100 B = 32 800 bits → 4.1 ms per link; T = 3 × 4.1 + 1.5 = <b>13.8 ms</b>. Pipelining saves 5.7 ms even though it
+      sends 300 extra header bytes.</li>
+    </ol>
+    <p class="small muted">The timeline widget below starts with exactly these numbers.</p>
+  </div></details>
+</div>
+
+<div class="widget" id="pipe-lab">
+  <div class="widget-head">Interactive · Packet pipelining timeline</div>
+  <div class="widget-body">
+    <div class="w-row">
+      <label class="w-field">Message M (bytes)<input type="number" id="pl-m" value="4000" min="1" style="width:110px"></label>
+      <label class="w-field">Payload per packet p (bytes)<input type="number" id="pl-p" value="1000" min="1" style="width:110px"></label>
+      <label class="w-field">Header h (bytes)<input type="number" id="pl-h" value="100" min="0" style="width:90px"></label>
+      <label class="w-field">Links N<input type="number" id="pl-n" value="3" min="1" max="12" style="width:70px"></label>
+      <label class="w-field">Rate R (Mbps)<input type="number" id="pl-r" value="8" min="0.001" step="any" style="width:90px"></label>
+    </div>
+    <div class="w-row">
+      <label class="w-field">Propagation per link (ms)<input type="number" id="pl-tp" value="0.5" min="0" step="any" style="width:100px"></label>
+      <label class="w-field">Processing per router (ms)<input type="number" id="pl-proc" value="0" min="0" step="any" style="width:100px"></label>
+      <label class="w-field">Per-link rates in Mbps (optional, overrides N and R)<input type="text" id="pl-rates" value="" placeholder="e.g. 8, 2, 8" style="width:210px"></label>
+      <button class="btn" type="button" id="pl-go">Draw</button>
+    </div>
+    <div id="pl-svg"></div>
+    <div class="w-out" id="pl-out"></div>
+    <div class="w-note">Each row is one link; each bar is one packet being transmitted on that link. Gaps between rows are propagation
+    (and processing). The simulation is exact for any input, including a smaller last packet and unequal link rates; the closed formula
+    is printed alongside for comparison.</div>
+  </div>
+</div>
+
+<div class="callout trap">
+  <div class="callout-title">Traps · pipelining</div>
+  <ul>
+    <li><strong>Count links, not routers.</strong> "Two intermediate routers" or "two hops between routers" plus the host links: draw the path
+    and count edges. Two routers between the hosts → N = 3.</li>
+    <li>Propagation is added <strong>N times, not (N + P − 1) times</strong>: it overlaps with the transmission of later packets.</li>
+    <li>Use the packet size <strong>with</strong> the header for t, but the payload to find P.</li>
+    <li>If p does not divide M, P = ⌈M/p⌉ and the last packet is smaller: the exact time is (N + P − 2)·t + t<sub>last</sub> + N·T<sub>p</sub>.
+    Exam questions almost always choose numbers that divide exactly.</li>
+  </ul>
+</div>
+
+<h3 id="optimal-packet">The optimal packet size</h3>
+<p>Shrinking packets has two opposite effects. Smaller packets fill the pipeline sooner (the (N − 1)·t start-up term shrinks), but
+there are more of them and each carries a header (the P·h overhead grows). Too small: drowned in headers. Too large: no pipelining.
+The total time is minimised in between.</p>
+
+<ol class="steps">
+  <li>Ignore the constant N·T<sub>p</sub> and treat P = M/p as continuous:
+  T(p)·R = (N − 1 + M/p)(p + h) = (N − 1)p + (N − 1)h + M + Mh/p.</li>
+  <li>Differentiate: d/dp [T·R] = (N − 1) − Mh/p<sup>2</sup>. Setting it to zero gives p<sup>2</sup> = Mh/(N − 1).</li>
+  <li>The second derivative 2Mh/p<sup>3</sup> is positive, so this is a minimum. Substituting back,
+  (N − 1)p* + Mh/p* = 2√((N − 1)Mh).</li>
+</ol>
+
+<div class="formula-grid">
+  <div class="formula">
+    <div class="f-name">Optimal payload per packet</div>
+    <div class="f-expr">p* = √( <span class="frac"><span>M·h</span><span>N − 1</span></span> ) ,&nbsp; P* = √( <span class="frac"><span>M(N − 1)</span><span>h</span></span> )</div>
+    <div class="f-where">M = message size, h = header size (same unit, bits or bytes), N = number of links (N ≥ 2). With N = 1 there is
+    nothing to pipeline, so one packet is best.</div>
+  </div>
+  <div class="formula">
+    <div class="f-name">Minimum transfer time</div>
+    <div class="f-expr">T<sub>min</sub> = <span class="frac"><span>(√M + √((N − 1)h))<sup>2</sup></span><span>R</span></span> + N·T<sub>p</sub></div>
+    <div class="f-where">Exact when p* divides M; otherwise evaluate the integer packet sizes around p* (or the options) directly.</div>
+  </div>
+</div>
+
+<div class="q">
+  <div class="q-head"><span class="q-tag nat">Worked · NAT</span><span class="q-marks">2 marks</span></div>
+  <p>A 1000-byte message crosses 5 links (4 routers) of 8 Mbps each. Every packet carries a 40-byte header. Which payload size minimises
+  the transfer time (ignore propagation), and what is that time?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <ol class="steps">
+      <li>p* = √(1000 × 40 / 4) = √10 000 = 100 bytes → P = 10 packets of 140 bytes.</li>
+      <li>T = (5 + 10 − 1) × 140 = 1960 byte-times. At 8 Mbps one byte takes 1 µs, so T = <span class="ans">1960 µs</span>.</li>
+      <li>Check with the closed form: (√1000 + √160)<sup>2</sup> = (31.62 + 12.65)<sup>2</sup> = 44.27<sup>2</sup> ≈ 1960 ✓.</li>
+    </ol>
+    <div class="tbl-wrap"><table class="tbl">
+    <thead><tr><th class="num">Payload p (B)</th><th class="num">P</th><th class="num">Packet (B)</th><th class="num">(N + P − 1)</th><th class="num">T (µs)</th></tr></thead>
+    <tbody>
+    <tr><td class="num">50</td><td class="num">20</td><td class="num">90</td><td class="num">24</td><td class="num">2160</td></tr>
+    <tr class="hl"><td class="num">100</td><td class="num">10</td><td class="num">140</td><td class="num">14</td><td class="num">1960</td></tr>
+    <tr><td class="num">125</td><td class="num">8</td><td class="num">165</td><td class="num">12</td><td class="num">1980</td></tr>
+    <tr><td class="num">200</td><td class="num">5</td><td class="num">240</td><td class="num">9</td><td class="num">2160</td></tr>
+    <tr><td class="num">1000</td><td class="num">1</td><td class="num">1040</td><td class="num">5</td><td class="num">5200</td></tr>
+    </tbody></table></div>
+    <p class="small muted">The curve is flat near the optimum (125 B costs only 1 % more) but rises steeply at both extremes.</p>
+  </div></details>
+</div>
+
+<div class="widget" id="opt-lab">
+  <div class="widget-head">Interactive · Optimal packet size</div>
+  <div class="widget-body">
+    <div class="w-row">
+      <label class="w-field">Message M (bytes)<input type="number" id="op-m" value="1000" min="1" max="1000000" style="width:110px"></label>
+      <label class="w-field">Header h (bytes)<input type="number" id="op-h" value="40" min="0" style="width:90px"></label>
+      <label class="w-field">Links N<input type="number" id="op-n" value="5" min="1" max="100" style="width:70px"></label>
+      <label class="w-field">Rate R (Mbps)<input type="number" id="op-r" value="8" min="0.001" step="any" style="width:90px"></label>
+    </div>
+    <div id="op-svg"></div>
+    <div class="w-out" id="op-out"></div>
+    <div class="w-note">Curve: T(p) with P taken as M/p (continuous); dots: payload sizes that divide M exactly, which is what exam options
+    use. The x-axis is logarithmic. Propagation is left out because it adds the same N·T<sub>p</sub> to every packet size.</div>
+  </div>
+</div>
+
+<div class="callout exam">
+  <div class="callout-title">PYQ pattern · "the optimum packet size is"</div>
+  <p>GATE has asked this with a tiny message and header (tens of bytes) and four candidate packet sizes. Two habits make it a 1-minute
+  question: (1) check whether the options are <strong>total packet sizes</strong> (payload + header) or payloads; (2) for each option compute
+  P = M/payload and (N + P − 1) × packet size, then pick the smallest. The derivative formula tells you where to look; the option table
+  confirms it. Worked problem W5 is this pattern.</p>
+</div>
+
+<h3 id="unequal-rates">Unequal link rates: the bottleneck sets the pace</h3>
+<p>If the links have different rates, packets leave the slowest link one every t<sub>max</sub> = L/R<sub>min</sub>, and that becomes the
+pipeline period. The general result for P equal packets of L bits (no other traffic) is:</p>
+
+<div class="formula">
+  <div class="f-name">Pipelining over links of different rates</div>
+  <div class="f-expr">T = Σ<sub>j=1..N</sub> <span class="frac"><span>L</span><span>R<sub>j</sub></span></span> + (P − 1)·<span class="frac"><span>L</span><span>min<sub>j</sub> R<sub>j</sub></span></span> + Σ<sub>j</sub> T<sub>p,j</sub> (+ (N − 1)·d<sub>proc</sub>)</div>
+  <div class="f-where">First packet: crosses every link once (the sum). Each later packet: adds one period of the slowest link. With equal rates this
+  reduces to (N + P − 1)·L/R + N·T<sub>p</sub>. The result does not depend on where the slow link sits on the path.</div>
+</div>
+
+<div class="q">
+  <div class="q-head"><span class="q-tag nat">Worked · NAT</span><span class="q-marks">2 marks</span></div>
+  <p>Five packets of 1000 bits each go over three links of 1 Mbps, 0.5 Mbps and 1 Mbps, in that order. Ignore propagation and
+  processing. When does the last bit reach the destination (ms)?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Per-link times: t<sub>1</sub> = 1 ms, t<sub>2</sub> = 2 ms, t<sub>3</sub> = 1 ms. T = (1 + 2 + 1) + (5 − 1) × 2 = <span class="ans">12 ms</span>.</p>
+    <div class="tbl-wrap"><table class="tbl">
+    <thead><tr><th>Packet</th><th>Link 1 (1 Mbps)</th><th>Link 2 (0.5 Mbps)</th><th>Link 3 (1 Mbps)</th><th>Wait before link 2</th></tr></thead>
+    <tbody>
+    <tr><td>1</td><td class="mono">0 – 1</td><td class="mono">1 – 3</td><td class="mono">3 – 4</td><td class="mono">0</td></tr>
+    <tr><td>2</td><td class="mono">1 – 2</td><td class="mono">3 – 5</td><td class="mono">5 – 6</td><td class="mono">1</td></tr>
+    <tr><td>3</td><td class="mono">2 – 3</td><td class="mono">5 – 7</td><td class="mono">7 – 8</td><td class="mono">2</td></tr>
+    <tr><td>4</td><td class="mono">3 – 4</td><td class="mono">7 – 9</td><td class="mono">9 – 10</td><td class="mono">3</td></tr>
+    <tr class="hl"><td>5</td><td class="mono">4 – 5</td><td class="mono">9 – 11</td><td class="mono">11 – 12</td><td class="mono">4</td></tr>
+    </tbody></table></div>
+    <p class="small muted">Packets queue in front of the slow link (waits 1, 2, 3, 4 ms). Type <span class="kbd">1, 0.5, 1</span> into the timeline
+    widget's per-link field with M = 625 B, p = 125 B, h = 0, propagation 0 to watch it happen.</p>
+  </div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="throughput">
+<h2>Throughput and the bottleneck link</h2>
+
+<p>Delay says how long one bit (or packet) takes; <strong>throughput</strong> says how many bits per second actually reach the
+receiver. A path can have tiny delay and poor throughput (a short, slow link) or huge delay and excellent throughput (a satellite
+link).</p>
+
+<div class="callout def">
+  <div class="callout-title">Definitions</div>
+  <ul>
+    <li><strong>Instantaneous throughput</strong>: the rate (bps) at which the receiver is getting bits at a given instant.</li>
+    <li><strong>Average throughput</strong>: F / T for an F-bit file that takes T seconds to arrive.</li>
+    <li><strong>Bandwidth (capacity)</strong>: the link's transmission rate R. Throughput never exceeds it.</li>
+    <li><strong>Goodput</strong>: useful application bits per second, after removing headers and retransmitted data.</li>
+  </ul>
+</div>
+
+<figure class="diagram">
+<svg viewBox="0 0 780 300" role="img" aria-label="Bottleneck link in series and a shared core link">
+  <text class="txt small bold" x="20" y="20">(a) Links in series: throughput = min(Rs, Rc)</text>
+  <rect class="box" x="20" y="40" width="90" height="50" rx="8"/><text class="txt bold mid" x="65" y="70">Server</text>
+  <rect class="box c2" x="110" y="45" width="230" height="40"/><text class="txt bold mid c2" x="225" y="70">Rs = 10 Mbps</text>
+  <circle class="box" cx="360" cy="65" r="20"/><text class="txt bold mid" x="360" y="70">R</text>
+  <rect class="box c5" x="380" y="58" width="230" height="14"/>
+  <text class="txt small bold mid c5" x="495" y="50">Rc = 2 Mbps (bottleneck)</text>
+  <rect class="box" x="610" y="40" width="90" height="50" rx="8"/><text class="txt bold mid" x="655" y="70">Client</text>
+  <text class="txt small mid" x="390" y="114">end-to-end throughput = min(10, 2) = 2 Mbps, so a 20 Mbit file needs about 10 s</text>
+
+  <text class="txt small bold" x="20" y="150">(b) k flows share one core link of rate R: each flow gets min(Rs, Rc, R/k)</text>
+  <rect class="box c2" x="20" y="166" width="70" height="26" rx="6"/><text class="txt small bold mid" x="55" y="183">Server 1</text>
+  <rect class="box c2" x="20" y="206" width="70" height="26" rx="6"/><text class="txt small bold mid" x="55" y="223">Server 2</text>
+  <rect class="box c2" x="20" y="246" width="70" height="26" rx="6"/><text class="txt small bold mid" x="55" y="263">Server 3</text>
+  <line class="ln c2" x1="90" y1="179" x2="232" y2="213"/>
+  <line class="ln c2" x1="90" y1="219" x2="230" y2="219"/>
+  <line class="ln c2" x1="90" y1="259" x2="232" y2="225"/>
+  <text class="txt small bold c2" x="112" y="205">Rs</text>
+  <circle class="box" cx="250" cy="219" r="20"/><text class="txt small bold mid" x="250" y="223">R1</text>
+  <rect class="box c6" x="270" y="207" width="240" height="24"/><text class="txt small bold mid c6" x="390" y="223">shared link R</text>
+  <circle class="box" cx="530" cy="219" r="20"/><text class="txt small bold mid" x="530" y="223">R2</text>
+  <line class="ln c1" x1="548" y1="213" x2="690" y2="179"/>
+  <line class="ln c1" x1="550" y1="219" x2="690" y2="219"/>
+  <line class="ln c1" x1="548" y1="225" x2="690" y2="259"/>
+  <text class="txt small bold c1" x="650" y="207">Rc</text>
+  <rect class="box c1" x="690" y="166" width="70" height="26" rx="6"/><text class="txt small bold mid" x="725" y="183">Client 1</text>
+  <rect class="box c1" x="690" y="206" width="70" height="26" rx="6"/><text class="txt small bold mid" x="725" y="223">Client 2</text>
+  <rect class="box c1" x="690" y="246" width="70" height="26" rx="6"/><text class="txt small bold mid" x="725" y="263">Client 3</text>
+  <text class="txt small mid muted" x="390" y="292">k = 3 here: a 30 Mbps core gives each flow 10 Mbps, unless that flow's own Rs or Rc is smaller</text>
+</svg>
+<figcaption><b>Figure 2.11</b> Throughput is set by the narrowest pipe. In (b) the core link may be the bottleneck even though it is
+the fastest link, because it is shared.</figcaption>
+</figure>
+
+<div class="formula-grid">
+  <div class="formula">
+    <div class="f-name">Throughput of a path</div>
+    <div class="f-expr">θ = min(R<sub>1</sub>, R<sub>2</sub>, …, R<sub>N</sub>)</div>
+    <div class="f-where">R<sub>i</sub> = rate available to this flow on link i (bps). The bottleneck link is the one achieving the minimum.</div>
+  </div>
+  <div class="formula">
+    <div class="f-name">Shared core link</div>
+    <div class="f-expr">θ = min(R<sub>s</sub>, R<sub>c</sub>, R/k)</div>
+    <div class="f-where">k flows share a link of rate R equally; R<sub>s</sub>, R<sub>c</sub> = server and client access rates.</div>
+  </div>
+  <div class="formula">
+    <div class="f-name">Large-file transfer time</div>
+    <div class="f-expr">T ≈ <span class="frac"><span>F</span><span>θ</span></span></div>
+    <div class="f-where">F = file size (bits). Ignores propagation and pipeline fill, which are negligible for large files.</div>
+  </div>
+</div>
+
+<div class="q">
+  <div class="q-head"><span class="q-tag nat">Worked · NAT</span><span class="q-marks">1 mark</span></div>
+  <p>A client downloads a 5 MB file (1 MB = 10<sup>6</sup> bytes). The server's access link is 100 Mbps, the client's is 20 Mbps, and
+  the path crosses a 1 Gbps core link shared equally by 100 simultaneous downloads. How long does the download take?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Core share = 1000 / 100 = 10 Mbps. θ = min(100, 20, 10) = 10 Mbps: the fast core link is the bottleneck because it is shared.
+    T = 40 × 10<sup>6</sup> bits / 10<sup>7</sup> bps = <span class="ans">4 s</span>.</p>
+  </div></details>
+</div>
+
+<div class="callout trap">
+  <div class="callout-title">Traps · throughput</div>
+  <ul>
+    <li>The bottleneck is the <strong>minimum</strong> rate, not the sum, average or harmonic mean of the rates.</li>
+    <li>Propagation delay does not limit the throughput of a <em>continuous</em> stream. It limits a protocol that stops and waits for
+    acknowledgements: stop-and-wait achieves only L / (L/R + 2T<sub>p</sub>) (see <a href="04-flow-control-arq.html">Chapter 04</a>).</li>
+    <li>"Bandwidth" in this subject means data rate in bps. Bandwidth in Hz (a range of frequencies) belongs to signals; the two are
+    related by Nyquist/Shannon, which GATE CSE does not test here.</li>
+  </ul>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="bdp">
+<h2>Bandwidth-delay product, RTT and utilization</h2>
+
+<h3 id="bdp-def">Bits in flight</h3>
+<p>Picture the link as a pipe: its cross-section is the rate R (bits entering per second) and its length is the propagation delay
+T<sub>p</sub>. When the sender transmits continuously, the pipe holds R × T<sub>p</sub> bits at once. This
+<strong>bandwidth-delay product</strong> (BDP) is the link's "length in bits".</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 210" role="img" aria-label="Bandwidth-delay product as the volume of a pipe">
+  <text class="txt bold mid" x="380" y="36">bits in flight on the link = R × Tp (the bandwidth-delay product)</text>
+  <rect class="box c1" x="20" y="60" width="90" height="70" rx="8"/><text class="txt bold mid c1" x="65" y="100">Sender</text>
+  <rect class="box c6" x="110" y="70" width="520" height="50" rx="25"/>
+  <text class="txt small mono mid c6" x="370" y="99">1 0 1 1 0 0 1 0 1 1 1 0 1 0 0 1 1 0 1 0 1 1 0 0 1 0</text>
+  <rect class="box c2" x="630" y="60" width="100" height="70" rx="8"/><text class="txt bold mid c2" x="680" y="100">Receiver</text>
+  <line class="ln" x1="114" y1="148" x2="626" y2="148" marker-start="url(#arr)" marker-end="url(#arr)"/>
+  <text class="txt small mid" x="370" y="166">pipe length in time: Tp = d / s</text>
+  <text class="txt small mid muted" x="380" y="196">Each second the sender pushes R bits in; a bit needs Tp to reach the far end, so R·Tp bits are on the wire at once.</text>
+</svg>
+<figcaption><b>Figure 2.12</b> The bandwidth-delay product is the volume of the pipe. Doubling either the rate or the length
+doubles the number of bits the link can hold.</figcaption>
+</figure>
+
+<div class="formula-grid">
+  <div class="formula">
+    <div class="f-name">Bandwidth-delay product</div>
+    <div class="f-expr">BDP = R × T<sub>p</sub></div>
+    <div class="f-where">R in bps, T<sub>p</sub> in s → bits. Use: 1 Gbps × 10 ms (2000 km of fibre) = 10<sup>7</sup> bits = 1.25 MB.</div>
+  </div>
+  <div class="formula">
+    <div class="f-name">Length of one bit on the wire</div>
+    <div class="f-expr">ℓ<sub>bit</sub> = <span class="frac"><span>s</span><span>R</span></span></div>
+    <div class="f-where">metres per bit. Use: 2 × 10<sup>8</sup> / 10<sup>9</sup> = 0.2 m at 1 Gbps; link length / ℓ<sub>bit</sub> = BDP.</div>
+  </div>
+  <div class="formula">
+    <div class="f-name">Packets the link holds</div>
+    <div class="f-expr"><span class="frac"><span>BDP</span><span>L</span></span> = <span class="frac"><span>T<sub>p</sub></span><span>T<sub>t</sub></span></span> = a</div>
+    <div class="f-where">L = packet size (bits). The same ratio a appears in every efficiency formula of Chapters 04 and 05.</div>
+  </div>
+</div>
+
+<div class="q">
+  <div class="q-head"><span class="q-tag nat">Worked · NAT</span><span class="q-marks">1 mark</span></div>
+  <p>A 100 Mbps link is 20 km long (s = 2 × 10<sup>8</sup> m/s). How many bits does it hold, and is a 1500-byte frame longer or shorter
+  than the link?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>T<sub>p</sub> = 2 × 10<sup>4</sup> / 2 × 10<sup>8</sup> = 10<sup>−4</sup> s. BDP = 10<sup>8</sup> × 10<sup>−4</sup> = <span class="ans">10<sup>4</sup> bits</span>.
+    The frame is 12 000 bits &gt; 10 000, so it is longer than the link: its first bit reaches the far end before its last bit has been
+    sent (a = 10 000 / 12 000 ≈ 0.83 &lt; 1).</p>
+  </div></details>
+</div>
+
+<h3 id="rtt">Round-trip time</h3>
+<p>The <strong>round-trip time</strong> (RTT) is the time from sending a small packet to receiving the reply to it: propagation both ways
+plus processing and queueing on the way, plus the transmission time of the packets themselves. GATE problems take
+<strong>RTT = 2·T<sub>p</sub></strong> unless they say otherwise; when a data frame and its ACK are both counted, the sender's cycle is
+T<sub>t</sub> + 2·T<sub>p</sub> (+ the ACK's transmission time if it is not negligible).</p>
+
+<div class="formula-grid">
+  <div class="formula">
+    <div class="f-name">Round-trip time</div>
+    <div class="f-expr">RTT = 2·T<sub>p</sub> (+ T<sub>t,data</sub> + T<sub>t,ack</sub> + d<sub>proc</sub> + d<sub>queue</sub>)</div>
+    <div class="f-where">Over a multi-hop path, T<sub>p</sub> is the one-way propagation of the whole path. Bracketed terms only if stated.</div>
+  </div>
+  <div class="formula">
+    <div class="f-name">Data needed to keep the pipe full</div>
+    <div class="f-expr">W<sub>bits</sub> = R × RTT</div>
+    <div class="f-where">Bits a sender must be allowed to have unacknowledged so it never stalls: the window size of
+    <a href="04-flow-control-arq.html">Chapter 04</a> and TCP's <code>rwnd</code>/<code>cwnd</code> in <a href="09-transport-tcp-udp.html">Chapter 09</a>.</div>
+  </div>
+</div>
+
+<div class="callout note">
+  <div class="callout-title">Two meanings of "bandwidth-delay product": which to use when</div>
+  <p>"Bits in transit on the link", "how many bits the link can hold": <strong>R × T<sub>p</sub></strong> (one way). "Bits sent before the first
+  acknowledgement can arrive", "window needed for full utilization": <strong>R × RTT</strong> = 2·R·T<sub>p</sub>, and in packets the window is
+  1 + 2a when you also count the frame being transmitted (time T<sub>t</sub> + 2T<sub>p</sub>). Forouzan's "bandwidth-delay product" usually means the
+  round-trip version when it talks about filling the link; Kurose-Ross uses R·d<sub>prop</sub> for bits on the link. Read the question's words.</p>
+</div>
+
+<h3 id="a-param">The ratio a and link utilization</h3>
+
+<div class="formula-grid">
+  <div class="formula">
+    <div class="f-name">Propagation-to-transmission ratio</div>
+    <div class="f-expr">a = <span class="frac"><span>T<sub>p</sub></span><span>T<sub>t</sub></span></span> = <span class="frac"><span>R·d</span><span>s·L</span></span></div>
+    <div class="f-where">Dimensionless. a &lt; 1: a packet is longer than the link. a ≫ 1: many packets fit in the link, so waiting for
+    acknowledgements wastes most of the time.</div>
+  </div>
+  <div class="formula">
+    <div class="f-name">Utilization</div>
+    <div class="f-expr">U = <span class="frac"><span>throughput</span><span>R</span></span> ;&nbsp; stop-and-wait: U = <span class="frac"><span>T<sub>t</sub></span><span>T<sub>t</sub> + 2T<sub>p</sub></span></span> = <span class="frac"><span>1</span><span>1 + 2a</span></span></div>
+    <div class="f-where">Fraction of time the link carries useful transmissions. A window of W packets gives U = min(1, W/(1 + 2a)).</div>
+  </div>
+</div>
+
+<div class="q">
+  <div class="q-head"><span class="q-tag nat">Worked · NAT</span><span class="q-marks">1 mark</span></div>
+  <p>1000-byte frames are sent by stop-and-wait over a 1 Mbps link with a one-way propagation delay of 20 ms (ACKs negligible).
+  Find a, the utilization and the throughput.</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>T<sub>t</sub> = 8000 / 10<sup>6</sup> = 8 ms; a = 20/8 = 2.5; U = 1/(1 + 5) = <span class="ans">16.7 %</span>; throughput = U × R ≈ 166.7 kbps.
+    A window of 1 + 2a = 6 frames would keep the link fully busy.</p>
+  </div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="queueing">
+<h2>Queueing, traffic intensity, loss and jitter</h2>
+
+<h3 id="traffic-intensity">Traffic intensity</h3>
+<p>Queueing delay is the one component that varies from packet to packet. It is governed by how hard the output link is being
+driven compared with its capacity.</p>
+
+<div class="formula">
+  <div class="f-name">Traffic intensity of an output link</div>
+  <div class="f-expr">I = <span class="frac"><span>L·a</span><span>R</span></span></div>
+  <div class="f-where">a = average arrival rate of packets at the queue (packets/s), L = packet size (bits), R = link rate (bps); dimensionless.
+  (This a is an arrival rate, unrelated to the ratio T<sub>p</sub>/T<sub>t</sub>; the clash of symbols comes from the textbooks.)
+  Use: 1000-byte packets arriving at 1000 per second on a 10 Mbps link → I = 8000 × 1000 / 10<sup>7</sup> = 0.8.</div>
+</div>
+
+<ul>
+  <li><strong>I &gt; 1</strong>: bits arrive faster than the link can send them; the queue grows without bound and queueing delay → ∞
+  (with a finite buffer, packets are dropped). <strong>Design rule: never let I exceed 1.</strong></li>
+  <li><strong>I ≤ 1</strong>: the delay depends on <em>how</em> packets arrive. If one packet arrives every L/R seconds, none ever waits.
+  If they arrive in bursts, they queue even though the average load is fine.</li>
+  <li>For random arrivals the average delay is small at low I, climbs steeply as I → 1 and is unbounded at I ≥ 1 (Figure 2.13). Queueing
+  theory gives the exact curve (for example I/(1 − I) in units of L/R for an M/M/1 queue); GATE CSE expects only the qualitative shape.</li>
+</ul>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 280" role="img" aria-label="Average queueing delay versus traffic intensity">
+<line class="ln " x1="90" y1="230" x2="700" y2="230" marker-end="url(#arr)"/>
+<line class="ln " x1="90" y1="230" x2="90" y2="18" marker-end="url(#arr)"/>
+<line class="ln " x1="90" y1="230" x2="90" y2="236"/>
+<text class="txt small mid mono" x="90" y="250">0.0</text>
+<line class="ln " x1="194" y1="230" x2="194" y2="236"/>
+<text class="txt small mid mono" x="194" y="250">0.2</text>
+<line class="ln " x1="298" y1="230" x2="298" y2="236"/>
+<text class="txt small mid mono" x="298" y="250">0.4</text>
+<line class="ln " x1="402" y1="230" x2="402" y2="236"/>
+<text class="txt small mid mono" x="402" y="250">0.6</text>
+<line class="ln " x1="506" y1="230" x2="506" y2="236"/>
+<text class="txt small mid mono" x="506" y="250">0.8</text>
+<line class="ln " x1="610" y1="230" x2="610" y2="236"/>
+<text class="txt small mid mono" x="610" y="250">1.0</text>
+<text class="txt small mid bold" x="390" y="272">traffic intensity  I = La/R</text>
+<text class="txt small mid bold" x="56" y="130" transform="rotate(-90 56 130)">average queueing delay</text>
+<polyline class="ln thick c1" points="90,230 92.6,229.9 95.2,229.9 97.8,229.8 100.4,229.8 103,229.7 105.6,229.6 108.2,229.6 110.8,229.5 113.4,229.4 116,229.4 118.6,229.3 121.2,229.2 123.8,229.2 126.4,229.1 129,229 131.6,229 134.2,228.9 136.8,228.8 139.4,228.7 142,228.7 144.6,228.6 147.2,228.5 149.8,228.4 152.4,228.4 155,228.3 157.6,228.2 160.2,228.1 162.8,228 165.4,228 168,227.9 170.6,227.8 173.2,227.7 175.8,227.6 178.4,227.5 181,227.5 183.6,227.4 186.2,227.3 188.8,227.2 191.4,227.1 194,227 196.6,226.9 199.2,226.8 201.8,226.7 204.4,226.6 207,226.5 209.6,226.4 212.2,226.3 214.8,226.2 217.4,226.1 220,226 222.6,225.9 225.2,225.8 227.8,225.7 230.4,225.6 233,225.4 235.6,225.3 238.2,225.2 240.8,225.1 243.4,225 246,224.9 248.6,224.7 251.2,224.6 253.8,224.5 256.4,224.4 259,224.2 261.6,224.1 264.2,224 266.8,223.8 269.4,223.7 272,223.5 274.6,223.4 277.2,223.3 279.8,223.1 282.4,223 285,222.8 287.6,222.6 290.2,222.5 292.8,222.3 295.4,222.2 298,222 300.6,221.8 303.2,221.7 305.8,221.5 308.4,221.3 311,221.1 313.6,220.9 316.2,220.8 318.8,220.6 321.4,220.4 324,220.2 326.6,220 329.2,219.8 331.8,219.6 334.4,219.4 337,219.1 339.6,218.9 342.2,218.7 344.8,218.5 347.4,218.2 350,218 352.6,217.8 355.2,217.5 357.8,217.3 360.4,217 363,216.7 365.6,216.5 368.2,216.2 370.8,215.9 373.4,215.6 376,215.3 378.6,215 381.2,214.7 383.8,214.4 386.4,214.1 389,213.8 391.6,213.4 394.2,213.1 396.8,212.7 399.4,212.4 402,212 404.6,211.6 407.2,211.2 409.8,210.8 412.4,210.4 415,210 417.6,209.6 420.2,209.1 422.8,208.7 425.4,208.2 428,207.7 430.6,207.2 433.2,206.7 435.8,206.2 438.4,205.6 441,205.1 443.6,204.5 446.2,203.9 448.8,203.3 451.4,202.7 454,202 456.6,201.3 459.2,200.6 461.8,199.9 464.4,199.1 467,198.4 469.6,197.6 472.2,196.7 474.8,195.8 477.4,194.9 480,194 482.6,193 485.2,192 487.8,190.9 490.4,189.8 493,188.7 495.6,187.5 498.2,186.2 500.8,184.9 503.4,183.5 506,182 508.6,180.5 511.2,178.8 513.8,177.1 516.4,175.3 519,173.4 521.6,171.4 524.2,169.3 526.8,167 529.4,164.6 532,162 534.6,159.2 537.2,156.3 539.8,153.1 542.4,149.7 545,146 547.6,142 550.2,137.7 552.8,132.9 555.4,127.7 558,122 560.6,115.7 563.2,108.7 565.8,100.8 568.4,92 571,82 573.6,70.6 576.2,57.4 578.8,42"/>
+<line class="ln dash c5" x1="610" y1="26" x2="610" y2="230"/>
+<text class="txt small bold c5" x="616" y="40">La/R = 1</text>
+<text class="txt small c5" x="616" y="120">La/R > 1:</text>
+<text class="txt small c5" x="616" y="136">queue grows without</text>
+<text class="txt small c5" x="616" y="152">bound; finite buffer</text>
+<text class="txt small c5" x="616" y="168">→ packets dropped</text>
+<text class="txt small c2" x="150" y="212">low load: little queueing</text>
+<text class="txt small end c1 bold" x="520" y="100">delay grows sharply as La/R → 1</text>
+</svg>
+<figcaption><b>Figure 2.13</b> Average queueing delay against traffic intensity for random arrivals (shape only). Light load costs almost
+nothing; the last few percent before La/R = 1 cost a great deal.</figcaption>
+</figure>
+
+<div class="formula">
+  <div class="f-name">Burst arrivals at an empty queue</div>
+  <div class="f-expr">wait of the k-th packet = (k − 1)·<span class="frac"><span>L</span><span>R</span></span> ,&nbsp;&nbsp; average over n packets = <span class="frac"><span>(n − 1)·L</span><span>2R</span></span></div>
+  <div class="f-where">n packets of L bits arrive at the same instant at an idle link of rate R. Use: 5 packets of 1500 B on 12 Mbps → L/R = 1 ms;
+  waits 0, 1, 2, 3, 4 ms; average 2 ms. If such bursts repeat every n·L/R seconds, I = 1 exactly, yet the average wait is still 2 ms.</div>
+</div>
+
+<h3 id="loss">Packet loss</h3>
+<p>Real buffers are finite. A packet that arrives to a full queue is <strong>dropped</strong> (drop-tail). Loss rises with traffic
+intensity, and a lost packet is either retransmitted by the sender (TCP, link-layer ARQ) or simply never delivered (UDP). Node
+performance is therefore described by <strong>delay and loss probability</strong> together; the fraction of offered traffic that is lost
+lowers the useful throughput to (1 − loss) × offered load.</p>
+
+<h3 id="jitter">Jitter</h3>
+<p><strong>Jitter</strong> is the variation in delay among packets of the same flow, caused mostly by varying queueing delay. It hurts
+real-time audio and video, which need packets at a steady pace; receivers hide it with a <em>playout buffer</em> that delays playback
+by slightly more than the worst expected variation. Circuit switching has no jitter; packet switching (datagram or VC) can.</p>
+<div class="q">
+  <div class="q-head"><span class="q-tag nat">Worked · NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Voice packets leave a sender at t = 0, 20, 40 and 60 ms and arrive at t = 100, 125, 140 and 168 ms. Find each packet's delay and the
+  largest delay variation.</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Delays: 100, 105, 100, 108 ms. Variation = 108 − 100 = <span class="ans">8 ms</span>. The inter-arrival gaps (25, 15, 28 ms) differ from the
+    20 ms sending gap; a playout delay of at least 108 ms after sending (8 ms of buffering beyond the minimum delay) hides it.</p>
+  </div></details>
+</div>
+
+<h3 id="littles-law">Little's law</h3>
+<div class="formula">
+  <div class="f-name">Little's law (any stable queueing system)</div>
+  <div class="f-expr">N̄ = λ · W̄</div>
+  <div class="f-where">N̄ = average number of packets in the system, λ = average arrival rate (packets/s), W̄ = average time a packet spends in
+  the system (s). Holds for any arrival pattern and service discipline, provided the system is stable. Use: a router receives 2000 packets/s and
+  holds each for 5 ms on average → N̄ = 2000 × 0.005 = 10 packets in the router.</div>
+</div>
+
+<h3 id="latency-throughput">Latency vs throughput</h3>
+<p>Latency is how long the first bit takes; throughput is how fast the rest follow. For a transfer of F bits over a path with one-way
+latency D and bottleneck rate θ, the time is roughly <strong>D + F/θ</strong>. Over a 1 Gbps path with 30 ms latency, a 1 KB request
+takes 30 ms + 8 µs (latency-bound: a faster link would not help), while a 1 GB file takes 30 ms + 8 s (bandwidth-bound: a faster link
+would help almost proportionally).</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="units">
+<h2>Unit traps</h2>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Prefix</th><th>Data rates (bps), bandwidth, link speeds</th><th>Memory / file sizes, if the question says so</th></tr></thead>
+<tbody>
+<tr><td><b>k / K</b></td><td class="mono">10<sup>3</sup></td><td class="mono">2<sup>10</sup> = 1024</td></tr>
+<tr><td><b>M</b></td><td class="mono">10<sup>6</sup></td><td class="mono">2<sup>20</sup> = 1 048 576</td></tr>
+<tr><td><b>G</b></td><td class="mono">10<sup>9</sup></td><td class="mono">2<sup>30</sup> = 1 073 741 824</td></tr>
+<tr><td><b>m / µ / n</b></td><td colspan="2">time: 1 ms = 10<sup>−3</sup> s, 1 µs = 10<sup>−6</sup> s, 1 ns = 10<sup>−9</sup> s</td></tr>
+</tbody></table></div>
+
+<div class="grid-2">
+  <div class="card c5">
+    <h4>Marks are lost on</h4>
+    <ul>
+      <li><strong>bits vs bytes</strong>: Mbps vs MBps (factor 8); packet sizes are usually bytes, rates bits.</li>
+      <li><strong>1 Mbps = 10<sup>6</sup> bps</strong>, never 2<sup>20</sup>. Rates are always decimal.</li>
+      <li><strong>1 KB file</strong>: 1000 B or 1024 B depending on the question. A 1 KB packet on 1 Mbps takes 8 ms (KB = 1000) or 8.192 ms (KB = 1024).</li>
+      <li><strong>km and m/s</strong>: convert distance to metres; 2 × 10<sup>5</sup> km/s = 2 × 10<sup>8</sup> m/s.</li>
+      <li><strong>one-way vs round trip</strong>: RTT = 2T<sub>p</sub>; "delay" without qualification usually means one way.</li>
+      <li><strong>links vs routers vs hops</strong>: N links, N − 1 routers.</li>
+    </ul>
+  </div>
+  <div class="card c2">
+    <h4>Habits that prevent them</h4>
+    <ul>
+      <li>Convert everything to <strong>bits and seconds</strong> first; convert to the asked unit (ms, µs) only at the end.</li>
+      <li>Write the unit on every intermediate number.</li>
+      <li>If KB is not defined, use the convention the wording suggests (GATE usually states it), then check whether the other
+      convention would change the answer at the precision asked. Rates stay powers of 10 either way.</li>
+      <li>Round only the final answer, to the precision asked.</li>
+    </ul>
+  </div>
+</div>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Quick conversions worth memorising</th><th>Value</th></tr></thead>
+<tbody>
+<tr><td>1500 bytes at 10 Mbps / 100 Mbps / 1 Gbps</td><td class="mono">1.2 ms / 120 µs / 12 µs</td></tr>
+<tr><td>1000 bytes at 1 Mbps / 8 Mbps</td><td class="mono">8 ms / 1 ms</td></tr>
+<tr><td>Propagation in fibre or copper (2 × 10<sup>8</sup> m/s)</td><td class="mono">5 µs per km; 1 ms per 200 km</td></tr>
+<tr><td>Propagation in free space (3 × 10<sup>8</sup> m/s)</td><td class="mono">3.33 µs per km</td></tr>
+<tr><td>Geostationary satellite (≈ 36 000 km up)</td><td class="mono">≈ 120 ms up, ≈ 240 ms ground to ground</td></tr>
+<tr><td>Bit length at 1 Gbps in fibre</td><td class="mono">20 cm</td></tr>
+</tbody></table></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="delay-lab">
+<h2>Delay lab: one message, four techniques</h2>
+<p>Every quantity from §6–§10 in one calculator. The defaults reproduce the four-technique example of §6 (50 000-byte message, three
+10 Mbps links of 1000 km, 40 ms setup). Try making the message tiny (setup dominates, datagrams win), making it huge with a short setup
+(circuit switching wins by avoiding headers), or shrinking the VC header to 5 bytes as in ATM.</p>
+
+<div class="widget" id="dlab">
+  <div class="widget-head">Interactive · Delay calculator</div>
+  <div class="widget-body">
+    <div class="w-row">
+      <label class="w-field">Message M (bytes)<input type="number" id="dl-m" value="50000" min="1" style="width:110px"></label>
+      <label class="w-field">Payload p (bytes)<input type="number" id="dl-p" value="1000" min="1" style="width:90px"></label>
+      <label class="w-field">Datagram header (B)<input type="number" id="dl-h" value="25" min="0" style="width:80px"></label>
+      <label class="w-field">VC header (B)<input type="number" id="dl-vh" value="25" min="0" style="width:80px"></label>
+      <label class="w-field">Links N<input type="number" id="dl-n" value="3" min="1" max="50" style="width:70px"></label>
+    </div>
+    <div class="w-row">
+      <label class="w-field">Rate R (Mbps)<input type="number" id="dl-r" value="10" min="0.001" step="any" style="width:90px"></label>
+      <label class="w-field">Length per link (km)<input type="number" id="dl-d" value="1000" min="0" step="any" style="width:100px"></label>
+      <label class="w-field">Signal speed (× 10<sup>8</sup> m/s)<input type="number" id="dl-s" value="2" min="0.01" step="any" style="width:90px"></label>
+      <label class="w-field">Processing / router (ms)<input type="number" id="dl-proc" value="0" min="0" step="any" style="width:90px"></label>
+      <label class="w-field">Setup time (ms)<input type="number" id="dl-setup" value="40" min="0" step="any" style="width:90px"></label>
+      <label class="w-field">Circuit's TDM slots n<input type="number" id="dl-slots" value="1" min="1" style="width:80px"></label>
+    </div>
+    <div class="legend">
+      <span><i class="seg-c5"></i>setup</span><span><i class="seg-c1"></i>transmission / pipeline</span>
+      <span><i class="seg-c6"></i>propagation</span><span><i class="seg-c4"></i>processing</span>
+    </div>
+    <div id="dl-bars"></div>
+    <div class="w-out" id="dl-out"></div>
+    <div class="w-note">The circuit gets R/n, where n is the number of TDM slots per frame (n = 1: the whole link); the packet techniques
+    always use the whole link. Setup time applies to the circuit and to the VC. Message switching sends the message as one packet with the
+    datagram header.</div>
+  </div>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="worked">
+<h2>Worked GATE-style problems</h2>
+<p class="muted small">Original problems in the patterns GATE uses. Try each before opening the solution; MCQs check on click, MSQs need
+the Check button, NAT boxes accept a number.</p>
+
+<div class="q nat" data-answer="25.4" data-tol="0.01">
+  <div class="q-head"><span class="q-num">W1</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>A circuit-switched network uses 2.048 Mbps TDM links, each divided into 32 slots of equal rate; a circuit uses one slot on every link
+  of its path. Establishing a circuit takes 400 ms. How many seconds after the connection request does the receiver get the last bit of a
+  200 KB file (1 KB = 1000 bytes)? Ignore propagation delay.</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <ol class="steps">
+      <li>Circuit rate = 2.048 × 10<sup>6</sup> / 32 = 64 000 bps.</li>
+      <li>File = 200 000 × 8 = 1.6 × 10<sup>6</sup> bits → transmission = 1.6 × 10<sup>6</sup> / 64 000 = 25 s, once, whatever the number of links.</li>
+      <li>Total = 0.4 + 25 = <span class="ans">25.4 s</span>.</li>
+    </ol>
+    <p class="small muted">With 1 KB = 1024 B the file is 1 638 400 bits → 25.6 + 0.4 = 26.0 s, which is why the question fixes the convention.</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="13.4" data-tol="0.01">
+  <div class="q-head"><span class="q-num">W2</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>A 1500-byte packet travels from host A to host B through three store-and-forward routers. All four links are 10 Mbps and 400 km
+  long; signals travel at 2 × 10<sup>8</sup> m/s; each router needs 0.2 ms to process the packet. There is no other traffic. What is the
+  end-to-end delay in milliseconds?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <ol class="steps">
+      <li>T<sub>t</sub> = 12 000 / 10<sup>7</sup> = 1.2 ms per link; T<sub>p</sub> = 4 × 10<sup>5</sup> / 2 × 10<sup>8</sup> = 2 ms per link.</li>
+      <li>Four links → 4 transmissions and 4 propagations; three routers → 3 processing delays.</li>
+      <li>T = 4(1.2) + 4(2) + 3(0.2) = 4.8 + 8 + 0.6 = <span class="ans">13.4 ms</span>.</li>
+    </ol>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="A,C,D">
+  <div class="q-head"><span class="q-num">W3</span><span class="q-tag msq">MSQ</span><span class="q-marks">1 mark</span></div>
+  <p>Host A sends a 1000-byte packet to host B through one store-and-forward router R. Both links are 1 Mbps with 2 ms propagation delay;
+  processing and queueing are negligible. Times are measured from the moment A starts transmitting. Which statements are correct?</p>
+  <ol class="opts">
+    <li>The first bit of the packet reaches R at 2 ms.</li>
+    <li>R starts transmitting the packet towards B at 8 ms.</li>
+    <li>The last bit of the packet reaches B at 20 ms.</li>
+    <li>The first bit of the packet reaches B at 12 ms.</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>T<sub>t</sub> = 8000 / 10<sup>6</sup> = 8 ms, T<sub>p</sub> = 2 ms. First bit at R: 2 ms ✓. Last bit at R: 8 + 2 = 10 ms, so R can start only at
+    10 ms (B is false: 8 ms is when A finishes sending). First bit at B: 10 + 2 = 12 ms ✓. Last bit at B: 10 + 8 + 2 = 20 ms ✓.
+    <span class="ans">Answer: A, C, D</span></p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="509" data-tol="0.5">
+  <div class="q-head"><span class="q-num">W4</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>A file of 2 × 10<sup>6</sup> bits is sent from S to D across three routers (four links). Each link is 4 Mbps and 300 km long, and
+  signals travel at 2 × 10<sup>8</sup> m/s. The file is split into 500 packets of 4000 bits each (headers ignored). Assuming
+  store-and-forward and no queueing or processing delay, what is the total time (in ms) until D receives the whole file?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <ol class="steps">
+      <li>t = 4000 / (4 × 10<sup>6</sup>) = 1 ms per packet per link; T<sub>p</sub> = 3 × 10<sup>5</sup> / 2 × 10<sup>8</sup> = 1.5 ms per link.</li>
+      <li>N = 4 links, P = 500 packets: T = (N + P − 1)·t + N·T<sub>p</sub> = 503 × 1 + 4 × 1.5.</li>
+      <li>T = 503 + 6 = <span class="ans">509 ms</span>.</li>
+    </ol>
+    <p class="small muted">Classic wrong answers: 500 × 4 × 1 + 6 = 2006 (no pipelining), 503 + 503 × 1.5 (propagation added per packet), 502 + 6 (N + P − 2).</p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">W5</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>A 40-byte message is sent through a packet-switched network along a single path with two intermediate nodes. Every packet carries a
+  5-byte header. Ignoring propagation, processing and queueing delays, which <em>total</em> packet size (header + data, in bytes) minimises the
+  time to deliver the message?</p>
+  <ol class="opts"><li>9</li><li>10</li><li>15</li><li>25</li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>N = 3 links. Time in byte-times = (N + P − 1) × packet size, with P = 40 / (size − 5).</p>
+    <div class="tbl-wrap"><table class="tbl">
+    <thead><tr><th class="num">Packet size</th><th class="num">Data</th><th class="num">P</th><th class="num">(3 + P − 1) × size</th></tr></thead>
+    <tbody>
+    <tr><td class="num">9</td><td class="num">4</td><td class="num">10</td><td class="num">12 × 9 = 108</td></tr>
+    <tr><td class="num">10</td><td class="num">5</td><td class="num">8</td><td class="num">10 × 10 = 100</td></tr>
+    <tr class="hl"><td class="num">15</td><td class="num">10</td><td class="num">4</td><td class="num">6 × 15 = 90</td></tr>
+    <tr><td class="num">25</td><td class="num">20</td><td class="num">2</td><td class="num">4 × 25 = 100</td></tr>
+    </tbody></table></div>
+    <p>Formula check: p* = √(Mh/(N − 1)) = √(40 × 5 / 2) = 10 bytes of data → 15-byte packets. <span class="ans">Answer: (C)</span></p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="1027.9,1028.3">
+  <div class="q-head"><span class="q-num">W6</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>A 4 × 10<sup>6</sup>-bit message crosses four links of 4 Mbps each. It is split into 1000 packets, each carrying 4000 data bits and a
+  100-bit header. Ignoring propagation, processing and queueing, how many milliseconds does the transfer take?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <ol class="steps">
+      <li>Packet = 4100 bits → t = 4100 / (4 × 10<sup>6</sup>) = 1.025 ms.</li>
+      <li>T = (4 + 1000 − 1) × 1.025 = 1003 × 1.025 = <span class="ans">1028.075 ms</span>.</li>
+      <li>Message switching (one packet, one 100-bit header) would take 4 × 4 000 100 / (4 × 10<sup>6</sup>) ≈ 4000.1 ms: splitting is about 3.9 times faster
+      despite 99 900 extra header bits.</li>
+    </ol>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">W7</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>An x-bit message travels over a k-hop path. In a circuit-switched network the setup time is s seconds; in a lightly loaded
+  packet-switched network the message is sent as packets of p data bits (headers negligible). Every link runs at b bps and has propagation
+  delay d per hop. The packet-switched network delivers the message sooner exactly when</p>
+  <ol class="opts">
+    <li>s &lt; (k − 1)·p / b</li>
+    <li>s &gt; k·p / b</li>
+    <li>s &gt; (k − 1)·d</li>
+    <li>s &gt; (k − 1)·p / b</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Circuit: s + x/b + k·d (transmitted once). Packet: (k + x/p − 1)·p/b + k·d = x/b + (k − 1)·p/b + k·d. Packet is faster when
+    s + x/b + kd &gt; x/b + (k − 1)p/b + kd, i.e. s &gt; (k − 1)·p/b. Propagation cancels. <span class="ans">Answer: (D)</span></p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="B,C,D">
+  <div class="q-head"><span class="q-num">W8</span><span class="q-tag msq">MSQ</span><span class="q-marks">1 mark</span></div>
+  <p>Which statements about datagram and virtual-circuit networks are true?</p>
+  <ol class="opts">
+    <li>In a virtual-circuit network every data packet carries the full source and destination addresses.</li>
+    <li>The VC identifier carried by a packet may be different on each link of its path.</li>
+    <li>In a datagram network two packets of the same flow may follow different paths and arrive out of order.</li>
+    <li>When a switch fails, every virtual circuit through it is broken, whereas a datagram network can route later packets around the failure.</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>(A) is false: only the setup request carries full addresses; data packets carry a short VCI. (B) is label swapping. (C) and (D) follow
+    from per-packet routing versus per-VC state. <span class="ans">Answer: B, C, D</span></p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="35">
+  <div class="q-head"><span class="q-num">W9</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>Three VC switches have the tables below. Port 3 of S1 is wired to port 1 of S2; port 2 of S2 to port 2 of S3; port 3 of S2 to port 1 of
+  S3; host B is on port 3 of S3. Host A's packet enters S1 on port 1 with VCI 14. With what VCI does it reach B?</p>
+  <div class="tbl-wrap"><table class="tbl vc">
+  <thead><tr><th>Switch</th><th>in-port</th><th>in-VCI</th><th>out-port</th><th>out-VCI</th></tr></thead>
+  <tbody>
+  <tr><td rowspan="3"><b>S1</b></td><td>1</td><td>14</td><td>3</td><td>22</td></tr>
+  <tr><td>1</td><td>22</td><td>2</td><td>14</td></tr>
+  <tr><td>2</td><td>71</td><td>3</td><td>9</td></tr>
+  <tr><td rowspan="3"><b>S2</b></td><td>1</td><td>22</td><td>2</td><td>87</td></tr>
+  <tr><td>1</td><td>9</td><td>3</td><td>41</td></tr>
+  <tr><td>4</td><td>22</td><td>2</td><td>50</td></tr>
+  <tr><td rowspan="3"><b>S3</b></td><td>2</td><td>87</td><td>3</td><td>35</td></tr>
+  <tr><td>2</td><td>50</td><td>1</td><td>87</td></tr>
+  <tr><td>1</td><td>41</td><td>3</td><td>66</td></tr>
+  </tbody></table></div>
+  <details class="solution"><summary>Solution</summary><div>
+    <ol class="steps">
+      <li>S1: (port 1, VCI 14) → port 3, VCI 22.</li>
+      <li>Arrives at S2 port 1 with VCI 22: entry (1, 22) → port 2, VCI 87. The entry (4, 22) is a different VC: same number, different port.</li>
+      <li>Arrives at S3 port 2 with VCI 87: (2, 87) → port 3, VCI 35. B receives <span class="ans">VCI 35</span>.</li>
+    </ol>
+    <p class="small muted">A packet entering S1 on port 2 with VCI 71 would go 9 → 41 → 66: the S2 port 3 / S3 port 1 link.</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="64" data-tol="0.1">
+  <div class="q-head"><span class="q-num">W10</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>A client downloads a 40 MB file (1 MB = 10<sup>6</sup> bytes). The server's access link is 8 Mbps and the client's is 6 Mbps. The path also
+  crosses a 50 Mbps core link that is shared equally by this download and 9 others. Considering only the bottleneck rate, how many seconds
+  does the download take?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Core share = 50 / 10 = 5 Mbps. Throughput = min(8, 6, 5) = 5 Mbps. File = 320 × 10<sup>6</sup> bits → 320 / 5 = <span class="ans">64 s</span>.
+    (Forgetting the sharing gives min(8, 6, 50) = 6 Mbps → 53.3 s.)</p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W11</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>A 60 Mbps link carries on-off sources. Each source sends at 5 Mbps when on and nothing when off, and its on-time to off-time ratio is
+  1 : 3. S<sub>1</sub> is the largest number of sources the link can carry without any data loss if it has <em>no</em> buffer. S<sub>2</sub> is the
+  largest number it can carry without loss if it has a buffer large enough to absorb any burst. (S<sub>1</sub>, S<sub>2</sub>) is</p>
+  <ol class="opts"><li>(12, 36)</li><li>(12, 48)</li><li>(48, 12)</li><li>(15, 48)</li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <ol class="steps">
+      <li>No buffer: all sources may be on at once, so the peak must fit: 5·S<sub>1</sub> ≤ 60 → S<sub>1</sub> = 12.</li>
+      <li>Large buffer: only the average must fit. On fraction = 1/(1 + 3) = 1/4, average rate = 5/4 = 1.25 Mbps → S<sub>2</sub> = 60 / 1.25 = 48.</li>
+    </ol>
+    <p>Taking the on fraction as 1/3 (misreading the ratio) gives the trap option 36. <span class="ans">Answer: (B)</span></p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="1.5" data-tol="0.01">
+  <div class="q-head"><span class="q-num">W12</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Two hosts 3000 km apart are joined by a 100 Mbps fibre link (signal speed 2 × 10<sup>8</sup> m/s). What is the maximum number of bits in
+  transit on the link at any instant, in megabits?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>T<sub>p</sub> = 3 × 10<sup>6</sup> / 2 × 10<sup>8</sup> = 15 ms. BDP = 10<sup>8</sup> × 0.015 = 1.5 × 10<sup>6</sup> bits = <span class="ans">1.5 Mbit</span>.</p>
+    <p class="small muted">Follow-up: with 1000-byte frames, T<sub>t</sub> = 0.08 ms, a = 187.5, and a sliding window needs at least 1 + 2a = 376 frames to keep
+    the link busy (Chapter 04).</p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">W13</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>1000-byte packets arrive at a router's 10 Mbps output link at an average rate of 1500 packets per second. The output buffer is finite.
+  Which statement is correct?</p>
+  <ol class="opts">
+    <li>Traffic intensity is 0.12, so queueing delay is negligible.</li>
+    <li>Traffic intensity is 1.2, but the queueing delay stays bounded because the link is fast.</li>
+    <li>Traffic intensity is 1.2; the queue grows until the buffer is full and packets are then dropped continually.</li>
+    <li>Traffic intensity is 0.83, so only occasional queueing occurs.</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>La/R = (8000 × 1500) / 10<sup>7</sup> = 1.2 &gt; 1. Arrivals exceed capacity on average, so no buffer can keep up: delay grows until the buffer
+    fills, after which about 1/6 of the offered packets (the excess 0.2 out of 1.2) are lost. <span class="ans">Answer: (C)</span></p>
+  </div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="practice">
+<h2>Practice set</h2>
+<p class="muted small">Click an option to check an MCQ; MSQs need the Check button; NAT boxes accept a number.</p>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P1</span><span class="q-tag">MCQ</span></div>
+  <p>Which statement about circuit switching is <em>false</em>?</p>
+  <ol class="opts">
+    <li>Resources are reserved for the whole duration of the connection.</li>
+    <li>Data are stored and forwarded at each intermediate switch.</li>
+    <li>A setup phase precedes the transfer of data.</li>
+    <li>Silent periods of a call waste the reserved capacity.</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div><p>Circuit-switched data stream straight through the switches; store-and-forward belongs to packet
+  and message switching. <span class="ans">(B)</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">P2</span><span class="q-tag">MCQ</span></div>
+  <p>The transmission delay of a packet on a link depends on</p>
+  <ol class="opts"><li>the distance between the two nodes</li><li>the propagation speed of the medium</li><li>the number of packets already queued</li><li>the packet length and the link rate</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>T<sub>t</sub> = L/R. Distance and speed give propagation; the queue gives queueing delay. <span class="ans">(D)</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="10" data-tol="0.01">
+  <div class="q-head"><span class="q-num">P3</span><span class="q-tag nat">NAT</span></div>
+  <p>What is the propagation delay (ms) of a 2500 km link on which signals travel at 2.5 × 10<sup>8</sup> m/s?</p>
+  <details class="solution"><summary>Solution</summary><div><p>2.5 × 10<sup>6</sup> / 2.5 × 10<sup>8</sup> = 0.01 s = <span class="ans">10 ms</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="128" data-tol="0.01">
+  <div class="q-head"><span class="q-num">P4</span><span class="q-tag nat">NAT</span></div>
+  <p>How long (ms) does it take to transmit a 1 KB packet (1 KB = 1024 bytes) on a 64 kbps link?</p>
+  <details class="solution"><summary>Solution</summary><div><p>8192 / 64 000 = 0.128 s = <span class="ans">128 ms</span> (it would be 125 ms with 1 KB = 1000 B).</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A,B,D">
+  <div class="q-head"><span class="q-num">P5</span><span class="q-tag msq">MSQ</span></div>
+  <p>The Internet's network layer (IP) is a datagram service. Which statements follow?</p>
+  <ol class="opts">
+    <li>Two segments of the same TCP connection may travel by different routes.</li>
+    <li>Two UDP datagrams between the same pair of sockets may travel by different routes.</li>
+    <li>Routers keep per-TCP-connection state in order to forward segments.</li>
+    <li>Datagrams may reach the destination out of order.</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div><p>Routers forward each datagram independently and know nothing of TCP connections. <span class="ans">A, B, D</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="14" data-tol="0.01">
+  <div class="q-head"><span class="q-num">P6</span><span class="q-tag nat">NAT</span></div>
+  <p>Ten packets of 1000 bits each (headers included) are sent over five store-and-forward links of 1 Mbps. Ignoring propagation and
+  processing, how many milliseconds until the last packet is received?</p>
+  <details class="solution"><summary>Solution</summary><div><p>(N + P − 1)·t = (5 + 10 − 1) × 1 ms = <span class="ans">14 ms</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="9.5" data-tol="0.01">
+  <div class="q-head"><span class="q-num">P7</span><span class="q-tag nat">NAT</span></div>
+  <p>Four packets of 2000 bits are sent over three links of 2 Mbps, 1 Mbps and 4 Mbps (in that order), store-and-forward, with no
+  propagation or processing delay. When (ms) does the last bit arrive?</p>
+  <details class="solution"><summary>Solution</summary><div><p>t = 1, 2, 0.5 ms. T = (1 + 2 + 0.5) + (4 − 1) × 2 = 3.5 + 6 = <span class="ans">9.5 ms</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="3.5" data-tol="0.01">
+  <div class="q-head"><span class="q-num">P8</span><span class="q-tag nat">NAT</span></div>
+  <p>Eight packets of 1250 bytes arrive at the same instant at an idle 10 Mbps output link. What is their average queueing delay (ms)?</p>
+  <details class="solution"><summary>Solution</summary><div><p>L/R = 10 000 / 10<sup>7</sup> = 1 ms; waits 0, 1, …, 7 ms; average (8 − 1)/2 × 1 = <span class="ans">3.5 ms</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="5" data-tol="0.01">
+  <div class="q-head"><span class="q-num">P9</span><span class="q-tag nat">NAT</span></div>
+  <p>A 1 Gbps link is 1000 km long and signals travel at 2 × 10<sup>8</sup> m/s. How many megabits can be on the link at once?</p>
+  <details class="solution"><summary>Solution</summary><div><p>T<sub>p</sub> = 5 ms; R·T<sub>p</sub> = 10<sup>9</sup> × 0.005 = 5 × 10<sup>6</sup> bits = <span class="ans">5 Mbit</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P10</span><span class="q-tag">MCQ</span></div>
+  <p>Virtual-circuit identifiers have only local (per-link) significance mainly because</p>
+  <ol class="opts">
+    <li>each link can then pick any free VCI independently, which keeps the field short and setup simple</li>
+    <li>VCIs are derived from the destination's IP address</li>
+    <li>switches do not need to store any table</li>
+    <li>packets of one VC can then take different paths</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div><p>A network-wide VCI would need a number free on every link of the path at once. <span class="ans">(A)</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="20.25" data-tol="0.01">
+  <div class="q-head"><span class="q-num">P11</span><span class="q-tag nat">NAT</span></div>
+  <p>A 2.4 Mbps TDM link is divided into 12 equal slots and a circuit uses one slot on each link of its path. A 500 KB file (1 KB = 1000 B) is
+  sent over a circuit that takes 250 ms to set up. Ignoring propagation, how many seconds does the transfer take, including setup?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Rate = 200 kbps; 4 × 10<sup>6</sup> bits / 2 × 10<sup>5</sup> = 20 s; + 0.25 s = <span class="ans">20.25 s</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="80" data-tol="0.01">
+  <div class="q-head"><span class="q-num">P12</span><span class="q-tag nat">NAT</span></div>
+  <p>Packets arrive at a router at an average of 500 per second, and on average 40 packets are inside the router. What is the average time
+  (ms) a packet spends in the router?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Little's law: W̄ = N̄/λ = 40/500 = 0.08 s = <span class="ans">80 ms</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P13</span><span class="q-tag">MCQ</span></div>
+  <p>Which technique can refuse a new connection with a "busy" indication even when existing connections are idle, but needs no address or
+  label in the data once the connection exists?</p>
+  <ol class="opts"><li>Datagram packet switching</li><li>Virtual-circuit packet switching</li><li>Circuit switching</li><li>Message switching</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Blocking happens because capacity is reserved; data carry no header during transfer. A VC still puts a VCI in every
+  packet. <span class="ans">(C)</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="4" data-tol="0.01">
+  <div class="q-head"><span class="q-num">P14</span><span class="q-tag nat">NAT</span></div>
+  <p>A message crosses 5 hops at 1 Mbps per link. Packet switching uses 1000-bit packets (headers ignored). Above what circuit setup time
+  (ms) does packet switching deliver the message sooner than circuit switching?</p>
+  <details class="solution"><summary>Solution</summary><div><p>s &gt; (k − 1)·p/b = 4 × 1000 / 10<sup>6</sup> s = <span class="ans">4 ms</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="10">
+  <div class="q-head"><span class="q-num">P15</span><span class="q-tag nat">NAT</span></div>
+  <p>A 1200-byte message is sent through two routers (three links). Each packet carries a 24-byte header. Into how many packets should
+  the message be split to minimise the transfer time? (Assume the packets must be of equal size.)</p>
+  <details class="solution"><summary>Solution</summary><div><p>p* = √(1200 × 24 / 2) = √14 400 = 120 B → P = <span class="ans">10</span>.
+  Check: P = 8 (150 B): 10 × 174 = 1740; P = 10: 12 × 144 = 1728; P = 12 (100 B): 14 × 124 = 1736 byte-times.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="0.0272" data-tol="0.0005">
+  <div class="q-head"><span class="q-num">P16</span><span class="q-tag nat">NAT</span></div>
+  <p>Four users share a link that can serve two active users at once. Each user is active independently with probability 0.2. What is the
+  probability that demand exceeds the link's capacity? (four decimals)</p>
+  <details class="solution"><summary>Solution</summary><div><p>P(X ≥ 3) = C(4,3)(0.2)<sup>3</sup>(0.8) + (0.2)<sup>4</sup> = 0.0256 + 0.0016 = <span class="ans">0.0272</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P17</span><span class="q-tag">MCQ</span></div>
+  <p>As the traffic intensity La/R of an output link rises towards 1 (random arrivals), the average queueing delay</p>
+  <ol class="opts"><li>stays close to one transmission time L/R</li><li>grows rapidly, without bound in the limit</li><li>decreases, because the link is kept busy</li><li>becomes equal to the propagation delay</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>See Figure 2.13. <span class="ans">(B)</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="9">
+  <div class="q-head"><span class="q-num">P18</span><span class="q-tag nat">NAT</span></div>
+  <p>Three virtual circuits are open in a network: VC1 passes through 4 switches, VC2 through 2 switches and VC3 through 3 switches. How many
+  VC-table entries do all the switches hold in total for these circuits (one direction only)?</p>
+  <details class="solution"><summary>Solution</summary><div><p>One entry per VC per switch on its path: 4 + 2 + 3 = <span class="ans">9</span>.</p></div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="revision" class="no-num">
+<h2>Quick revision</h2>
+<div class="quick-rev">
+  <h3>One-liners for the night before</h3>
+  <ol>
+    <li>Circuit switching: setup → transfer → teardown; resources (FDM band / TDM slot) reserved; no store-and-forward; in order; no jitter; wasteful for bursty traffic; blocking.</li>
+    <li>TDM with n slots gives each circuit R/n. T1 = 1.544 Mbps (24 × 64 kbps + framing); E1 = 2.048 Mbps (32 × 64 kbps).</li>
+    <li>Circuit time = setup + M/r + ΣT<sub>p</sub>: the file is transmitted once, whatever the number of links.</li>
+    <li>Message switching = whole message stored at every node = pipelining formula with P = 1.</li>
+    <li>Datagram: no setup, full address per packet, no per-flow state, independent routes, reordering and loss possible (IP; both TCP and UDP packets may take different paths).</li>
+    <li>VC: setup, short per-link VCI rewritten at every switch (label swapping), table entry (in-port, in-VCI, out-port, out-VCI) per VC per switch, same path, in order, reservation possible, switch failure kills its VCs.</li>
+    <li>Nodal delay = d<sub>proc</sub> + d<sub>queue</sub> + L/R + d/s. T<sub>t</sub> ignores distance; T<sub>p</sub> ignores size and rate.</li>
+    <li>s ≈ 2 × 10<sup>8</sup> m/s in copper/fibre (5 µs per km), 3 × 10<sup>8</sup> m/s in free space.</li>
+    <li>One packet over N links: N·L/R + N·T<sub>p</sub> + (N − 1)·d<sub>proc</sub>. N links = N − 1 routers.</li>
+    <li>P packets over N equal links: (N + P − 1)·(p + h)/R + N·T<sub>p</sub>; propagation and processing are added once per link/router, not per packet.</li>
+    <li>Optimal payload p* = √(M·h/(N − 1)); T<sub>min</sub> = (√M + √((N − 1)h))<sup>2</sup>/R. With options, just evaluate each.</li>
+    <li>Unequal rates: T = Σ L/R<sub>j</sub> + (P − 1)·L/R<sub>min</sub> + ΣT<sub>p</sub>; the slowest link sets the pace.</li>
+    <li>Throughput = min(R<sub>1</sub>, …, R<sub>N</sub>); shared core: min(R<sub>s</sub>, R<sub>c</sub>, R/k); large file time ≈ F/θ.</li>
+    <li>BDP = R·T<sub>p</sub> bits on the link; R·RTT bits to keep the pipe full; a = T<sub>p</sub>/T<sub>t</sub> = BDP/L; stop-and-wait U = 1/(1 + 2a).</li>
+    <li>Traffic intensity La/R: &gt; 1 means unbounded queue (loss with finite buffers); near 1 means large delay; bursts of n packets average (n − 1)L/(2R) wait.</li>
+    <li>Statistical multiplexing: 1 Mbps, 100 kbps users active 10 % → 10 users circuit-switched vs ~35 packet-switched (P(&gt;10 active) ≈ 0.0004).</li>
+    <li>On-off sources: no buffer → peak must fit; large buffer → average (peak × on-fraction) must fit; on:off = 1:3 means on-fraction 1/4.</li>
+    <li>Little's law N̄ = λ·W̄. Jitter = variation in delay. Latency-bound vs bandwidth-bound: T ≈ D + F/θ.</li>
+    <li>Units: rates are powers of 10; KB is 1000 or 1024 as stated; bytes × 8; convert to bits and seconds first.</li>
+  </ol>
+</div>
+</section>
+
+<p class="footer-note">GATE CSE · Computer Networks notes · Chapter 02</p>
+</main>
+
+<aside id="toc" aria-label="On this page"></aside>
+</div>
+
+<script src="assets/cn.js"></script>
+<script>
+/* ---------- Chapter 02 widgets ---------- */
+function cn02(id) { return document.getElementById(id); }
+function cn02v(id) { var x = parseFloat(cn02(id).value); return isFinite(x) ? x : 0; }
+function cn02fmt(x, d) {
+  if (!isFinite(x)) return "∞";
+  var p = (+x.toFixed(d == null ? 3 : d)).toString().split(".");
+  p[0] = p[0].replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+  return p.join(".");
+}
+function cn02t(sec) { /* seconds → readable */
+  var a = Math.abs(sec);
+  if (a === 0) return "0 s";
+  if (a < 1e-3) return cn02fmt(sec * 1e6, 3) + " µs";
+  if (a < 1) return cn02fmt(sec * 1e3, 3) + " ms";
+  return cn02fmt(sec, 4) + " s";
+}
+function cn02sci(x) {
+  if (x === 0) return "0";
+  if (x >= 0.001) return x.toPrecision(3);
+  var e = Math.floor(Math.log10(x)), m = x / Math.pow(10, e);
+  return m.toFixed(2) + " × 10^" + e;
+}
+/* exact store-and-forward simulation.
+   sizes: bits of each packet (in order); rates: bps per link; tp: s per link; proc: s per router.
+   returns {T, start[i][j], fin[i][j]} where T includes propagation on the last link. */
+function cn02sim(sizes, rates, tp, proc) {
+  var P = sizes.length, N = rates.length, start = [], fin = [], linkFree = [];
+  for (var j = 0; j < N; j++) linkFree.push(0);
+  for (var i = 0; i < P; i++) {
+    start.push([]); fin.push([]);
+    var ready = 0;
+    for (var j2 = 0; j2 < N; j2++) {
+      var s = Math.max(ready, linkFree[j2]);
+      var f = s + sizes[i] / rates[j2];
+      start[i].push(s); fin[i].push(f); linkFree[j2] = f;
+      ready = f + tp + proc;
+    }
+  }
+  return { T: fin[P - 1][N - 1] + tp, start: start, fin: fin };
+}
+function cn02packets(Mbytes, pbytes, hbytes) {
+  var P = Math.ceil(Mbytes / pbytes), sizes = [];
+  for (var i = 0; i < P; i++) {
+    var pay = (i === P - 1) ? Mbytes - (P - 1) * pbytes : pbytes;
+    sizes.push((pay + hbytes) * 8);
+  }
+  return sizes;
+}
+
+/* ---- 1. Statistical multiplexing: users supported ---- */
+(function () {
+  if (!cn02("mux-lab")) return;
+  function pmf(n, p) {
+    var out = [];
+    if (p <= 0) { for (var k = 0; k <= n; k++) out.push(k === 0 ? 1 : 0); return out; }
+    if (p >= 1) { for (var k1 = 0; k1 <= n; k1++) out.push(k1 === n ? 1 : 0); return out; }
+    var lq = Math.log(1 - p), lr = Math.log(p / (1 - p)), lp = n * lq;
+    for (var k2 = 0; k2 <= n; k2++) {
+      if (k2 > 0) lp += Math.log((n - k2 + 1) / k2) + lr;
+      out.push(Math.exp(lp));
+    }
+    return out;
+  }
+  function overflow(n, p, C) {
+    if (n <= C) return 0;
+    var f = pmf(n, p), s = 0;
+    for (var k = C + 1; k <= n; k++) s += f[k];
+    return Math.min(1, s);
+  }
+  function run() {
+    var R = cn02v("mx-R") * 1e6, r = cn02v("mx-r") * 1e3, p = Math.min(1, Math.max(0, cn02v("mx-p")));
+    var n = Math.max(1, Math.min(3000, Math.round(cn02v("mx-n")))), eps = Math.max(0, cn02v("mx-eps"));
+    var out = cn02("mx-out");
+    if (R <= 0 || r <= 0) { out.textContent = "Enter positive rates."; return; }
+    var C = Math.floor(R / r + 1e-9);
+    var po = overflow(n, p, C);
+    var nmax = "—";
+    if (p === 0) nmax = "unlimited";
+    else {
+      var lo = C, m;
+      for (m = C + 1; m <= 5000; m++) { if (overflow(m, p, C) > eps) break; lo = m; }
+      nmax = (m > 5000) ? "> 5000" : String(lo);
+    }
+    var s = "";
+    s += "Circuit switching: each user reserves r, so at most <span class=\"k\">" + C + "</span> users (⌊R/r⌋).\n";
+    s += "Packet switching with n = " + n + ": mean active n·p = " + cn02fmt(n * p, 2) +
+      ", P(more than " + C + " active) = <span class=\"" + (po <= eps ? "ok" : "bad") + "\">" + cn02sci(po) + "</span>\n";
+    s += "Largest n with P(overflow) ≤ ε = " + eps + ": <span class=\"hl\">" + nmax + "</span>";
+    if (/^\d+$/.test(nmax) && C > 0) s += "  (" + cn02fmt(+nmax / C, 2) + "× the circuit-switched count)";
+    if (p * r * n > R) s += "\n<span class=\"bad\">Average demand n·p·r exceeds R: the queue grows without bound.</span>";
+    out.innerHTML = s;
+
+    var f = pmf(n, p), sd = Math.sqrt(n * p * (1 - p));
+    var kmax = Math.min(n, Math.max(C + 4, Math.ceil(n * p + 5 * sd + 2)));
+    var W = 760, H = 210, L = 46, Rm = 14, T = 16, B = 34, pw = W - L - Rm, ph = H - T - B;
+    var ymax = 0;
+    for (var k = 0; k <= kmax; k++) ymax = Math.max(ymax, f[k]);
+    ymax = ymax || 1;
+    var bw = pw / (kmax + 1), svg = "";
+    svg += '<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Binomial distribution of active users" style="width:100%;height:auto">';
+    svg += '<line class="ln faint" x1="' + L + '" y1="' + (T + ph) + '" x2="' + (W - Rm) + '" y2="' + (T + ph) + '"/>';
+    for (var g = 0; g <= 4; g++) {
+      var yv = ymax * g / 4, yy = T + ph - ph * g / 4;
+      svg += '<line class="ln faint thin" x1="' + L + '" y1="' + yy + '" x2="' + (W - Rm) + '" y2="' + yy + '"/>';
+      svg += '<text class="txt tiny muted end" x="' + (L - 6) + '" y="' + (yy + 4) + '">' + yv.toFixed(2) + '</text>';
+    }
+    var step = Math.ceil((kmax + 1) / 30);
+    for (var k3 = 0; k3 <= kmax; k3++) {
+      var h = ph * f[k3] / ymax, x = L + k3 * bw;
+      svg += '<rect class="box solid ' + (k3 > C ? "c5" : "c1") + '" x="' + (x + bw * 0.12) + '" y="' + (T + ph - h) + '" width="' + Math.max(1, bw * 0.76) + '" height="' + Math.max(0, h) + '" rx="1"/>';
+      if (k3 % step === 0) svg += '<text class="txt tiny muted mid" x="' + (x + bw / 2) + '" y="' + (T + ph + 14) + '">' + k3 + '</text>';
+    }
+    if (C <= kmax) {
+      var xc = L + (C + 1) * bw;
+      svg += '<line class="ln c5 dash" x1="' + xc + '" y1="' + T + '" x2="' + xc + '" y2="' + (T + ph) + '"/>';
+      svg += '<text class="txt tiny c5" x="' + (xc + 4) + '" y="' + (T + 10) + '">k > ' + C + ': demand > R</text>';
+    }
+    svg += '<text class="txt tiny muted mid" x="' + (L + pw / 2) + '" y="' + (H - 4) + '">k = number of users active at an instant</text>';
+    svg += '</svg>';
+    cn02("mx-plot").innerHTML = svg;
+  }
+  ["mx-R", "mx-r", "mx-p", "mx-n", "mx-eps"].forEach(function (id) { cn02(id).addEventListener("input", run); });
+  run();
+})();
+
+/* ---- 2. Pipelining timeline ---- */
+(function () {
+  if (!cn02("pipe-lab")) return;
+  function run() {
+    var M = Math.max(1, Math.round(cn02v("pl-m"))), p = Math.max(1, Math.round(cn02v("pl-p"))), h = Math.max(0, cn02v("pl-h"));
+    var N = Math.max(1, Math.min(12, Math.round(cn02v("pl-n")))), R = cn02v("pl-r") * 1e6;
+    var tp = cn02v("pl-tp") / 1e3, proc = cn02v("pl-proc") / 1e3, out = cn02("pl-out");
+    var rates = [], txt = cn02("pl-rates").value.trim();
+    if (txt) {
+      rates = txt.split(/[\s,;]+/).filter(Boolean).map(function (x) { return parseFloat(x) * 1e6; });
+      if (rates.some(function (x) { return !(x > 0); }) || rates.length > 12) { out.textContent = "Per-link rates: give 1–12 positive numbers in Mbps, e.g. 8, 2, 8"; return; }
+      N = rates.length;
+    } else {
+      if (!(R > 0)) { out.textContent = "Enter a positive rate."; return; }
+      for (var j = 0; j < N; j++) rates.push(R);
+    }
+    var sizes = cn02packets(M, p, h), P = sizes.length;
+    if (P > 400) { out.textContent = "That is " + P + " packets: use at most 400 to keep the drawing readable."; cn02("pl-svg").innerHTML = ""; return; }
+    var sim = cn02sim(sizes, rates, tp, proc);
+    var one = cn02sim([(M + h) * 8], rates, tp, proc);
+    var equal = rates.every(function (x) { return x === rates[0]; });
+
+    /* drawing */
+    var W = 760, rowH = 26, gap = 12, L = 70, Rm = 16, T = 12, Bm = 30;
+    var H = T + N * (rowH + gap) + Bm, pw = W - L - Rm, tmax = sim.T;
+    var X = function (t) { return L + pw * t / tmax; };
+    var svg = '<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Pipelining timeline" style="width:100%;height:auto">';
+    var cls = ["c1", "c2", "c3", "c4", "c6"];
+    for (var j2 = 0; j2 < N; j2++) {
+      var y = T + j2 * (rowH + gap);
+      svg += '<text class="txt small muted end" x="' + (L - 8) + '" y="' + (y + rowH / 2 + 4) + '">link ' + (j2 + 1) + '</text>';
+      svg += '<line class="ln faint thin" x1="' + L + '" y1="' + (y + rowH) + '" x2="' + (W - Rm) + '" y2="' + (y + rowH) + '"/>';
+      for (var i = 0; i < P; i++) {
+        var x0 = X(sim.start[i][j2]), x1 = X(sim.fin[i][j2]), w = Math.max(0.8, x1 - x0);
+        svg += '<rect class="box ' + cls[i % cls.length] + '" x="' + x0 + '" y="' + y + '" width="' + w + '" height="' + rowH + '" rx="2"/>';
+        if (w > 16 && P <= 60) svg += '<text class="txt tiny mid" x="' + (x0 + w / 2) + '" y="' + (y + rowH / 2 + 4) + '">' + (i + 1) + '</text>';
+      }
+      if (tp > 0) {
+        var xe = X(sim.fin[P - 1][j2]), xa = X(sim.fin[P - 1][j2] + tp);
+        svg += '<line class="ln c5 dash thin" x1="' + xe + '" y1="' + (y + rowH + 3) + '" x2="' + xa + '" y2="' + (y + rowH + 3) + '"/>';
+      }
+    }
+    var yb = T + N * (rowH + gap) + 2;
+    for (var k = 0; k <= 5; k++) {
+      var tv = tmax * k / 5;
+      svg += '<line class="ln faint thin" x1="' + X(tv) + '" y1="' + yb + '" x2="' + X(tv) + '" y2="' + (yb + 5) + '"/>';
+      svg += '<text class="txt tiny muted mid" x="' + X(tv) + '" y="' + (yb + 17) + '">' + cn02t(tv) + '</text>';
+    }
+    svg += '</svg>';
+    cn02("pl-svg").innerHTML = svg;
+
+    /* numbers */
+    var s = "P = ⌈" + M + "/" + p + "⌉ = " + P + " packets";
+    var lastPay = M - (P - 1) * p;
+    s += (lastPay !== p ? " (last one carries " + lastPay + " B)" : " of " + (p + h) + " B") + "; overhead " + cn02fmt(P * h, 0) + " B, η = " + cn02fmt(100 * M / (M + P * h), 2) + " %\n";
+    s += "Simulated delivery time: <span class=\"ok\">" + cn02t(sim.T) + "</span>\n";
+    if (equal) {
+      var t = (p + h) * 8 / rates[0];
+      if (lastPay === p) {
+        s += "Formula (N + P − 1)·t + N·Tp + (N − 1)·proc = (" + N + " + " + P + " − 1) × " + cn02t(t) + " + " + N + " × " + cn02t(tp) +
+          (proc ? " + " + (N - 1) + " × " + cn02t(proc) : "") + " = <span class=\"k\">" + cn02t((N + P - 1) * t + N * tp + (N - 1) * proc) + "</span>\n";
+      } else {
+        var tl = (lastPay + h) * 8 / rates[0];
+        s += "Formula (N + P − 2)·t + t_last + N·Tp + (N − 1)·proc = <span class=\"k\">" + cn02t((N + P - 2) * t + tl + N * tp + (N - 1) * proc) + "</span>\n";
+      }
+    } else {
+      var slow = Math.min.apply(null, rates);
+      s += "Unequal rates: the slowest link (" + cn02fmt(slow / 1e6, 3) + " Mbps) is the bottleneck; after the pipeline fills, packets leave at its pace.\n";
+    }
+    s += "Whole message as one packet (" + (M + h) + " B): " + cn02t(one.T) + "  → pipelining " + (one.T > sim.T ? "saves " : "costs ") + cn02t(Math.abs(one.T - sim.T));
+    out.innerHTML = s;
+  }
+  cn02("pl-go").addEventListener("click", run);
+  ["pl-m", "pl-p", "pl-h", "pl-n", "pl-r", "pl-tp", "pl-proc"].forEach(function (id) { cn02(id).addEventListener("change", run); });
+  cn02("pl-rates").addEventListener("keydown", function (e) { if (e.key === "Enter") run(); });
+  run();
+})();
+
+/* ---- 3. Optimal packet size ---- */
+(function () {
+  if (!cn02("opt-lab")) return;
+  function run() {
+    var M = Math.max(1, Math.min(1000000, Math.round(cn02v("op-m")))), h = Math.max(0, cn02v("op-h"));
+    var N = Math.max(1, Math.min(100, Math.round(cn02v("op-n")))), R = cn02v("op-r") * 1e6, out = cn02("op-out");
+    if (!(R > 0)) { out.textContent = "Enter a positive rate."; return; }
+    var byteT = 8 / R;
+    function Tc(p) { return (N - 1 + M / p) * (p + h) * byteT; }                 /* continuous P = M/p */
+    function Tx(p) { var P = Math.ceil(M / p), last = M - (P - 1) * p;             /* exact, last packet smaller */
+      return ((N + P - 2) * (p + h) + (last + h)) * byteT; }
+    var best = 1, bestT = Infinity;
+    for (var q = 1; q <= M; q++) { var tq = Tx(q); if (tq < bestT - 1e-15) { bestT = tq; best = q; } }
+    var divs = [];
+    for (var d = 1; d * d <= M; d++) if (M % d === 0) { divs.push(d); if (d * d !== M) divs.push(M / d); }
+    divs.sort(function (a, b) { return a - b; });
+    var bestD = divs[0];
+    divs.forEach(function (x) { if (Tx(x) < Tx(bestD)) bestD = x; });
+
+    var s = "";
+    if (N === 1 || h === 0) {
+      s += (N === 1 ? "With one link there is nothing to pipeline: " : "With no header there is no overhead: ") +
+        (N === 1 ? "send one packet, T = (M + h)·8/R = " + cn02t((M + h) * byteT) : "the smallest packet is best; T → M·8/R = " + cn02t(M * byteT)) + "\n";
+    } else {
+      var ps = Math.sqrt(M * h / (N - 1)), Ps = Math.sqrt(M * (N - 1) / h), Tmin = Math.pow(Math.sqrt(M) + Math.sqrt((N - 1) * h), 2) * byteT;
+      s += "p* = √(M·h/(N − 1)) = √(" + M + " × " + h + " / " + (N - 1) + ") = <span class=\"k\">" + cn02fmt(ps, 2) + " B</span>,  P* = " + cn02fmt(Ps, 2) + "\n";
+      s += "T_min (continuous) = (√M + √((N − 1)h))² · 8/R = <span class=\"k\">" + cn02t(Tmin) + "</span>\n";
+    }
+    s += "Best divisor of M: p = <span class=\"ok\">" + bestD + " B</span> (" + (M / bestD) + " packets) → " + cn02t(Tx(bestD)) + "\n";
+    s += "Best integer payload (last packet may be smaller): p = <span class=\"hl\">" + best + " B</span> → " + cn02t(bestT) + "\n";
+    s += "One packet (p = M): " + cn02t(Tx(M)) + ";  p = 1 B: " + cn02t(Tx(1));
+    out.innerHTML = s;
+
+    /* plot on log-x axis */
+    var W = 760, H = 260, L = 70, Rm = 16, T = 14, B = 38, pw = W - L - Rm, ph = H - T - B;
+    var lx = Math.log10(M) || 1;
+    var ymin = Infinity, ymax = 0, pts = [];
+    for (var i = 0; i <= 200; i++) {
+      var pp = Math.pow(10, lx * i / 200), v = Tc(pp);
+      pts.push([pp, v]); ymin = Math.min(ymin, v); ymax = Math.max(ymax, v);
+    }
+    divs.forEach(function (x) { var v = Tx(x); ymin = Math.min(ymin, v); ymax = Math.max(ymax, v); });
+    var y0 = Math.max(0, ymin - (ymax - ymin) * 0.05);
+    var Xf = function (pp) { return L + pw * (M > 1 ? Math.log10(pp) / lx : 0); };
+    var Yf = function (v) { return T + ph - ph * (v - y0) / ((ymax - y0) || 1); };
+    var svg = '<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Transfer time versus packet payload size" style="width:100%;height:auto">';
+    for (var g = 0; g <= 4; g++) {
+      var yv = y0 + (ymax - y0) * g / 4;
+      svg += '<line class="ln faint thin" x1="' + L + '" y1="' + Yf(yv) + '" x2="' + (W - Rm) + '" y2="' + Yf(yv) + '"/>';
+      svg += '<text class="txt tiny muted end" x="' + (L - 6) + '" y="' + (Yf(yv) + 4) + '">' + cn02t(yv) + '</text>';
+    }
+    for (var e = 0; e <= Math.ceil(lx); e++) {
+      var pv = Math.pow(10, e); if (pv > M) break;
+      svg += '<line class="ln faint thin" x1="' + Xf(pv) + '" y1="' + T + '" x2="' + Xf(pv) + '" y2="' + (T + ph) + '"/>';
+      svg += '<text class="txt tiny muted mid" x="' + Xf(pv) + '" y="' + (T + ph + 14) + '">' + cn02fmt(pv, 0) + '</text>';
+    }
+    var dpath = pts.map(function (q, k) { return (k ? "L" : "M") + Xf(q[0]).toFixed(1) + " " + Yf(q[1]).toFixed(1); }).join(" ");
+    svg += '<path class="ln c1 thick" fill="none" d="' + dpath + '"/>';
+    divs.forEach(function (x) {
+      svg += '<circle class="dotm ' + (x === bestD ? "c5" : "c3") + '" cx="' + Xf(x) + '" cy="' + Yf(Tx(x)) + '" r="' + (x === bestD ? 5 : 3.2) + '"><title>p = ' + x + ' B: ' + cn02t(Tx(x)) + '</title></circle>';
+    });
+    if (N > 1 && h > 0) {
+      var ps2 = Math.sqrt(M * h / (N - 1));
+      if (ps2 >= 1 && ps2 <= M) {
+        svg += '<line class="ln c5 dash" x1="' + Xf(ps2) + '" y1="' + T + '" x2="' + Xf(ps2) + '" y2="' + (T + ph) + '"/>';
+        svg += '<text class="txt tiny c5" x="' + (Xf(ps2) + 5) + '" y="' + (T + 12) + '">p* = ' + cn02fmt(ps2, 1) + ' B</text>';
+      }
+    }
+    svg += '<text class="txt tiny muted mid" x="' + (L + pw / 2) + '" y="' + (H - 6) + '">payload per packet p (bytes, log scale)</text>';
+    svg += '</svg>';
+    cn02("op-svg").innerHTML = svg;
+  }
+  ["op-m", "op-h", "op-n", "op-r"].forEach(function (id) { cn02(id).addEventListener("input", run); });
+  run();
+})();
+
+/* ---- 4. Delay lab: one message, four techniques ---- */
+(function () {
+  if (!cn02("dlab")) return;
+  function run() {
+    var M = Math.max(1, Math.round(cn02v("dl-m"))), p = Math.max(1, Math.round(cn02v("dl-p")));
+    var h = Math.max(0, cn02v("dl-h")), vh = Math.max(0, cn02v("dl-vh")), N = Math.max(1, Math.min(50, Math.round(cn02v("dl-n"))));
+    var R = cn02v("dl-r") * 1e6, dkm = cn02v("dl-d"), sp = cn02v("dl-s") * 1e8;
+    var proc = cn02v("dl-proc") / 1e3, setup = cn02v("dl-setup") / 1e3, slots = Math.max(1, Math.round(cn02v("dl-slots")));
+    var out = cn02("dl-out");
+    if (!(R > 0) || !(sp > 0)) { out.textContent = "Enter a positive rate and signal speed."; return; }
+    var P = Math.ceil(M / p);
+    if (P > 20000) { out.textContent = "Too many packets (" + P + "): raise p or lower M."; return; }
+    var tp = dkm * 1e3 / sp, rates = [];
+    for (var j = 0; j < N; j++) rates.push(R);
+    var Tprop = N * tp, Tproc = (N - 1) * proc;
+
+    var dg = cn02sim(cn02packets(M, p, h), rates, tp, proc).T;
+    var vc = cn02sim(cn02packets(M, p, vh), rates, tp, proc).T;
+    var ms = cn02sim([(M + h) * 8], rates, tp, proc).T;
+    var rows = [
+      { name: "Circuit", parts: [setup, M * 8 / (R / slots), Tprop, 0] },
+      { name: "Message", parts: [0, ms - Tprop - Tproc, Tprop, Tproc] },
+      { name: "Datagram", parts: [0, dg - Tprop - Tproc, Tprop, Tproc] },
+      { name: "VC", parts: [setup, vc - Tprop - Tproc, Tprop, Tproc] }
+    ];
+    rows.forEach(function (r) { r.T = r.parts.reduce(function (a, b) { return a + b; }, 0); });
+    var maxT = Math.max.apply(null, rows.map(function (r) { return r.T; })) || 1;
+    var minT = Math.min.apply(null, rows.map(function (r) { return r.T; }));
+    var segs = ["seg-c5", "seg-c1", "seg-c6", "seg-c4"], html = "";
+    rows.forEach(function (r) {
+      html += '<div class="bar-row" style="grid-template-columns:78px 1fr 96px"><span>' + r.name + '</span><div class="stackbar" style="width:' + (100 * r.T / maxT) + '%">';
+      r.parts.forEach(function (v, k) { if (v > 0) html += '<span class="' + segs[k] + '" style="width:' + (100 * v / r.T) + '%" title="' + cn02t(v) + '"></span>'; });
+      html += '</div><span>' + cn02t(r.T) + '</span></div>';
+    });
+    cn02("dl-bars").innerHTML = html;
+
+    var t = (p + h) * 8 / R, s = "";
+    s += "Tp per link = " + cn02t(tp) + " → N·Tp = " + cn02t(Tprop) + ";  P = ⌈M/p⌉ = " + P + ";  datagram packet time t = " + cn02t(t) + "\n";
+    rows.forEach(function (r) {
+      s += (r.T === minT ? '<span class="ok">' : "") + (r.name + "          ").slice(0, 10) + cn02t(r.T) + (r.T === minT ? "  ← fastest</span>" : "") + "\n";
+    });
+    var circ = rows[0].T, dgr = rows[2].T;
+    s += "Packet (datagram) beats circuit by " + cn02t(circ - dgr) + (circ > dgr ? "" : " (negative: circuit wins)") +
+      ";  Tanenbaum test (headers ignored): setup > (N − 1)·p·8/R ⇔ " + cn02t(setup) + " > " + cn02t((N - 1) * p * 8 / R);
+    out.innerHTML = s;
+  }
+  ["dl-m", "dl-p", "dl-h", "dl-vh", "dl-n", "dl-r", "dl-d", "dl-s", "dl-proc", "dl-setup", "dl-slots"].forEach(function (id) {
+    cn02(id).addEventListener("input", run);
+  });
+  run();
+})();
+</script>
+</body>
+</html>

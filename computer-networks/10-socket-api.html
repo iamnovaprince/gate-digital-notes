@@ -1,0 +1,1817 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>10 · Socket API — GATE CSE Computer Networks</title>
+<script>(function(){try{var t=localStorage.getItem('cn-theme');if(!t)t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.setAttribute('data-theme',t);}catch(e){}})();</script>
+<link rel="stylesheet" href="assets/cn.css">
+<style>
+  /* chapter 10 only: call-sequence simulator layout */
+  .sim-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 6px 0 10px; }
+  @media (max-width: 760px) { .sim-grid { grid-template-columns: 1fr; } }
+  .sim-pane { border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; background: var(--surface-2); }
+  .sim-title { font-weight: 700; font-size: 12.5px; text-transform: uppercase; letter-spacing: .04em; }
+  .sim-pane .choice-row { margin: 6px 0; }
+  .sim-pane .choice-row button { font-family: var(--font-mono); font-size: 12.5px; padding: 5px 9px; background: var(--surface); }
+  .sim-tables { display: grid; grid-template-columns: 1fr 1.5fr; gap: 10px; margin-top: 8px; }
+  @media (max-width: 900px) { .sim-tables { grid-template-columns: 1fr; } }
+  .sim-tables .tbl-wrap { margin: 0; }
+  .sim-tables .tbl td, .sim-tables .tbl th { padding: 4px 8px; font-size: 12.5px; }
+  .sim-tables .tbl td { font-family: var(--font-mono); }
+  .sim-cap { font-size: 12px; font-weight: 700; color: var(--text-muted); text-transform: uppercase; letter-spacing: .04em; margin: 4px 0; }
+  #sim-wire svg { display: block; width: 100%; height: auto; margin-top: 10px; background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px; }
+  .st-tag { font-weight: 700; color: var(--c4); }
+</style>
+</head>
+<body data-page="10">
+<svg class="svg-defs" aria-hidden="true" focusable="false"><defs>
+  <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c1" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c2" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c3" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c4" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c5" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c6" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c6" d="M0,0 L10,5 L0,10 z"/></marker>
+</defs></svg>
+
+<div class="app">
+<nav id="sidebar" aria-label="Chapters"></nav>
+
+<main class="content">
+
+<header class="chapter-hero">
+  <div class="eyebrow">Chapter 10 · Transport Layer</div>
+  <h1>Socket API</h1>
+  <p class="lede">A socket is the programming interface through which an application uses TCP or UDP. GATE asks which call
+  does what: the order of calls on a server, which call sends the SYN, which calls block, what <code>accept()</code>
+  returns, whether a UDP socket may call <code>connect()</code>, and how many sockets a busy server holds. This chapter takes
+  every call in turn (arguments, return value, blocking, packets on the wire, TCP state change), draws the complete TCP and
+  UDP call sequences, and builds iterative and concurrent servers.</p>
+  <div class="meta-row">
+    <span class="chip c1"><b>Syllabus</b> Socket API</span>
+    <span class="chip c4"><b>GATE weight</b> ≈ 0–1 question / year (mostly 1 mark)</span>
+    <span class="chip c2"><b>Reading</b> ~40 min</span>
+  </div>
+</header>
+
+<div class="radar">
+  <div class="radar-title">🎯 Exam radar: how GATE tests this chapter</div>
+  <ul>
+    <li><span class="r-topic">Order of calls</span><span class="r-bar" style="--v:90%"></span><span class="r-note">Server: socket → bind → listen → accept → recv/send → close. Client: socket → connect → send/recv → close.</span></li>
+    <li><span class="r-topic">Which call sends / blocks / returns</span><span class="r-bar" style="--v:80%"></span><span class="r-note"><code>connect()</code> sends the SYN; <code>accept()</code>, <code>connect()</code>, <code>recv()</code> block; <code>accept()</code> returns a new descriptor.</span></li>
+    <li><span class="r-topic">Kernel vs process</span><span class="r-bar" style="--v:55%"></span><span class="r-note">The handshake completes even if the server has not yet called <code>accept()</code>; <code>listen()</code> sends nothing.</span></li>
+    <li><span class="r-topic">Counting sockets</span><span class="r-bar" style="--v:45%"></span><span class="r-note">N TCP clients on port 80 → N + 1 sockets, all with local port 80. A UDP server uses one socket.</span></li>
+    <li><span class="r-topic">UDP sockets</span><span class="r-bar" style="--v:40%"></span><span class="r-note"><code>sendto()/recvfrom()</code>; no listen/accept; <code>connect()</code> on UDP sends no packet.</span></li>
+    <li><span class="r-topic">Addresses and byte order</span><span class="r-bar" style="--v:25%"></span><span class="r-note"><code>htons</code>/<code>htonl</code>, network byte order = big-endian, <code>sockaddr_in</code> = 16 bytes.</span></li>
+  </ul>
+</div>
+
+<!-- ============================================================ -->
+<section id="socket-basics">
+<h2>What a socket is</h2>
+
+<p>An application does not build TCP segments or IP datagrams itself. TCP, UDP and IP live inside the operating-system
+kernel; the application reaches them through a small set of system calls called the <strong>socket API</strong> (Berkeley
+sockets, first shipped with 4.2BSD Unix in 1983, now part of POSIX; Windows Winsock is almost identical). A
+<strong>socket</strong> is one endpoint of a communication: a kernel object that records the protocol, the local IP address
+and port, the remote IP address and port once known, a send buffer, a receive buffer and, for TCP, the connection state,
+sequence numbers and timers. The application holds only an integer handle to it.</p>
+
+<div class="callout def">
+  <div class="callout-title">Definitions</div>
+  <ul>
+    <li><strong>Socket</strong>: the interface (a "door") between an application process and the transport layer, provided by the OS. The application controls everything above the door; the OS controls TCP/UDP and everything below.</li>
+    <li><strong>Socket address</strong>: (IP address, port number). Example: 192.0.2.10:80.</li>
+    <li><strong>Socket pair / connection identifier</strong>: the 4-tuple (local IP, local port, remote IP, remote port); with the protocol it is the <strong>5-tuple</strong>. Every TCP connection on the Internet has a unique socket pair.</li>
+    <li><strong>Active socket</strong>: one that will start a connection (<code>connect()</code>). <strong>Passive (listening) socket</strong>: one that waits for connections (<code>listen()</code>). <strong>Connected socket</strong>: one bound to a single established connection.</li>
+  </ul>
+</div>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 260" role="img" aria-label="A socket as the door between application process and transport layer">
+  <!-- Host A -->
+  <rect class="box plain" x="20" y="20" width="310" height="224" rx="10"/>
+  <text class="txt bold" x="30" y="38">Host A (client)</text>
+  <line class="ln dash faint" x1="24" y1="112" x2="326" y2="112"/>
+  <rect class="box c1" x="90" y="48" width="220" height="44" rx="6"/>
+  <text class="txt mid bold" x="200" y="68">Application process</text>
+  <text class="txt small mid muted" x="200" y="84">browser, written by you</text>
+  <rect class="box c4" x="140" y="100" width="120" height="24" rx="5"/>
+  <text class="txt small mid bold c4" x="200" y="116">socket (fd 3)</text>
+  <rect class="box c2" x="90" y="134" width="220" height="32" rx="6"/>
+  <text class="txt mid" x="200" y="155">Transport: TCP / UDP</text>
+  <rect class="box c3" x="90" y="172" width="220" height="28" rx="6"/>
+  <text class="txt mid" x="200" y="191">Network: IP</text>
+  <rect class="box c6" x="90" y="206" width="220" height="28" rx="6"/>
+  <text class="txt mid" x="200" y="225">Link + physical</text>
+  <text class="txt small mid muted" transform="translate(56,72) rotate(-90)">user space</text>
+  <text class="txt small mid muted" transform="translate(56,178) rotate(-90)">kernel (OS)</text>
+
+  <!-- Host B -->
+  <rect class="box plain" x="430" y="20" width="310" height="224" rx="10"/>
+  <text class="txt bold end" x="730" y="38">Host B (server)</text>
+  <line class="ln dash faint" x1="434" y1="112" x2="736" y2="112"/>
+  <rect class="box c1" x="450" y="48" width="220" height="44" rx="6"/>
+  <text class="txt mid bold" x="560" y="68">Application process</text>
+  <text class="txt small mid muted" x="560" y="84">web server, written by you</text>
+  <rect class="box c4" x="500" y="100" width="120" height="24" rx="5"/>
+  <text class="txt small mid bold c4" x="560" y="116">socket (fd 4)</text>
+  <rect class="box c2" x="450" y="134" width="220" height="32" rx="6"/>
+  <text class="txt mid" x="560" y="155">Transport: TCP / UDP</text>
+  <rect class="box c3" x="450" y="172" width="220" height="28" rx="6"/>
+  <text class="txt mid" x="560" y="191">Network: IP</text>
+  <rect class="box c6" x="450" y="206" width="220" height="28" rx="6"/>
+  <text class="txt mid" x="560" y="225">Link + physical</text>
+  <text class="txt small mid muted" transform="translate(704,72) rotate(90)">user space</text>
+  <text class="txt small mid muted" transform="translate(704,178) rotate(90)">kernel (OS)</text>
+
+  <!-- between hosts -->
+  <line class="ln dash c4" x1="262" y1="112" x2="498" y2="112" marker-start="url(#arr-c4)" marker-end="url(#arr-c4)"/>
+  <text class="txt tiny mid c4 bold" x="380" y="104">process-to-process</text>
+  <ellipse class="box" cx="380" cy="220" rx="44" ry="18"/>
+  <text class="txt small mid bold" x="380" y="224">Internet</text>
+  <line class="ln thick" x1="310" y1="220" x2="336" y2="220"/>
+  <line class="ln thick" x1="424" y1="220" x2="450" y2="220"/>
+</svg>
+<figcaption><b>Figure 10.1</b> The socket sits on the user/kernel boundary. The developer chooses only the transport protocol
+and a few parameters (buffer sizes, options); TCP's retransmission, flow and congestion control happen below the door.</figcaption>
+</figure>
+
+<p>Tanenbaum describes the socket API as eight primitives; the names map one-to-one onto the C calls used in the rest of
+this chapter:</p>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Primitive</th><th>C call</th><th>Meaning</th></tr></thead>
+<tbody>
+<tr><td>SOCKET</td><td class="mono">socket()</td><td>Create a new communication endpoint</td></tr>
+<tr><td>BIND</td><td class="mono">bind()</td><td>Associate a local address (IP, port) with the socket</td></tr>
+<tr><td>LISTEN</td><td class="mono">listen()</td><td>Announce willingness to accept connections; give the queue size</td></tr>
+<tr><td>ACCEPT</td><td class="mono">accept()</td><td>Passively take an incoming connection (blocks until one is available)</td></tr>
+<tr><td>CONNECT</td><td class="mono">connect()</td><td>Actively attempt to establish a connection (blocks until done)</td></tr>
+<tr><td>SEND</td><td class="mono">send() / write()</td><td>Send some data over the connection</td></tr>
+<tr><td>RECEIVE</td><td class="mono">recv() / read()</td><td>Receive some data from the connection</td></tr>
+<tr><td>CLOSE</td><td class="mono">close()</td><td>Release the connection</td></tr>
+</tbody></table></div>
+<p class="small muted">The first four are executed in this order by a server; a client executes SOCKET and CONNECT (BIND is
+optional). Compare the OSI request / indication / response / confirm primitives in
+<a href="01-layering.html#primitives">Chapter 01</a>.</p>
+
+<h3 id="fd-semantics">A socket is a file descriptor</h3>
+<p>On Unix, <code>socket()</code> returns a <strong>descriptor</strong>: the smallest unused index in the process's descriptor
+table. Descriptors 0, 1 and 2 are normally standard input, output and error, so the first socket a program creates is
+usually <strong>3</strong> and the next one <strong>4</strong>. Because it is a descriptor:</p>
+<ul>
+  <li><code>read()</code>, <code>write()</code> and <code>close()</code> work on it exactly as on a file or pipe;
+  <code>select()</code>/<code>poll()</code> can wait on sockets and files together.</li>
+  <li><code>fork()</code> copies the descriptor table: parent and child then hold descriptors that refer to the <em>same</em>
+  kernel socket, which keeps a <strong>reference count</strong>. The socket is really closed (TCP sends FIN) only when the
+  count falls to zero.</li>
+  <li>A process has a descriptor limit (often 1024 by default). A server that forgets to close connected sockets
+  eventually fails with <code>EMFILE</code> ("too many open files").</li>
+</ul>
+<div class="callout remember">
+  <div class="callout-title">Descriptor ≠ socket</div>
+  <p>A descriptor is a per-process number; a socket is a kernel object. Several descriptors (in one process via
+  <code>dup()</code>, or in parent and child after <code>fork()</code>) can point to one socket. Questions that count
+  "sockets" and questions that count "descriptors" can have different answers.</p>
+</div>
+
+<h3 id="socket-types">Families and types</h3>
+<p><code>int socket(int domain, int type, int protocol);</code> The <strong>domain</strong> (address family) picks the
+address format; the <strong>type</strong> picks the service; <strong>protocol</strong> is usually 0, meaning "the default
+protocol for this family and type".</p>
+<div class="grid-2">
+<div class="tbl-wrap" style="margin:0"><table class="tbl">
+<thead><tr><th>Family</th><th>Addresses</th></tr></thead>
+<tbody>
+<tr><td class="mono">AF_INET</td><td>IPv4; <code>struct sockaddr_in</code> (16 B)</td></tr>
+<tr><td class="mono">AF_INET6</td><td>IPv6; <code>struct sockaddr_in6</code> (28 B)</td></tr>
+<tr><td class="mono">AF_UNIX</td><td>Same-host IPC; a file-system path, no IP, no ports (also called AF_LOCAL)</td></tr>
+</tbody></table></div>
+<div class="tbl-wrap" style="margin:0"><table class="tbl">
+<thead><tr><th>Type</th><th>Service (AF_INET protocol)</th></tr></thead>
+<tbody>
+<tr><td class="mono">SOCK_STREAM</td><td>Reliable, ordered, connection-oriented byte stream, no message boundaries → <b>TCP</b></td></tr>
+<tr><td class="mono">SOCK_DGRAM</td><td>Connectionless, unreliable datagrams, boundaries preserved → <b>UDP</b></td></tr>
+<tr><td class="mono">SOCK_RAW</td><td>Bypasses TCP/UDP: the program builds the transport (or IP) header. Used by <b>ping</b> (ICMP), traceroute, OSPF daemons; needs root privilege</td></tr>
+</tbody></table></div>
+</div>
+<p class="small muted"><code>PF_INET</code> ("protocol family") and <code>AF_INET</code> have the same value; old code uses
+either. <code>SOCK_SEQPACKET</code> (reliable, ordered, boundaries kept, e.g. SCTP) also exists but is not examined.</p>
+
+<h3 id="socket-identity">How the kernel finds the right socket</h3>
+<p>Arriving segments are handed to sockets by <strong>demultiplexing</strong> (see
+<a href="09-transport-tcp-udp.html">Chapter 09</a>). The keys differ for the two transports, and that difference explains
+most "how many sockets" questions:</p>
+<div class="vs">
+  <div class="card c2">
+    <h4>TCP</h4>
+    <p>A <strong>connected</strong> socket is identified by the full 4-tuple (src IP, src port, dst IP, dst port). Two
+    clients talking to the same server port reach <em>different</em> sockets. A <strong>listening</strong> socket matches
+    (local IP or wildcard, local port) with any remote end and receives only new SYNs.</p>
+  </div>
+  <div class="vs-mid">vs</div>
+  <div class="card c3">
+    <h4>UDP</h4>
+    <p>A socket is identified by the <strong>destination (IP, port)</strong> only. Datagrams from every client arrive at the
+    same socket; <code>recvfrom()</code> tells the program who sent each one. (A UDP socket on which
+    <code>connect()</code> was called accepts datagrams only from that peer.)</p>
+  </div>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="addresses">
+<h2>Socket addresses and network byte order</h2>
+
+<h3 id="sockaddr">struct sockaddr_in</h3>
+<p>The calls <code>bind()</code>, <code>connect()</code>, <code>accept()</code>, <code>sendto()</code> and
+<code>recvfrom()</code> work for every family, so they take a pointer to a <em>generic</em> <code>struct sockaddr</code>
+plus a length. The program fills a family-specific structure and casts its address.</p>
+<pre>struct sockaddr {                  /* generic type taken by bind/connect/accept */
+    sa_family_t sa_family;         /* AF_INET, AF_INET6, AF_UNIX ...            */
+    char        sa_data[14];       /* address bytes                             */
+};                                 /* 16 bytes                                  */
+
+struct in_addr { uint32_t s_addr; };    /* IPv4 address, network byte order */
+
+struct sockaddr_in {               /* IPv4 socket address: 16 bytes             */
+    sa_family_t    sin_family;     /* AF_INET            (host byte order)      */
+    in_port_t      sin_port;       /* 16-bit port        (NETWORK byte order)   */
+    struct in_addr sin_addr;       /* 32-bit IPv4 addr   (NETWORK byte order)   */
+    unsigned char  sin_zero[8];    /* padding up to sizeof(struct sockaddr)     */
+};
+
+/* typical use */
+struct sockaddr_in a;
+memset(&amp;a, 0, sizeof a);                        /* zero everything, incl. sin_zero */
+a.sin_family = AF_INET;
+a.sin_port   = htons(8080);                     /* host -&gt; network order        */
+inet_pton(AF_INET, "192.0.2.10", &amp;a.sin_addr);  /* text -&gt; 32-bit binary        */
+bind(fd, (struct sockaddr *) &amp;a, sizeof a);     /* cast to the generic type     */</pre>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 222" role="img" aria-label="Layout of struct sockaddr_in and byte order of 8080">
+  <text class="txt small muted mid" x="60" y="32">0</text>
+  <text class="txt small muted mid" x="140" y="32">2</text>
+  <text class="txt small muted mid" x="220" y="32">4</text>
+  <text class="txt small muted mid" x="380" y="32">8</text>
+  <text class="txt small muted mid" x="700" y="32">16 bytes</text>
+  <rect class="box c1" x="60" y="38" width="80" height="46" rx="4"/>
+  <text class="txt small mid mono bold c1" x="100" y="57">sin_family</text>
+  <text class="txt small mid mono" x="100" y="75">AF_INET</text>
+  <rect class="box c2" x="140" y="38" width="80" height="46" rx="4"/>
+  <text class="txt small mid mono bold c2" x="180" y="57">sin_port</text>
+  <text class="txt small mid mono" x="180" y="75">1F 90</text>
+  <rect class="box c3" x="220" y="38" width="160" height="46" rx="4"/>
+  <text class="txt small mid mono bold c3" x="300" y="57">sin_addr</text>
+  <text class="txt small mid mono" x="300" y="75">C0 00 02 0A</text>
+  <rect class="box" x="380" y="38" width="320" height="46" rx="4"/>
+  <text class="txt small mid mono bold" x="540" y="57">sin_zero[8]</text>
+  <text class="txt small mid mono" x="540" y="75">00 00 00 00 00 00 00 00</text>
+  <text class="txt tiny mid c1" x="100" y="100">host order</text>
+  <path class="ln c2 thin" d="M142,92 v6 h236 v-6"/>
+  <text class="txt tiny mid c2" x="260" y="112">network byte order (big-endian)</text>
+  <text class="txt tiny mid muted" x="540" y="100">padding, must be zero</text>
+
+  <text class="txt small bold" x="60" y="150">8080 = 0x1F90 stored at addresses a, a+1:</text>
+  <text class="txt small" x="60" y="178">big-endian (network order)</text>
+  <rect class="box c2" x="230" y="162" width="46" height="24" rx="3"/><text class="txt small mid mono" x="253" y="178">1F</text>
+  <rect class="box c2" x="276" y="162" width="46" height="24" rx="3"/><text class="txt small mid mono" x="299" y="178">90</text>
+  <text class="txt small" x="60" y="206">little-endian (x86 host)</text>
+  <rect class="box c5" x="230" y="190" width="46" height="24" rx="3"/><text class="txt small mid mono" x="253" y="206">90</text>
+  <rect class="box c5" x="276" y="190" width="46" height="24" rx="3"/><text class="txt small mid mono" x="299" y="206">1F</text>
+  <text class="txt small muted" x="350" y="178">most significant byte first, at the lower address</text>
+  <text class="txt small muted" x="350" y="206">least significant byte first: htons() must swap</text>
+</svg>
+<figcaption><b>Figure 10.2</b> <code>sockaddr_in</code> for 192.0.2.10:8080. Only <code>sin_port</code> and
+<code>sin_addr</code> are in network byte order; <code>sin_family</code> is used only inside the kernel and stays in host order.</figcaption>
+</figure>
+
+<ul>
+  <li><strong>Wildcard address</strong>: a server normally binds <code>INADDR_ANY</code> (0.0.0.0) so that it accepts
+  connections arriving on any of its interfaces. <code>INADDR_LOOPBACK</code> is 127.0.0.1.</li>
+  <li><strong>Value-result length</strong>: <code>accept()</code> and <code>recvfrom()</code> take a <em>pointer</em> to the
+  length: in, the size of the buffer; out, the size actually filled.</li>
+  <li><code>struct sockaddr_in6</code> holds family, port, flow info, a 128-bit address and a scope id: 28 bytes.
+  <code>struct sockaddr_storage</code> is large enough for any family.</li>
+</ul>
+
+<h3 id="byte-order">Byte order: htons, htonl, ntohs, ntohl</h3>
+<p>Every multi-byte field in Internet headers (ports, addresses, lengths, sequence numbers) is transmitted
+<strong>big-endian</strong>, the most significant byte first. This is called <strong>network byte order</strong>. Hosts use
+their own <strong>host byte order</strong>: x86 and most ARM systems are little-endian. Four conversion functions bridge the
+two; on a big-endian host they do nothing.</p>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Function</th><th>Converts</th><th>Size</th><th>Typical use</th></tr></thead>
+<tbody>
+<tr><td class="mono">htons(x)</td><td>host → network</td><td>16-bit ("short")</td><td>port before <code>bind</code>/<code>connect</code></td></tr>
+<tr><td class="mono">htonl(x)</td><td>host → network</td><td>32-bit ("long")</td><td>IPv4 address constants such as <code>INADDR_ANY</code></td></tr>
+<tr><td class="mono">ntohs(x)</td><td>network → host</td><td>16-bit</td><td>print the port returned by <code>accept</code>/<code>recvfrom</code></td></tr>
+<tr><td class="mono">ntohl(x)</td><td>network → host</td><td>32-bit</td><td>arithmetic on a received address</td></tr>
+</tbody></table></div>
+
+<div class="q">
+  <div class="q-head"><span class="q-tag nat">Worked · NAT</span><span class="q-marks">1 mark</span></div>
+  <p>On a little-endian machine a programmer writes <code>a.sin_port = 8080;</code> (forgetting <code>htons</code>) and calls
+  <code>bind()</code>. Which port does the server actually listen on?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <ol class="steps">
+      <li>8080 = 0x1F90. Little-endian memory holds the low byte first: <code>90 1F</code>.</li>
+      <li>The kernel reads <code>sin_port</code> as network order (big-endian): 0x901F.</li>
+      <li>0x901F = 9·4096 + 0·256 + 1·16 + 15 = 36864 + 31 = <span class="ans">36895</span>.</li>
+    </ol>
+    <p class="small muted">On a big-endian host the same bug is invisible, which is why it survives until the code is ported.</p>
+  </div></details>
+</div>
+
+<div class="callout trap">
+  <div class="callout-title">Trap · what the kernel converts and what it does not</div>
+  <p>You convert the values you put <em>into</em> socket address structures (ports, addresses). The kernel converts the
+  header fields it builds. The <strong>payload</strong> is never converted: if two programs exchange binary integers, they must
+  agree on a byte order themselves (text protocols such as HTTP avoid the problem).</p>
+</div>
+
+<h3 id="inet-pton">Converting addresses: inet_pton and friends</h3>
+<ul>
+  <li><code>inet_pton(AF_INET, "192.0.2.10", &amp;a.sin_addr)</code> ("presentation to numeric") writes the 32-bit address in
+  network order. Returns 1 on success, 0 if the string is not a valid address, −1 if the family is not supported. Works for
+  IPv6 with <code>AF_INET6</code>.</li>
+  <li><code>inet_ntop()</code> does the reverse (numeric → dotted text) into a caller-supplied buffer.</li>
+  <li>Older calls: <code>inet_addr()</code> (returns <code>INADDR_NONE</code> = 255.255.255.255 on error, so it cannot
+  represent the broadcast address), <code>inet_aton()</code>, <code>inet_ntoa()</code> (static buffer, IPv4 only).</li>
+  <li><code>getaddrinfo()</code> turns a host <em>name</em> into socket address structures by asking DNS
+  (<a href="11-dns-http.html">Chapter 11</a>); it replaces the old <code>gethostbyname()</code>.</li>
+</ul>
+</section>
+
+<!-- ============================================================ -->
+<section id="calls">
+<h2>The calls, one by one</h2>
+<p>For every call, GATE can ask five things: what it does, whether it can block, whether anything goes on the wire, what it
+returns, and how the TCP state changes. This table is the whole chapter in one place; the subsections add the detail.</p>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Call</th><th>Who</th><th>What it does</th><th>Blocks?</th><th>On the wire</th><th>TCP state</th></tr></thead>
+<tbody>
+<tr><td class="mono">socket()</td><td>both</td><td>creates an endpoint; returns a descriptor</td><td>no</td><td>nothing</td><td>CLOSED (no address yet)</td></tr>
+<tr><td class="mono">bind()</td><td>server (client optional)</td><td>assigns local IP and port</td><td>no</td><td>nothing</td><td>unchanged</td></tr>
+<tr class="hl"><td class="mono">listen()</td><td>TCP server</td><td>makes the socket passive; sets the backlog</td><td>no</td><td><b>nothing</b></td><td>CLOSED → LISTEN</td></tr>
+<tr class="hl"><td class="mono">accept()</td><td>TCP server</td><td>takes the next completed connection; returns a <b>new</b> descriptor</td><td><b>yes</b>, while the accept queue is empty</td><td><b>nothing</b> (handshake already done by the kernel)</td><td>new socket ESTABLISHED; listener stays LISTEN</td></tr>
+<tr class="hl"><td class="mono">connect()</td><td>TCP client</td><td>active open</td><td><b>yes</b>, until the handshake finishes or fails</td><td><b>SYN</b>, then the final ACK</td><td>CLOSED → SYN_SENT → ESTABLISHED</td></tr>
+<tr><td class="mono">connect()</td><td>UDP</td><td>records a default peer</td><td>no</td><td>nothing</td><td>— (UDP has no states)</td></tr>
+<tr><td class="mono">send() / write()</td><td>both</td><td>copies data into the send buffer</td><td>only if the send buffer is full</td><td>data segments (when TCP decides)</td><td>unchanged</td></tr>
+<tr><td class="mono">recv() / read()</td><td>both</td><td>copies data out of the receive buffer</td><td><b>yes</b>, while no data and no FIN</td><td>nothing (TCP may send a window update)</td><td>returns 0 after the peer's FIN</td></tr>
+<tr><td class="mono">sendto()</td><td>UDP</td><td>sends one datagram to the given address</td><td>practically no</td><td>one datagram</td><td>—</td></tr>
+<tr><td class="mono">recvfrom()</td><td>UDP</td><td>receives one datagram and its sender's address</td><td><b>yes</b>, while no datagram</td><td>nothing</td><td>—</td></tr>
+<tr><td class="mono">close()</td><td>both</td><td>releases the descriptor</td><td>no (by default)</td><td><b>FIN</b> when the last reference goes</td><td>ESTABLISHED → FIN_WAIT_1, or CLOSE_WAIT → LAST_ACK</td></tr>
+<tr><td class="mono">shutdown(SHUT_WR)</td><td>both</td><td>half-close: no more sending</td><td>no</td><td><b>FIN</b> immediately</td><td>same as close, but reading still allowed</td></tr>
+</tbody></table></div>
+
+<h3 id="c-socket">socket(): create the endpoint</h3>
+<p><code>int socket(int domain, int type, int protocol);</code> returns a descriptor (≥ 0) or −1 with <code>errno</code>
+set. It allocates the kernel object and its buffers. The socket has <strong>no address</strong> yet, nothing is sent, and a
+TCP socket is in the CLOSED state. It is "active" by default: it becomes passive only if <code>listen()</code> is called.</p>
+
+<h3 id="c-bind">bind(): assign the local address</h3>
+<p><code>int bind(int fd, const struct sockaddr *addr, socklen_t len);</code> returns 0 or −1. It fixes the local IP
+address (or the wildcard) and the local port. Nothing goes on the wire.</p>
+<ul>
+  <li><strong>Servers must bind</strong> their well-known port, otherwise clients cannot find them.</li>
+  <li><strong>Clients normally do not bind.</strong> The kernel performs an <em>implicit bind</em> to a free
+  <strong>ephemeral port</strong> (and picks the source IP from the routing table) when the socket is first used:
+  at <code>connect()</code> for TCP, at the first <code>sendto()</code> for UDP. Binding port 0 explicitly also means "kernel,
+  choose". Ephemeral ranges: IANA 49152–65535; Linux default 32768–60999.</li>
+  <li><strong>Two sockets, same port</strong>: if a socket is already bound to that (address, port) for the same protocol,
+  the second <code>bind()</code> fails with <code>EADDRINUSE</code>. This is how two server processes are prevented from
+  both owning port 80. Exceptions are opt-in: <code>SO_REUSEADDR</code> (below) and <code>SO_REUSEPORT</code>.</li>
+  <li>TCP and UDP have <strong>separate port spaces</strong>: one process may bind TCP 53 while another binds UDP 53 (DNS does exactly this).</li>
+  <li>Ports 0–1023 are privileged on Unix: binding them needs root (<code>EACCES</code> otherwise).</li>
+</ul>
+
+<h3 id="c-listen">listen(): become a passive socket</h3>
+<p><code>int listen(int fd, int backlog);</code> returns 0 or −1. It converts an unconnected <em>active</em> socket into a
+<strong>passive</strong> one: the kernel will now accept incoming connection requests directed to it. The TCP state goes
+CLOSED → LISTEN. <strong>No packet is sent and the call does not block.</strong> If the socket was never bound, Linux
+silently binds it to a random ephemeral port, which is useless for a server.</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 230" role="img" aria-label="SYN queue and accept queue of a listening socket">
+  <text class="txt small bold" x="14" y="100">SYN from</text>
+  <text class="txt small bold" x="14" y="114">a client</text>
+  <line class="ln c1" x1="70" y1="110" x2="128" y2="110" marker-end="url(#arr-c1)"/>
+  <text class="txt small mid bold c1" x="230" y="70">SYN queue (incomplete)</text>
+  <rect class="box c1" x="130" y="80" width="200" height="60" rx="6"/>
+  <rect class="box plain" x="142" y="94" width="50" height="32" rx="4"/><text class="txt tiny mid" x="167" y="114">SYN_RCVD</text>
+  <rect class="box plain" x="204" y="94" width="50" height="32" rx="4"/><text class="txt tiny mid" x="229" y="114">SYN_RCVD</text>
+  <rect class="box plain dash" x="266" y="94" width="50" height="32" rx="4"/>
+  <text class="txt tiny mid muted" x="230" y="158">kernel has sent SYN+ACK</text>
+  <line class="ln c2" x1="332" y1="110" x2="398" y2="110" marker-end="url(#arr-c2)"/>
+  <text class="txt small mid c2" x="365" y="100">3rd ACK</text>
+  <text class="txt small mid bold c2" x="495" y="70">accept queue (completed)</text>
+  <rect class="box c2" x="400" y="80" width="190" height="60" rx="6"/>
+  <rect class="box plain" x="412" y="94" width="78" height="32" rx="4"/><text class="txt tiny mid" x="451" y="114">ESTABLISHED</text>
+  <rect class="box plain dash" x="500" y="94" width="78" height="32" rx="4"/>
+  <text class="txt tiny mid muted" x="495" y="158">handshake complete, not yet accepted</text>
+  <line class="ln c4" x1="592" y1="110" x2="648" y2="110" marker-end="url(#arr-c4)"/>
+  <text class="txt small mid c4" x="620" y="100">accept()</text>
+  <rect class="box c4" x="650" y="80" width="100" height="60" rx="6"/>
+  <text class="txt small mid bold" x="700" y="106">server</text>
+  <text class="txt small mid bold" x="700" y="122">process</text>
+  <text class="txt small mid muted" x="380" y="194">Linux: backlog limits the accept (completed) queue; the SYN queue has its own limit (tcp_max_syn_backlog).</text>
+  <text class="txt small mid muted" x="380" y="212">4.2BSD (Stevens): backlog limited both queues together, with a 1.5 fudge factor.</text>
+</svg>
+<figcaption><b>Figure 10.3</b> A listening socket owns two queues. The kernel moves a connection from the SYN queue to the
+accept queue when the third segment of the handshake arrives; <code>accept()</code> only removes the head of the accept queue.</figcaption>
+</figure>
+
+<div class="callout note">
+  <div class="callout-title">The backlog: two conventions</div>
+  <p>Textbooks define the backlog as "the maximum number of pending connections the kernel will queue for this socket".
+  Historically (4.2BSD, Stevens' UNP) it bounded the <em>sum</em> of incomplete (SYN_RCVD) and completed connections;
+  since Linux 2.2 it bounds only the <em>completed</em> (accept) queue, capped by <code>somaxconn</code>. When the queue is
+  full, Linux and BSD normally <strong>ignore</strong> the new SYN (no RST), so the client retransmits it and may succeed
+  later. For GATE, "backlog = how many connection requests can wait before the server calls accept()" is the safe reading.
+  A <strong>SYN flood</strong> attack fills the SYN queue with half-open connections; SYN cookies defend against it.</p>
+</div>
+
+<h3 id="c-accept">accept(): take a completed connection</h3>
+<p><code>int accept(int listenfd, struct sockaddr *cliaddr, socklen_t *len);</code> returns a <strong>new descriptor</strong>
+for a <strong>connected socket</strong>, or −1. It fills <code>cliaddr</code> with the client's IP and port (pass NULL if not
+needed).</p>
+<ul>
+  <li>It <strong>blocks</strong> while the accept queue is empty (unless the socket is non-blocking: then
+  <code>EAGAIN</code>/<code>EWOULDBLOCK</code>).</li>
+  <li>It sends <strong>no packet</strong>. The SYN+ACK and the handshake are handled by the kernel as soon as the SYN arrives,
+  <em>whether or not the process has called <code>accept()</code> yet</em>.</li>
+  <li>The listening socket is <strong>not consumed</strong>: it stays in LISTEN and keeps queueing new clients. A server
+  calls <code>accept()</code> on it in a loop.</li>
+  <li>The connected socket has the <strong>same local port</strong> as the listener (e.g. 80); it is distinguished by the
+  client's IP and port.</li>
+  <li>On the timing diagram, <code>accept()</code> returns after the <strong>third</strong> handshake segment (the client's
+  ACK) reaches the server; <code>connect()</code> returns earlier, when the <strong>second</strong> segment (SYN+ACK)
+  reaches the client.</li>
+  <li><code>accept()</code> on a socket that is not listening fails with <code>EINVAL</code>.</li>
+</ul>
+
+<h3 id="c-connect">connect(): active open</h3>
+<p><code>int connect(int fd, const struct sockaddr *srv, socklen_t len);</code> returns 0 or −1.</p>
+<div class="grid-2">
+  <div class="card c1">
+    <h4>On a TCP socket</h4>
+    <ul>
+      <li>Implicit bind to an ephemeral port if needed.</li>
+      <li>Sends the <strong>SYN</strong> (CLOSED → SYN_SENT) and <strong>blocks</strong>.</li>
+      <li>When the SYN+ACK arrives it sends the ACK, enters ESTABLISHED and returns 0.</li>
+      <li>Errors: <code>ECONNREFUSED</code> if an <strong>RST</strong> comes back (no process listening on that port);
+      <code>ETIMEDOUT</code> if no reply after several SYN retransmissions (BSD gives up after about 75 s);
+      <code>EHOSTUNREACH</code>/<code>ENETUNREACH</code> after ICMP "destination unreachable".</li>
+      <li>After a failed <code>connect()</code> the socket must be closed and a new one created.</li>
+    </ul>
+  </div>
+  <div class="card c3">
+    <h4>On a UDP socket</h4>
+    <ul>
+      <li><strong>No packet is sent</strong>; nothing blocks; there is no handshake.</li>
+      <li>The kernel records the peer's address: <code>send()</code>/<code>write()</code> can now be used without an
+      address, and only datagrams <em>from</em> that peer are delivered to this socket.</li>
+      <li>Asynchronous errors (ICMP port unreachable) are reported to a connected UDP socket, typically as
+      <code>ECONNREFUSED</code> on the next call.</li>
+      <li>It may be called again to change the peer (or to dissolve the association).</li>
+    </ul>
+  </div>
+</div>
+
+<h3 id="c-send-recv">send()/write() and recv()/read()</h3>
+<p><code>ssize_t send(int fd, const void *buf, size_t len, int flags);</code> and
+<code>ssize_t recv(int fd, void *buf, size_t len, int flags);</code> (with <code>flags</code> = 0 they behave exactly like
+<code>write()</code> and <code>read()</code>).</p>
+<ul>
+  <li><code>send()</code> returns as soon as the bytes are <strong>copied into the kernel send buffer</strong>. A successful
+  return does <em>not</em> mean the peer received them, still less that the peer application read them. A blocking
+  <code>send()</code> waits only if the send buffer is full (for example because the receiver's window is zero).</li>
+  <li><code>recv()</code> <strong>blocks</strong> until at least one byte is available, then returns
+  <strong>up to</strong> <code>len</code> bytes: whatever is in the buffer. It returns:
+    <ul>
+      <li><b>&gt; 0</b>: number of bytes read;</li>
+      <li><b>0</b>: end of file: the peer sent <strong>FIN</strong> and all earlier data has been read;</li>
+      <li><b>−1</b>: error, e.g. <code>ECONNRESET</code> after an RST.</li>
+    </ul></li>
+  <li><strong>TCP is a byte stream.</strong> Two <code>send()</code>s of 100 bytes may be read as one <code>recv()</code> of
+  200, or as 50 + 150, or as 1 + 199: message boundaries are not preserved, but order is. Applications add their own framing
+  (a length prefix, a delimiter such as CRLF, or Content-Length in HTTP).</li>
+  <li>Writing to a connection that the peer has reset raises <code>SIGPIPE</code> / <code>EPIPE</code>.</li>
+</ul>
+
+<h3 id="c-sendto">sendto() and recvfrom(): UDP</h3>
+<pre>ssize_t sendto  (int fd, const void *buf, size_t len, int flags,
+                 const struct sockaddr *to,   socklen_t  tolen);
+ssize_t recvfrom(int fd, void *buf,       size_t len, int flags,
+                 struct sockaddr       *from, socklen_t *fromlen);</pre>
+<ul>
+  <li>Each <code>sendto()</code> produces <strong>exactly one datagram</strong>; each <code>recvfrom()</code> returns
+  <strong>exactly one</strong> whole datagram (if the buffer is too small the rest is discarded). Boundaries are preserved.</li>
+  <li><code>recvfrom()</code> blocks until a datagram arrives and returns the sender's address, so the server can reply with
+  <code>sendto()</code> to that address. A return value of 0 means a zero-length datagram, not end of file.</li>
+  <li>A lost request or reply makes a blocking <code>recvfrom()</code> wait forever; real clients set a timeout and retry.</li>
+  <li><code>sendto()</code> on a TCP socket ignores the address; <code>send()</code> on an unconnected UDP socket fails
+  (<code>EDESTADDRREQ</code>).</li>
+</ul>
+
+<h3 id="c-close">close() and shutdown()</h3>
+<p><code>int close(int fd);</code> removes the descriptor from the process and decrements the socket's reference count.
+Only when the count reaches <strong>zero</strong> does TCP send any remaining data followed by a <strong>FIN</strong>.
+By default <code>close()</code> returns at once; the kernel finishes the termination in the background.</p>
+<ul>
+  <li>The side that sends the first FIN is the <strong>active closer</strong>: ESTABLISHED → FIN_WAIT_1 → FIN_WAIT_2 →
+  <strong>TIME_WAIT</strong> (2 MSL) → CLOSED. The other side goes ESTABLISHED → CLOSE_WAIT → (its own close) LAST_ACK → CLOSED.
+  See <a href="09-transport-tcp-udp.html#termination">Chapter 09 · termination</a> and the
+  <a href="09-transport-tcp-udp.html#state-diagram">state diagram</a>.</li>
+  <li>If unread data is still in the <em>receive</em> buffer when the last descriptor is closed, TCP sends an
+  <strong>RST</strong> instead of a FIN (abortive close). <code>SO_LINGER</code> with a zero timeout also forces an RST and
+  skips TIME_WAIT.</li>
+</ul>
+<p><code>int shutdown(int fd, int how);</code> with <code>SHUT_WR</code> (1) sends the FIN <strong>immediately, regardless of
+the reference count</strong>, but keeps the descriptor open so the process can still <strong>read</strong> the peer's reply:
+a <strong>half-close</strong>. <code>SHUT_RD</code> (0) discards further input; <code>SHUT_RDWR</code> (2) does both.
+<code>shutdown()</code> does not release the descriptor; <code>close()</code> is still needed afterwards.</p>
+<div class="vs">
+  <div class="card c3"><h4>close(fd)</h4><p>Decrements the reference count; FIN only at zero. Descriptor gone: cannot read or write any more. Acts in both directions.</p></div>
+  <div class="vs-mid">vs</div>
+  <div class="card c6"><h4>shutdown(fd, SHUT_WR)</h4><p>FIN at once even if other processes share the socket. Descriptor kept; reading still works. One direction only.</p></div>
+</div>
+
+<h3 id="c-sockopt">setsockopt(): SO_REUSEADDR and friends</h3>
+<p><code>int setsockopt(int fd, int level, int name, const void *val, socklen_t len);</code> (level
+<code>SOL_SOCKET</code> for generic options, <code>IPPROTO_TCP</code> for TCP ones). Options must be set
+<strong>before</strong> the call they influence.</p>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Option</th><th>Effect</th></tr></thead>
+<tbody>
+<tr class="hl"><td class="mono">SO_REUSEADDR</td><td>Lets a server <code>bind()</code> its well-known port even though earlier connections on that port still exist (typically in <strong>TIME_WAIT</strong> after a restart, or still served by old children). Without it the restarted server gets <code>EADDRINUSE</code> for up to 2 MSL. It does not let two processes listen on the same port.</td></tr>
+<tr><td class="mono">SO_REUSEPORT</td><td>(Linux 3.9+, BSD) several sockets may bind the same port; the kernel load-balances connections among them.</td></tr>
+<tr><td class="mono">SO_LINGER</td><td>Make <code>close()</code> block until data is acknowledged, or (timeout 0) abort with RST.</td></tr>
+<tr><td class="mono">TCP_NODELAY</td><td>Disable Nagle's algorithm (send small segments immediately), see <a href="09-transport-tcp-udp.html">Chapter 09</a>.</td></tr>
+</tbody></table></div>
+<p class="small muted">Related queries: <code>getsockname()</code> returns the local address (useful after an implicit bind);
+<code>getpeername()</code> returns the remote address of a connected socket.</p>
+
+<h3 id="blocking">Which calls block, and what non-blocking means</h3>
+<div class="grid-2">
+  <div class="card c5">
+    <h4>Can block (blocking mode, the default)</h4>
+    <ul>
+      <li><code>accept()</code>: until a completed connection is queued.</li>
+      <li><code>connect()</code> (TCP): until the handshake completes or fails.</li>
+      <li><code>recv()/read()/recvfrom()</code>: until data (or FIN) arrives.</li>
+      <li><code>send()/write()</code>: only while the send buffer is full.</li>
+      <li><code>select()/poll()</code>: until a descriptor is ready or the timeout expires.</li>
+      <li><code>close()</code>: only with <code>SO_LINGER</code> set.</li>
+    </ul>
+  </div>
+  <div class="card c2">
+    <h4>Never block</h4>
+    <ul>
+      <li><code>socket()</code>, <code>bind()</code>, <code>listen()</code>, <code>shutdown()</code>, <code>setsockopt()</code>.</li>
+      <li><code>connect()</code> on a UDP socket.</li>
+    </ul>
+    <p class="small">With <code>O_NONBLOCK</code> set (via <code>fcntl()</code>) a call that would block returns −1 with
+    <code>EAGAIN</code>/<code>EWOULDBLOCK</code>; a non-blocking <code>connect()</code> returns <code>EINPROGRESS</code> and the
+    program later waits for writability with <code>select()</code>.</p>
+  </div>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="tcp-flow">
+<h2>TCP: the complete client–server call sequence</h2>
+<p>Figure 10.4 is the single most useful picture for this chapter. Read it top to bottom: time flows downward; calls are in
+boxes; the slanted arrows are segments on the wire; the coloured words at the edges are TCP states; a thick red dashed
+stretch of a timeline means that process is blocked inside a call.</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 780 720" role="img" aria-label="TCP client and server call sequence with segments and states">
+  <text class="txt bold mid" x="185" y="22">Client</text>
+  <text class="txt bold mid" x="595" y="22">Server</text>
+  <text class="txt small mid muted" x="390" y="22">red dashes = caller blocked</text>
+  <!-- timelines -->
+  <line class="ln faint" x1="280" y1="172" x2="280" y2="712"/>
+  <line class="ln faint" x1="500" y1="34" x2="500" y2="712"/>
+  <!-- blocked stretches -->
+  <line class="ln thick dash c5" x1="500" y1="162" x2="500" y2="346"/>
+  <line class="ln thick dash c5" x1="280" y1="238" x2="280" y2="308"/>
+  <line class="ln thick dash c5" x1="500" y1="386" x2="500" y2="424"/>
+  <line class="ln thick dash c5" x1="280" y1="422" x2="280" y2="510"/>
+  <line class="ln thick dash c5" x1="500" y1="518" x2="500" y2="588"/>
+
+  <!-- server calls -->
+  <rect class="box c4" x="510" y="40" width="140" height="26" rx="5"/><text class="txt mid mono" x="580" y="58">socket()</text>
+  <rect class="box c4" x="510" y="72" width="140" height="26" rx="5"/><text class="txt mid mono" x="580" y="90">bind()</text>
+  <rect class="box c4" x="510" y="104" width="140" height="26" rx="5"/><text class="txt mid mono" x="580" y="122">listen()</text>
+  <text class="txt small bold c4" x="658" y="122">LISTEN</text>
+  <rect class="box c4" x="510" y="136" width="140" height="26" rx="5"/><text class="txt mid mono" x="580" y="154">accept()</text>
+  <text class="txt small muted" x="510" y="178">waits for a completed connection</text>
+
+  <!-- client calls -->
+  <rect class="box c1" x="130" y="180" width="140" height="26" rx="5"/><text class="txt mid mono" x="200" y="198">socket()</text>
+  <rect class="box c1" x="130" y="212" width="140" height="26" rx="5"/><text class="txt mid mono" x="200" y="230">connect()</text>
+  <text class="txt small bold c1" x="22" y="242">SYN_SENT</text>
+
+  <!-- handshake -->
+  <line class="ln c1" x1="280" y1="238" x2="498" y2="270" marker-end="url(#arr-c1)"/>
+  <text class="txt small mid c1 bold" transform="translate(390,254) rotate(8.3)" x="0" y="-5">SYN, seq = j</text>
+  <text class="txt small bold c1" x="658" y="274">SYN_RCVD</text>
+  <line class="ln c1" x1="500" y1="276" x2="282" y2="308" marker-end="url(#arr-c1)"/>
+  <text class="txt small mid c1 bold" transform="translate(390,292) rotate(-8.3)" x="0" y="-5">SYN+ACK, seq = k, ack = j+1</text>
+  <text class="txt small bold c2" x="22" y="312">ESTABLISHED</text>
+  <text class="txt small mid muted" x="200" y="322">connect() returns</text>
+  <line class="ln c1" x1="280" y1="314" x2="498" y2="346" marker-end="url(#arr-c1)"/>
+  <text class="txt small mid c1 bold" transform="translate(390,330) rotate(8.3)" x="0" y="-5">ACK, ack = k+1</text>
+  <text class="txt small bold c2" x="658" y="350">ESTABLISHED</text>
+  <text class="txt small mid muted" x="580" y="352">accept() returns new fd</text>
+
+  <!-- data -->
+  <rect class="box c1" x="130" y="360" width="140" height="26" rx="5"/><text class="txt mid mono" x="200" y="378">write()</text>
+  <rect class="box c4" x="510" y="360" width="140" height="26" rx="5"/><text class="txt mid mono" x="580" y="378">read()</text>
+  <line class="ln c2" x1="280" y1="392" x2="498" y2="424" marker-end="url(#arr-c2)"/>
+  <text class="txt small mid c2 bold" transform="translate(390,408) rotate(8.3)" x="0" y="-5">data (request)</text>
+  <rect class="box c1" x="130" y="396" width="140" height="26" rx="5"/><text class="txt mid mono" x="200" y="414">read()</text>
+  <text class="txt small muted" x="510" y="440">process the request</text>
+  <rect class="box c4" x="510" y="446" width="140" height="26" rx="5"/><text class="txt mid mono" x="580" y="464">write()</text>
+  <line class="ln c2" x1="500" y1="478" x2="282" y2="510" marker-end="url(#arr-c2)"/>
+  <text class="txt small mid c2 bold" transform="translate(390,494) rotate(-8.3)" x="0" y="-5">data (reply)</text>
+  <rect class="box c4" x="510" y="492" width="140" height="26" rx="5"/><text class="txt mid mono" x="580" y="510">read()</text>
+
+  <!-- termination -->
+  <rect class="box c1" x="130" y="530" width="140" height="26" rx="5"/><text class="txt mid mono" x="200" y="548">close()</text>
+  <text class="txt small bold c3" x="22" y="560">FIN_WAIT_1</text>
+  <line class="ln c3" x1="280" y1="556" x2="498" y2="588" marker-end="url(#arr-c3)"/>
+  <text class="txt small mid c3 bold" transform="translate(390,572) rotate(8.3)" x="0" y="-5">FIN, seq = m</text>
+  <text class="txt small bold c3" x="658" y="592">CLOSE_WAIT</text>
+  <line class="ln c3" x1="500" y1="592" x2="282" y2="624" marker-end="url(#arr-c3)"/>
+  <text class="txt small mid c3 bold" transform="translate(390,608) rotate(-8.3)" x="0" y="-5">ACK, ack = m+1</text>
+  <text class="txt small muted" x="510" y="604">read() returns 0 (EOF)</text>
+  <text class="txt small bold c3" x="22" y="628">FIN_WAIT_2</text>
+  <rect class="box c4" x="510" y="610" width="140" height="26" rx="5"/><text class="txt mid mono" x="580" y="628">close()</text>
+  <text class="txt small bold c3" x="658" y="640">LAST_ACK</text>
+  <line class="ln c3" x1="500" y1="636" x2="282" y2="668" marker-end="url(#arr-c3)"/>
+  <text class="txt small mid c3 bold" transform="translate(390,652) rotate(-8.3)" x="0" y="-5">FIN, seq = n</text>
+  <line class="ln c3" x1="280" y1="672" x2="498" y2="704" marker-end="url(#arr-c3)"/>
+  <text class="txt small mid c3 bold" transform="translate(390,688) rotate(8.3)" x="0" y="-5">ACK, ack = n+1</text>
+  <text class="txt small bold c5" x="22" y="676">TIME_WAIT (2MSL)</text>
+  <text class="txt small bold" x="658" y="708">CLOSED</text>
+</svg>
+<figcaption><b>Figure 10.4</b> TCP call sequence. <code>socket</code>, <code>bind</code>, <code>listen</code> and
+<code>accept</code> put nothing on the wire; <code>connect</code> sends the SYN; the kernel completes the handshake; the client's
+<code>close</code> sends the first FIN, so the client ends in TIME_WAIT. Pure ACKs for data are omitted.</figcaption>
+</figure>
+
+<ol class="steps">
+  <li><b>Server setup</b>: <code>socket()</code> → <code>bind(*:80)</code> → <code>listen()</code> (state LISTEN) →
+  <code>accept()</code>, which blocks. No packet has been sent.</li>
+  <li><b>Client</b>: <code>socket()</code> → <code>connect()</code>: implicit bind to an ephemeral port, SYN sent, client blocks
+  in SYN_SENT.</li>
+  <li><b>Server kernel</b> (not the server process) answers SYN+ACK and puts the half-open connection in the SYN queue
+  (SYN_RCVD).</li>
+  <li><b>Client</b> receives SYN+ACK, sends ACK, enters ESTABLISHED, and <code>connect()</code> returns 0.</li>
+  <li><b>Server kernel</b> receives the ACK, moves the connection to the accept queue (ESTABLISHED); the blocked
+  <code>accept()</code> wakes and returns a <em>new</em> descriptor.</li>
+  <li><b>Data</b>: each <code>write()</code> is matched by <code>read()</code>s on the other side; a <code>read()</code> blocks
+  until data arrives.</li>
+  <li><b>Close</b>: the client's <code>close()</code> sends FIN; the server's <code>read()</code> returns 0; the server
+  <code>close()</code>s, sending its FIN; the client ACKs and waits in TIME_WAIT for 2 MSL. More on the handshake:
+  <a href="09-transport-tcp-udp.html#handshake">Chapter 09 · handshake</a>.</li>
+</ol>
+
+<div class="callout exam">
+  <div class="callout-title">GATE focus · "server preempted after listen()"</div>
+  <p>If the server process has executed <code>socket()</code>, <code>bind()</code> and <code>listen()</code> and is then
+  descheduled before calling <code>accept()</code>, a client's <code>connect()</code> still <strong>returns successfully</strong>:
+  the server's kernel completes the three-way handshake and parks the connection in the accept queue. The client can even
+  send data, which waits in the server's receive buffer. The connection is refused (RST, <code>ECONNREFUSED</code>) only if
+  <em>no socket is listening</em> on that port at all, and it is delayed only if the backlog queue is full.</p>
+</div>
+
+<h3 id="tcp-code">Minimal C server and client</h3>
+<p>A concurrent echo server (one child process per client) and a client that sends one line. Error handling is shortened
+to keep the structure visible; every call that can fail returns −1 and sets <code>errno</code>.</p>
+<pre>/* tcp_server.c : concurrent echo server on port 8080 */
+#include &lt;stdio.h&gt;
+#include &lt;stdlib.h&gt;
+#include &lt;string.h&gt;
+#include &lt;signal.h&gt;
+#include &lt;unistd.h&gt;        /* read, write, close, fork      */
+#include &lt;arpa/inet.h&gt;     /* htons, htonl, sockaddr_in     */
+#include &lt;sys/socket.h&gt;
+
+int main(void) {
+    int listenfd = socket(AF_INET, SOCK_STREAM, 0);          /* 1. endpoint, no packets  */
+    if (listenfd &lt; 0) { perror("socket"); exit(1); }
+
+    int on = 1;                                              /* restart while old conns  */
+    setsockopt(listenfd, SOL_SOCKET, SO_REUSEADDR, &amp;on, sizeof on); /* sit in TIME_WAIT */
+
+    struct sockaddr_in srv;
+    memset(&amp;srv, 0, sizeof srv);
+    srv.sin_family      = AF_INET;
+    srv.sin_addr.s_addr = htonl(INADDR_ANY);                 /* every local interface    */
+    srv.sin_port        = htons(8080);                       /* network byte order       */
+    if (bind(listenfd, (struct sockaddr *) &amp;srv, sizeof srv) &lt; 0) { perror("bind"); exit(1); }
+
+    if (listen(listenfd, 16) &lt; 0) { perror("listen"); exit(1); }   /* CLOSED -&gt; LISTEN */
+    signal(SIGCHLD, SIG_IGN);                                /* let the kernel reap children */
+
+    for (;;) {
+        struct sockaddr_in cli;
+        socklen_t len = sizeof cli;                          /* value-result argument    */
+        int connfd = accept(listenfd, (struct sockaddr *) &amp;cli, &amp;len);  /* blocks */
+        if (connfd &lt; 0) { perror("accept"); continue; }
+
+        if (fork() == 0) {                    /* ---- child ---- */
+            close(listenfd);                  /* child never accepts                  */
+            char buf[1024];
+            ssize_t n;
+            while ((n = read(connfd, buf, sizeof buf)) &gt; 0)  /* 0 = client sent FIN    */
+                write(connfd, buf, n);        /* echo it back                         */
+            close(connfd);                    /* last reference: FIN goes out         */
+            exit(0);
+        }
+        close(connfd);                        /* ---- parent: drop its copy ---- */
+    }
+}</pre>
+<pre>/* tcp_client.c : send one line, print the echo */
+#include &lt;stdio.h&gt;
+#include &lt;stdlib.h&gt;
+#include &lt;string.h&gt;
+#include &lt;unistd.h&gt;
+#include &lt;arpa/inet.h&gt;
+#include &lt;sys/socket.h&gt;
+
+int main(void) {
+    int fd = socket(AF_INET, SOCK_STREAM, 0);
+    struct sockaddr_in srv;
+    memset(&amp;srv, 0, sizeof srv);
+    srv.sin_family = AF_INET;
+    srv.sin_port   = htons(8080);
+    inet_pton(AF_INET, "192.0.2.10", &amp;srv.sin_addr);
+
+    /* no bind(): the kernel picks an ephemeral port inside connect() */
+    if (connect(fd, (struct sockaddr *) &amp;srv, sizeof srv) &lt; 0) {   /* SYN ... blocks */
+        perror("connect");                                          /* ECONNREFUSED?  */
+        exit(1);
+    }
+    const char *msg = "hello\n";
+    write(fd, msg, strlen(msg));
+    char buf[1024];
+    ssize_t n = read(fd, buf, sizeof buf - 1);      /* blocks until the echo arrives */
+    if (n &gt; 0) { buf[n] = '\0'; printf("echo: %s", buf); }
+    close(fd);                                      /* we send the first FIN: TIME_WAIT here */
+    return 0;
+}</pre>
+
+</section>
+
+<!-- ============================================================ -->
+<section id="udp-flow">
+<h2>UDP: the call sequence</h2>
+<p>UDP has no connection, so there is no <code>listen()</code>, no <code>accept()</code>, no handshake and no FIN. The
+server binds its well-known port and loops on <code>recvfrom()</code>; one socket serves every client.</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 780 400" role="img" aria-label="UDP client and server call sequence">
+  <text class="txt bold mid" x="185" y="22">Client</text>
+  <text class="txt bold mid" x="595" y="22">Server</text>
+  <line class="ln faint" x1="280" y1="136" x2="280" y2="392"/>
+  <line class="ln faint" x1="500" y1="34" x2="500" y2="392"/>
+  <line class="ln thick dash c5" x1="500" y1="130" x2="500" y2="230"/>
+  <line class="ln thick dash c5" x1="280" y1="256" x2="280" y2="320"/>
+  <line class="ln thick dash c5" x1="500" y1="326" x2="500" y2="392"/>
+
+  <rect class="box c4" x="510" y="40" width="140" height="26" rx="5"/><text class="txt mid mono" x="580" y="58">socket()</text>
+  <rect class="box c4" x="510" y="72" width="140" height="26" rx="5"/><text class="txt mid mono" x="580" y="90">bind()</text>
+  <text class="txt small muted" x="658" y="90">well-known port</text>
+  <rect class="box c4" x="510" y="104" width="140" height="26" rx="5"/><text class="txt mid mono" x="580" y="122">recvfrom()</text>
+
+  <rect class="box c1" x="130" y="140" width="140" height="26" rx="5"/><text class="txt mid mono" x="200" y="158">socket()</text>
+  <rect class="box c1" x="130" y="172" width="140" height="26" rx="5"/><text class="txt mid mono" x="200" y="190">sendto()</text>
+  <text class="txt small muted" x="22" y="190">implicit bind:</text>
+  <text class="txt small muted" x="22" y="204">ephemeral port</text>
+  <line class="ln c2" x1="280" y1="198" x2="498" y2="230" marker-end="url(#arr-c2)"/>
+  <text class="txt small mid c2 bold" transform="translate(390,214) rotate(8.3)" x="0" y="-5">datagram (request)</text>
+  <rect class="box c1" x="130" y="230" width="140" height="26" rx="5"/><text class="txt mid mono" x="200" y="248">recvfrom()</text>
+  <text class="txt small muted" x="510" y="250">returns data + client address</text>
+  <rect class="box c4" x="510" y="262" width="140" height="26" rx="5"/><text class="txt mid mono" x="580" y="280">sendto()</text>
+  <line class="ln c2" x1="500" y1="288" x2="282" y2="320" marker-end="url(#arr-c2)"/>
+  <text class="txt small mid c2 bold" transform="translate(390,304) rotate(-8.3)" x="0" y="-5">datagram (reply)</text>
+  <rect class="box c4" x="510" y="300" width="140" height="26" rx="5"/><text class="txt mid mono" x="580" y="318">recvfrom()</text>
+  <text class="txt small muted" x="658" y="318">next client</text>
+  <rect class="box c1" x="130" y="340" width="140" height="26" rx="5"/><text class="txt mid mono" x="200" y="358">close()</text>
+  <text class="txt small muted" x="200" y="384" text-anchor="middle">nothing is sent</text>
+</svg>
+<figcaption><b>Figure 10.5</b> UDP call sequence. Each <code>sendto()</code> is one datagram, each <code>recvfrom()</code>
+returns one datagram. If the request or reply is lost, the client's <code>recvfrom()</code> blocks forever unless it uses a timeout.</figcaption>
+</figure>
+
+<pre>/* udp echo server (port 9000) */
+int fd = socket(AF_INET, SOCK_DGRAM, 0);
+/* ... fill srv with INADDR_ANY and htons(9000) ... */
+bind(fd, (struct sockaddr *) &amp;srv, sizeof srv);
+for (;;) {
+    struct sockaddr_in cli; socklen_t len = sizeof cli;
+    ssize_t n = recvfrom(fd, buf, sizeof buf, 0, (struct sockaddr *) &amp;cli, &amp;len); /* blocks */
+    sendto(fd, buf, n, 0, (struct sockaddr *) &amp;cli, len);   /* reply to whoever asked */
+}
+
+/* udp client */
+int fd = socket(AF_INET, SOCK_DGRAM, 0);
+sendto(fd, "ping", 4, 0, (struct sockaddr *) &amp;srv, sizeof srv);   /* implicit bind here */
+ssize_t n = recvfrom(fd, buf, sizeof buf, 0, NULL, NULL);          /* may wait forever   */
+close(fd);</pre>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Aspect</th><th>TCP (SOCK_STREAM)</th><th>UDP (SOCK_DGRAM)</th></tr></thead>
+<tbody>
+<tr><td>Server calls</td><td>socket, bind, <b>listen, accept</b>, read/write, close</td><td>socket, bind, recvfrom/sendto (close)</td></tr>
+<tr><td>Client calls</td><td>socket, <b>connect</b>, write/read, close</td><td>socket, sendto/recvfrom, close (connect optional)</td></tr>
+<tr><td>Sockets on a server with N clients</td><td><b>N + 1</b> (1 listening + N connected)</td><td><b>1</b></td></tr>
+<tr><td>Packets caused by connect()</td><td>SYN (+ final ACK)</td><td>none</td></tr>
+<tr><td>Packets caused by close()</td><td>FIN (or RST)</td><td>none</td></tr>
+<tr><td>Message boundaries</td><td>not preserved (byte stream)</td><td>preserved (one datagram per call)</td></tr>
+<tr><td>read/recv returns 0</td><td>peer closed (EOF)</td><td>a zero-length datagram arrived</td></tr>
+<tr><td>Lost data</td><td>retransmitted by the kernel</td><td>lost unless the application retries</td></tr>
+<tr><td>Typical server design</td><td>concurrent (fork, threads, select)</td><td>iterative (one loop)</td></tr>
+</tbody></table></div>
+
+<h3 id="udp-connect">connect() on a UDP socket</h3>
+<p>Yes, a UDP socket may call <code>connect()</code>. Nothing is sent. The effect is purely local: the kernel stores the peer
+address, the program may use <code>send()</code>/<code>recv()</code> or <code>write()</code>/<code>read()</code>, datagrams from
+other addresses are no longer delivered to this socket, and an ICMP "port unreachable" caused by an earlier datagram is
+reported as an error on the socket. Calling <code>connect()</code> on a UDP socket again changes the peer. A UDP client that
+talks to one server (for example a DNS stub resolver) often does this for efficiency.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="servers">
+<h2>Iterative and concurrent servers</h2>
+
+<h3 id="iterative">Iterative server</h3>
+<pre>for (;;) {
+    int connfd = accept(listenfd, NULL, NULL);   /* one client at a time       */
+    serve(connfd);                               /* others wait in the backlog */
+    close(connfd);
+}</pre>
+<p>Simple, but while one client is being served the others wait in the accept queue (or, when it is full, have their SYNs
+ignored). Fine for UDP servers and very short TCP requests (a daytime server); bad when a client can be slow.</p>
+
+<h3 id="fork">Concurrent server with fork()</h3>
+<p>The classic Unix design (the C code above): the parent only accepts; each accepted connection is handed to a new child
+process.</p>
+<ol class="steps">
+  <li>Parent: <code>connfd = accept(listenfd)</code>.</li>
+  <li><code>fork()</code>: the child gets copies of <em>both</em> descriptors. Each socket's reference count is now 2.</li>
+  <li><b>Child closes <code>listenfd</code></b> (it never accepts) and serves the client on <code>connfd</code>.</li>
+  <li><b>Parent closes <code>connfd</code></b> (it never talks to this client) and loops back to <code>accept()</code>.</li>
+  <li>When the child finishes, its <code>close(connfd)</code> drops the count from 1 to 0 and TCP sends FIN.</li>
+</ol>
+
+<figure class="diagram">
+<svg viewBox="0 0 780 285" role="img" aria-label="Descriptor sharing across fork in a concurrent server">
+  <line class="ln dash faint" x1="263" y1="10" x2="263" y2="240"/>
+  <line class="ln dash faint" x1="523" y1="10" x2="523" y2="240"/>
+  <!-- panel a -->
+  <text class="txt small mid bold" x="135" y="22">(a) accept() returned 4</text>
+  <rect class="box c1" x="15" y="40" width="100" height="80" rx="6"/>
+  <text class="txt small mid bold" x="65" y="56">parent</text>
+  <text class="txt small mono" x="30" y="81">fd 3</text><text class="txt small mono" x="30" y="105">fd 4</text>
+  <rect class="box c4" x="160" y="55" width="95" height="40" rx="6"/>
+  <text class="txt small mid bold" x="207" y="72">listening</text><text class="txt small mid" x="207" y="87">ref = 1</text>
+  <rect class="box c3" x="160" y="165" width="95" height="40" rx="6"/>
+  <text class="txt small mid bold" x="207" y="182">connected</text><text class="txt small mid" x="207" y="197">ref = 1</text>
+  <line class="ln c4" x1="62" y1="77" x2="158" y2="75" marker-end="url(#arr-c4)"/>
+  <line class="ln c3" x1="62" y1="101" x2="158" y2="180" marker-end="url(#arr-c3)"/>
+  <text class="txt small mid muted" x="65" y="190">(no child yet)</text>
+  <!-- panel b -->
+  <text class="txt small mid bold" x="393" y="22">(b) just after fork()</text>
+  <rect class="box c1" x="275" y="40" width="100" height="80" rx="6"/>
+  <text class="txt small mid bold" x="325" y="56">parent</text>
+  <text class="txt small mono" x="290" y="81">fd 3</text><text class="txt small mono" x="290" y="105">fd 4</text>
+  <rect class="box c2" x="275" y="150" width="100" height="80" rx="6"/>
+  <text class="txt small mid bold" x="325" y="166">child</text>
+  <text class="txt small mono" x="290" y="191">fd 3</text><text class="txt small mono" x="290" y="215">fd 4</text>
+  <rect class="box c4" x="420" y="55" width="95" height="40" rx="6"/>
+  <text class="txt small mid bold" x="467" y="72">listening</text><text class="txt small mid bold c5" x="467" y="87">ref = 2</text>
+  <rect class="box c3" x="420" y="165" width="95" height="40" rx="6"/>
+  <text class="txt small mid bold" x="467" y="182">connected</text><text class="txt small mid bold c5" x="467" y="197">ref = 2</text>
+  <line class="ln c4" x1="322" y1="77" x2="418" y2="72" marker-end="url(#arr-c4)"/>
+  <line class="ln c3" x1="322" y1="101" x2="418" y2="172" marker-end="url(#arr-c3)"/>
+  <line class="ln c4" x1="322" y1="187" x2="418" y2="86" marker-end="url(#arr-c4)"/>
+  <line class="ln c3" x1="322" y1="211" x2="418" y2="196" marker-end="url(#arr-c3)"/>
+  <!-- panel c -->
+  <text class="txt small mid bold" x="652" y="22">(c) both unwanted copies closed</text>
+  <rect class="box c1" x="535" y="40" width="100" height="80" rx="6"/>
+  <text class="txt small mid bold" x="585" y="56">parent</text>
+  <text class="txt small mono" x="550" y="81">fd 3</text><text class="txt small mono muted" x="550" y="105">fd 4 ✗</text>
+  <rect class="box c2" x="535" y="150" width="100" height="80" rx="6"/>
+  <text class="txt small mid bold" x="585" y="166">child</text>
+  <text class="txt small mono muted" x="550" y="191">fd 3 ✗</text><text class="txt small mono" x="550" y="215">fd 4</text>
+  <rect class="box c4" x="680" y="55" width="95" height="40" rx="6"/>
+  <text class="txt small mid bold" x="727" y="72">listening</text><text class="txt small mid" x="727" y="87">ref = 1</text>
+  <rect class="box c3" x="680" y="165" width="95" height="40" rx="6"/>
+  <text class="txt small mid bold" x="727" y="182">connected</text><text class="txt small mid" x="727" y="197">ref = 1</text>
+  <line class="ln c4" x1="582" y1="77" x2="678" y2="75" marker-end="url(#arr-c4)"/>
+  <line class="ln c3" x1="602" y1="211" x2="678" y2="190" marker-end="url(#arr-c3)"/>
+  <text class="txt small mid" x="390" y="262">When the child later calls close(4), the count reaches 0 and TCP sends FIN to the client.</text>
+  <text class="txt small mid c5" x="390" y="279">If the parent had kept its copy of fd 4, the count would stay at 1: no FIN, and the client would wait forever.</text>
+</svg>
+<figcaption><b>Figure 10.6</b> After <code>fork()</code> both processes share both sockets. Each closes the descriptor it
+does not need, so that every socket ends up with exactly one owner.</figcaption>
+</figure>
+
+<div class="callout trap">
+  <div class="callout-title">Trap · forgetting a close() after fork()</div>
+  <ul>
+    <li><strong>Parent forgets <code>close(connfd)</code></strong>: when the child closes, the count does not reach zero, so
+    <strong>no FIN is sent</strong> and the client's <code>read()</code> never returns 0; the parent also leaks one descriptor
+    per client until <code>accept()</code> fails with <code>EMFILE</code>.</li>
+    <li><strong>Child forgets <code>close(listenfd)</code></strong>: harmless for correctness, but if the parent exits the port
+    stays bound (the child still holds the listening socket), so a restarted server cannot <code>bind()</code>.</li>
+    <li>Because descriptors are allocated lowest-first, a parent that closes <code>connfd</code> gets the <em>same</em> number
+    (for example 4) back from every <code>accept()</code>.</li>
+  </ul>
+</div>
+
+<h3 id="counting">Counting sockets and descriptors</h3>
+<figure class="diagram">
+<svg viewBox="0 0 780 290" role="img" aria-label="One listening and three connected sockets on server port 80">
+  <rect class="box plain" x="20" y="16" width="380" height="262" rx="10"/>
+  <text class="txt small bold" x="34" y="36">Server 203.0.113.5 · TCP port 80</text>
+  <rect class="box c4" x="35" y="50" width="350" height="36" rx="5"/>
+  <text class="txt small mono" x="47" y="73">LISTEN  local *:80   remote *:*</text>
+  <rect class="box c2" x="35" y="100" width="350" height="36" rx="5"/>
+  <text class="txt small mono" x="47" y="123">ESTAB   203.0.113.5:80 ↔ 198.51.100.7:51000</text>
+  <rect class="box c2" x="35" y="148" width="350" height="36" rx="5"/>
+  <text class="txt small mono" x="47" y="171">ESTAB   203.0.113.5:80 ↔ 198.51.100.7:51001</text>
+  <rect class="box c2" x="35" y="196" width="350" height="36" rx="5"/>
+  <text class="txt small mono" x="47" y="219">ESTAB   203.0.113.5:80 ↔ 192.0.2.9:40000</text>
+  <text class="txt small muted" x="35" y="260">4 sockets, all with local port 80: 1 listening + 3 connected</text>
+
+  <rect class="box c1" x="520" y="86" width="240" height="104" rx="8"/>
+  <text class="txt small bold" x="534" y="104">Host 198.51.100.7</text>
+  <rect class="box plain" x="534" y="114" width="212" height="26" rx="4"/>
+  <text class="txt small mono" x="544" y="131">browser tab 1  :51000</text>
+  <rect class="box plain" x="534" y="150" width="212" height="26" rx="4"/>
+  <text class="txt small mono" x="544" y="167">browser tab 2  :51001</text>
+  <rect class="box c6" x="520" y="206" width="240" height="64" rx="8"/>
+  <text class="txt small bold" x="534" y="224">Host 192.0.2.9</text>
+  <rect class="box plain" x="534" y="234" width="212" height="26" rx="4"/>
+  <text class="txt small mono" x="544" y="251">curl           :40000</text>
+
+  <line class="ln c2" x1="387" y1="118" x2="532" y2="127" marker-start="url(#arr-c2)" marker-end="url(#arr-c2)"/>
+  <line class="ln c2" x1="387" y1="166" x2="532" y2="163" marker-start="url(#arr-c2)" marker-end="url(#arr-c2)"/>
+  <line class="ln c2" x1="387" y1="214" x2="532" y2="247" marker-start="url(#arr-c2)" marker-end="url(#arr-c2)"/>
+  <line class="ln c4 dash" x1="560" y1="66" x2="389" y2="66" marker-end="url(#arr-c4)"/>
+  <text class="txt small c4 bold" x="570" y="62">a new SYN goes to</text>
+  <text class="txt small c4 bold" x="570" y="76">the listening socket</text>
+</svg>
+<figcaption><b>Figure 10.7</b> The server demultiplexes by the full 4-tuple. Two tabs on the same host differ only in the
+client port; that is enough to give them separate sockets.</figcaption>
+</figure>
+
+<div class="formula-grid">
+  <div class="formula">
+    <div class="f-name">TCP server with N live clients</div>
+    <div class="f-expr">sockets = N + 1</div>
+    <div class="f-where">1 listening socket per listening port + 1 connected socket per established connection (count connections,
+    not hosts: a browser with 6 parallel connections counts 6). Whole system incl. clients: 2N + 1.</div>
+  </div>
+  <div class="formula">
+    <div class="f-name">UDP server with N clients</div>
+    <div class="f-expr">sockets = 1</div>
+    <div class="f-where">One socket bound to the port; <code>recvfrom()</code> reports each sender.</div>
+  </div>
+  <div class="formula">
+    <div class="f-name">Connections from one client IP to one server IP:port</div>
+    <div class="f-expr">max = size of the ephemeral port range</div>
+    <div class="f-where">Only the client port varies in the 4-tuple. IANA range 49152–65535 → 65535 − 49152 + 1 = 16384.</div>
+  </div>
+</div>
+
+<div class="q">
+  <div class="q-head"><span class="q-tag nat">Worked · NAT</span><span class="q-marks">2 marks</span></div>
+  <p>A forking web server listens on port 80. Ten clients are connected; every child has closed <code>listenfd</code> and the
+  parent has closed every <code>connfd</code>. How many TCP sockets exist on the server, and how many socket descriptors are
+  open in all server processes together? Give the sum.</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <ol class="steps">
+      <li>Sockets: 1 listening + 10 connected = 11.</li>
+      <li>Descriptors: parent holds 1 (<code>listenfd</code>); each of 10 children holds 1 (<code>connfd</code>) → 11.</li>
+      <li>Sum = 11 + 11 = <span class="ans">22</span>.</li>
+    </ol>
+    <p class="small muted">If no process had closed anything, there would still be 11 sockets but far more descriptors: the
+    socket count depends only on connections, the descriptor count on the code.</p>
+  </div></details>
+</div>
+
+<h3 id="threads-select">Threads and I/O multiplexing</h3>
+<p>Processes are heavy. Two other ways to serve many clients at once:</p>
+<ul>
+  <li><strong>One thread per connection</strong> (<code>pthread_create()</code> after <code>accept()</code>): threads share
+  the descriptor table, so <em>nobody</em> closes <code>listenfd</code> or <code>connfd</code> on behalf of the other; the
+  thread closes only its own <code>connfd</code> when done. A <strong>thread pool</strong> pre-creates workers to avoid per-client
+  creation cost.</li>
+  <li><strong>I/O multiplexing</strong> (one process, one thread): <code>select()</code>/<code>poll()</code> (or Linux
+  <code>epoll</code>) block until <em>any</em> of many descriptors is ready, then the program serves only the ready ones. A
+  listening socket is "readable" when a completed connection is waiting (so <code>accept()</code> will not block); a connected
+  socket is readable when data, a FIN (<code>read()</code> returns 0) or an error is pending.</li>
+</ul>
+<pre>fd_set rset;
+for (;;) {
+    FD_ZERO(&amp;rset);
+    FD_SET(listenfd, &amp;rset);                       /* new connection waiting? */
+    for (each client c) FD_SET(c, &amp;rset);          /* data or FIN waiting?    */
+    select(maxfd + 1, &amp;rset, NULL, NULL, NULL);    /* blocks until any is ready */
+    if (FD_ISSET(listenfd, &amp;rset))
+        add(accept(listenfd, NULL, NULL));         /* will not block now        */
+    for (each client c) if (FD_ISSET(c, &amp;rset)) {
+        ssize_t n = read(c, buf, sizeof buf);
+        if (n == 0) { close(c); remove(c); }       /* client sent FIN           */
+        else write(c, buf, n);
+    }
+}</pre>
+<p class="small muted"><code>select()</code>'s first argument is the <strong>highest descriptor number + 1</strong>, not the
+number of descriptors. <code>poll()</code> takes an array of <code>struct pollfd</code> and has no such limit.</p>
+
+</section>
+
+<!-- ============================================================ -->
+<section id="simulator">
+<h2>Interactive: call-sequence simulator</h2>
+<p>Press the calls in any order. The simulator applies the real rules (illegal orders give the real error), draws every
+segment a call puts on the wire and shows each socket's TCP state. <b>Textbook sequence</b> replays Figure 10.4 one call per
+click. Things to try: <code>accept()</code> before <code>listen()</code>; a client <code>connect()</code> before the server
+listens (RST); <code>connect()</code> while the server has not called <code>accept()</code>; three clients with backlog 2; the
+server closing first (who ends in TIME_WAIT?); a server restart (close the listening socket, then <code>socket()</code>,
+<code>bind()</code>) while a connection is in TIME_WAIT, with and without SO_REUSEADDR; C1 and C3 (same host) both binding 6000.</p>
+
+<div class="widget" id="sock-sim">
+  <div class="widget-head">Interactive · TCP socket call simulator</div>
+  <div class="widget-body">
+    <div class="w-row">
+      <label class="w-field">Acting client
+        <select id="sim-client"><option value="0">C1 · 10.0.0.2</option><option value="1">C2 · 10.0.0.3</option><option value="2">C3 · 10.0.0.2 (2nd process)</option></select></label>
+      <label class="w-field">listen() backlog<input type="number" id="sim-backlog" value="2" min="1" max="5" style="width:80px"></label>
+      <label class="w-field" style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" id="sim-fork"> concurrent server (fork per accept)</label>
+      <label class="w-field" style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" id="sim-reuse"> SO_REUSEADDR on the server</label>
+    </div>
+    <div class="sim-grid">
+      <div class="sim-pane">
+        <div class="sim-title c1">Client (acting client above)</div>
+        <div class="choice-row">
+          <button type="button" data-act="c-socket">socket()</button><button type="button" data-act="c-bind">bind(:6000)</button>
+          <button type="button" data-act="c-connect">connect(10.0.0.1:80)</button><button type="button" data-act="c-send">send()</button>
+          <button type="button" data-act="c-recv">recv()</button><button type="button" data-act="c-shut">shutdown(SHUT_WR)</button>
+          <button type="button" data-act="c-close">close()</button>
+        </div>
+      </div>
+      <div class="sim-pane">
+        <div class="sim-title c4">Server 10.0.0.1</div>
+        <div class="choice-row">
+          <button type="button" data-act="s-socket">socket()</button><button type="button" data-act="s-bind">bind(*:80)</button>
+          <button type="button" data-act="s-listen">listen()</button><button type="button" data-act="s-accept">accept()</button>
+          <button type="button" data-act="s-recv">recv(connfd)</button><button type="button" data-act="s-send">send(connfd)</button>
+          <button type="button" data-act="s-close">close(connfd)</button><button type="button" data-act="s-closel">close(listenfd)</button>
+        </div>
+        <label class="w-field">connfd used by recv / send / close<select id="sim-conn"></select></label>
+      </div>
+    </div>
+    <div class="w-row">
+      <button class="btn" type="button" id="sim-script">Textbook sequence</button>
+      <button class="btn ghost" type="button" id="sim-2msl">2MSL elapses</button>
+      <button class="btn ghost" type="button" id="sim-reset">Reset</button>
+    </div>
+    <div id="sim-states"></div>
+    <div id="sim-wire"></div>
+    <div class="w-out" id="sim-log"></div>
+    <div class="w-note">Model: one server process (or parent + children), backlog = maximum completed connections waiting for
+    <code>accept()</code>; a full queue makes the server ignore the SYN. Pure ACKs for data are not drawn. Seq numbers are
+    illustrative. Log lines are numbered by step.</div>
+  </div>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="traps">
+<h2>True or false: the statements that cost marks</h2>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Statement</th><th>Verdict</th><th>Why</th></tr></thead>
+<tbody>
+<tr><td><code>listen()</code> sends a segment announcing the server.</td><td><b class="c5">False</b></td><td>It only marks the socket passive and sizes the queue.</td></tr>
+<tr><td><code>accept()</code> sends the SYN+ACK.</td><td><b class="c5">False</b></td><td>The kernel sends it when the SYN arrives, before or without <code>accept()</code>.</td></tr>
+<tr><td>A client's <code>connect()</code> can succeed before the server calls <code>accept()</code>.</td><td><b class="c2">True</b></td><td>The handshake is completed by the server's kernel.</td></tr>
+<tr><td><code>accept()</code> returns the listening descriptor once a client arrives.</td><td><b class="c5">False</b></td><td>It returns a new connected descriptor; the listener keeps listening.</td></tr>
+<tr><td>A TCP client must call <code>bind()</code> before <code>connect()</code>.</td><td><b class="c5">False</b></td><td>Implicit bind to an ephemeral port inside <code>connect()</code>.</td></tr>
+<tr><td>The connected sockets of a web server use different local ports.</td><td><b class="c5">False</b></td><td>All use port 80; the remote IP:port tells them apart.</td></tr>
+<tr><td>A UDP socket can call <code>connect()</code>.</td><td><b class="c2">True</b></td><td>It records the peer; no packet is sent.</td></tr>
+<tr><td><code>recv()</code> returning 0 means an error.</td><td><b class="c5">False</b></td><td>It means end of file: the peer's FIN.</td></tr>
+<tr><td>One <code>send()</code> of 1000 bytes is read by exactly one <code>recv()</code> of 1000 bytes.</td><td><b class="c5">False</b></td><td>TCP is a byte stream; boundaries are not kept.</td></tr>
+<tr><td><code>close()</code> always sends a FIN at once.</td><td><b class="c5">False</b></td><td>Only when the last reference goes; RST if unread data remains.</td></tr>
+<tr><td>The side that closes first waits in TIME_WAIT.</td><td><b class="c2">True</b></td><td>The active closer holds the 4-tuple for 2 MSL.</td></tr>
+<tr><td>A UDP server needs one socket per client.</td><td><b class="c5">False</b></td><td>One socket; <code>recvfrom()</code> reports each sender.</td></tr>
+</tbody></table></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="worked">
+<h2>Worked GATE-style problems</h2>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W1</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>According to the UNIX socket API, in which order must a TCP server process invoke <code>accept</code>, <code>bind</code>,
+  <code>listen</code> and <code>recv</code>?</p>
+  <ol class="opts">
+    <li>listen, bind, accept, recv</li>
+    <li>bind, listen, accept, recv</li>
+    <li>bind, accept, listen, recv</li>
+    <li>accept, bind, listen, recv</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p><code>bind</code> gives the socket its well-known port; <code>listen</code> makes it passive (<code>accept</code> on a
+    non-listening socket fails with EINVAL); <code>accept</code> produces the connected socket that <code>recv</code> needs.
+    <span class="ans">Answer: (B)</span></p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">W2</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Which socket call results in a TCP SYN segment being transmitted?</p>
+  <ol class="opts"><li>socket()</li><li>bind()</li><li>listen()</li><li>connect()</li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p><code>socket</code>, <code>bind</code> and <code>listen</code> are purely local. <code>connect</code> on a TCP socket starts
+    the active open by sending the SYN. (The SYN+ACK is sent by the server's kernel, not by any call.)
+    <span class="ans">Answer: (D)</span></p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">W3</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Which call converts an unconnected active TCP socket into a passive socket on which the kernel will accept incoming
+  connection requests?</p>
+  <ol class="opts"><li>bind()</li><li>accept()</li><li>listen()</li><li>connect()</li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>A new socket is active by default. <code>listen()</code> makes it passive and moves it to LISTEN.
+    <code>accept()</code> later takes connections <em>from</em> a passive socket. <span class="ans">Answer: (C)</span></p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">W4</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>Server process S executes <code>socket()</code>, <code>bind()</code> and <code>listen()</code> in that order and is then
+  preempted for a long time, before it can call <code>accept()</code>. Meanwhile client process P executes <code>socket()</code>
+  and then <code>connect()</code> to S's address and port. The listen queue is not full. What happens?</p>
+  <ol class="opts">
+    <li><code>connect()</code> returns successfully.</li>
+    <li><code>connect()</code> blocks until S calls <code>accept()</code>.</li>
+    <li><code>connect()</code> fails with ECONNREFUSED.</li>
+    <li>S's host drops the SYN until S calls <code>accept()</code>, so P keeps retransmitting.</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <ol class="steps">
+      <li>After <code>listen()</code> the socket is in LISTEN, so S's kernel accepts the SYN and replies SYN+ACK without involving S.</li>
+      <li>P's kernel sends the ACK; <code>connect()</code> returns 0. The connection waits, fully established, in S's accept queue.</li>
+      <li>When S runs again, its <code>accept()</code> returns immediately with the new descriptor.</li>
+    </ol>
+    <p>Refusal happens only when nothing is listening; dropping happens only when the queue is full. <span class="ans">Answer: (A)</span></p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="A,C,D">
+  <div class="q-head"><span class="q-num">W5</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>Which statements about <code>accept()</code> on a TCP listening socket are true?</p>
+  <ol class="opts">
+    <li>It returns a descriptor different from the listening descriptor.</li>
+    <li>It sends the SYN+ACK segment of the handshake.</li>
+    <li>After it returns, the listening socket can still accept further connections.</li>
+    <li>The socket it returns has the same local port number as the listening socket.</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>(A) a new connected socket; (C) the listener stays in LISTEN; (D) all connected sockets share the server's port.
+    (B) is false: accept sends nothing. <span class="ans">Answer: A, C, D</span></p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="41">
+  <div class="q-head"><span class="q-num">W6</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>A web server has one listening socket on TCP port 80. Thirty browsers on different hosts each hold one connection to it,
+  and a download manager on another host holds 10 parallel connections. How many TCP sockets does the server have open?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Count connections, not hosts: 30 + 10 = 40 connected sockets, plus 1 listening = <span class="ans">41</span>.</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="47873">
+  <div class="q-head"><span class="q-num">W7</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>A client on a little-endian machine sets <code>srv.sin_port = 443;</code> without <code>htons()</code> and calls
+  <code>connect()</code>. What destination port number appears in the TCP header of its SYN?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <ol class="steps">
+      <li>443 = 0x01BB; little-endian memory: <code>BB 01</code>.</li>
+      <li>Those two bytes are copied into the header and read big-endian: 0xBB01.</li>
+      <li>0xBB01 = 187 × 256 + 1 = <span class="ans">47873</span>. The connection is attempted to the wrong port (probably refused).</li>
+    </ol>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="A,B,D">
+  <div class="q-head"><span class="q-num">W8</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>Which statements about UDP sockets are true?</p>
+  <ol class="opts">
+    <li>A UDP socket may call <code>connect()</code>, and doing so sends no packet.</li>
+    <li>A UDP client that never calls <code>bind()</code> is given an ephemeral port at its first <code>sendto()</code>.</li>
+    <li>A UDP server must call <code>listen()</code> before its first <code>recvfrom()</code>.</li>
+    <li>One <code>recvfrom()</code> returns at most one datagram.</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p><code>listen()</code> applies only to connection-oriented sockets (on UDP it fails with EOPNOTSUPP). The other three
+    are standard behaviour. <span class="ans">Answer: A, B, D</span></p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="4">
+  <div class="q-head"><span class="q-num">W9</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>A concurrent server opens its listening socket first (descriptors 0, 1, 2 are already in use) and then loops:
+  <code>connfd = accept(listenfd, …); if (fork() == 0) { close(listenfd); serve(connfd); close(connfd); exit(0); }
+  close(connfd);</code>. Five clients connect one after another, and all five children are still busy. What descriptor number
+  does the parent's fifth <code>accept()</code> return?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <ol class="steps">
+      <li><code>listenfd</code> = 3 (lowest free).</li>
+      <li>First <code>accept()</code> returns 4; after <code>fork()</code> the parent closes 4, so 4 is free again in the parent.</li>
+      <li>The children's copies live in <em>their</em> descriptor tables, not the parent's. Every later <code>accept()</code> in the parent also returns <span class="ans">4</span>.</li>
+    </ol>
+    <p class="small muted">Without the parent's <code>close(connfd)</code> the answers would be 4, 5, 6, 7, 8, so the fifth would be 8.</p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W10</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>In the server of W9 the parent's <code>close(connfd)</code> is deleted by mistake. A client sends a request; the child
+  writes the reply, calls <code>close(connfd)</code> and exits. What does the client observe?</p>
+  <ol class="opts">
+    <li>An RST, so its next <code>read()</code> fails with ECONNRESET.</li>
+    <li>It reads the reply, but its next <code>read()</code> blocks instead of returning 0, because no FIN is sent.</li>
+    <li>Its <code>connect()</code> fails.</li>
+    <li>A FIN arrives as usual; nothing is different.</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>After <code>fork()</code> the connected socket's reference count is 2. The child's close (and its exit) drops it to 1;
+    the parent still holds a reference, so TCP sends no FIN and the client waits for end of file that never comes. The parent
+    also leaks a descriptor per client. <span class="ans">Answer: (B)</span></p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="16384">
+  <div class="q-head"><span class="q-num">W11</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>A client host with a single IP address uses the ephemeral port range 49152–65535. At most how many simultaneous TCP
+  connections can it open to one server IP address and port?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Server IP, server port and client IP are fixed, so each connection needs a distinct client port:
+    65535 − 49152 + 1 = <span class="ans">16384</span>.</p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="B,C">
+  <div class="q-head"><span class="q-num">W12</span><span class="q-tag msq">MSQ</span><span class="q-marks">1 mark</span></div>
+  <p>A TCP client executes <code>send(fd, "AB", 2, 0); send(fd, "CD", 2, 0);</code>. The server then calls
+  <code>recv(cfd, buf, 10, 0)</code> once. Which of the following can that call return?</p>
+  <ol class="opts">
+    <li>"AB" and never anything else, because each <code>send()</code> is one message</li>
+    <li>"ABCD"</li>
+    <li>"A"</li>
+    <li>"CD"</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>TCP delivers an ordered byte stream without boundaries: the first <code>recv()</code> returns some non-empty prefix of
+    "ABCD" ("A", "AB", "ABC" or "ABCD"). (A) is wrong only because of "never anything else"; "CD" cannot come first.
+    <span class="ans">Answer: B, C</span></p>
+  </div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="practice">
+<h2>Practice set</h2>
+<p class="muted small">Click an option to check an MCQ; MSQs need the Check button; NAT boxes accept a number.</p>
+
+<div class="q mcq" data-answer="A,C,D">
+  <div class="q-head"><span class="q-num">P1</span><span class="q-tag msq">MSQ</span></div>
+  <p>Which calls can block the caller on a blocking TCP socket?</p>
+  <ol class="opts"><li>accept()</li><li>listen()</li><li>connect()</li><li>recv()</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><code>listen()</code> returns at once. <span class="ans">A, C, D</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P2</span><span class="q-tag">MCQ</span></div>
+  <p>A TCP client never calls <code>bind()</code>. When does its socket get a local port?</p>
+  <ol class="opts"><li>In <code>socket()</code></li><li>In <code>connect()</code></li><li>At the first <code>send()</code></li><li>Never; it uses port 0</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Implicit bind to an ephemeral port during <code>connect()</code> (for UDP, at the first <code>sendto()</code>). <span class="ans">(B)</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P3</span><span class="q-tag">MCQ</span></div>
+  <p>A blocking <code>recv()</code> on a TCP socket returns 0. This means</p>
+  <ol class="opts"><li>no data has arrived yet</li><li>an error occurred</li><li>the peer sent FIN and all earlier data has been read</li><li>the peer sent RST</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>0 = end of file. No data would block; RST gives −1 with ECONNRESET. <span class="ans">(C)</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">P4</span><span class="q-tag">MCQ</span></div>
+  <p>Two processes on one host each create a TCP socket and call <code>bind()</code> with INADDR_ANY and port 5000; no socket
+  options are set. Then</p>
+  <ol class="opts"><li>both succeed and the kernel shares connections between them</li><li>both succeed and the second replaces the first</li><li>the first bind fails</li><li>the second bind fails with EADDRINUSE</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Only one socket may own a TCP (address, port) unless reuse options are used. <span class="ans">(D)</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P5</span><span class="q-tag">MCQ</span></div>
+  <p>Process A binds a TCP socket to port 53; process B then binds a UDP socket to port 53 on the same host.</p>
+  <ol class="opts"><li>Both succeed</li><li>B fails with EADDRINUSE</li><li>A's socket is closed</li><li>B succeeds only with SO_REUSEADDR</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>TCP and UDP port numbers are separate spaces (DNS uses both 53s). <span class="ans">(A)</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="16">
+  <div class="q-head"><span class="q-num">P6</span><span class="q-tag nat">NAT</span></div>
+  <p>What is <code>sizeof(struct sockaddr_in)</code> in bytes?</p>
+  <details class="solution"><summary>Solution</summary><div><p>2 (family) + 2 (port) + 4 (address) + 8 (zero padding) = <span class="ans">16</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P7</span><span class="q-tag">MCQ</span></div>
+  <p>The classic <code>ping</code> program sends ICMP echo requests through a socket of type</p>
+  <ol class="opts"><li>SOCK_STREAM</li><li>SOCK_DGRAM over UDP</li><li>SOCK_RAW</li><li>SOCK_SEQPACKET</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>ICMP has no ports and sits directly on IP, so ping builds ICMP messages on a raw socket (hence root/setuid). <span class="ans">(C)</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P8</span><span class="q-tag">MCQ</span></div>
+  <p>The client calls <code>close()</code> first and the server closes after reading EOF. Which socket passes through TIME_WAIT?</p>
+  <ol class="opts"><li>The server's listening socket</li><li>The client's socket</li><li>The server's connected socket</li><li>Neither</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>TIME_WAIT belongs to the active closer, the side that sent the first FIN. <span class="ans">(B)</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A,B,D">
+  <div class="q-head"><span class="q-num">P9</span><span class="q-tag msq">MSQ</span></div>
+  <p>Which statements are true?</p>
+  <ol class="opts">
+    <li><code>shutdown(fd, SHUT_WR)</code> sends FIN even if another process holds a descriptor for the same socket.</li>
+    <li>After <code>shutdown(fd, SHUT_WR)</code> the caller can still read from the socket.</li>
+    <li><code>close(fd)</code> always sends FIN immediately.</li>
+    <li>After <code>fork()</code>, a <code>close()</code> by only one of the two processes sends no FIN.</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div><p>close decrements a reference count; FIN only at zero. <span class="ans">A, B, D</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="10">
+  <div class="q-head"><span class="q-num">P10</span><span class="q-tag nat">NAT</span></div>
+  <p>A program wants <code>select()</code> to watch descriptors 3, 9 and 6 for reading. What value must it pass as the first argument?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Highest descriptor + 1 = 9 + 1 = <span class="ans">10</span> (not the count, 3).</p></div></details>
+</div>
+
+<div class="q nat" data-answer="13">
+  <div class="q-head"><span class="q-num">P11</span><span class="q-tag nat">NAT</span></div>
+  <p>Three clients each open 4 parallel TCP connections to a server listening (one socket) on port 443. How many TCP sockets are open on the server?</p>
+  <details class="solution"><summary>Solution</summary><div><p>12 connected + 1 listening = <span class="ans">13</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="1">
+  <div class="q-head"><span class="q-num">P12</span><span class="q-tag nat">NAT</span></div>
+  <p>A single-process UDP DNS server is answering queries from 50 different clients. How many sockets does it use for this?</p>
+  <details class="solution"><summary>Solution</summary><div><p>One UDP socket bound to port 53 receives from everybody. <span class="ans">1</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P13</span><span class="q-tag">MCQ</span></div>
+  <p>A client calls <code>connect()</code> to a reachable host on a port where no process is listening (no firewall). Then</p>
+  <ol class="opts"><li><code>connect()</code> blocks forever</li><li>the host replies RST and <code>connect()</code> fails with ECONNREFUSED</li><li><code>connect()</code> succeeds and the first <code>send()</code> fails</li><li>the SYN is silently dropped and retried</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>A SYN for a port with no listener is answered with RST. <span class="ans">(B)</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A,D">
+  <div class="q-head"><span class="q-num">P14</span><span class="q-tag msq">MSQ</span></div>
+  <p>Which calls return a new socket descriptor?</p>
+  <ol class="opts"><li>socket()</li><li>bind()</li><li>connect()</li><li>accept()</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>bind and connect return 0 or −1. <span class="ans">A, D</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">P15</span><span class="q-tag">MCQ</span></div>
+  <p>On a little-endian host, <code>x = htonl(0xC0A8010A)</code>. Printed as a hexadecimal integer on that host, x is</p>
+  <ol class="opts"><li>0xC0A8010A</li><li>0xA8C00A01</li><li>0x010AC0A8</li><li>0x0A01A8C0</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>htonl reverses the four bytes on a little-endian host: C0 A8 01 0A → 0A 01 A8 C0. In memory x then reads C0 A8 01 0A, which is network order. <span class="ans">(D)</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P16</span><span class="q-tag">MCQ</span></div>
+  <p>The usual order of calls in a TCP client is</p>
+  <ol class="opts"><li>socket, connect, send, recv, close</li><li>socket, bind, listen, connect, send</li><li>socket, accept, send, recv, close</li><li>connect, socket, send, close</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">(A)</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P17</span><span class="q-tag">MCQ</span></div>
+  <p>A server process is already blocked in <code>accept()</code> when a client connects. <code>accept()</code> returns</p>
+  <ol class="opts"><li>when the client's SYN arrives</li><li>when the server's SYN+ACK is sent</li><li>when the client's ACK (third segment) arrives</li><li>when the client's first data segment arrives</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>The connection enters the accept queue on the third segment; the client's <code>connect()</code> returned one segment earlier. <span class="ans">(C)</span></p></div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="revision" class="no-num">
+<h2>Quick revision</h2>
+<div class="quick-rev">
+  <h3>One-liners for the night before</h3>
+  <ol>
+    <li>Socket = OS-provided door between the application and TCP/UDP; on Unix it is a file descriptor (first one is usually 3).</li>
+    <li>SOCK_STREAM = TCP, SOCK_DGRAM = UDP, SOCK_RAW = no transport (ping). AF_INET, AF_INET6, AF_UNIX.</li>
+    <li><code>sockaddr_in</code> = 16 B: family (host order), port and address (network order = big-endian), 8 B zero.</li>
+    <li>htons/htonl before bind/connect; ntohs/ntohl after accept/recvfrom; no-ops on big-endian hosts.</li>
+    <li>TCP server: socket → bind → listen → accept → recv/send → close. Client: socket → connect → send/recv → close.</li>
+    <li>socket, bind, listen send nothing. connect sends SYN. accept sends nothing. close/shutdown send FIN.</li>
+    <li>listen: CLOSED → LISTEN, passive, backlog = queue of connections not yet accepted; never blocks.</li>
+    <li>The handshake is completed by the kernel; connect can succeed before the server calls accept.</li>
+    <li>connect returns after SYN+ACK (2nd segment); accept returns after the ACK (3rd segment).</li>
+    <li>accept returns a NEW descriptor; the listener stays in LISTEN; same local port, different remote IP:port.</li>
+    <li>Blocking calls: accept, connect (TCP), recv/read/recvfrom, send when the buffer is full, select/poll.</li>
+    <li>recv = 0 → peer's FIN. Connect to a closed port → RST → ECONNREFUSED. Second bind to a used port → EADDRINUSE.</li>
+    <li>UDP: socket, bind, sendto/recvfrom; no listen/accept; connect on UDP only records the peer (no packet).</li>
+    <li>close: FIN only when the reference count reaches 0; shutdown(SHUT_WR): FIN now, can still read.</li>
+    <li>Active closer gets TIME_WAIT (2 MSL); SO_REUSEADDR lets a restarted server bind despite TIME_WAIT.</li>
+    <li>fork server: child closes listenfd, parent closes connfd. N TCP clients → N + 1 server sockets; UDP → 1.</li>
+  </ol>
+</div>
+</section>
+
+<p class="footer-note">GATE CSE · Computer Networks notes · Chapter 10</p>
+</main>
+
+<aside id="toc" aria-label="On this page"></aside>
+</div>
+
+<script src="assets/cn.js"></script>
+<script>
+/* ---------- TCP socket call simulator ---------- */
+(function () {
+  var g = function (id) { return document.getElementById(id); };
+  var CL = [["C1", "10.0.0.2"], ["C2", "10.0.0.3"], ["C3", "10.0.0.2"]];
+  var S;
+  function mk(c) { return "url(" + "#arr-" + c + ")"; }
+  function backlog() { return Math.max(1, Math.min(5, Math.floor(+g("sim-backlog").value || 2))); }
+  function reset() {
+    S = { srv: null, conns: [], pk: [], log: [], step: 0, eph: 50000, cid: 0, child: 0, sent: 0, sel: null, script: 0,
+      cli: CL.map(function (c) { return { name: c[0], ip: c[1], fd: null, port: null, conn: null, pend: false, dead: false, n: 0 }; }) };
+  }
+  function say(cls, m) { S.log.push("[" + S.step + "] " + (cls ? '<span class="' + cls + '">' + m + "</span>" : m)); }
+  function bad(m) { say("bad", m); }
+  function pkt(d, l, c, dash) { S.pk.push({ d: d, l: l, c: c, dash: !!dash, s: S.step }); }
+  function tag(cn) { return S.cli[cn.k].name + ":" + cn.cport; }
+  function parentFds() {
+    var u = []; if (S.srv) u.push(S.srv.fd);
+    S.conns.forEach(function (cn) { if (cn.sfd !== null && !cn.sClosed && cn.owner === "server") u.push(cn.sfd); });
+    return u;
+  }
+  function lowest(u) { var f = 3; while (u.indexOf(f) >= 0) f++; return f; }
+
+  /* ----- shared TCP mechanics ----- */
+  function cliDeliver(cn) {
+    var c = S.cli[cn.k];
+    if (!c.pend || c.conn !== cn) return;
+    c.pend = false;
+    if (cn.s2c.length) { var d = cn.s2c.join(""); cn.s2c = []; say("ok", c.name + ": the blocked recv() returns " + d.length + " bytes “" + d + "”."); }
+    else if (cn.rst) say("bad", c.name + ": the blocked recv() returns −1 ECONNRESET.");
+    else if (cn.sFin) say("ok", c.name + ": the blocked recv() returns 0 (server's FIN = end of file).");
+  }
+  function srvDeliver(cn) {
+    if (!cn.sPend) return;
+    cn.sPend = false;
+    if (cn.c2s.length) { var d = cn.c2s.join(""); cn.c2s = []; say("ok", "server: the blocked recv(fd " + cn.sfd + ") returns " + d.length + " bytes “" + d + "”."); }
+    else if (cn.rst) say("bad", "server: the blocked recv() returns −1 ECONNRESET.");
+    else if (cn.cFin) say("ok", "server: the blocked recv(fd " + cn.sfd + ") returns 0 (client's FIN = end of file).");
+  }
+  function fin(side, cn) {
+    var t = tag(cn);
+    if (side === "c") {
+      cn.cFin = true; pkt("cs", t + "  FIN", "c3"); pkt("sc", "ACK to " + t, "c3");
+      if (cn.cs === "ESTABLISHED") { cn.cs = "FIN_WAIT_2"; cn.ss = "CLOSE_WAIT"; say("", "client ESTABLISHED → FIN_WAIT_1 → FIN_WAIT_2; server socket ESTABLISHED → CLOSE_WAIT."); }
+      else { cn.cs = "CLOSED"; cn.ss = "TIME_WAIT"; say("", "client CLOSE_WAIT → LAST_ACK → CLOSED; server socket FIN_WAIT_2 → TIME_WAIT (the server closed first, so the server waits 2MSL)."); }
+      srvDeliver(cn);
+    } else {
+      cn.sFin = true; pkt("sc", "FIN to " + t, "c3"); pkt("cs", t + "  ACK", "c3");
+      if (cn.ss === "ESTABLISHED") { cn.ss = "FIN_WAIT_2"; cn.cs = "CLOSE_WAIT"; say("", "server socket ESTABLISHED → FIN_WAIT_1 → FIN_WAIT_2; client ESTABLISHED → CLOSE_WAIT."); }
+      else { cn.ss = "CLOSED"; cn.cs = "TIME_WAIT"; say("", "server socket CLOSE_WAIT → LAST_ACK → CLOSED; client FIN_WAIT_2 → TIME_WAIT (2MSL)."); }
+      cliDeliver(cn);
+    }
+  }
+
+  /* ----- client calls ----- */
+  function cSocket(k) {
+    var c = S.cli[k];
+    if (c.fd !== null) return bad(c.name + ": this demo gives each client one socket; close() it first.");
+    S.step++; c.fd = 3; c.port = null; c.conn = null; c.dead = false; c.pend = false;
+    say("ok", c.name + ": socket() → fd 3. Nothing sent; no port yet; state CLOSED.");
+  }
+  function cBind(k) {
+    var c = S.cli[k];
+    if (c.fd === null) return bad(c.name + ": bind() → −1 EBADF: no socket.");
+    if (c.port !== null) return bad(c.name + ": bind() → −1 EINVAL: already bound to port " + c.port + ".");
+    S.step++;
+    var used = S.cli.some(function (o, i) { return i !== k && o.ip === c.ip && o.port === 6000 && o.fd !== null; }) ||
+      S.conns.some(function (cn) { return S.cli[cn.k].ip === c.ip && cn.cport === 6000 && cn.cs !== "CLOSED"; });
+    if (used) return bad(c.name + ": bind(" + c.ip + ":6000) → −1 EADDRINUSE: another socket on this host already uses port 6000.");
+    c.port = 6000;
+    say("ok", c.name + ": bind(" + c.ip + ":6000) → 0. Explicit, optional client bind; nothing sent.");
+  }
+  function cConnect(k) {
+    var c = S.cli[k], L = S.srv;
+    if (c.fd === null) return bad(c.name + ": connect() → −1 EBADF: call socket() first.");
+    if (c.dead || c.conn) return bad(c.name + ": this socket was already used for a connection attempt; close() it and create a new one.");
+    S.step++;
+    if (c.port === null) { c.port = S.eph++; say("", c.name + ": implicit bind to ephemeral port " + c.port + "."); }
+    var id = S.cid + 1, j = id * 1000, kk = id * 1000 + 7000, t = c.name + ":" + c.port;
+    pkt("cs", t + "  SYN seq=" + j, "c1");
+    if (!L || !L.listen || L.port !== 80) {
+      pkt("sc", "RST to " + t, "c5"); c.dead = true;
+      return bad(c.name + ": connect() → −1 ECONNREFUSED. Nothing is LISTENing on 10.0.0.1:80, so the server's TCP answered RST" +
+        (L && !L.listen ? " (a socket exists, but listen() was never called)" : "") +
+        (L && L.listen && L.port !== 80 ? " (the server listens on port " + L.port + ")" : "") + ".");
+    }
+    if (L.q.length >= backlog()) {
+      pkt("cs", t + "  SYN (retransmitted)", "c5", true); c.dead = true;
+      return bad(c.name + ": accept queue full (" + L.q.length + "/" + backlog() + "): the server ignores the SYN, the client retransmits with back-off and, if nobody calls accept(), connect() fails with ETIMEDOUT.");
+    }
+    S.cid = id;
+    var cn = { id: id, k: k, cport: c.port, cs: "ESTABLISHED", ss: "ESTABLISHED", sfd: null, owner: null, c2s: [], s2c: [],
+      cFin: false, sFin: false, cClosed: false, sClosed: false, sPend: false, rst: false };
+    pkt("sc", "SYN+ACK seq=" + kk + " ack=" + (j + 1) + " to " + t, "c1");
+    pkt("cs", t + "  ACK ack=" + (kk + 1), "c1");
+    c.conn = cn; S.conns.push(cn); L.q.push(cn);
+    say("ok", c.name + ": connect() → 0 as soon as the SYN+ACK arrived (CLOSED → SYN_SENT → ESTABLISHED). The server's kernel went SYN_RCVD → ESTABLISHED on its own and queued the connection (accept queue " + L.q.length + "/" + backlog() + ").");
+    if (L.pend) doAccept();
+  }
+  function cSend(k) {
+    var c = S.cli[k], cn = c.conn;
+    if (c.fd === null) return bad(c.name + ": send() → −1 EBADF.");
+    if (!cn || c.dead) return bad(c.name + ": send() → −1 ENOTCONN: not connected.");
+    if (cn.rst) return bad(c.name + ": send() → −1 EPIPE / ECONNRESET: the connection was reset.");
+    if (cn.cFin) return bad(c.name + ": send() → −1 EPIPE: this side already sent its FIN.");
+    S.step++; c.n++;
+    var m = c.name.toLowerCase() + "-req" + c.n, t = tag(cn);
+    pkt("cs", t + "  data “" + m + "”", "c2");
+    if (cn.sClosed) {
+      pkt("sc", "RST to " + t, "c5"); cn.rst = true; cn.cs = "CLOSED"; cn.ss = "CLOSED";
+      return bad(c.name + ": send() → " + m.length + " (copied to the buffer), but the server process has already closed this connection, so nobody can read the data: the server's TCP replies RST.");
+    }
+    cn.c2s.push(m);
+    say("ok", c.name + ": send() → " + m.length + ". Bytes copied to the send buffer and transmitted; this says nothing about the server having read them.");
+    srvDeliver(cn);
+  }
+  function cRecv(k) {
+    var c = S.cli[k], cn = c.conn;
+    if (c.fd === null) return bad(c.name + ": recv() → −1 EBADF.");
+    if (!cn || c.dead) return bad(c.name + ": recv() → −1 ENOTCONN.");
+    if (c.pend) return bad(c.name + " is already blocked in recv().");
+    S.step++;
+    if (cn.s2c.length) { var d = cn.s2c.join(""); cn.s2c = []; return say("ok", c.name + ": recv() → " + d.length + " bytes “" + d + "”."); }
+    if (cn.rst) return bad(c.name + ": recv() → −1 ECONNRESET.");
+    if (cn.sFin) return say("ok", c.name + ": recv() → 0: the server sent FIN (end of file). Now close() the socket.");
+    c.pend = true;
+    say("hl", c.name + ": recv() blocks: the receive buffer is empty. It returns when data or a FIN arrives.");
+  }
+  function cShut(k) {
+    var c = S.cli[k], cn = c.conn;
+    if (c.fd === null) return bad(c.name + ": shutdown() → −1 EBADF.");
+    if (!cn || c.dead) return bad(c.name + ": shutdown() → −1 ENOTCONN.");
+    if (cn.rst || cn.cFin) return bad(c.name + ": nothing to shut down (FIN already sent or connection reset).");
+    S.step++;
+    say("ok", c.name + ": shutdown(SHUT_WR) → 0: FIN sent now; the descriptor stays open and recv() still works (half-close).");
+    fin("c", cn);
+  }
+  function cClose(k) {
+    var c = S.cli[k], cn = c.conn;
+    if (c.fd === null) return bad(c.name + ": close() → −1 EBADF: no open socket.");
+    S.step++; c.fd = null; c.pend = false;
+    if (!cn || c.dead) { c.conn = null; c.port = null; c.dead = false; return say("ok", c.name + ": close() → 0. The socket never had a connection: nothing sent."); }
+    cn.cClosed = true;
+    if (cn.rst || cn.cs === "CLOSED") return say("ok", c.name + ": close() → 0. The connection is already gone: nothing sent.");
+    if (cn.cFin) return say("ok", c.name + ": close() → 0. The FIN was already sent by shutdown(); the descriptor is released.");
+    if (cn.s2c.length) {
+      pkt("cs", tag(cn) + "  RST", "c5"); cn.rst = true; cn.cs = "CLOSED"; cn.ss = "CLOSED"; cn.s2c = [];
+      if (S.srv) S.srv.q = S.srv.q.filter(function (x) { return x !== cn; });
+      say("bad", c.name + ": close() with unread data in the receive buffer → TCP sends RST, not FIN (abortive close).");
+      return srvDeliver(cn);
+    }
+    say("ok", c.name + ": close() → 0. Last reference to the socket, so TCP sends FIN; the kernel completes the close after the descriptor is gone.");
+    fin("c", cn);
+  }
+
+  /* ----- server calls ----- */
+  function sSocket() {
+    if (S.srv) return bad("server: this demo keeps one listening socket (fd " + S.srv.fd + "); close it first to simulate a restart.");
+    S.step++;
+    S.srv = { fd: lowest(parentFds()), port: null, listen: false, q: [], pend: false };
+    say("ok", "server: socket() → fd " + S.srv.fd + ". Nothing sent.");
+  }
+  function sBind() {
+    var L = S.srv;
+    if (!L) return bad("server: bind() → −1 EBADF: call socket() first.");
+    if (L.port !== null) return bad("server: bind() → −1 EINVAL: already bound.");
+    S.step++;
+    var b = S.conns.filter(function (cn) { return cn.ss !== "CLOSED"; }).length;
+    if (b && !g("sim-reuse").checked) return bad("server: bind(*:80) → −1 EADDRINUSE: " + b + " earlier connection(s) still use local port 80 (look for TIME_WAIT). Set SO_REUSEADDR before bind(), or wait 2MSL.");
+    L.port = 80;
+    say("ok", "server: bind(*:80) → 0. Nothing sent." + (b ? " Allowed only because SO_REUSEADDR is set; " + b + " old connection(s) still use port 80." : ""));
+  }
+  function sListen() {
+    var L = S.srv;
+    if (!L) return bad("server: listen() → −1 EBADF.");
+    S.step++;
+    if (L.listen) return say("", "server: already listening; calling listen() again only changes the backlog.");
+    if (L.port === null) { L.port = 40000 + Math.floor(Math.random() * 9000); say("hl", "server: listen() without bind(): the kernel auto-binds ephemeral port " + L.port + ". Clients aiming at port 80 will be refused."); }
+    L.listen = true;
+    say("ok", "server: listen(fd " + L.fd + ", " + backlog() + ") → 0. CLOSED → LISTEN (passive socket). Nothing sent, nothing blocks.");
+  }
+  function sAccept() {
+    var L = S.srv;
+    if (!L) return bad("server: accept() → −1 EBADF.");
+    if (!L.listen) return bad("server: accept() → −1 EINVAL: the socket is not listening. Call listen() first.");
+    if (L.pend) return bad("server: already blocked in accept().");
+    S.step++;
+    if (L.q.length) return doAccept();
+    L.pend = true;
+    say("hl", "server: accept() blocks: the accept queue is empty. It returns when a client's handshake completes.");
+  }
+  function doAccept() {
+    var L = S.srv, cn = L.q.shift(), fd = lowest(parentFds());
+    L.pend = false; cn.sfd = fd; S.sel = cn.id;
+    if (g("sim-fork").checked) {
+      S.child++; cn.owner = "child " + S.child;
+      say("ok", "server: accept() → new fd " + fd + " for " + tag(cn) + "; fork(): child " + S.child + " closes fd " + L.fd + " and keeps fd " + fd + "; the parent closes fd " + fd + ", so its next accept() can return " + fd + " again.");
+    } else {
+      cn.owner = "server";
+      say("ok", "server: accept() → new fd " + fd + " connected to " + tag(cn) + ". Listening fd " + L.fd + " stays in LISTEN. accept() itself sent nothing.");
+    }
+  }
+  function selConn() {
+    var v = g("sim-conn").value;
+    return S.conns.filter(function (x) { return String(x.id) === v && x.sfd !== null && !x.sClosed; })[0] || null;
+  }
+  function sRecv() {
+    var cn = selConn();
+    if (!cn) return bad("server: no connected socket. recv() needs a descriptor returned by accept() (on the listening socket it fails with ENOTCONN).");
+    if (cn.sPend) return bad("server: already blocked in recv() on fd " + cn.sfd + ".");
+    S.step++;
+    if (cn.c2s.length) { var d = cn.c2s.join(""); cn.c2s = []; return say("ok", "server: recv(fd " + cn.sfd + ") → " + d.length + " bytes “" + d + "”."); }
+    if (cn.rst) return bad("server: recv() → −1 ECONNRESET.");
+    if (cn.cFin) return say("ok", "server: recv(fd " + cn.sfd + ") → 0: " + tag(cn) + " sent FIN (end of file). Now close() this fd.");
+    cn.sPend = true;
+    say("hl", "server: recv(fd " + cn.sfd + ") blocks until data or a FIN arrives.");
+  }
+  function sSend() {
+    var cn = selConn();
+    if (!cn) return bad("server: no connected socket (call accept() first).");
+    if (cn.rst) return bad("server: send() → −1 EPIPE (SIGPIPE): the connection was reset.");
+    if (cn.sFin) return bad("server: send() → −1 EPIPE: the server already sent FIN on this connection.");
+    S.step++; S.sent++;
+    var m = "resp" + S.sent, t = tag(cn);
+    pkt("sc", "data “" + m + "” to " + t, "c2");
+    if (cn.cClosed) {
+      pkt("cs", t + "  RST", "c5"); cn.rst = true; cn.cs = "CLOSED"; cn.ss = "CLOSED";
+      return bad("server: send(fd " + cn.sfd + ") → " + m.length + " (copied to the buffer), but the client process has closed its socket, so the client's TCP replies RST. A second send() here raises SIGPIPE / EPIPE.");
+    }
+    cn.s2c.push(m);
+    say("ok", "server: send(fd " + cn.sfd + ") → " + m.length + ".");
+    cliDeliver(cn);
+  }
+  function sClose() {
+    var cn = selConn();
+    if (!cn) return bad("server: no connected socket to close.");
+    S.step++;
+    var fd = cn.sfd, who = cn.owner === "server" ? "server" : cn.owner;
+    cn.sClosed = true; cn.sPend = false;
+    if (cn.rst || cn.ss === "CLOSED") return say("ok", who + ": close(fd " + fd + ") → 0. The connection is already gone: nothing sent.");
+    if (cn.c2s.length) {
+      pkt("sc", "RST to " + tag(cn), "c5"); cn.rst = true; cn.ss = "CLOSED"; cn.cs = "CLOSED"; cn.c2s = [];
+      say("bad", who + ": close(fd " + fd + ") with unread data → RST instead of FIN.");
+      return cliDeliver(cn);
+    }
+    if (cn.sFin) return say("ok", who + ": close(fd " + fd + ") → 0 (FIN already sent).");
+    say("ok", who + ": close(fd " + fd + ") → 0. Last reference, so TCP sends FIN." + (cn.owner !== "server" ? " The child exits." : ""));
+    fin("s", cn);
+  }
+  function sCloseL() {
+    var L = S.srv;
+    if (!L) return bad("server: no listening socket to close.");
+    S.step++;
+    L.q.forEach(function (cn) { pkt("sc", "RST to " + tag(cn), "c5"); cn.rst = true; cn.cs = "CLOSED"; cn.ss = "CLOSED"; cliDeliver(cn); });
+    say("ok", "server: close(listening fd " + L.fd + ") → 0. No new connections will be accepted" +
+      (L.q.length ? "; " + L.q.length + " queued, never-accepted connection(s) were reset" : "") + ". Sockets already returned by accept() are not affected.");
+    S.srv = null;
+  }
+  function wait2() {
+    S.step++;
+    var n = 0;
+    S.conns.forEach(function (cn) {
+      if (cn.cs === "TIME_WAIT") { cn.cs = "CLOSED"; n++; }
+      if (cn.ss === "TIME_WAIT") { cn.ss = "CLOSED"; n++; }
+    });
+    say("", "2MSL elapsed: " + n + " TIME_WAIT socket(s) → CLOSED; their port numbers are free again.");
+  }
+
+  /* ----- textbook script = Figure 10.4 ----- */
+  var SCRIPT = [
+    ["server socket()", sSocket], ["server bind()", sBind], ["server listen()", sListen], ["server accept()", sAccept],
+    ["C1 socket()", function () { cSocket(0); }], ["C1 connect()", function () { cConnect(0); }],
+    ["C1 send()", function () { cSend(0); }], ["server recv()", sRecv], ["server send()", sSend],
+    ["C1 recv()", function () { cRecv(0); }], ["C1 close()", function () { cClose(0); }],
+    ["server recv()", sRecv], ["server close(connfd)", sClose], ["2MSL elapses", wait2]
+  ];
+
+  /* ----- rendering ----- */
+  function render() {
+    var h = '<div class="sim-cap">Client sockets</div><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Client</th><th>fd</th><th>Local</th><th>TCP state</th></tr></thead><tbody>';
+    S.cli.forEach(function (c) {
+      var st = (c.fd === null && !c.conn) ? "—" : c.dead ? "CLOSED (connect failed)" : c.conn ? c.conn.cs : "CLOSED";
+      h += "<tr><td>" + c.name + "</td><td>" + (c.fd === null ? "—" : c.fd) + "</td><td>" + c.ip + ":" + (c.port === null ? "—" : c.port) +
+        '</td><td><span class="st-tag">' + st + "</span>" + (c.pend ? " · recv() blocked" : "") + "</td></tr>";
+    });
+    h += "</tbody></table></div>";
+    var s = '<div class="sim-cap">Server sockets · 10.0.0.1</div><div class="tbl-wrap"><table class="tbl"><thead><tr><th>fd (owner)</th><th>Local</th><th>Remote</th><th>TCP state</th><th>Note</th></tr></thead><tbody>';
+    var nConn = 0, L = S.srv, fork = g("sim-fork").checked;
+    if (L) {
+      s += "<tr><td>" + L.fd + " (" + (fork ? "parent" : "server") + ")</td><td>*:" + (L.port === null ? "—" : L.port) + '</td><td>*:*</td><td><span class="st-tag">' +
+        (L.listen ? "LISTEN" : "CLOSED") + "</span></td><td>" + (L.listen ? "accept queue " + L.q.length + "/" + backlog() + (L.pend ? "; accept() blocked" : "") : "not listening") + "</td></tr>";
+    }
+    S.conns.forEach(function (cn) {
+      var open = cn.sfd !== null && !cn.sClosed;
+      if (cn.ss === "CLOSED" && !open) return;
+      nConn++;
+      var fd = cn.sfd === null ? "— (queued)" : cn.sClosed ? "— (closed)" : cn.sfd + " (" + cn.owner + ")";
+      var note = cn.sfd === null ? "in accept queue, no fd yet" : cn.sClosed ? "kept by the kernel only" : "";
+      if (cn.sPend) note += "recv() blocked";
+      if (cn.c2s.length) note += (note ? "; " : "") + cn.c2s.length + " unread msg";
+      s += "<tr><td>" + fd + "</td><td>10.0.0.1:80</td><td>" + S.cli[cn.k].ip + ":" + cn.cport + '</td><td><span class="st-tag">' + cn.ss + "</span></td><td>" + note + "</td></tr>";
+    });
+    if (!L && !nConn) s += '<tr><td colspan="5">no server sockets</td></tr>';
+    s += '</tbody></table></div><div class="w-note">Server sockets now: <b>' + ((L ? 1 : 0) + nConn) + "</b> = " + (L ? 1 : 0) + (L && !L.listen ? " not-yet-listening" : " listening") + " + " + nConn +
+      " per-connection (all with local port 80).</div>";
+    g("sim-states").innerHTML = '<div class="sim-tables"><div>' + h + "</div><div>" + s + "</div></div>";
+
+    var sel = g("sim-conn"), opts = "";
+    S.conns.forEach(function (cn) {
+      if (cn.sfd !== null && !cn.sClosed) opts += '<option value="' + cn.id + '">fd ' + cn.sfd + " ↔ " + tag(cn) + (cn.owner !== "server" ? " (" + cn.owner + ")" : "") + "</option>";
+    });
+    sel.innerHTML = opts || '<option value="">(no connected socket yet)</option>';
+    if (S.sel !== null) sel.value = String(S.sel);
+    if (sel.value !== String(S.sel)) S.sel = sel.value ? +sel.value : null;
+
+    var P = S.pk.slice(-14), H = Math.max(70, 44 + P.length * 26);
+    var w = '<svg viewBox="0 0 760 ' + H + '" role="img" aria-label="Segments on the wire">' +
+      '<text class="txt small bold mid" x="130" y="18">clients</text><text class="txt small bold mid" x="630" y="18">server 10.0.0.1:80</text>' +
+      '<line class="ln faint" x1="130" y1="26" x2="130" y2="' + (H - 4) + '"/><line class="ln faint" x1="630" y1="26" x2="630" y2="' + (H - 4) + '"/>';
+    if (!P.length) w += '<text class="txt small mid muted" x="380" y="52">no segments yet: socket(), bind(), listen() and accept() send nothing</text>';
+    P.forEach(function (p, i) {
+      var y = 48 + i * 26, cs = p.d === "cs";
+      w += '<text class="txt tiny muted" x="6" y="' + (y + 3) + '">step ' + p.s + "</text>" +
+        '<line class="ln ' + p.c + (p.dash ? " dash" : "") + '" x1="' + (cs ? 132 : 628) + '" y1="' + y + '" x2="' + (cs ? 626 : 134) + '" y2="' + y + '" marker-end="' + mk(p.c) + '"/>' +
+        '<text class="txt small mid mono ' + p.c + '" x="380" y="' + (y - 5) + '">' + p.l + "</text>";
+    });
+    g("sim-wire").innerHTML = w + "</svg>";
+    g("sim-log").innerHTML = S.log.length ? S.log.slice(-9).join("\n") :
+      "Press a call. A good start: server socket() → bind() → listen() → accept(), or click Textbook sequence.";
+    g("sim-script").textContent = S.script < SCRIPT.length ? "Textbook sequence ▶ step " + (S.script + 1) + "/" + SCRIPT.length + ": " + SCRIPT[S.script][0] :
+      "Textbook sequence finished · click to replay";
+  }
+
+  var ACT = {
+    "c-socket": cSocket, "c-bind": cBind, "c-connect": cConnect, "c-send": cSend, "c-recv": cRecv, "c-shut": cShut, "c-close": cClose,
+    "s-socket": sSocket, "s-bind": sBind, "s-listen": sListen, "s-accept": sAccept, "s-recv": sRecv, "s-send": sSend, "s-close": sClose, "s-closel": sCloseL
+  };
+  g("sock-sim").addEventListener("click", function (e) {
+    var b = e.target.closest ? e.target.closest("button[data-act]") : null;
+    if (!b) return;
+    var a = b.getAttribute("data-act");
+    ACT[a](a.charAt(0) === "c" ? +g("sim-client").value : undefined);
+    render();
+  });
+  g("sim-conn").addEventListener("change", function () { S.sel = this.value ? +this.value : null; });
+  g("sim-script").addEventListener("click", function () {
+    if (S.script === 0 || S.script >= SCRIPT.length) reset();
+    var st = SCRIPT[S.script]; S.script++; st[1](); render();
+  });
+  g("sim-2msl").addEventListener("click", function () { wait2(); render(); });
+  g("sim-reset").addEventListener("click", function () { reset(); render(); });
+  g("sim-backlog").addEventListener("change", render);
+  g("sim-fork").addEventListener("change", render);
+  reset(); render();
+})();
+</script>
+</body>
+</html>

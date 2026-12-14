@@ -1,0 +1,2198 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>07 · Routing: Distance Vector &amp; Link State — GATE CSE Computer Networks</title>
+<script>(function(){try{var t=localStorage.getItem('cn-theme');if(!t)t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.setAttribute('data-theme',t);}catch(e){}})();</script>
+<link rel="stylesheet" href="assets/cn.css">
+<style>
+/* chapter 07 only: small helpers, colours come from the shared tokens */
+svg .lblbg { fill: var(--surface); stroke: none; }
+.tbl td.blank { color: var(--text-faint); }
+.tbl .newn { color: var(--c2); font-weight: 700; }
+.tbl .minv { color: var(--c3); font-weight: 700; }
+.tbl .chg { color: var(--c5); font-weight: 700; }
+.tbl.compact th, .tbl.compact td { padding: 5px 9px; }
+.tbl.center td, .tbl.center th { text-align: center; }
+.wg-svg { width: 100%; height: auto; display: block; background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px; margin: 6px 0; }
+.widget textarea { font: 13px var(--font-mono); color: var(--text); background: var(--surface-2); border: 1px solid var(--border-strong); border-radius: 7px; padding: 6px 9px; width: 100%; min-height: 52px; resize: vertical; }
+.dv-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 8px; margin: 8px 0; }
+.dv-card { border: 1px solid var(--border); border-radius: 8px; padding: 6px 9px; background: var(--surface-2); font: 12.5px/1.55 var(--font-mono); }
+.dv-card .who { font-weight: 700; color: var(--c4); }
+.dv-card .chg { color: var(--c5); font-weight: 700; }
+.dv-card .inf { color: var(--text-faint); }
+</style>
+</head>
+<body data-page="07">
+<svg class="svg-defs" aria-hidden="true" focusable="false"><defs>
+  <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c1" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c2" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c3" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c4" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c5" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c6" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c6" d="M0,0 L10,5 L0,10 z"/></marker>
+</defs></svg>
+
+<div class="app">
+<nav id="sidebar" aria-label="Chapters"></nav>
+
+<main class="content">
+
+<header class="chapter-hero">
+  <div class="eyebrow">Chapter 07 · Network Layer</div>
+  <h1>Routing: Distance Vector &amp; Link State</h1>
+  <p class="lede">A router does two different jobs: it <em>forwards</em> each packet by a quick table lookup, and it takes part in
+  <em>routing</em>, the network-wide computation that fills that table. This chapter covers the graph model, flooding, link state
+  routing with full Dijkstra tables, distance vector routing with round-by-round Bellman-Ford tables, count-to-infinity and its
+  partial cures (split horizon, poisoned reverse, hold-down), the RIP / OSPF / BGP facts GATE asks, hierarchical routing with
+  table-size arithmetic, and the "which links are never used" style of question.</p>
+  <div class="meta-row">
+    <span class="chip c1"><b>Syllabus</b> Routing protocols: distance vector and link state</span>
+    <span class="chip c4"><b>GATE weight</b> ≈ 1–2 marks / year (often a 2-mark numerical)</span>
+    <span class="chip c2"><b>Reading</b> ~80 min</span>
+  </div>
+</header>
+
+<div class="radar">
+  <div class="radar-title">🎯 Exam radar: how GATE tests this chapter</div>
+  <ul>
+    <li><span class="r-topic">Distance-vector table update</span><span class="r-bar" style="--v:85%"></span><span class="r-note">Given link costs to neighbours and their vectors, build the new table (cost + next hop); values after round k.</span></li>
+    <li><span class="r-topic">Dijkstra / least-cost path</span><span class="r-bar" style="--v:75%"></span><span class="r-note">Order in which nodes join N', final cost, predecessor, forwarding table of the source.</span></li>
+    <li><span class="r-topic">Count-to-infinity &amp; fixes</span><span class="r-bar" style="--v:70%"></span><span class="r-note">Which protocol suffers, how values climb after a failure, what split horizon / poisoned reverse can and cannot fix.</span></li>
+    <li><span class="r-topic">Links never used</span><span class="r-bar" style="--v:45%"></span><span class="r-note">Compute all shortest paths after convergence; count links on no shortest path; change weights and recount.</span></li>
+    <li><span class="r-topic">LS vs DV statements</span><span class="r-bar" style="--v:55%"></span><span class="r-note">Computation, messages, convergence, robustness, loops. RIP / OSPF / BGP facts (UDP 520, IP 89, TCP 179).</span></li>
+    <li><span class="r-topic">Hierarchy &amp; flooding counts</span><span class="r-bar" style="--v:25%"></span><span class="r-note">Routing-table entries with regions / clusters; number of packets generated by flooding.</span></li>
+  </ul>
+</div>
+
+<!-- ============================================================ -->
+<section id="forwarding-routing">
+<h2>Forwarding vs routing: data plane and control plane</h2>
+
+<p>The network layer of every router has two separate functions. Mixing them up is the most common conceptual error in this chapter.</p>
+
+<div class="grid-2">
+  <div class="card c1">
+    <h4>Forwarding (data plane)</h4>
+    <p>When a packet arrives on an input link, move it to the right output link. It is a <strong>local, per-packet</strong>
+    action: read the destination address, look it up in the <strong>forwarding table</strong>, send the packet out. It happens in
+    hardware in nanoseconds. For IP the lookup is a <strong>longest-prefix match</strong> (see <a href="08-ipv4.html">Chapter 08</a>).</p>
+  </div>
+  <div class="card c4">
+    <h4>Routing (control plane)</h4>
+    <p>Decide the <strong>end-to-end path</strong> packets should take from source to destination. It is a
+    <strong>network-wide</strong> process: routers exchange routing messages and run a <strong>routing algorithm</strong>
+    whose output fills the forwarding tables. It runs in software, on a timescale of seconds, and only when the topology or costs change.</p>
+  </div>
+</div>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 320" role="img" aria-label="Control plane builds the table, data plane uses it per packet">
+  <rect class="box c4" x="20" y="14" width="720" height="132" rx="10"/>
+  <text class="txt bold c4" x="34" y="36">CONTROL PLANE · routing processor · software · seconds</text>
+  <rect class="box plain" x="230" y="48" width="300" height="38" rx="7"/>
+  <text class="txt mid bold" x="380" y="72">Routing algorithm (RIP / OSPF / BGP)</text>
+  <line class="ln c4" x1="40" y1="67" x2="226" y2="67" marker-start="url(#arr-c4)" marker-end="url(#arr-c4)"/>
+  <text class="txt small mid c4" x="132" y="59">routing messages</text>
+  <text class="txt small mid muted" x="132" y="82">to / from neighbours</text>
+  <line class="ln c4" x1="534" y1="67" x2="720" y2="67" marker-start="url(#arr-c4)" marker-end="url(#arr-c4)"/>
+  <text class="txt small mid c4" x="627" y="59">routing messages</text>
+  <text class="txt small mid muted" x="627" y="82">to / from neighbours</text>
+  <line class="ln" x1="380" y1="88" x2="380" y2="100" marker-end="url(#arr)"/>
+  <rect class="box plain" x="190" y="102" width="380" height="34" rx="7"/>
+  <text class="txt mid" x="380" y="124">Routing table (RIB): every route learned + metric</text>
+
+  <line class="ln thick c3" x1="380" y1="138" x2="380" y2="176" marker-end="url(#arr-c3)"/>
+  <text class="txt small c3 bold" x="392" y="162">installs the best route per destination prefix</text>
+
+  <rect class="box c1" x="20" y="180" width="720" height="128" rx="10"/>
+  <text class="txt bold c1" x="34" y="200">DATA PLANE · line cards · hardware · nanoseconds per packet</text>
+  <rect class="box plain" x="280" y="210" width="200" height="34" rx="7"/>
+  <text class="txt mid bold" x="380" y="232">Forwarding table (FIB)</text>
+  <rect class="box plain" x="40" y="256" width="130" height="36" rx="6"/>
+  <text class="txt mid" x="105" y="279">input port</text>
+  <rect class="box plain" x="300" y="256" width="160" height="36" rx="6"/>
+  <text class="txt mid" x="380" y="279">switching fabric</text>
+  <rect class="box plain" x="590" y="256" width="130" height="36" rx="6"/>
+  <text class="txt mid" x="655" y="279">output port 2</text>
+  <line class="ln thick c2" x1="172" y1="274" x2="296" y2="274" marker-end="url(#arr-c2)"/>
+  <line class="ln thick c2" x1="462" y1="274" x2="586" y2="274" marker-end="url(#arr-c2)"/>
+  <line class="ln dash c1" x1="150" y1="254" x2="278" y2="232" marker-end="url(#arr-c1)"/>
+  <text class="txt small c1" x="44" y="224">lookup: destination →</text>
+  <text class="txt small c1" x="44" y="237">longest prefix match</text>
+  <text class="txt small c2 bold" x="490" y="232">packet leaves on</text>
+  <text class="txt small c2 bold" x="490" y="245">the chosen port</text>
+</svg>
+<figcaption><b>Figure 7.1</b> The control plane computes routes and installs them; the data plane forwards every packet using only its
+local forwarding table. In software-defined networking (SDN) the control plane is moved to a remote controller, but the split is the same.</figcaption>
+</figure>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Aspect</th><th>Forwarding</th><th>Routing</th></tr></thead>
+<tbody>
+<tr><td>Plane</td><td>Data plane</td><td>Control plane</td></tr>
+<tr><td>Scope</td><td>Local to one router</td><td>Network-wide (all routers co-operate)</td></tr>
+<tr><td>Granularity / timescale</td><td>Every packet, nanoseconds</td><td>On topology / cost change or periodically, seconds</td></tr>
+<tr><td>Input</td><td>Destination address of one packet + forwarding table</td><td>Routing messages (vectors, LSPs, BGP updates) + link costs</td></tr>
+<tr><td>Output</td><td>An output interface for that packet</td><td>The table entries themselves</td></tr>
+<tr><td>Analogy</td><td>Taking the right exit at one interchange</td><td>Planning the whole trip on a map</td></tr>
+</tbody></table></div>
+
+<div class="callout def">
+  <div class="callout-title">Routing table vs forwarding table</div>
+  <ul>
+    <li><strong>Routing table (RIB)</strong>: built by the routing protocols. May hold several candidate routes per destination with
+    their metrics, the protocol that learned them and timers.</li>
+    <li><strong>Forwarding table (FIB)</strong>: the compact table derived from the RIB that the line cards search for every packet:
+    destination prefix → outgoing interface (and next-hop address). Exam questions use the two names loosely; a
+    "routing table" in a GATE question is usually <em>destination → (cost, next hop / outgoing line)</em>.</li>
+    <li>Tanenbaum calls the per-router table the "routing table"; Kurose-Ross calls the per-packet table the "forwarding table".
+    The routing <em>algorithm</em> is what computes the content in either case.</li>
+  </ul>
+</div>
+
+<h3 id="classification">How routing algorithms are classified</h3>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Axis</th><th>One side</th><th>Other side</th></tr></thead>
+<tbody>
+<tr><td><b>Static vs dynamic</b></td><td><b>Static / non-adaptive</b>: routes computed in advance (offline or by hand) and loaded
+at boot; do not react to failures or load. Example: a manually configured default route.</td><td><b>Dynamic / adaptive</b>: routes
+change as topology (and possibly traffic) changes; routers run a routing protocol.</td></tr>
+<tr><td><b>Information used</b></td><td><b>Global / centralised</b>: every node knows the complete topology and all link costs →
+<b>link state</b> (Dijkstra).</td><td><b>Decentralised</b>: a node knows only the costs of its own links and what its neighbours
+tell it; computation is iterative and distributed → <b>distance vector</b> (Bellman-Ford).</td></tr>
+<tr><td><b>Load sensitivity</b></td><td><b>Load-sensitive</b>: link cost reflects current congestion (early ARPANET). Risk of
+oscillation.</td><td><b>Load-insensitive</b>: cost does not depend on current load. RIP, OSPF and BGP are load-insensitive.</td></tr>
+<tr><td><b>Where the route is decided</b></td><td><b>Hop-by-hop</b>: each router picks only the next hop (IP).</td><td><b>Source
+routing</b>: the sender puts the whole path in the packet (rare in the Internet).</td></tr>
+</tbody></table></div>
+
+<p>Desirable properties of a routing algorithm (Tanenbaum's list): <strong>correctness, simplicity, robustness</strong> (cope with
+failures without rebooting the network), <strong>stability</strong> (converge to a fixed set of paths and stay there),
+<strong>fairness</strong> and <strong>efficiency</strong>. Fairness and efficiency can conflict: minimising total delay may starve one flow.</p>
+
+<div class="callout trap">
+  <div class="callout-title">Trap · "dynamic" does not mean "load-sensitive"</div>
+  <p>RIP and OSPF are dynamic (they react to failures and cost changes) but load-insensitive (costs are configured, not measured
+  from traffic). "Adaptive" in Tanenbaum means "reacts to topology and possibly traffic". Static routing is also called
+  <em>non-adaptive</em>; flooding is the classic non-adaptive algorithm that still always works.</p>
+</div>
+</section>
+
+
+<!-- ============================================================ -->
+<section id="graph-model">
+<h2>The graph model, least-cost paths and flooding</h2>
+
+<p>Routing algorithms see the network as a graph <span class="m">G = (N, E)</span>: <strong>nodes</strong> are routers, <strong>edges</strong>
+are links, and each edge carries a <strong>cost</strong> <span class="m">c(x, y)</span>. If x and y are not directly connected,
+<span class="m">c(x, y) = ∞</span>. The cost of a path is the sum of its link costs, and the routing goal is the
+<strong>least-cost path</strong> between every pair of nodes. When every link costs 1, least-cost means fewest hops.</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 290" role="img" aria-label="Six-router network with link costs">
+  <line class="ln thick" x1="90" y1="150" x2="270" y2="60"/>
+  <text class="txt bold mid" x="174.2" y="97.4">3</text>
+  <line class="ln thick" x1="90" y1="150" x2="270" y2="240"/>
+  <text class="txt bold mid" x="174.2" y="210.6">1</text>
+  <line class="ln thick" x1="270" y1="60" x2="270" y2="240"/>
+  <text class="txt bold mid" x="283" y="154">4</text>
+  <line class="ln thick" x1="270" y1="60" x2="490" y2="60"/>
+  <text class="txt bold mid" x="380" y="51">2</text>
+  <line class="ln thick" x1="270" y1="240" x2="490" y2="60"/>
+  <text class="txt bold mid" x="388.2" y="164.1">6</text>
+  <line class="ln thick" x1="270" y1="240" x2="490" y2="240"/>
+  <text class="txt bold mid" x="380" y="257">3</text>
+  <line class="ln thick" x1="490" y1="60" x2="490" y2="240"/>
+  <text class="txt bold mid" x="477" y="154">2</text>
+  <line class="ln thick" x1="490" y1="60" x2="670" y2="150"/>
+  <text class="txt bold mid" x="585.8" y="97.4">2</text>
+  <line class="ln thick" x1="490" y1="240" x2="670" y2="150"/>
+  <text class="txt bold mid" x="585.8" y="210.6">5</text>
+  <circle class="box c1" cx="90" cy="150" r="22"/><text class="txt bold mid" x="90" y="155">A</text>
+  <circle class="box c1" cx="270" cy="60" r="22"/><text class="txt bold mid" x="270" y="65">B</text>
+  <circle class="box c1" cx="270" cy="240" r="22"/><text class="txt bold mid" x="270" y="245">C</text>
+  <circle class="box c1" cx="490" cy="60" r="22"/><text class="txt bold mid" x="490" y="65">D</text>
+  <circle class="box c1" cx="490" cy="240" r="22"/><text class="txt bold mid" x="490" y="245">E</text>
+  <circle class="box c1" cx="670" cy="150" r="22"/><text class="txt bold mid" x="670" y="155">F</text>
+  <text class="txt small muted end" x="745" y="280">6 routers · 9 links · costs on the links</text>
+</svg>
+<figcaption><b>Figure 7.2</b> The running example of this chapter (network G1). Links: A–B 3, A–C 1, B–C 4, B–D 2, C–D 6, C–E 3,
+D–E 2, D–F 2, E–F 5. The cheapest A→F route is not the fewest-hop route: A–B–D–F costs 7, while A–C–E–F also has 3 hops but costs 9.</figcaption>
+</figure>
+
+<div class="callout def">
+  <div class="callout-title">Notation used in this chapter (Kurose-Ross style)</div>
+  <ul>
+    <li><span class="m">c(x, y)</span>: cost of the direct link from x to y (∞ if none). Links are symmetric unless the question says otherwise.</li>
+    <li><span class="m">D(v)</span>: cost of the least-cost path from the source to v <em>found so far</em> (Dijkstra).</li>
+    <li><span class="m">p(v)</span>: predecessor of v on that path (the node just before v), used to read paths backwards.</li>
+    <li><span class="m">N'</span>: set of nodes whose least-cost path is already final (Dijkstra).</li>
+    <li><span class="m">D<sub>x</sub>(y)</span>: node x's current estimate of its least-cost distance to y (distance vector).</li>
+  </ul>
+</div>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Metric</th><th>Meaning</th><th>Used by</th></tr></thead>
+<tbody>
+<tr><td>Hop count</td><td>every link costs 1; counts routers crossed</td><td>RIP (max 15, 16 = ∞)</td></tr>
+<tr><td>Administrative cost</td><td>configured per interface, often <span class="m">reference bandwidth / interface bandwidth</span></td><td>OSPF (e.g. 10<sup>8</sup> / 10<sup>7</sup> bps → cost 10 for 10 Mbps Ethernet)</td></tr>
+<tr><td>Delay</td><td>measured with ECHO packets (round-trip ÷ 2), queueing included or not</td><td>Tanenbaum's DV examples, old ARPANET</td></tr>
+<tr><td>Policy</td><td>business relationships, not numbers</td><td>BGP between autonomous systems</td></tr>
+</tbody></table></div>
+
+<div class="callout trap">
+  <div class="callout-title">Trap · asymmetric costs</div>
+  <p>If a question gives <span class="m">c(x, y) ≠ c(y, x)</span>, the graph is <em>directed</em>: the least-cost path from x to y
+  and the one from y to x can be different routes with different costs. Run the algorithm on outgoing arcs only. Distance
+  vector then uses <span class="m">c(x, v)</span>, the cost <em>from</em> x <em>to</em> its neighbour v.</p>
+</div>
+
+<h3 id="optimality">Optimality principle and sink trees</h3>
+<div class="callout def">
+  <div class="callout-title">Optimality principle (Bellman)</div>
+  <p>If router J is on the optimal path from router I to router K, then the optimal path from J to K follows the same route.
+  (Otherwise a better J→K path could replace the tail of the I→K path, contradicting its optimality.)</p>
+</div>
+<p>Consequence: the set of optimal routes from <em>all</em> sources to one destination forms a tree rooted at the destination,
+the <strong>sink tree</strong>. A sink tree has no loops, so every packet reaches the destination in a bounded number of hops.
+With ties there can be several optimal routes, and the union of all of them is a DAG rather than a tree. The goal of every
+routing algorithm is to discover the sink tree for each destination and load it into the routers.</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 295" role="img" aria-label="Sink tree for destination F in network G1">
+  <line class="ln thick c4" x1="112.4" y1="138.8" x2="247.6" y2="71.2" marker-end="url(#arr-c4)"/>
+  <text class="txt bold c4 mid" x="174.2" y="97.4">3</text>
+  <line class="ln faint dash" x1="90" y1="150" x2="270" y2="240"/>
+  <text class="txt muted mid" x="174.2" y="210.6">1</text>
+  <line class="ln faint dash" x1="270" y1="60" x2="270" y2="240"/>
+  <text class="txt muted mid" x="283" y="154">4</text>
+  <line class="ln thick c4" x1="295" y1="60" x2="465" y2="60" marker-end="url(#arr-c4)"/>
+  <text class="txt bold c4 mid" x="380" y="51">2</text>
+  <line class="ln faint dash" x1="270" y1="240" x2="490" y2="60"/>
+  <text class="txt muted mid" x="388.2" y="164.1">6</text>
+  <line class="ln thick c4" x1="295" y1="240" x2="465" y2="240" marker-end="url(#arr-c4)"/>
+  <text class="txt bold c4 mid" x="380" y="257">3</text>
+  <line class="ln thick c4" x1="490" y1="215" x2="490" y2="85" marker-end="url(#arr-c4)"/>
+  <text class="txt bold c4 mid" x="477" y="154">2</text>
+  <line class="ln thick c4" x1="512.4" y1="71.2" x2="647.6" y2="138.8" marker-end="url(#arr-c4)"/>
+  <text class="txt bold c4 mid" x="585.8" y="97.4">2</text>
+  <line class="ln faint dash" x1="490" y1="240" x2="670" y2="150"/>
+  <text class="txt muted mid" x="585.8" y="210.6">5</text>
+  <circle class="box c4" cx="90" cy="150" r="22"/><text class="txt bold mid" x="90" y="155">A</text>
+  <circle class="box c4" cx="270" cy="60" r="22"/><text class="txt bold mid" x="270" y="65">B</text>
+  <circle class="box c4" cx="270" cy="240" r="22"/><text class="txt bold mid" x="270" y="245">C</text>
+  <circle class="box c4" cx="490" cy="60" r="22"/><text class="txt bold mid" x="490" y="65">D</text>
+  <circle class="box c4" cx="490" cy="240" r="22"/><text class="txt bold mid" x="490" y="245">E</text>
+  <circle class="box solid c3" cx="670" cy="150" r="22"/><text class="txt bold mid white" x="670" y="155">F</text>
+  <text class="txt small mid c4 bold" x="90" y="192">7 to F</text>
+  <text class="txt small mid c4 bold" x="270" y="28">4 to F</text>
+  <text class="txt small mid c4 bold" x="490" y="28">2 to F</text>
+  <text class="txt small mid c4 bold" x="270" y="284">7 to F</text>
+  <text class="txt small mid c4 bold" x="490" y="284">4 to F</text>
+  <text class="txt small mid c3 bold" x="670" y="192">destination</text>
+</svg>
+<figcaption><b>Figure 7.3</b> Sink tree for destination F in G1: every arrow points to the next hop towards F. Note that the
+link D–E (cost 2) is in F's sink tree although it will <i>not</i> be in A's shortest-path tree (Figure 7.6): each destination has its own tree.</figcaption>
+</figure>
+
+<h3 id="flooding">Flooding</h3>
+<p><strong>Flooding</strong> sends every incoming packet out on <em>every</em> link except the one it arrived on. It needs no
+routing table at all, it always finds a path if one exists, and because every path is tried in parallel the first copy to
+arrive has travelled the <em>shortest-delay</em> path. Its problem is the huge number of duplicates; without damping, copies
+circulate forever in any network with a loop. Three damping methods:</p>
+<ol class="steps">
+  <li><strong>Hop counter</strong>: the source puts a counter (ideally the network diameter) in the header; each router decrements it
+  and discards the packet when it reaches 0. Duplicates still multiply, but only for a bounded number of hops.</li>
+  <li><strong>Sequence numbers</strong>: the source numbers its packets; each router keeps, per source, the numbers already seen and
+  floods only a packet it has not seen before. Every router then forwards each packet <em>once</em>. This is how link-state
+  packets are flooded.</li>
+  <li><strong>Selective flooding</strong>: forward only on links going roughly in the right direction.</li>
+</ol>
+
+<figure class="diagram">
+<svg viewBox="0 0 780 300" role="img" aria-label="Copies generated by flooding with hop counter 3">
+  <line class="ln" x1="50" y1="165" x2="130" y2="95"/>
+  <line class="ln" x1="50" y1="165" x2="130" y2="235"/>
+  <line class="ln" x1="130" y1="95" x2="130" y2="235"/>
+  <line class="ln" x1="130" y1="95" x2="210" y2="165"/>
+  <line class="ln" x1="130" y1="235" x2="210" y2="165"/>
+  <line class="ln" x1="210" y1="165" x2="285" y2="165"/>
+  <circle class="box c3" cx="50" cy="165" r="16"/><text class="txt bold mid" x="50" y="170">A</text>
+  <circle class="box c1" cx="130" cy="95" r="16"/><text class="txt bold mid" x="130" y="100">B</text>
+  <circle class="box c1" cx="130" cy="235" r="16"/><text class="txt bold mid" x="130" y="240">C</text>
+  <circle class="box c1" cx="210" cy="165" r="16"/><text class="txt bold mid" x="210" y="170">D</text>
+  <circle class="box c1" cx="285" cy="165" r="16"/><text class="txt bold mid" x="285" y="170">E</text>
+  <text class="txt small mid muted" x="165" y="50">the network (A floods)</text>
+  <line class="ln faint dash" x1="318" y1="30" x2="318" y2="290"/>
+
+  <text class="txt small mid c1 bold" x="407" y="16">hop 1 · 2 sent</text>
+  <text class="txt small mid c6 bold" x="522" y="16">hop 2 · 4 sent</text>
+  <text class="txt small mid c5 bold" x="637" y="16">hop 3 · 8 sent</text>
+  <!-- edges of the copy tree -->
+  <line class="ln c1" x1="362" y1="162.5" x2="451" y2="92.5" marker-end="url(#arr-c1)"/>
+  <line class="ln c1" x1="362" y1="162.5" x2="451" y2="232.5" marker-end="url(#arr-c1)"/>
+  <line class="ln c6" x1="477" y1="92.5" x2="566" y2="57.5" marker-end="url(#arr-c6)"/>
+  <line class="ln c6" x1="477" y1="92.5" x2="566" y2="127.5" marker-end="url(#arr-c6)"/>
+  <line class="ln c6" x1="477" y1="232.5" x2="566" y2="197.5" marker-end="url(#arr-c6)"/>
+  <line class="ln c6" x1="477" y1="232.5" x2="566" y2="267.5" marker-end="url(#arr-c6)"/>
+  <line class="ln c5" x1="592" y1="57.5" x2="681" y2="40" marker-end="url(#arr-c5)"/>
+  <line class="ln c5" x1="592" y1="57.5" x2="681" y2="75" marker-end="url(#arr-c5)"/>
+  <line class="ln c5" x1="592" y1="127.5" x2="681" y2="110" marker-end="url(#arr-c5)"/>
+  <line class="ln c5" x1="592" y1="127.5" x2="681" y2="145" marker-end="url(#arr-c5)"/>
+  <line class="ln c5" x1="592" y1="197.5" x2="681" y2="180" marker-end="url(#arr-c5)"/>
+  <line class="ln c5" x1="592" y1="197.5" x2="681" y2="215" marker-end="url(#arr-c5)"/>
+  <line class="ln c5" x1="592" y1="267.5" x2="681" y2="250" marker-end="url(#arr-c5)"/>
+  <line class="ln c5" x1="592" y1="267.5" x2="681" y2="285" marker-end="url(#arr-c5)"/>
+  <!-- nodes of the copy tree -->
+  <circle class="box c3" cx="350" cy="162.5" r="12"/><text class="txt small bold mid" x="350" y="166.5">A</text>
+  <circle class="box c1" cx="465" cy="92.5" r="12"/><text class="txt small bold mid" x="465" y="96.5">B</text>
+  <circle class="box c1" cx="465" cy="232.5" r="12"/><text class="txt small bold mid" x="465" y="236.5">C</text>
+  <circle class="box c6" cx="580" cy="57.5" r="12"/><text class="txt small bold mid" x="580" y="61.5">C</text>
+  <circle class="box c6" cx="580" cy="127.5" r="12"/><text class="txt small bold mid" x="580" y="131.5">D</text>
+  <circle class="box c6" cx="580" cy="197.5" r="12"/><text class="txt small bold mid" x="580" y="201.5">B</text>
+  <circle class="box c6" cx="580" cy="267.5" r="12"/><text class="txt small bold mid" x="580" y="271.5">D</text>
+  <circle class="box c5" cx="695" cy="40" r="12"/><text class="txt small bold mid" x="695" y="44">A</text>
+  <circle class="box c5" cx="695" cy="75" r="12"/><text class="txt small bold mid" x="695" y="79">D</text>
+  <circle class="box c5" cx="695" cy="110" r="12"/><text class="txt small bold mid" x="695" y="114">C</text>
+  <circle class="box c5" cx="695" cy="145" r="12"/><text class="txt small bold mid" x="695" y="149">E</text>
+  <circle class="box c5" cx="695" cy="180" r="12"/><text class="txt small bold mid" x="695" y="184">A</text>
+  <circle class="box c5" cx="695" cy="215" r="12"/><text class="txt small bold mid" x="695" y="219">D</text>
+  <circle class="box c5" cx="695" cy="250" r="12"/><text class="txt small bold mid" x="695" y="254">B</text>
+  <circle class="box c5" cx="695" cy="285" r="12"/><text class="txt small bold mid" x="695" y="289">E</text>
+  <text class="txt tiny muted" x="712" y="43">back at A!</text>
+  <text class="txt tiny muted" x="712" y="183">back at A!</text>
+</svg>
+<figcaption><b>Figure 7.4</b> Flooding from A with a hop counter of 3 (left: the network, right: every copy). Each copy is
+forwarded on all links except the one it came in on: 2 + 4 + 8 = <b>14 transmissions</b>; two copies even return to A.
+With sequence numbers instead, every router forwards only the first copy: 2E − N + 1 = 12 − 5 + 1 = <b>8 transmissions</b>.</figcaption>
+</figure>
+
+<div class="formula-grid">
+  <div class="formula">
+    <div class="f-name">Flooding with duplicate suppression</div>
+    <div class="f-expr">T = deg(s) + Σ<sub>v≠s</sub>(deg(v) − 1) = 2E − N + 1</div>
+    <div class="f-where">Source s sends on all its links; every other node forwards its first copy on all links but the arrival link.
+    N nodes, E links, connected graph. Per flooded packet.</div>
+  </div>
+  <div class="formula">
+    <div class="f-name">Flooding with hop counter h, d-regular graph</div>
+    <div class="f-expr">T = d + d(d−1) + … + d(d−1)<sup>h−1</sup></div>
+    <div class="f-where">Hop k carries d(d−1)<sup>k−1</sup> copies (no back-tracking). For an irregular graph, count copies hop by hop as in Figure 7.4.</div>
+  </div>
+</div>
+
+<div class="callout exam">
+  <div class="callout-title">GATE pattern · "how many packets does flooding generate?"</div>
+  <p>Read the rule carefully: (1) does the hop counter count links crossed (packet dies after h hops) or is it checked before
+  sending? (2) does a router also send back on the arrival link? (3) are duplicates suppressed? Draw the copy tree hop by hop,
+  as in Figure 7.4, and add. For the complete graph K<sub>n</sub> with counter h the answer is
+  (n−1) + (n−1)(n−2) + … ; e.g. K<sub>4</sub>, h = 3: 3 + 6 + 12 = 21.</p>
+</div>
+</section>
+
+
+<!-- ============================================================ -->
+<section id="link-state">
+<h2>Link state routing</h2>
+
+<p>In link state (LS) routing every router learns the <strong>complete topology and every link cost</strong>, then computes
+least-cost paths to all destinations <em>locally</em> with Dijkstra's algorithm. It is a <em>global</em> algorithm. Each router
+does five things (Tanenbaum's list):</p>
+<ol class="steps">
+  <li><strong>Discover its neighbours</strong> and learn their network addresses: send a <strong>HELLO</strong> packet on every
+  point-to-point line; the router at the other end replies with its (globally unique) name. A broadcast LAN is modelled as an
+  extra artificial node connected to every router on it.</li>
+  <li><strong>Set the cost of each link</strong>: configured (commonly inversely proportional to bandwidth) or measured as delay
+  with an ECHO packet (half the round-trip time).</li>
+  <li><strong>Build a link state packet</strong> (LSP, called LSA in OSPF): its own identity, a sequence number, an age and the
+  list of neighbours with the cost to each.</li>
+  <li><strong>Distribute the LSP to all routers</strong> by reliable flooding.</li>
+  <li><strong>Compute the shortest path to every other router</strong> with Dijkstra's algorithm on the assembled map, then fill
+  the forwarding table with the first hop of each path.</li>
+</ol>
+<p>LSPs are built periodically and whenever something significant happens: a link or neighbour goes down or comes back, or a cost changes.</p>
+
+<h3 id="lsp-flooding">Link state packets and reliable flooding</h3>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 310" role="img" aria-label="Link state packet format and how a router handles an arriving LSP">
+  <rect class="box c4" x="20" y="20" width="200" height="246" rx="8"/>
+  <text class="txt bold mid c4" x="120" y="42">LSP built by router B</text>
+  <line class="ln faint" x1="20" y1="54" x2="220" y2="54"/>
+  <text class="txt small muted" x="32" y="75">Source ID</text><text class="txt bold mono end" x="206" y="75">B</text>
+  <line class="ln faint" x1="20" y1="86" x2="220" y2="86"/>
+  <text class="txt small muted" x="32" y="107">Sequence no.</text><text class="txt bold mono end" x="206" y="107">23</text>
+  <line class="ln faint" x1="20" y1="118" x2="220" y2="118"/>
+  <text class="txt small muted" x="32" y="139">Age (s)</text><text class="txt bold mono end" x="206" y="139">60</text>
+  <line class="ln faint" x1="20" y1="150" x2="220" y2="150"/>
+  <text class="txt small bold c4" x="32" y="170">Neighbour</text><text class="txt small bold c4 end" x="206" y="170">Cost</text>
+  <text class="txt mono" x="40" y="194">A</text><text class="txt mono end" x="200" y="194">3</text>
+  <text class="txt mono" x="40" y="218">C</text><text class="txt mono end" x="200" y="218">4</text>
+  <text class="txt mono" x="40" y="242">D</text><text class="txt mono end" x="200" y="242">2</text>
+  <text class="txt tiny mid muted" x="120" y="284">(B's links in network G1)</text>
+
+  <rect class="box plain" x="290" y="20" width="440" height="34" rx="7"/>
+  <text class="txt mid" x="510" y="42">LSP (source X, seq s, age) arrives on line L</text>
+  <line class="ln" x1="510" y1="56" x2="510" y2="76" marker-end="url(#arr)"/>
+  <rect class="box plain" x="380" y="78" width="260" height="34" rx="7"/>
+  <text class="txt mid bold" x="510" y="100">Compare s with stored seq for X</text>
+  <line class="ln c2" x1="460" y1="114" x2="345" y2="160" marker-end="url(#arr-c2)"/>
+  <line class="ln c3" x1="510" y1="114" x2="510" y2="160" marker-end="url(#arr-c3)"/>
+  <line class="ln c5" x1="560" y1="114" x2="675" y2="160" marker-end="url(#arr-c5)"/>
+  <rect class="box c2" x="262" y="162" width="160" height="80" rx="7"/>
+  <text class="txt small bold mid c2" x="342" y="182">s &gt; stored: NEW</text>
+  <text class="txt small mid" x="342" y="201">store it; forward on all</text>
+  <text class="txt small mid" x="342" y="216">lines except L;</text>
+  <text class="txt small mid" x="342" y="231">ACK on L</text>
+  <rect class="box c3" x="432" y="162" width="156" height="80" rx="7"/>
+  <text class="txt small bold mid c3" x="510" y="182">s = stored: DUPLICATE</text>
+  <text class="txt small mid" x="510" y="201">discard it;</text>
+  <text class="txt small mid" x="510" y="216">ACK on L</text>
+  <rect class="box c5" x="598" y="162" width="150" height="80" rx="7"/>
+  <text class="txt small bold mid c5" x="673" y="182">s &lt; stored: OLD</text>
+  <text class="txt small mid" x="673" y="201">discard it; send the</text>
+  <text class="txt small mid" x="673" y="216">newer stored LSP</text>
+  <text class="txt small mid" x="673" y="231">back on L</text>
+  <rect class="box dash" x="262" y="256" width="486" height="44" rx="7"/>
+  <text class="txt small mid" x="505" y="274">Age: decremented every second and when forwarded; at 0 the LSP is dropped.</text>
+  <text class="txt small mid muted" x="505" y="290">Fresh LSPs are re-sent periodically, so only dead routers' LSPs age out.</text>
+</svg>
+<figcaption><b>Figure 7.5</b> Left: the contents of a link state packet. Right: what a router does with an arriving LSP. Sequence
+numbers stop duplicates from circulating; the age field protects against a router that crashes and restarts its sequence
+numbers from 0 and against corrupted sequence numbers.</figcaption>
+</figure>
+
+<div class="grid-2">
+  <div class="card c4">
+    <h4>Why sequence numbers <em>and</em> age?</h4>
+    <ul>
+      <li>Sequence number: per source, increases by 1 with each new LSP; the newest wins. With 32 bits it would take
+      about 137 years to wrap at one LSP per second, so wrap-around is ignored.</li>
+      <li>If a router crashes and restarts at 0, its new LSPs look <em>older</em> than the ones still stored and would be
+      rejected; a corrupted number (say 65 540 instead of 4) would block LSPs 5 to 65 540. The <strong>age</strong> field
+      bounds the damage: stale information is purged when its age runs out.</li>
+    </ul>
+  </div>
+  <div class="card c4">
+    <h4>Reliable flooding details</h4>
+    <ul>
+      <li>An arriving LSP is held briefly before being forwarded, so that a newer copy arriving in the meantime replaces it.</li>
+      <li>Every LSP received is <strong>acknowledged</strong> on the line it arrived on (Tanenbaum keeps per-line <em>send</em>
+      and <em>ACK</em> flags for each buffered LSP). OSPF runs directly over IP, so it implements this reliability itself.</li>
+      <li>Per LSP, flooding costs about <span class="m">2E − N + 1</span> transmissions (plus ACKs); for all N routers,
+      <span class="m">O(N·E)</span> messages.</li>
+    </ul>
+  </div>
+</div>
+
+<h3 id="dijkstra">Dijkstra's algorithm with the full table</h3>
+
+<pre>
+Initialisation (source u):
+    N' = { u }
+    for every node v:
+        if v is a neighbour of u:  D(v) = c(u,v),  p(v) = u
+        else:                      D(v) = ∞
+Loop:
+    find w not in N' such that D(w) is minimum     (ties: rule given in the question)
+    add w to N'
+    for every neighbour v of w that is not in N':
+        if D(w) + c(w,v) &lt; D(v):                    (strictly less)
+            D(v) = D(w) + c(w,v);   p(v) = w
+until N' = N                                       (n − 1 iterations after initialisation)
+</pre>
+
+<p>Why it works: when w has the smallest D among nodes outside N', no cheaper path to w can exist, because any other path
+would have to leave N' through some node whose D is already at least D(w), and costs are non-negative. This is also why
+Dijkstra <strong>requires non-negative link costs</strong>.</p>
+
+<p><strong>Example 7.1.</strong> Run Dijkstra from A on network G1 (Figure 7.2). Each row shows the table <em>after</em> that
+step's updates; the <span class="minv">orange</span> entry is the minimum, which joins N' in the next row;
+<span class="chg">red</span> marks a value that changed in that step; a blank means the node is already in N'.</p>
+
+<div class="tbl-wrap"><table class="tbl compact center">
+<thead><tr><th>Step</th><th>N'</th><th>D(B), p(B)</th><th>D(C), p(C)</th><th>D(D), p(D)</th><th>D(E), p(E)</th><th>D(F), p(F)</th></tr></thead>
+<tbody>
+<tr><td>0</td><td class="mono">A</td><td>3, A</td><td class="minv">1, A</td><td>∞</td><td>∞</td><td>∞</td></tr>
+<tr><td>1</td><td class="mono">A C</td><td class="minv">3, A</td><td class="blank">—</td><td class="chg">7, C</td><td class="chg">4, C</td><td>∞</td></tr>
+<tr><td>2</td><td class="mono">A C B</td><td class="blank">—</td><td class="blank">—</td><td class="chg">5, B</td><td class="minv">4, C</td><td>∞</td></tr>
+<tr><td>3</td><td class="mono">A C B E</td><td class="blank">—</td><td class="blank">—</td><td class="minv">5, B</td><td class="blank">—</td><td class="chg">9, E</td></tr>
+<tr><td>4</td><td class="mono">A C B E D</td><td class="blank">—</td><td class="blank">—</td><td class="blank">—</td><td class="blank">—</td><td class="minv chg">7, D</td></tr>
+<tr class="hl"><td>5</td><td class="mono">A C B E D F</td><td>3, A</td><td>1, A</td><td>5, B</td><td>4, C</td><td>7, D</td></tr>
+</tbody></table></div>
+<p class="small muted">Row 5 repeats the final values for reading. Step by step: C joins at 1 and offers D = 1 + 6 = 7 and E = 1 + 3 = 4;
+B joins at 3 and improves D to 3 + 2 = 5 (< 7); E joins at 4 and offers F = 4 + 5 = 9; D joins at 5 and improves F to 5 + 2 = 7 (< 9); F joins last.</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 295" role="img" aria-label="Shortest-path tree from A in network G1">
+  <line class="ln thick c2" x1="90" y1="150" x2="270" y2="60"/>
+  <text class="txt bold c2 mid" x="174.2" y="97.4">3</text>
+  <line class="ln thick c2" x1="90" y1="150" x2="270" y2="240"/>
+  <text class="txt bold c2 mid" x="174.2" y="210.6">1</text>
+  <line class="ln faint dash" x1="270" y1="60" x2="270" y2="240"/>
+  <text class="txt muted mid" x="283" y="154">4</text>
+  <line class="ln thick c2" x1="270" y1="60" x2="490" y2="60"/>
+  <text class="txt bold c2 mid" x="380" y="51">2</text>
+  <line class="ln faint dash" x1="270" y1="240" x2="490" y2="60"/>
+  <text class="txt muted mid" x="388.2" y="164.1">6</text>
+  <line class="ln thick c2" x1="270" y1="240" x2="490" y2="240"/>
+  <text class="txt bold c2 mid" x="380" y="257">3</text>
+  <line class="ln faint dash" x1="490" y1="60" x2="490" y2="240"/>
+  <text class="txt muted mid" x="477" y="154">2</text>
+  <line class="ln thick c2" x1="490" y1="60" x2="670" y2="150"/>
+  <text class="txt bold c2 mid" x="585.8" y="97.4">2</text>
+  <line class="ln faint dash" x1="490" y1="240" x2="670" y2="150"/>
+  <text class="txt muted mid" x="585.8" y="210.6">5</text>
+  <circle class="box solid c3" cx="90" cy="150" r="22"/><text class="txt bold mid white" x="90" y="155">A</text>
+  <circle class="box c2" cx="270" cy="60" r="22"/><text class="txt bold mid" x="270" y="65">B</text>
+  <circle class="box c2" cx="270" cy="240" r="22"/><text class="txt bold mid" x="270" y="245">C</text>
+  <circle class="box c2" cx="490" cy="60" r="22"/><text class="txt bold mid" x="490" y="65">D</text>
+  <circle class="box c2" cx="490" cy="240" r="22"/><text class="txt bold mid" x="490" y="245">E</text>
+  <circle class="box c2" cx="670" cy="150" r="22"/><text class="txt bold mid" x="670" y="155">F</text>
+  <text class="txt small mid c3 bold" x="90" y="192">source</text>
+  <text class="txt small mid c2 bold" x="270" y="28">3 · pred A</text>
+  <text class="txt small mid c2 bold" x="490" y="28">5 · pred B</text>
+  <text class="txt small mid c2 bold" x="270" y="284">1 · pred A</text>
+  <text class="txt small mid c2 bold" x="490" y="284">4 · pred C</text>
+  <text class="txt small mid c2 bold" x="670" y="192">7 · pred D</text>
+</svg>
+<figcaption><b>Figure 7.6</b> Shortest-path tree from A (thick green): A–B, A–C, B–D, C–E, D–F. The dashed links B–C, C–D, D–E and E–F
+carry none of A's traffic. A tree on n nodes always has n − 1 = 5 links.</figcaption>
+</figure>
+
+<div class="grid-2">
+<div>
+<p><strong>Reading a path:</strong> follow predecessors backwards from the destination. F ← D ← B ← A, so the path is
+A–B–D–F with cost 7. The <strong>first hop</strong> of the path is what goes into A's forwarding table: for F it is B.</p>
+<p>A's forwarding table therefore sends traffic for B, D and F out on link (A, B) and traffic for C and E out on link (A, C).
+Only A computed this table; every other router runs Dijkstra from itself on the same map.</p>
+</div>
+<div class="tbl-wrap" style="margin:0"><table class="tbl compact">
+<thead><tr><th>Dest.</th><th>Cost</th><th>Path</th><th>Next hop</th></tr></thead>
+<tbody>
+<tr><td>B</td><td class="num">3</td><td class="mono">A–B</td><td>B</td></tr>
+<tr><td>C</td><td class="num">1</td><td class="mono">A–C</td><td>C</td></tr>
+<tr><td>D</td><td class="num">5</td><td class="mono">A–B–D</td><td>B</td></tr>
+<tr><td>E</td><td class="num">4</td><td class="mono">A–C–E</td><td>C</td></tr>
+<tr><td>F</td><td class="num">7</td><td class="mono">A–B–D–F</td><td>B</td></tr>
+</tbody></table></div>
+</div>
+
+<div class="widget" id="dijkstra-widget">
+  <div class="widget-head">Interactive · Dijkstra stepper</div>
+  <div class="widget-body">
+    <div class="w-row">
+      <label class="w-field" style="flex:1 1 380px"><span>Links (<code>A-B 3</code> = both directions, <code>A&gt;B 3</code> = one direction only)</span>
+        <textarea id="dj-edges" spellcheck="false">A-B 3, A-C 1, B-C 4, B-D 2, C-D 6, C-E 3, D-E 2, D-F 2, E-F 5</textarea></label>
+      <label class="w-field">Source<select id="dj-src"></select></label>
+    </div>
+    <div class="w-row">
+      <button class="btn" id="dj-step" type="button">Step ▸</button>
+      <button class="btn ghost" id="dj-all" type="button">Run to end</button>
+      <button class="btn ghost" id="dj-reset" type="button">Reset / load links</button>
+      <span class="muted small" id="dj-status"></span>
+    </div>
+    <div id="dj-svg"></div>
+    <div class="tbl-wrap"><table class="tbl compact center" id="dj-table"></table></div>
+    <div class="w-out" id="dj-out"></div>
+    <div class="w-note">Same conventions as Example 7.1: a row shows the table after that step; orange = minimum (joins N' next), red = changed in this step.
+    Ties in the minimum are broken alphabetically; D(v) is updated only on a strict improvement. Green links = current predecessor (tree) links;
+    green nodes = in N'. Up to 10 single-letter or short names; nodes A–F use the layout of Figure 7.2, other graphs are drawn on a circle.</div>
+  </div>
+</div>
+
+<h3 id="dijkstra-ties">Ties, directed graphs and negative costs</h3>
+<div class="grid-2">
+  <div class="callout trap" style="margin:0">
+    <div class="callout-title">Ties change the order, never the costs</div>
+    <p>When two nodes share the minimum D, either may join N' first; when <span class="m">D(w) + c(w,v) = D(v)</span>, keeping or
+    replacing p(v) are both valid. GATE questions state the rule ("ties are broken in favour of the lower-numbered node"). Without a
+    rule, an "order of nodes" option set will only differ where no tie exists. The final D values are the same for every rule.</p>
+  </div>
+  <div class="callout note" style="margin:0">
+    <div class="callout-title">OSPF and equal-cost paths</div>
+    <p>Real OSPF does not break ties: with <strong>ECMP</strong> it keeps every equal-cost next hop and splits traffic across them.
+    Exam tables, by contrast, want one predecessor per node.</p>
+  </div>
+</div>
+
+<p><strong>Example 7.2 (ties).</strong> Dijkstra from B on G1, ties broken alphabetically and updates only on strict improvement:</p>
+<div class="tbl-wrap"><table class="tbl compact center">
+<thead><tr><th>Step</th><th>N'</th><th>D(A), p(A)</th><th>D(C), p(C)</th><th>D(D), p(D)</th><th>D(E), p(E)</th><th>D(F), p(F)</th></tr></thead>
+<tbody>
+<tr><td>0</td><td class="mono">B</td><td>3, B</td><td>4, B</td><td class="minv">2, B</td><td>∞</td><td>∞</td></tr>
+<tr><td>1</td><td class="mono">B D</td><td class="minv">3, B</td><td>4, B</td><td class="blank">—</td><td class="chg">4, D</td><td class="chg">4, D</td></tr>
+<tr><td>2</td><td class="mono">B D A</td><td class="blank">—</td><td class="minv">4, B</td><td class="blank">—</td><td>4, D</td><td>4, D</td></tr>
+<tr><td>3</td><td class="mono">B D A C</td><td class="blank">—</td><td class="blank">—</td><td class="blank">—</td><td class="minv">4, D</td><td>4, D</td></tr>
+<tr><td>4</td><td class="mono">B D A C E</td><td class="blank">—</td><td class="blank">—</td><td class="blank">—</td><td class="blank">—</td><td class="minv">4, D</td></tr>
+<tr class="hl"><td>5</td><td class="mono">B D A C E F</td><td>3, B</td><td>4, B</td><td>2, B</td><td>4, D</td><td>4, D</td></tr>
+</tbody></table></div>
+<p class="small muted">Step 2: A offers C the cost 3 + 1 = 4, equal to the current 4, so p(C) stays B (the path B–A–C costs the same as B–C).
+Step 3 is a three-way tie C = E = F = 4; alphabetical order takes C, then E, then F.</p>
+
+<p><strong>Directed (asymmetric) example.</strong> Let c(X,Y) = 1, c(Y,X) = 5, c(Y,Z) = 1, c(Z,Y) = 3, c(Z,X) = 1, c(X,Z) = 4.
+Then X→Z costs 2 via Y (not 4 direct), Y→X costs 2 via Z (not 5 direct) and Z→Y costs 2 via X (not 3 direct): every
+least-cost route runs X→Y→Z→X, and the X→Z route (X–Y–Z) is not the reverse of the Z→X route (direct link). Dijkstra works
+unchanged on directed graphs; only outgoing arcs are relaxed.</p>
+
+<div class="callout trap">
+  <div class="callout-title">Trap · negative link costs</div>
+  <p>Dijkstra may give wrong answers with a negative link cost (a node is finalised before a cheaper path through a negative
+  arc is seen). Bellman-Ford handles negative costs as long as there is no negative cycle. Real routing costs are positive,
+  but GATE algorithm questions occasionally test this property.</p>
+</div>
+
+<h3 id="ls-complexity">Cost of link state: computation, messages, oscillation</h3>
+<div class="formula-grid">
+  <div class="formula">
+    <div class="f-name">Dijkstra, simple array</div>
+    <div class="f-expr">n + (n−1) + … + 1 = <span class="frac"><span>n(n+1)</span><span>2</span></span> = O(n<sup>2</sup>)</div>
+    <div class="f-where">Each iteration scans all nodes not yet in N' to find the minimum.</div>
+  </div>
+  <div class="formula">
+    <div class="f-name">Dijkstra with a heap</div>
+    <div class="f-expr">O((n + E) log n)</div>
+    <div class="f-where">Binary-heap priority queue; O(E + n log n) with a Fibonacci heap.</div>
+  </div>
+  <div class="formula">
+    <div class="f-name">LS message complexity</div>
+    <div class="f-expr">O(n · E)</div>
+    <div class="f-where">Each of n routers floods its LSP over every link; exactly n(2E − n + 1) transmissions with duplicate suppression (no ACKs).</div>
+  </div>
+</div>
+
+<div class="callout note">
+  <div class="callout-title">Oscillation with load-sensitive costs</div>
+  <p>If a link's cost is the traffic it currently carries, LS routing can oscillate: all routers see path 1 as cheap and move
+  their traffic onto it; at the next computation path 1 is expensive and everyone moves to path 2; and so on. Remedies: make
+  costs independent of load (as RIP, OSPF and BGP do), or make sure routers do not all recompute at the same moment by
+  randomising when each one sends its LSAs (routers otherwise tend to self-synchronise).</p>
+</div>
+
+<h3 id="ospf">OSPF: the link state protocol of the Internet</h3>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Property</th><th>OSPF (Open Shortest Path First, OSPFv2 RFC 2328)</th></tr></thead>
+<tbody>
+<tr class="hl"><td>Carried by</td><td><b>Directly in IP datagrams, protocol number 89</b> (no TCP or UDP); OSPF provides its own reliable
+flooding with acknowledgements.</td></tr>
+<tr><td>Algorithm</td><td>Link state: LSA flooding to every router in the area, then Dijkstra on each router.</td></tr>
+<tr><td>Packet types</td><td>Hello, Database Description, Link State Request, Link State Update, Link State Acknowledgement.</td></tr>
+<tr><td>Hello / dead timers</td><td>Hello every 10 s on broadcast and point-to-point links; neighbour declared down after 40 s (dead interval) without Hellos.</td></tr>
+<tr><td>LSA refresh</td><td>Each LSA is re-flooded at least every 30 minutes even with no change; MaxAge = 1 hour.</td></tr>
+<tr><td>Multicast addresses</td><td>224.0.0.5 (all OSPF routers), 224.0.0.6 (designated routers). On a broadcast LAN a Designated Router (DR) and
+Backup DR reduce the number of adjacencies.</td></tr>
+<tr><td>Link cost</td><td>Configured by the administrator. Common default: reference bandwidth ÷ interface bandwidth (reference 100 Mbps → 10 Mbps
+Ethernet = 10, 100 Mbps = 1, 1.544 Mbps T1 = 64).</td></tr>
+<tr><td>Hierarchy</td><td>An AS may be split into <b>areas</b>. Area 0 is the <b>backbone</b>; all inter-area traffic crosses it. Router roles:
+internal, <b>area border router (ABR)</b>, backbone router, <b>AS boundary router (ASBR)</b>. LSAs are flooded only within an area;
+ABRs summarise routes into and out of the area.</td></tr>
+<tr><td>Other features</td><td><b>Authentication</b> of messages (simple password or cryptographic/MD5), <b>equal-cost multipath</b>, CIDR / VLSM
+support, multicast extension (MOSPF), fast convergence and no count-to-infinity.</td></tr>
+</tbody></table></div>
+<p class="small muted">IS-IS is the other widely used link state IGP (popular with large ISPs); unlike OSPF it runs directly over the link layer, not over IP.
+Protocol placement for all routing protocols is summarised in <a href="01-layering.html#protocol-placement">Chapter 01</a>.</p>
+</section>
+
+
+<!-- ============================================================ -->
+<section id="distance-vector">
+<h2>Distance vector routing (Bellman-Ford)</h2>
+
+<p>In distance vector (DV) routing no router ever sees the whole map. Each router knows only the cost of its own links and
+the <strong>distance vectors</strong> its neighbours send it, and repeatedly applies the Bellman-Ford equation. Kurose-Ross
+describe it as <strong>iterative</strong> (it continues until no node has anything new to say, then stops by itself),
+<strong>asynchronous</strong> (nodes do not work in lock-step) and <strong>distributed</strong> (each node computes from what its
+neighbours tell it and passes its result back to them).</p>
+
+<div class="formula">
+  <div class="f-name">Bellman-Ford equation (the heart of DV)</div>
+  <div class="f-expr">D<sub>x</sub>(y) = min<sub>v ∈ neighbours(x)</sub> { c(x, v) + D<sub>v</sub>(y) }</div>
+  <div class="f-where">To reach y, x must first go to some neighbour v (cost c(x,v)) and then take v's best route to y (cost D<sub>v</sub>(y)).
+  The neighbour v* that attains the minimum is the <strong>next hop</strong> written into x's forwarding table. D<sub>x</sub>(x) = 0 always.
+  This is the optimality principle applied to the first link of the path.</div>
+</div>
+
+<div class="grid-3">
+  <div class="card c1"><h4>What node x stores</h4><p>The cost c(x, v) of every attached link; its own vector
+  D<sub>x</sub> = [D<sub>x</sub>(y) : y ∈ N]; and the latest vector D<sub>v</sub> received from each neighbour v.
+  Plus, for the forwarding table, the next hop for each y.</p></div>
+  <div class="card c4"><h4>What x sends, and to whom</h4><p>Its own distance vector, <strong>only to its direct neighbours</strong>
+  (never flooded). It sends when its vector changes (triggered) and, in RIP, also periodically every 30 s.</p></div>
+  <div class="card c2"><h4>When x recomputes</h4><p>When a neighbour's vector arrives, or when the cost of one of its own links
+  changes. If any D<sub>x</sub>(y) changes, x sends the new vector to all its neighbours.</p></div>
+</div>
+
+<pre>
+DV algorithm at node x (Kurose-Ross form)
+Initialisation:
+    for all destinations y:   D_x(y) = c(x,y)            (0 if y = x, ∞ if y is not a neighbour)
+    for each neighbour w:     D_w(y) = ∞ for all y       (nothing heard yet)
+    send D_x to each neighbour
+loop:
+    wait until (a link cost to some neighbour changes) or (a vector arrives from a neighbour)
+    for each y:   D_x(y) = min over neighbours v of { c(x,v) + D_v(y) }
+    if D_x(y) changed for any y:  send D_x to all neighbours
+forever
+</pre>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 290" role="img" aria-label="Router A combines its neighbours' vectors with its link costs">
+  <rect class="box c1" x="20" y="14" width="250" height="62" rx="8"/>
+  <text class="txt small bold c1" x="34" y="36">from B · link cost c(A,B) = 1</text>
+  <text class="txt mono" x="34" y="62">A:1  B:0  C:2  D:∞</text>
+  <rect class="box c6" x="20" y="114" width="250" height="62" rx="8"/>
+  <text class="txt small bold c6" x="34" y="136">from C · link cost c(A,C) = 6</text>
+  <text class="txt mono" x="34" y="162">A:6  B:2  C:0  D:1</text>
+  <rect class="box c3" x="20" y="214" width="250" height="62" rx="8"/>
+  <text class="txt small bold c3" x="34" y="236">from D · link cost c(A,D) = 8</text>
+  <text class="txt mono" x="34" y="262">A:8  B:∞  C:1  D:0</text>
+  <line class="ln c1" x1="272" y1="50" x2="326" y2="128" marker-end="url(#arr-c1)"/>
+  <line class="ln c6" x1="272" y1="145" x2="318" y2="145" marker-end="url(#arr-c6)"/>
+  <line class="ln c3" x1="272" y1="240" x2="326" y2="162" marker-end="url(#arr-c3)"/>
+  <circle class="box solid c4" cx="350" cy="145" r="28"/><text class="txt big bold mid white" x="350" y="151">A</text>
+  <line class="ln c4 thick" x1="380" y1="145" x2="406" y2="145" marker-end="url(#arr-c4)"/>
+  <rect class="box plain" x="410" y="14" width="336" height="262" rx="8"/>
+  <text class="txt bold c4" x="424" y="38">A recomputes (round 1 of Example 7.3)</text>
+  <text class="txt small mono" x="424" y="70">to B: min(1+0, 6+2, 8+∞) = 1   via B</text>
+  <text class="txt small mono" x="424" y="96">to C: min(1+2, 6+0, 8+1) = 3   via B</text>
+  <text class="txt small mono" x="424" y="122">to D: min(1+∞, 6+1, 8+0) = 7   via C</text>
+  <line class="ln faint" x1="424" y1="138" x2="732" y2="138"/>
+  <text class="txt small mono bold c4" x="424" y="160">new D_A = (A 0, B 1, C 3, D 7)</text>
+  <text class="txt small" x="424" y="182">→ sent to B, C and D (its neighbours only)</text>
+  <text class="txt small muted" x="424" y="214">A's own previous vector is not an input:</text>
+  <text class="txt small muted" x="424" y="230">only c(A, v) and the neighbours' vectors are.</text>
+  <text class="txt small muted" x="424" y="256">Next hop = the neighbour that gives the minimum.</text>
+</svg>
+<figcaption><b>Figure 7.7</b> One distance-vector update at router A of network G2 (Figure 7.8): add the link cost to each
+neighbour's advertised distance, take the minimum per destination, remember which neighbour gave it.</figcaption>
+</figure>
+
+<h3 id="dv-rounds">Worked example: synchronous rounds until convergence</h3>
+<p>Exam questions usually assume a <strong>synchronous</strong> model: in each round every router sends its current vector to
+all neighbours at the same time, then every router recomputes from the vectors it just received. <strong>Round 0</strong> is
+the initial state, where each router knows only its directly attached links.</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 250" role="img" aria-label="Network G2: four routers">
+  <line class="ln thick" x1="200" y1="50" x2="560" y2="50"/>
+  <text class="txt bold mid" x="380" y="41">1</text>
+  <line class="ln thick" x1="560" y1="50" x2="560" y2="210"/>
+  <text class="txt bold mid" x="575" y="134">2</text>
+  <line class="ln thick" x1="560" y1="210" x2="200" y2="210"/>
+  <text class="txt bold mid" x="380" y="229">1</text>
+  <line class="ln thick" x1="200" y1="50" x2="200" y2="210"/>
+  <text class="txt bold mid" x="185" y="134">8</text>
+  <line class="ln thick" x1="200" y1="50" x2="560" y2="210"/>
+  <text class="txt bold mid" x="374.7" y="145.9">6</text>
+  <circle class="box c1" cx="200" cy="50" r="22"/><text class="txt bold mid" x="200" y="55">A</text>
+  <circle class="box c1" cx="560" cy="50" r="22"/><text class="txt bold mid" x="560" y="55">B</text>
+  <circle class="box c1" cx="560" cy="210" r="22"/><text class="txt bold mid" x="560" y="215">C</text>
+  <circle class="box c1" cx="200" cy="210" r="22"/><text class="txt bold mid" x="200" y="215">D</text>
+  <text class="txt small muted" x="610" y="120">Network G2</text>
+  <text class="txt small muted" x="610" y="136">4 routers, 5 links</text>
+</svg>
+<figcaption><b>Figure 7.8</b> Network G2 for Example 7.3. Links: A–B 1, B–C 2, C–D 1, A–D 8, A–C 6.</figcaption>
+</figure>
+
+<p><strong>Example 7.3.</strong> Each cell is <em>cost (next hop)</em>; row = the router holding the vector, column = destination;
+<span class="chg">red</span> = changed in that round.</p>
+<div class="grid-3">
+<div class="tbl-wrap" style="margin:0"><table class="tbl compact center">
+<caption>Round 0 (direct links only)</caption>
+<thead><tr><th></th><th>A</th><th>B</th><th>C</th><th>D</th></tr></thead>
+<tbody>
+<tr><th>A</th><td>0</td><td>1 (B)</td><td>6 (C)</td><td>8 (D)</td></tr>
+<tr><th>B</th><td>1 (A)</td><td>0</td><td>2 (C)</td><td>∞</td></tr>
+<tr><th>C</th><td>6 (A)</td><td>2 (B)</td><td>0</td><td>1 (D)</td></tr>
+<tr><th>D</th><td>8 (A)</td><td>∞</td><td>1 (C)</td><td>0</td></tr>
+</tbody></table></div>
+<div class="tbl-wrap" style="margin:0"><table class="tbl compact center">
+<caption>Round 1</caption>
+<thead><tr><th></th><th>A</th><th>B</th><th>C</th><th>D</th></tr></thead>
+<tbody>
+<tr><th>A</th><td>0</td><td>1 (B)</td><td class="chg">3 (B)</td><td class="chg">7 (C)</td></tr>
+<tr><th>B</th><td>1 (A)</td><td>0</td><td>2 (C)</td><td class="chg">3 (C)</td></tr>
+<tr><th>C</th><td class="chg">3 (B)</td><td>2 (B)</td><td>0</td><td>1 (D)</td></tr>
+<tr><th>D</th><td class="chg">7 (C)</td><td class="chg">3 (C)</td><td>1 (C)</td><td>0</td></tr>
+</tbody></table></div>
+<div class="tbl-wrap" style="margin:0"><table class="tbl compact center">
+<caption>Round 2 (final; round 3 changes nothing)</caption>
+<thead><tr><th></th><th>A</th><th>B</th><th>C</th><th>D</th></tr></thead>
+<tbody>
+<tr><th>A</th><td>0</td><td>1 (B)</td><td>3 (B)</td><td class="chg">4 (B)</td></tr>
+<tr><th>B</th><td>1 (A)</td><td>0</td><td>2 (C)</td><td>3 (C)</td></tr>
+<tr><th>C</th><td>3 (B)</td><td>2 (B)</td><td>0</td><td>1 (D)</td></tr>
+<tr><th>D</th><td class="chg">4 (C)</td><td>3 (C)</td><td>1 (C)</td><td>0</td></tr>
+</tbody></table></div>
+</div>
+
+<ol class="steps">
+  <li><strong>Round 1, A → D</strong>: min(c(A,B) + D<sub>B</sub>(D), c(A,C) + D<sub>C</sub>(D), c(A,D) + D<sub>D</sub>(D)) =
+  min(1 + ∞, 6 + 1, 8 + 0) = 7 via C. A cannot yet use B, because in round 0 B had no route to D.</li>
+  <li><strong>Round 2, A → D</strong>: B now advertises D<sub>B</sub>(D) = 3, so min(1 + 3, 6 + 1, 8 + 0) = <strong>4 via B</strong>,
+  the path A–B–C–D. The direct link A–D (8) and the link A–C (6) end up carrying no traffic at all.</li>
+  <li><strong>Round 3</strong>: every recomputation reproduces round 2, nobody sends anything new: converged.</li>
+</ol>
+
+<div class="callout remember">
+  <div class="callout-title">Must remember · what round k knows</div>
+  <ul>
+    <li>After round k of synchronous Bellman-Ford, D<sub>x</sub>(y) is the least cost over paths with <strong>at most k + 1 links</strong>
+    (round 0 = 1-link paths). So the tables are final after (max number of links in any least-cost path) − 1 rounds;
+    one more round then shows no change. In G2 the longest least-cost path, A–B–C–D, has 3 links → final after round 2.</li>
+    <li>After a cold start the tables are final within N − 2 rounds (a least-cost path has at most N − 1 links). After a
+    <em>failure</em> there is no such bound: see count-to-infinity below.</li>
+    <li>Messages per round: every router sends its vector on every link → <span class="m">2E</span> vectors per round (G2: 10).</li>
+  </ul>
+</div>
+
+<h3 id="dv-vectors">"New routing table of X": the classic table question</h3>
+<p>Tanenbaum's form of the question: router X has just measured the delay to each neighbour and received the neighbours'
+vectors; compute X's new table. Only the measured link costs and the received vectors are used; <strong>X's old table plays no
+part</strong>.</p>
+
+<p><strong>Example 7.4.</strong> X has neighbours A, B, C with measured delays 4, 2, 7. The vectors received are below. For
+every destination, add the delay to each neighbour and take the minimum.</p>
+<div class="tbl-wrap"><table class="tbl compact center">
+<thead><tr><th>To</th><th>A says</th><th>B says</th><th>C says</th><th>via A (4 +)</th><th>via B (2 +)</th><th>via C (7 +)</th><th>New cost</th><th>Next hop</th></tr></thead>
+<tbody>
+<tr><td><b>A</b></td><td>0</td><td>6</td><td>4</td><td class="minv">4</td><td>8</td><td>11</td><td><b>4</b></td><td>A</td></tr>
+<tr><td><b>B</b></td><td>6</td><td>0</td><td>3</td><td>10</td><td class="minv">2</td><td>10</td><td><b>2</b></td><td>B</td></tr>
+<tr class="hl"><td><b>C</b></td><td>4</td><td>3</td><td>0</td><td>8</td><td class="minv">5</td><td>7</td><td><b>5</b></td><td>B</td></tr>
+<tr><td><b>D</b></td><td>2</td><td>5</td><td>2</td><td class="minv">6</td><td>7</td><td>9</td><td><b>6</b></td><td>A</td></tr>
+<tr><td><b>E</b></td><td>8</td><td>5</td><td>5</td><td>12</td><td class="minv">7</td><td>12</td><td><b>7</b></td><td>B</td></tr>
+<tr><td><b>F</b></td><td>7</td><td>6</td><td>3</td><td>11</td><td class="minv">8</td><td>10</td><td><b>8</b></td><td>B</td></tr>
+<tr><td><b>X</b></td><td>4</td><td>2</td><td>5</td><td>—</td><td>—</td><td>—</td><td><b>0</b></td><td>—</td></tr>
+</tbody></table></div>
+<p>Note the highlighted row: X reaches its own neighbour C more cheaply through B (2 + 3 = 5) than over the direct line (7). In
+fact X's new table never uses the line to C. The neighbours' entries for X itself are ignored (X is at distance 0 from itself).</p>
+
+<div class="callout trap">
+  <div class="callout-title">Trap · three classic slips in this question</div>
+  <ol>
+    <li>Using the <em>neighbour's</em> distance to X instead of X's measured delay to the neighbour (they can differ when costs are asymmetric).</li>
+    <li>Assuming the direct line is the best route to a neighbour (row C above).</li>
+    <li>Mixing in X's old table. The new entry is purely <span class="m">min<sub>v</sub>{delay(X,v) + D<sub>v</sub>(y)}</span>.</li>
+  </ol>
+</div>
+
+<h3 id="good-news">Link cost decreases: good news travels fast</h3>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 240" role="img" aria-label="Three routers x, y, z: a cost decrease and a cost increase on link x-y">
+  <text class="txt bold mid c2" x="185" y="22">Good news: c(x,y) 4 → 1</text>
+  <line class="ln thick c2" x1="60" y1="200" x2="185" y2="60"/>
+  <line class="ln thick" x1="185" y1="60" x2="310" y2="200"/>
+  <line class="ln thick" x1="60" y1="200" x2="310" y2="200"/>
+  <text class="txt bold mid c2" x="100" y="122">4 → 1</text>
+  <text class="txt bold mid" x="262" y="122">1</text>
+  <text class="txt bold mid" x="185" y="222">50</text>
+  <circle class="box c1" cx="60" cy="200" r="20"/><text class="txt bold mid" x="60" y="205">x</text>
+  <circle class="box c1" cx="185" cy="60" r="20"/><text class="txt bold mid" x="185" y="65">y</text>
+  <circle class="box c1" cx="310" cy="200" r="20"/><text class="txt bold mid" x="310" y="205">z</text>
+  <line class="ln faint dash" x1="380" y1="10" x2="380" y2="232"/>
+  <text class="txt bold mid c5" x="565" y="22">Bad news: c(x,y) 4 → 60</text>
+  <line class="ln thick c5" x1="440" y1="200" x2="565" y2="60"/>
+  <line class="ln thick" x1="565" y1="60" x2="690" y2="200"/>
+  <line class="ln thick" x1="440" y1="200" x2="690" y2="200"/>
+  <text class="txt bold mid c5" x="474" y="122">4 → 60</text>
+  <text class="txt bold mid" x="642" y="122">1</text>
+  <text class="txt bold mid" x="565" y="222">50</text>
+  <circle class="box c1" cx="440" cy="200" r="20"/><text class="txt bold mid" x="440" y="205">x</text>
+  <circle class="box c1" cx="565" cy="60" r="20"/><text class="txt bold mid" x="565" y="65">y</text>
+  <circle class="box c1" cx="690" cy="200" r="20"/><text class="txt bold mid" x="690" y="205">z</text>
+</svg>
+<figcaption><b>Figure 7.9</b> The three-router example of Kurose-Ross. Before the change: D<sub>y</sub>(x) = 4 (direct) and
+D<sub>z</sub>(x) = 5 via y. Destination x is the one whose routes are traced below.</figcaption>
+</figure>
+
+<p>When c(x,y) drops from 4 to 1, y notices at once (it is y's own link) and every node only has to <em>accept</em> a better
+number; nobody needs to unlearn anything. In the synchronous model, routes to x:</p>
+<div class="tbl-wrap"><table class="tbl compact center">
+<thead><tr><th>Round (after the change)</th><th>0 (old tables)</th><th>1</th><th>2</th><th>3</th></tr></thead>
+<tbody>
+<tr><th>D<sub>y</sub>(x)</th><td>4 (x)</td><td class="chg">1 (x)</td><td>1 (x)</td><td>1 (x)</td></tr>
+<tr><th>D<sub>z</sub>(x)</th><td>5 (y)</td><td>5 (y)</td><td class="chg">2 (y)</td><td>2 (y)</td></tr>
+</tbody></table></div>
+<p>Done after two rounds. In general, good news spreads <strong>one hop per exchange</strong>: on a line A–B–C–D–E with unit
+costs, if A comes up, B learns "1" after one exchange, C "2" after two, D "3" after three and E "4" after four. For N routers
+the good news needs at most N − 1 exchanges.</p>
+
+<h3 id="count-to-infinity">Link failure or cost increase: bad news travels slowly (count-to-infinity)</h3>
+<p>Distance vector has no memory of <em>which path</em> a neighbour's distance uses. When a route gets worse, a router may
+believe a neighbour's advertised distance that actually leads back through the router itself. The two keep bouncing slightly
+larger numbers off each other: a <strong>routing loop</strong> plus the <strong>count-to-infinity problem</strong>.</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 200" role="img" aria-label="Count to infinity on a three-router line after link B-C fails">
+  <line class="ln thick" x1="140" y1="70" x2="380" y2="70"/>
+  <text class="txt bold mid" x="260" y="60">1</text>
+  <line class="ln thick c5 dash" x1="380" y1="70" x2="620" y2="70"/>
+  <text class="txt big bold mid c5" x="500" y="76">✗</text>
+  <text class="txt small bold mid c5" x="500" y="52">link B–C fails</text>
+  <path class="ln c3" d="M160,88 Q260,160 360,88" marker-end="url(#arr-c3)"/>
+  <path class="ln c5" d="M392,92 Q260,230 128,92" marker-end="url(#arr-c5)"/>
+  <text class="txt small bold mid c3" x="260" y="104">A → B: 2, 4, 6 …</text>
+  <text class="txt small bold mid c5" x="260" y="184">B → A: 3, 5, 7 …</text>
+  <circle class="box c1" cx="140" cy="70" r="24"/><text class="txt bold mid" x="140" y="75">A</text>
+  <circle class="box c1" cx="380" cy="70" r="24"/><text class="txt bold mid" x="380" y="75">B</text>
+  <circle class="box c3" cx="620" cy="70" r="24"/><text class="txt bold mid" x="620" y="75">C</text>
+  <text class="txt small mid muted" x="620" y="114">C is now unreachable,</text>
+  <text class="txt small mid muted" x="620" y="130">but A and B do not know it</text>
+  <text class="txt small mid c5 bold" x="620" y="160">both reach 16 (= ∞ in RIP)</text>
+  <text class="txt small mid c5 bold" x="620" y="176">only after 15 rounds</text>
+</svg>
+<figcaption><b>Figure 7.10</b> Line A–B–C with unit costs; the arrows show the distance to C each router advertises. After B–C fails, B believes A's old claim "C is 2 away" (which
+actually ran through B) and A then believes B: the estimates climb by 2 every two rounds.</figcaption>
+</figure>
+
+<p><strong>Example 7.5 (line, plain DV, RIP infinity 16).</strong> Routes to C; round 0 = tables just before the failure.</p>
+<div class="tbl-wrap"><table class="tbl compact center">
+<thead><tr><th>Round</th><th>0</th><th>1</th><th>2</th><th>3</th><th>4</th><th>5</th><th>…</th><th>12</th><th>13</th><th>14</th><th>15</th></tr></thead>
+<tbody>
+<tr><th>D<sub>A</sub>(C)</th><td>2 (B)</td><td>2 (B)</td><td class="chg">4 (B)</td><td>4 (B)</td><td class="chg">6 (B)</td><td>6 (B)</td><td>…</td><td>14 (B)</td><td>14 (B)</td><td class="chg">16 = ∞</td><td>∞</td></tr>
+<tr><th>D<sub>B</sub>(C)</th><td>1 (C)</td><td class="chg">3 (A)</td><td>3 (A)</td><td class="chg">5 (A)</td><td>5 (A)</td><td class="chg">7 (A)</td><td>…</td><td>13 (A)</td><td class="chg">15 (A)</td><td>15 (A)</td><td class="chg">16 = ∞</td></tr>
+</tbody></table></div>
+<ol class="steps">
+  <li>Round 1: B's only remaining neighbour is A, whose last vector said D<sub>A</sub>(C) = 2, so D<sub>B</sub>(C) = 1 + 2 = 3 via A.
+  A still uses B's old "1": D<sub>A</sub>(C) = 1 + 1 = 2. A loop A → B → A now exists for packets to C.</li>
+  <li>Each later round, whichever of the two hears a larger number adds 1 to it. Odd values appear at B, even values at A.</li>
+  <li>A hits 16 in round 14 and B in round 15; RIP treats 16 as unreachable, so the counting stops. Without a finite
+  "infinity" it would never stop (the packets themselves are eventually killed by the IP TTL, see <a href="08-ipv4.html">Chapter 08</a>).</li>
+</ol>
+
+<p><strong>Example 7.6 (cost increase, Figure 7.9 right).</strong> c(x,y) jumps from 4 to 60. y's best alternative seems to
+be z, which advertises D<sub>z</sub>(x) = 5, a route that actually goes through y.</p>
+<div class="tbl-wrap"><table class="tbl compact center">
+<thead><tr><th>Round</th><th>0</th><th>1</th><th>2</th><th>3</th><th>4</th><th>…</th><th>44</th><th>45</th><th>46</th><th>47</th></tr></thead>
+<tbody>
+<tr><th>D<sub>y</sub>(x)</th><td>4 (x)</td><td class="chg">6 (z)</td><td>6 (z)</td><td class="chg">8 (z)</td><td>8 (z)</td><td>…</td><td>48 (z)</td><td class="chg">50 (z)</td><td>50 (z)</td><td class="chg">51 (z)</td></tr>
+<tr><th>D<sub>z</sub>(x)</th><td>5 (y)</td><td>5 (y)</td><td class="chg">7 (y)</td><td>7 (y)</td><td class="chg">9 (y)</td><td>…</td><td>49 (y)</td><td>49 (y)</td><td class="chg">50 (x)</td><td>50 (x)</td></tr>
+</tbody></table></div>
+<p>The loop y ⇄ z lasts until z's estimate via y (1 + D<sub>y</sub>(x)) would exceed the direct cost 50. The bogus estimate
+grows by 1 per round, from 5 up to 50, so z switches to its direct link in round <strong>50 − 4 = 46</strong> and y settles on
+51 via z in round 47. Kurose-Ross describe the same event as 44 iterations of message exchange between y and z; the exact
+count depends on how the first and last messages are counted, but the point is that it grows with the size of the cost
+change, not with the size of the network.</p>
+
+<div class="formula">
+  <div class="f-name">Rounds of a two-node loop (pattern of Example 7.6)</div>
+  <div class="f-expr">rounds until z uses its direct link = b − a</div>
+  <div class="f-where">Triangle with c(y,z) = 1, old c(x,y) = a, direct c(x,z) = b, and the new c(x,y) larger than b + 1. Synchronous
+  rounds, round 0 = tables just before the change. Example: a = 2, b = 20 → 18 rounds. Always re-derive with a short table if the costs differ from this pattern.</div>
+</div>
+
+<div class="callout exam">
+  <div class="callout-title">GATE focus · good news vs bad news</div>
+  <p><strong>Decreasing</strong> costs and new links: converge in at most (network diameter) exchanges. <strong>Increasing</strong>
+  costs and failures: may take a number of exchanges proportional to the cost change or to "infinity" (16 in RIP), with
+  temporary routing loops. Count-to-infinity is a <strong>distance vector</strong> problem; link state routing does not suffer
+  from it because every router computes from the full map.</p>
+</div>
+
+<h3 id="split-horizon">Split horizon and poisoned reverse</h3>
+<div class="vs">
+  <div class="card c2">
+    <h4>Split horizon</h4>
+    <p>A router <strong>does not advertise</strong> a route back to the neighbour it learned it from (its next hop for that destination).
+    On the line, A's route to C goes via B, so A simply leaves C out of what it tells B.</p>
+  </div>
+  <div class="vs-mid">vs</div>
+  <div class="card c6">
+    <h4>Split horizon with poisoned reverse</h4>
+    <p>The router <strong>does advertise</strong> the route back to that neighbour, but with distance <strong>∞</strong>
+    (16 in RIP): "if z routes through y to reach x, z tells y that its distance to x is ∞".</p>
+  </div>
+</div>
+<p>With either rule, Example 7.5 converges at once: in round 1, B's only information about C from A is "nothing" or "∞", so
+D<sub>B</sub>(C) = ∞; in round 2 A sees B's ∞ and also gives up.</p>
+<div class="grid-2">
+<div class="tbl-wrap" style="margin:0"><table class="tbl compact center">
+<caption>Example 7.5 again, with poisoned reverse</caption>
+<thead><tr><th>Round</th><th>0</th><th>1</th><th>2</th></tr></thead>
+<tbody>
+<tr><th>D<sub>A</sub>(C)</th><td>2 (B)</td><td>2 (B)</td><td class="chg">∞</td></tr>
+<tr><th>D<sub>B</sub>(C)</th><td>1 (C)</td><td class="chg">∞</td><td>∞</td></tr>
+</tbody></table></div>
+<div class="tbl-wrap" style="margin:0"><table class="tbl compact center">
+<caption>Example 7.6 again, with poisoned reverse</caption>
+<thead><tr><th>Round</th><th>0</th><th>1</th><th>2</th><th>3</th></tr></thead>
+<tbody>
+<tr><th>D<sub>y</sub>(x)</th><td>4 (x)</td><td class="chg">60 (x)</td><td>60 (x)</td><td class="chg">51 (z)</td></tr>
+<tr><th>D<sub>z</sub>(x)</th><td>5 (y)</td><td>5 (y)</td><td class="chg">50 (x)</td><td>50 (x)</td></tr>
+</tbody></table></div>
+</div>
+<p>In Example 7.6, z routes to x through y, so z tells y "D<sub>z</sub>(x) = ∞". When c(x,y) becomes 60, y has no false
+alternative and takes 60 direct; z then switches to its own direct link (50 &lt; 61), now tells y the honest 50, and y
+settles on 51 via z. Three rounds instead of 47.</p>
+
+<div class="callout note">
+  <div class="callout-title">Split horizon vs poisoned reverse: is there a difference?</div>
+  <p>In a model where each new vector from a neighbour completely replaces the old one (as in all tables here and in the widget),
+  an omitted entry and an entry of ∞ have the same effect. In real RIP a missing entry only means "no news": the receiver keeps
+  the old route until its 180 s timeout, whereas an explicit ∞ kills the false route immediately. Poisoned reverse therefore
+  converges faster, at the price of larger update messages.</p>
+</div>
+
+<h3 id="sh-limits">Why split horizon fails on loops of three or more routers</h3>
+<p>Split horizon only stops a router from echoing a route straight back to its next hop. If three routers form a loop, the
+stale route can travel <em>around</em> the loop: each router hears it from a neighbour that is not its own next hop.</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 290" role="img" aria-label="Count to infinity around a triangle despite poisoned reverse">
+  <line class="ln thick" x1="150" y1="60" x2="150" y2="240"/>
+  <line class="ln thick" x1="150" y1="60" x2="400" y2="150"/>
+  <line class="ln thick" x1="150" y1="240" x2="400" y2="150"/>
+  <line class="ln thick c5 dash" x1="400" y1="150" x2="650" y2="150"/>
+  <text class="txt big bold mid c5" x="525" y="156">✗</text>
+  <text class="txt small bold mid c5" x="525" y="134">link C–D fails</text>
+  <line class="ln c5" x1="180.8" y1="54.1" x2="380" y2="125.8" marker-end="url(#arr-c5)"/>
+  <text class="txt small bold c5 mid" x="300" y="60">A→C: D at 3, 6, 9 …</text>
+  <line class="ln c5" x1="380" y1="174.2" x2="180.8" y2="245.9" marker-end="url(#arr-c5)"/>
+  <text class="txt small bold c5 mid" x="300" y="248">C→B: D at 4, 7, 10 …</text>
+  <line class="ln c5" x1="134" y1="213" x2="134" y2="87" marker-end="url(#arr-c5)"/>
+  <text class="txt small bold c5 end" x="124" y="146">B→A:</text>
+  <text class="txt small bold c5 end" x="124" y="161">D at 5, 8, 11 …</text>
+  <circle class="box c1" cx="150" cy="60" r="22"/><text class="txt bold mid" x="150" y="65">A</text>
+  <circle class="box c1" cx="150" cy="240" r="22"/><text class="txt bold mid" x="150" y="245">B</text>
+  <circle class="box c1" cx="400" cy="150" r="22"/><text class="txt bold mid" x="400" y="155">C</text>
+  <circle class="box c3" cx="650" cy="150" r="22"/><text class="txt bold mid" x="650" y="155">D</text>
+  <text class="txt small mid muted" x="650" y="192">destination</text>
+  <text class="txt small muted" x="420" y="250">all links cost 1</text>
+  <text class="txt small muted" x="420" y="266">poisoned reverse ON</text>
+</svg>
+<figcaption><b>Figure 7.11</b> A, B, C form a triangle; only C is attached to D. After C–D fails, poisoned reverse stops each
+router from echoing the route to its own next hop, yet the stale route to D circulates A → C → B → A, gaining 1 per hop.</figcaption>
+</figure>
+
+<p><strong>Example 7.7 (poisoned reverse, synchronous rounds, RIP infinity 16).</strong> Routes to D; before the failure A and
+B both reach D via C at cost 2.</p>
+<div class="tbl-wrap"><table class="tbl compact center">
+<thead><tr><th>Round</th><th>0</th><th>1</th><th>2</th><th>3</th><th>4</th><th>5</th><th>6</th><th>…</th><th>14</th><th>15</th></tr></thead>
+<tbody>
+<tr><th>D<sub>A</sub>(D)</th><td>2 (C)</td><td>2 (C)</td><td class="chg">3 (B)</td><td class="chg">∞</td><td>∞</td><td class="chg">6 (B)</td><td class="chg">∞</td><td>…</td><td>15 (B)</td><td class="chg">∞</td></tr>
+<tr><th>D<sub>B</sub>(D)</th><td>2 (C)</td><td>2 (C)</td><td class="chg">3 (A)</td><td class="chg">∞</td><td class="chg">5 (C)</td><td class="chg">∞</td><td>∞</td><td>…</td><td>∞</td><td>∞</td></tr>
+<tr><th>D<sub>C</sub>(D)</th><td>1 (D)</td><td class="chg">∞</td><td>∞</td><td class="chg">4 (A)</td><td class="chg">∞</td><td>∞</td><td class="chg">7 (A)</td><td>…</td><td>∞</td><td>∞</td></tr>
+</tbody></table></div>
+<ol class="steps">
+  <li>Round 1: A and B both route via C, so both poison their route back to C; C correctly concludes ∞. But A and B
+  computed from C's <em>old</em> "1" and still show 2.</li>
+  <li>Round 2: A hears B's honest-looking "2" (B's next hop is C, not A, so B does not poison it towards A) and picks 3 via B;
+  symmetrically B picks 3 via A.</li>
+  <li>Round 3: A's next hop is B, so A tells C the unpoisoned value 3, and C adopts 4 via A. From here a single stale value
+  goes round the triangle, A → C → B → A, growing by 1 per round, until it reaches 16 in round 15.</li>
+</ol>
+
+<h3 id="other-fixes">Other counter-measures</h3>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Technique</th><th>Idea</th><th>Limitation</th></tr></thead>
+<tbody>
+<tr><td><b>Small "infinity"</b></td><td>Define a maximum metric (RIP: 16) so counting stops quickly.</td><td>Limits the network diameter to 15 hops.</td></tr>
+<tr><td><b>Route poisoning</b></td><td>When a route fails, advertise it at once with metric ∞ instead of just dropping it.</td><td>Needs every router to hear it.</td></tr>
+<tr><td><b>Triggered updates</b></td><td>Send an update as soon as a route changes, without waiting for the 30 s timer.</td><td>Speeds up both good and bad news; still not loop-free.</td></tr>
+<tr><td><b>Hold-down timer</b></td><td>After a route goes bad, ignore any advertisement of an equal or worse route to that destination for a period (e.g. 180 s), so the bad news can spread first.</td><td>Slows recovery when a genuine alternative exists.</td></tr>
+<tr><td><b>Path vector</b></td><td>Advertise the whole path (list of ASes), not just a distance; reject any route that already contains yourself.</td><td>Larger messages; this is BGP's solution.</td></tr>
+</tbody></table></div>
+
+<div class="widget" id="dv-widget">
+  <div class="widget-head">Interactive · Distance-vector round stepper</div>
+  <div class="widget-body">
+    <div class="w-row">
+      <label class="w-field">Topology<select id="dv-topo">
+        <option value="g2">Network G2 (Example 7.3)</option>
+        <option value="line3">Line A–B–C, unit costs (Example 7.5)</option>
+        <option value="line5">Line A–B–C–D–E, unit costs</option>
+        <option value="xyz">Triangle x, y, z: 4, 1, 50 (Example 7.6)</option>
+        <option value="tri">Triangle A, B, C plus D (Example 7.7)</option>
+      </select></label>
+      <label class="w-field">Update rule<select id="dv-mode">
+        <option value="plain">plain distance vector</option>
+        <option value="sh">split horizon</option>
+        <option value="pr">poisoned reverse</option>
+      </select></label>
+      <label class="w-field">Infinity<select id="dv-cap"><option value="inf">∞ (no cap)</option><option value="16">16 (RIP)</option></select></label>
+      <label class="w-field">Watch destination<select id="dv-dest"></select></label>
+    </div>
+    <div class="w-row">
+      <button class="btn" id="dv-next" type="button">Next round ▸</button>
+      <button class="btn ghost" id="dv-conv" type="button">Run to convergence</button>
+      <button class="btn ghost" id="dv-reset" type="button">Reset (cold start)</button>
+      <span class="muted small" id="dv-status"></span>
+    </div>
+    <div class="w-row">
+      <label class="w-field">Link to change<select id="dv-link"></select></label>
+      <label class="w-field">New cost (number or inf)<input type="text" id="dv-cost" value="inf" style="width:120px"></label>
+      <button class="btn ghost" id="dv-apply" type="button">Apply link change</button>
+    </div>
+    <div id="dv-svg"></div>
+    <div class="dv-grid" id="dv-tables"></div>
+    <div class="w-out" id="dv-hist" style="max-height:260px;overflow:auto"></div>
+    <div class="w-note">Synchronous model: in each round every router recomputes from the vectors its neighbours held at the end of the previous round.
+    "Apply link change" first lets the network converge on the current costs, then changes the link and restarts the round count at 0
+    (round 0 = tables just before the change), exactly as in Examples 7.5–7.7. Cells show cost (next hop); red = changed this round.
+    The "adverts" line shows what each router sends about the watched destination: a number, "—" (omitted by split horizon) or "∞" (poisoned).
+    Ties keep the current next hop, otherwise the alphabetically first neighbour.</div>
+  </div>
+</div>
+
+<h3 id="rip">RIP: the distance vector protocol of the Internet</h3>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Property</th><th>RIP (Routing Information Protocol; RIPv2 is RFC 2453)</th></tr></thead>
+<tbody>
+<tr class="hl"><td>Carried by</td><td><b>UDP, port 520</b>. The routing daemon is an application-layer process that maintains the network-layer table.</td></tr>
+<tr><td>Metric</td><td><b>Hop count</b> (every link costs 1). Maximum usable path 15 hops; <b>16 = infinity</b> (unreachable).</td></tr>
+<tr><td>Updates</td><td>Response messages (advertisements) to neighbours <b>every 30 s</b>, plus triggered updates on change; up to 25 destination entries per message.</td></tr>
+<tr><td>Timers</td><td>If no advertisement is heard for a route for <b>180 s</b>, the neighbour / route is declared dead (metric set to 16); after a further
+garbage-collection period (120 s) the entry is deleted.</td></tr>
+<tr><td>Loop control</td><td>Split horizon with poisoned reverse, triggered updates, hop limit 16 (some implementations add hold-down).</td></tr>
+<tr><td>RIPv1 vs RIPv2</td><td>RIPv1 is classful (no subnet mask in updates) and broadcasts. <b>RIPv2</b> carries the <b>subnet mask</b> (CIDR / VLSM), a next-hop
+field and route tags, supports <b>authentication</b>, and multicasts to 224.0.0.9. RIPng (for IPv6) uses UDP port 521.</td></tr>
+<tr><td>Suited to</td><td>Small networks with diameter well under 15 hops; slow to converge after failures.</td></tr>
+</tbody></table></div>
+</section>
+
+
+<!-- ============================================================ -->
+<section id="ls-vs-dv">
+<h2>Link state vs distance vector</h2>
+
+<div class="vs">
+  <div class="card c4">
+    <h4>Link state (global)</h4>
+    <p>"Tell <strong>everyone</strong> about your <strong>neighbours</strong>." Every router floods a small packet describing its
+    own links; every router ends up with the whole map and runs Dijkstra itself.</p>
+  </div>
+  <div class="vs-mid">vs</div>
+  <div class="card c1">
+    <h4>Distance vector (decentralised)</h4>
+    <p>"Tell your <strong>neighbours</strong> about <strong>everyone</strong>." Every router sends its distances to all
+    destinations, but only to its neighbours; Bellman-Ford iterations spread the information.</p>
+  </div>
+</div>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Criterion</th><th>Link state (OSPF, IS-IS)</th><th>Distance vector (RIP)</th></tr></thead>
+<tbody>
+<tr><td>Knowledge at a router</td><td>Complete topology and all link costs</td><td>Own link costs + neighbours' vectors only</td></tr>
+<tr><td>Algorithm</td><td>Dijkstra, run locally on the full map</td><td>Bellman-Ford, distributed and iterative</td></tr>
+<tr><td>Who receives updates</td><td>All routers (reliable flooding)</td><td>Direct neighbours only</td></tr>
+<tr><td>Update content</td><td>Costs of the sender's own links (small)</td><td>Sender's distance to every destination (size ∝ N)</td></tr>
+<tr><td>Message complexity</td><td>O(N·E) to build the map; any cost change is flooded to all N routers</td><td>Per exchange, messages only between neighbours; a change propagates only if it alters someone's least-cost path</td></tr>
+<tr><td>Computation per router</td><td><b>Higher</b>: O(N<sup>2</sup>) (or O((N+E) log N)) per change</td><td>Lower per update, but possibly many updates</td></tr>
+<tr><td>Memory</td><td>Whole link-state database</td><td>Own vector + one vector per neighbour</td></tr>
+<tr><td>Speed of convergence</td><td><b>Fast</b>; needs O(N·E) messages and O(N<sup>2</sup>) work; can oscillate if costs are load-sensitive</td><td><b>Slow and variable</b>; routing loops while converging; <b>count-to-infinity</b> after failures</td></tr>
+<tr><td>Robustness to a faulty router</td><td>A bad router can only misreport the costs of <em>its own</em> links; every router computes its own table, so the error stays local-ish</td><td>A bad router can advertise wrong (e.g. very low) costs to <em>every</em> destination; neighbours believe it and pass it on, so one error spreads through the whole network (traffic "black-holed")</td></tr>
+<tr><td>Loops</td><td>No count-to-infinity; only brief inconsistencies during flooding</td><td>Count-to-infinity; split horizon / poisoned reverse remove only 2-node loops</td></tr>
+<tr><td>Scale in practice</td><td>Large networks, with areas for hierarchy</td><td>Small networks (RIP: 15 hops max)</td></tr>
+</tbody></table></div>
+
+<div class="callout exam">
+  <div class="callout-title">GATE pattern · true / false statements about LS and DV</div>
+  <ul>
+    <li>"LS has higher computational overhead than DV": <strong>true</strong> (every router runs Dijkstra on the whole graph).</li>
+    <li>"LS converges faster than DV after a topology change": <strong>true</strong>.</li>
+    <li>"DV with split horizon (and poisoned reverse) never forms a persistent loop": <strong>false</strong> (loops of 3 or more routers, Example 7.7).</li>
+    <li>"Count-to-infinity occurs in LS routing": <strong>false</strong>. "In DV each router sends its table to all routers": <strong>false</strong> (neighbours only).</li>
+    <li>"In LS each router sends information about its neighbours to all routers": <strong>true</strong>.</li>
+  </ul>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="hierarchical">
+<h2>Hierarchical routing, autonomous systems and BGP</h2>
+
+<p>Running one LS or DV computation over the whole Internet is impossible: tables would hold every router, LSP flooding would
+never end, and every organisation wants to run its own network its own way. The fix is <strong>hierarchy</strong>. Routers are
+grouped into <strong>autonomous systems</strong> (ASes): a set of routers under one administrative control (an ISP, a large
+campus) that runs one routing protocol inside. Each AS has a globally unique AS number.</p>
+
+<div class="grid-2">
+  <div class="card c1">
+    <h4>Intra-AS routing (IGP, interior gateway protocol)</h4>
+    <p>Inside one AS; chosen freely by the AS. Goal: performance (least cost). Examples: <strong>RIP</strong> (DV), <strong>OSPF</strong>
+    and <strong>IS-IS</strong> (LS).</p>
+  </div>
+  <div class="card c3">
+    <h4>Inter-AS routing (EGP, exterior gateway protocol)</h4>
+    <p>Between ASes; everyone must run the same one: <strong>BGP-4</strong>. Goal: reachability under policy (business
+    relationships), not least cost. Run by <strong>gateway</strong> (border) routers.</p>
+  </div>
+</div>
+
+<figure class="diagram">
+<svg viewBox="0 0 780 340" role="img" aria-label="Autonomous systems with OSPF areas, RIP, IS-IS and BGP sessions">
+  <rect class="box dash" x="16" y="30" width="410" height="296" rx="14"/>
+  <text class="txt bold c1" x="30" y="52">AS 1 · intra-AS: OSPF with areas</text>
+  <rect class="box c4" x="100" y="66" width="320" height="96" rx="10"/>
+  <text class="txt small bold c4" x="114" y="84">Area 0 (backbone)</text>
+  <rect class="box c6" x="30" y="204" width="170" height="108" rx="10"/>
+  <text class="txt small bold c6" x="44" y="300">Area 1</text>
+  <rect class="box c6" x="230" y="204" width="182" height="108" rx="10"/>
+  <text class="txt small bold c6" x="244" y="300">Area 2</text>
+  <!-- AS1 internal links -->
+  <line class="ln" x1="150" y1="183" x2="220" y2="120"/>
+  <line class="ln" x1="220" y1="120" x2="290" y2="183"/>
+  <line class="ln" x1="220" y1="120" x2="390" y2="120"/>
+  <line class="ln" x1="150" y1="183" x2="80" y2="244"/>
+  <line class="ln" x1="150" y1="183" x2="150" y2="272"/>
+  <line class="ln" x1="80" y1="244" x2="150" y2="272"/>
+  <line class="ln" x1="290" y1="183" x2="300" y2="256"/>
+  <line class="ln" x1="300" y1="256" x2="380" y2="256"/>
+  <!-- iBGP -->
+  <line class="ln dash c3 thick" x1="390" y1="137" x2="381" y2="239"/>
+  <text class="txt small bold c3 end" x="378" y="196">iBGP</text>
+  <!-- AS2 and AS3 -->
+  <rect class="box dash" x="500" y="30" width="264" height="130" rx="14"/>
+  <text class="txt bold c2" x="514" y="52">AS 2 · intra-AS: RIP</text>
+  <rect class="box dash" x="500" y="194" width="264" height="132" rx="14"/>
+  <text class="txt bold c6" x="514" y="216">AS 3 · intra-AS: IS-IS</text>
+  <line class="ln" x1="540" y1="112" x2="630" y2="92"/>
+  <line class="ln" x1="630" y1="92" x2="720" y2="124"/>
+  <line class="ln" x1="540" y1="112" x2="720" y2="124"/>
+  <line class="ln" x1="540" y1="262" x2="630" y2="290"/>
+  <line class="ln" x1="630" y1="290" x2="720" y2="240"/>
+  <!-- eBGP -->
+  <line class="ln thick c3" x1="407" y1="119" x2="523" y2="112"/>
+  <text class="txt small bold c3 mid" x="465" y="104">eBGP</text>
+  <line class="ln thick c3" x1="397" y1="256" x2="523" y2="262"/>
+  <text class="txt small bold c3 mid" x="460" y="250">eBGP</text>
+  <line class="ln thick c3" x1="720" y1="141" x2="720" y2="223"/>
+  <text class="txt small bold c3" x="728" y="186">eBGP</text>
+  <!-- routers -->
+  <circle class="box c4" cx="220" cy="120" r="12"/>
+  <circle class="box solid c4" cx="150" cy="183" r="17"/><text class="txt tiny bold mid white" x="150" y="186.5">ABR</text>
+  <circle class="box solid c4" cx="290" cy="183" r="17"/><text class="txt tiny bold mid white" x="290" y="186.5">ABR</text>
+  <circle class="box c6" cx="80" cy="244" r="12"/>
+  <circle class="box c6" cx="150" cy="272" r="12"/>
+  <circle class="box c6" cx="300" cy="256" r="12"/>
+  <circle class="box solid c3" cx="390" cy="120" r="17"/><text class="txt tiny bold mid white" x="390" y="123.5">GW</text>
+  <circle class="box solid c3" cx="380" cy="256" r="17"/><text class="txt tiny bold mid white" x="380" y="259.5">GW</text>
+  <circle class="box solid c3" cx="540" cy="112" r="17"/><text class="txt tiny bold mid white" x="540" y="115.5">GW</text>
+  <circle class="box c2" cx="630" cy="92" r="12"/>
+  <circle class="box solid c3" cx="720" cy="124" r="17"/><text class="txt tiny bold mid white" x="720" y="127.5">GW</text>
+  <circle class="box solid c3" cx="540" cy="262" r="17"/><text class="txt tiny bold mid white" x="540" y="265.5">GW</text>
+  <circle class="box c6" cx="630" cy="290" r="12"/>
+  <circle class="box solid c3" cx="720" cy="240" r="17"/><text class="txt tiny bold mid white" x="720" y="243.5">GW</text>
+</svg>
+<figcaption><b>Figure 7.12</b> Three ASes. Inside each, any IGP (OSPF with a backbone area 0 and area border routers in AS 1, RIP in
+AS 2, IS-IS in AS 3). Between ASes, gateway (GW) routers run eBGP sessions over TCP port 179; the two gateways of AS 1 share what
+they learned over an iBGP session. A packet from area 1 to AS 3 goes area 1 → ABR → backbone → ABR → area 2 → GW → AS 3.</figcaption>
+</figure>
+
+<h3 id="table-size">How much hierarchy saves: routing-table size</h3>
+<p>With hierarchical routing a router keeps one entry per router in <em>its own</em> region and one entry per <em>other region</em>
+(not per router in it). Tanenbaum's classic numbers for 720 routers:</p>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Organisation</th><th>Entries in each router's table</th><th>Count</th></tr></thead>
+<tbody>
+<tr><td>Flat (no hierarchy)</td><td>one per router</td><td class="num">720</td></tr>
+<tr><td>2 levels: 24 regions × 30 routers</td><td>30 local (own region, including itself) + 23 other regions</td><td class="num">53</td></tr>
+<tr class="hl"><td>3 levels: 8 clusters × 9 regions × 10 routers</td><td>10 local + 8 other regions in own cluster + 7 other clusters</td><td class="num">25</td></tr>
+<tr><td>Optimal (Kamoun &amp; Kleinrock)</td><td>ln N levels, e · ln N entries</td><td class="num">≈ 17.9</td></tr>
+</tbody></table></div>
+
+<div class="formula-grid">
+  <div class="formula">
+    <div class="f-name">Entries with a k-level hierarchy</div>
+    <div class="f-expr">n<sub>1</sub> + (n<sub>2</sub> − 1) + … + (n<sub>k</sub> − 1)</div>
+    <div class="f-where">n<sub>1</sub> = routers per lowest-level region (own region, all kept); n<sub>i</sub> = number of units at level i inside
+    one unit of level i+1 (all but one's own). N = n<sub>1</sub> · n<sub>2</sub> · … · n<sub>k</sub>.</div>
+  </div>
+  <div class="formula">
+    <div class="f-name">Best number of levels</div>
+    <div class="f-expr">levels ≈ ln N, &nbsp; entries ≈ e · ln N</div>
+    <div class="f-where">For a two-level split of N routers into r regions of N/r: entries = N/r + r − 1, minimised at r ≈ √N.</div>
+  </div>
+</div>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 290" role="img" aria-label="Four regions with thirteen routers">
+  <rect class="box dash" x="20" y="80" width="160" height="150" rx="12"/>
+  <text class="txt small bold muted" x="28" y="96">Region 1</text>
+  <rect class="box dash" x="230" y="20" width="230" height="122" rx="12"/>
+  <text class="txt small bold muted" x="300" y="136">Region 2</text>
+  <rect class="box dash" x="230" y="170" width="230" height="108" rx="12"/>
+  <text class="txt small bold muted" x="240" y="190">Region 3</text>
+  <rect class="box dash" x="560" y="40" width="140" height="232" rx="12"/>
+  <text class="txt small bold muted" x="568" y="58">Region 4</text>
+  <line class="ln" x1="60" y1="155" x2="140" y2="115"/>
+  <line class="ln" x1="60" y1="155" x2="140" y2="195"/>
+  <line class="ln" x1="140" y1="115" x2="140" y2="195"/>
+  <line class="ln" x1="270" y1="55" x2="270" y2="110"/>
+  <line class="ln" x1="270" y1="110" x2="420" y2="110"/>
+  <line class="ln" x1="420" y1="110" x2="420" y2="55"/>
+  <line class="ln" x1="420" y1="55" x2="270" y2="55"/>
+  <line class="ln" x1="270" y1="225" x2="340" y2="225"/>
+  <line class="ln" x1="340" y1="225" x2="410" y2="225"/>
+  <line class="ln" x1="630" y1="80" x2="630" y2="155"/>
+  <line class="ln" x1="630" y1="155" x2="630" y2="230"/>
+  <line class="ln thick c4" x1="140" y1="115" x2="270" y2="55"/>
+  <line class="ln thick c4" x1="140" y1="195" x2="270" y2="225"/>
+  <line class="ln thick c4" x1="420" y1="55" x2="630" y2="80"/>
+  <line class="ln thick c4" x1="410" y1="225" x2="630" y2="230"/>
+  <circle class="box solid c3" cx="60" cy="155" r="16"/><text class="txt small bold mid white" x="60" y="159">1A</text>
+  <circle class="box c1" cx="140" cy="115" r="16"/><text class="txt small bold mid" x="140" y="119">1B</text>
+  <circle class="box c1" cx="140" cy="195" r="16"/><text class="txt small bold mid" x="140" y="199">1C</text>
+  <circle class="box c2" cx="270" cy="55" r="16"/><text class="txt small bold mid" x="270" y="59">2A</text>
+  <circle class="box c2" cx="270" cy="110" r="16"/><text class="txt small bold mid" x="270" y="114">2B</text>
+  <circle class="box c2" cx="420" cy="110" r="16"/><text class="txt small bold mid" x="420" y="114">2C</text>
+  <circle class="box c2" cx="420" cy="55" r="16"/><text class="txt small bold mid" x="420" y="59">2D</text>
+  <circle class="box c6" cx="270" cy="225" r="16"/><text class="txt small bold mid" x="270" y="229">3A</text>
+  <circle class="box c6" cx="340" cy="225" r="16"/><text class="txt small bold mid" x="340" y="229">3B</text>
+  <circle class="box c6" cx="410" cy="225" r="16"/><text class="txt small bold mid" x="410" y="229">3C</text>
+  <circle class="box c5" cx="630" cy="80" r="16"/><text class="txt small bold mid" x="630" y="84">4A</text>
+  <circle class="box c5" cx="630" cy="155" r="16"/><text class="txt small bold mid" x="630" y="159">4B</text>
+  <circle class="box c5" cx="630" cy="230" r="16"/><text class="txt small bold mid" x="630" y="234">4C</text>
+</svg>
+<figcaption><b>Figure 7.13</b> 13 routers in 4 regions, every link costs 1 hop; thick purple links join regions. Router 1A's tables are below.</figcaption>
+</figure>
+
+<div class="grid-2">
+<div class="tbl-wrap" style="margin:0"><table class="tbl compact">
+<caption>Full table of 1A: 13 entries</caption>
+<thead><tr><th>Dest.</th><th>Line</th><th>Hops</th></tr></thead>
+<tbody>
+<tr><td>1A</td><td>–</td><td class="num">–</td></tr>
+<tr><td>1B</td><td>1B</td><td class="num">1</td></tr>
+<tr><td>1C</td><td>1C</td><td class="num">1</td></tr>
+<tr><td>2A</td><td>1B</td><td class="num">2</td></tr>
+<tr><td>2B</td><td>1B</td><td class="num">3</td></tr>
+<tr><td>2C</td><td>1B</td><td class="num">4</td></tr>
+<tr><td>2D</td><td>1B</td><td class="num">3</td></tr>
+<tr><td>3A</td><td>1C</td><td class="num">2</td></tr>
+<tr><td>3B</td><td>1C</td><td class="num">3</td></tr>
+<tr><td>3C</td><td>1C</td><td class="num">4</td></tr>
+<tr><td>4A</td><td>1B</td><td class="num">4</td></tr>
+<tr><td>4B</td><td>1B</td><td class="num">5</td></tr>
+<tr class="hl"><td>4C</td><td>1C</td><td class="num">5</td></tr>
+</tbody></table></div>
+<div>
+<div class="tbl-wrap" style="margin:0"><table class="tbl compact">
+<caption>Hierarchical table of 1A: 6 entries</caption>
+<thead><tr><th>Dest.</th><th>Line</th><th>Hops</th></tr></thead>
+<tbody>
+<tr><td>1A</td><td>–</td><td class="num">–</td></tr>
+<tr><td>1B</td><td>1B</td><td class="num">1</td></tr>
+<tr><td>1C</td><td>1C</td><td class="num">1</td></tr>
+<tr><td>Region 2</td><td>1B</td><td class="num">2</td></tr>
+<tr><td>Region 3</td><td>1C</td><td class="num">2</td></tr>
+<tr class="hl"><td>Region 4</td><td>1B</td><td class="num">4</td></tr>
+</tbody></table></div>
+<div class="callout trap">
+  <div class="callout-title">The price: longer paths</div>
+  <p>Region 4 is entered most cheaply at 4A via 1B, so all of region 4 is routed via 1B. Router 4C, however, is 5 hops away via 1C
+  but 6 hops via 1B (1A–1B–2A–2D–4A–4B–4C). Hierarchy saves table space at the cost of some longer paths.</p>
+</div>
+</div>
+</div>
+
+<h3 id="bgp">BGP: path-vector routing between ASes</h3>
+<p>BGP (Border Gateway Protocol, version 4) is the glue of the Internet. Each AS advertises the <strong>prefixes</strong>
+(CIDR blocks) it can reach. An advertisement carries the prefix plus <strong>attributes</strong>, the most important being
+<strong>AS-PATH</strong>, the list of ASes the advertisement has passed through, and <strong>NEXT-HOP</strong>, the address of the
+router interface where that AS-PATH begins. Because the whole path is carried, BGP is a <strong>path vector</strong> protocol: a
+distance vector relative that avoids count-to-infinity.</p>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Property</th><th>BGP-4</th></tr></thead>
+<tbody>
+<tr class="hl"><td>Carried by</td><td><b>TCP, port 179</b>: semi-permanent TCP connections between BGP peers ("BGP sessions"), because updates are large and must be reliable.</td></tr>
+<tr><td>Sessions</td><td><b>eBGP</b> between gateway routers in different ASes; <b>iBGP</b> between routers inside the same AS, to spread routes learned from outside.
+iBGP is a logical session; its packets follow the intra-AS routes.</td></tr>
+<tr><td>Loop prevention</td><td>A router <b>rejects any advertisement whose AS-PATH already contains its own AS number</b>.</td></tr>
+<tr><td>Route selection (in order)</td><td>1. highest <b>local preference</b> (policy set by the AS) · 2. <b>shortest AS-PATH</b> · 3. <b>closest NEXT-HOP router</b>
+(hot-potato routing) · 4. tie-breakers (e.g. BGP router identifier).</td></tr>
+<tr><td>Policy</td><td>Import and export policies decide what is accepted and what is re-advertised; for example a customer AS does not
+advertise a route between its two providers, so it never carries transit traffic for them.</td></tr>
+<tr><td>Messages</td><td>OPEN, UPDATE (advertise or withdraw), KEEPALIVE, NOTIFICATION.</td></tr>
+</tbody></table></div>
+
+<div class="grid-2">
+  <div class="callout tip" style="margin:0">
+    <div class="callout-title">AS-PATH loop check, worked</div>
+    <p>AS 1 advertises prefix P. AS 2 re-advertises it with AS-PATH (AS2 AS1); AS 3 with (AS3 AS2 AS1). If that reaches a router in
+    AS 1 again, AS 1 finds its own number in the path and drops the advertisement. A DV distance alone could never show this.</p>
+  </div>
+  <div class="callout tip" style="margin:0">
+    <div class="callout-title">Hot-potato routing</div>
+    <p>If two gateways of my AS both lead to the destination, choose the one with the least <em>intra-AS</em> cost from me, i.e.
+    get the packet out of my AS as cheaply as possible, ignoring what it costs outside. Selfish but simple.</p>
+  </div>
+</div>
+
+<h3 id="protocol-summary">The three Internet routing protocols side by side</h3>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th></th><th>RIP</th><th>OSPF</th><th>BGP-4</th></tr></thead>
+<tbody>
+<tr><td>Scope</td><td>Intra-AS (IGP)</td><td>Intra-AS (IGP)</td><td>Inter-AS (EGP)</td></tr>
+<tr><td>Type</td><td>Distance vector</td><td>Link state</td><td>Path vector</td></tr>
+<tr><td>Algorithm</td><td>Bellman-Ford</td><td>Dijkstra</td><td>Policy-based selection</td></tr>
+<tr><td>Metric</td><td>Hop count (16 = ∞)</td><td>Configurable cost</td><td>Policy, AS-PATH length, …</td></tr>
+<tr class="hl"><td>Transport</td><td>UDP 520</td><td>IP, protocol 89</td><td>TCP 179</td></tr>
+<tr><td>Updates</td><td>Whole vector every 30 s to neighbours + triggered</td><td>LSAs flooded on change + every 30 min</td><td>Incremental UPDATEs; KEEPALIVEs</td></tr>
+<tr><td>Loop handling</td><td>Split horizon, poisoned reverse, max 15 hops</td><td>Full map, no count-to-infinity</td><td>AS-PATH check</td></tr>
+<tr><td>Hierarchy</td><td>None</td><td>Areas, backbone area 0</td><td>The AS level itself</td></tr>
+</tbody></table></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="exam-patterns">
+<h2>Exam patterns, shortcuts and traps</h2>
+
+<h3 id="unused-links">"How many links are never used after the tables stabilise?"</h3>
+<p>The question gives a weighted graph, says all routers run DV (or LS) until convergence, and asks how many links carry no
+data. Since both algorithms converge to least-cost paths, a link is used exactly when it lies on the least-cost path of some
+pair of routers.</p>
+<div class="callout tip">
+  <div class="callout-title">Link-usage test (from the optimality principle)</div>
+  <p>Link (u, v) lies on <em>some</em> least-cost path <strong>if and only if</strong> c(u, v) equals the least cost between its own
+  endpoints u and v. Reason: if a least-cost s→t path used (u, v), its u→v piece would itself be a least-cost u→v path. So for each
+  link, compare its cost with the cheapest <em>alternative</em> u–v path. Strictly cheaper alternative → link unused. Strictly more
+  expensive alternative → link used. Equal → it depends on tie-breaking; the question will avoid this or tell you the rule.</p>
+</div>
+<ol class="steps">
+  <li>For each link (u, v), find the cheapest u–v path that does not use the link itself.</li>
+  <li>If that alternative is strictly cheaper than c(u, v), the link is never used.</li>
+  <li>Count. If the follow-up changes some weights, redo the test only for links whose alternatives involve the changed links (in practice, recheck all).</li>
+</ol>
+
+<h3 id="round-counting">Counting rounds and exchanges</h3>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Situation (synchronous rounds)</th><th>Rounds until tables are final</th></tr></thead>
+<tbody>
+<tr><td>Cold start (round 0 = direct links)</td><td>(largest number of links in any least-cost path) − 1</td></tr>
+<tr><td>Good news (cost decrease, new link) on a line</td><td>one hop per round: the router h hops away learns in round h</td></tr>
+<tr><td>Bad news on a line with unit links, RIP infinity 16 (Example 7.5)</td><td>both routers reach 16 in round 15</td></tr>
+<tr><td>Two-node loop, cost increase (Example 7.6 pattern)</td><td>b − a rounds until the far router switches to its alternative</td></tr>
+<tr><td>With poisoned reverse, loop of only two routers</td><td>a couple of rounds; with a loop of three or more, still counts to infinity</td></tr>
+</tbody></table></div>
+
+<div class="callout trap">
+  <div class="callout-title">Traps that cost marks</div>
+  <ul>
+    <li><strong>Round numbering</strong>: is "round 1" the initial state or the first exchange? Here round 0 = initial. Adjust if the question differs.</li>
+    <li><strong>Synchronous vs asynchronous</strong>: with alternate updates (y, then z, then y …) the counts can differ by one or two; follow the question's model.</li>
+    <li><strong>RIP numbers</strong>: 15 is the largest reachable hop count; 16 means unreachable. Updates every 30 s; route dead after 180 s.</li>
+    <li><strong>Next hop vs predecessor</strong>: Dijkstra's p(v) is the node just <em>before</em> v; the forwarding table needs the <em>first</em> hop from the source.</li>
+    <li><strong>Who sends to whom</strong>: DV vectors go to neighbours only; LSPs go to all routers.</li>
+    <li><strong>Transport</strong>: RIP = UDP 520, OSPF = IP protocol 89 (no port), BGP = TCP 179.</li>
+    <li><strong>Count-to-infinity</strong> belongs to DV, not LS; split horizon and poisoned reverse fix it only for two-router loops.</li>
+    <li><strong>Forwarding</strong> uses longest-prefix match on the table that routing built; routing does not look at individual packets.</li>
+  </ul>
+</div>
+</section>
+
+
+<!-- ============================================================ -->
+<section id="worked">
+<h2>Worked GATE-style problems</h2>
+<p class="muted small">Original problems in the patterns GATE uses. Try each before opening the solution; MCQs check on click, MSQs need
+the Check button, NAT boxes accept a number. Tie-breaking, where it matters, is alphabetical.</p>
+
+<div class="q nat" data-answer="11">
+  <div class="q-head"><span class="q-num">W1</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>A network has undirected links S–A 4, S–B 1, S–C 6, A–B 2, A–D 5, B–C 4, B–E 7, C–E 2, D–E 2, D–T 3, E–T 6. Using Dijkstra's
+  algorithm at S, what is the cost of the least-cost path from S to T?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <div class="tbl-wrap"><table class="tbl compact center">
+    <thead><tr><th>Step</th><th>N'</th><th>A</th><th>B</th><th>C</th><th>D</th><th>E</th><th>T</th></tr></thead>
+    <tbody>
+    <tr><td>0</td><td class="mono">S</td><td>4, S</td><td class="minv">1, S</td><td>6, S</td><td>∞</td><td>∞</td><td>∞</td></tr>
+    <tr><td>1</td><td class="mono">S B</td><td class="minv chg">3, B</td><td class="blank">—</td><td class="chg">5, B</td><td>∞</td><td class="chg">8, B</td><td>∞</td></tr>
+    <tr><td>2</td><td class="mono">S B A</td><td class="blank">—</td><td class="blank">—</td><td class="minv">5, B</td><td class="chg">8, A</td><td>8, B</td><td>∞</td></tr>
+    <tr><td>3</td><td class="mono">S B A C</td><td class="blank">—</td><td class="blank">—</td><td class="blank">—</td><td>8, A</td><td class="minv chg">7, C</td><td>∞</td></tr>
+    <tr><td>4</td><td class="mono">S B A C E</td><td class="blank">—</td><td class="blank">—</td><td class="blank">—</td><td class="minv">8, A</td><td class="blank">—</td><td class="chg">13, E</td></tr>
+    <tr><td>5</td><td class="mono">S B A C E D</td><td class="blank">—</td><td class="blank">—</td><td class="blank">—</td><td class="blank">—</td><td class="blank">—</td><td class="minv chg">11, D</td></tr>
+    </tbody></table></div>
+    <p>E joins at 7 and offers D = 7 + 2 = 9, which does not beat 8. D joins at 8 and improves T from 13 to 8 + 3 = 11. Path
+    S–B–A–D–T. <span class="ans">Answer: 11</span></p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">W2</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>For the network of W1, in which order are the nodes added to the set N' of Dijkstra's algorithm started at S?</p>
+  <ol class="opts">
+    <li>S, B, A, C, E, D, T</li>
+    <li>S, B, A, C, D, E, T</li>
+    <li>S, B, C, A, E, D, T</li>
+    <li>S, A, B, C, E, D, T</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div><p>Nodes join in increasing order of final distance: B 1, A 3, C 5, E 7, D 8, T 11. <span class="ans">Answer: A</span>
+  (Option B is the trap of joining D first because it was labelled 8 earlier; E's 7 is smaller.)</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">W3</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>Links are directed with these costs: P→Q 2, Q→P 6, P→R 7, R→P 1, Q→R 3, R→Q 3, Q→S 8, S→Q 2, R→S 2, S→R 9, R→T 6, T→R 1, S→T 1,
+  T→S 4. What are the least costs from P to T and from T to P?</p>
+  <ol class="opts"><li>8 and 2</li><li>8 and 8</li><li>7 and 2</li><li>2 and 8</li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>From P: Q 2; R = min(7, 2 + 3) = 5; S = min(2 + 8, 5 + 2) = 7; T = min(5 + 6, 7 + 1) = 8 (P→Q→R→S→T).</p>
+    <p>From T: R 1; P = 1 + 1 = 2 (T→R→P); S = min(4, 1 + 2) = 3; Q = min(1 + 3, 2 + 2) = 4.</p>
+    <p>Directed costs need not be symmetric. <span class="ans">Answer: A</span></p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">W4</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>Router X runs distance vector routing. Its neighbours and link costs are A 4, B 2, C 7. It has just received these vectors
+  (distance from the neighbour to each destination):</p>
+  <div class="tbl-wrap"><table class="tbl compact center">
+  <thead><tr><th>from</th><th>A</th><th>B</th><th>C</th><th>D</th><th>E</th><th>F</th></tr></thead>
+  <tbody>
+  <tr><td><b>A</b></td><td>0</td><td>6</td><td>4</td><td>2</td><td>8</td><td>7</td></tr>
+  <tr><td><b>B</b></td><td>6</td><td>0</td><td>3</td><td>5</td><td>5</td><td>6</td></tr>
+  <tr><td><b>C</b></td><td>4</td><td>3</td><td>0</td><td>2</td><td>5</td><td>3</td></tr>
+  </tbody></table></div>
+  <p>What is X's new distance vector to (A, B, C, D, E, F)?</p>
+  <ol class="opts"><li>4, 2, 5, 6, 7, 8</li><li>4, 2, 7, 6, 7, 8</li><li>4, 2, 5, 7, 7, 8</li><li>4, 2, 5, 6, 12, 10</li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <div class="tbl-wrap"><table class="tbl compact center">
+    <thead><tr><th>dest</th><th>via A (4 + …)</th><th>via B (2 + …)</th><th>via C (7 + …)</th><th>new D<sub>X</sub>, next hop</th></tr></thead>
+    <tbody>
+    <tr><td>A</td><td class="minv">4</td><td>8</td><td>11</td><td>4, A</td></tr>
+    <tr><td>B</td><td>10</td><td class="minv">2</td><td>10</td><td>2, B</td></tr>
+    <tr><td>C</td><td>8</td><td class="minv">5</td><td>7</td><td>5, B</td></tr>
+    <tr><td>D</td><td class="minv">6</td><td>7</td><td>9</td><td>6, A</td></tr>
+    <tr><td>E</td><td>12</td><td class="minv">7</td><td>12</td><td>7, B</td></tr>
+    <tr><td>F</td><td>11</td><td class="minv">8</td><td>10</td><td>8, B</td></tr>
+    </tbody></table></div>
+    <p>Note C: the direct link costs 7, but going through B costs 2 + 3 = 5. X ignores its own old vector entirely.
+    <span class="ans">Answer: A</span></p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="3">
+  <div class="q-head"><span class="q-num">W5</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>Five routers have links P–Q 2, Q–R 1, R–S 3, S–T 1, T–P 9, Q–S 5. All start knowing only their own links and then exchange distance
+  vectors in synchronous rounds (in each round every router recomputes from the vectors its neighbours held after the previous round).
+  After how many rounds are all tables final?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Track the longest shortest path in links. P→T: after round 1 P knows 9 (direct); round 2: 8 via Q (Q had learned T = 6 via S);
+    round 3: 7 via Q (Q now has 5 via R–S–T). The final route P–Q–R–S–T uses 4 links, and a route of h links is learned by round h − 1
+    from a cold start that already includes direct links. No other pair needs more than 4 links. <span class="ans">Answer: 3</span></p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="18">
+  <div class="q-head"><span class="q-num">W6</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>Three routers x, y, z have links x–y 2, y–z 1, x–z 20 and have converged. The cost of x–y suddenly rises to 30. With plain distance
+  vector and synchronous rounds (round 0 = tables just before the change), in which round does z first route to x over its direct link?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <ol class="steps">
+      <li>Round 0: D<sub>y</sub>(x) = 2 via x, D<sub>z</sub>(x) = 3 via y.</li>
+      <li>Round 1: y computes min(30, 1 + 3) = 4 via z (a loop: z's 3 ran through y). z computes min(20, 1 + 2) = 3 via y.</li>
+      <li>From then on each estimate is 1 + the other's previous one, so the pair climbs by 2 every two rounds:
+      y = 4, 4, 6, 6, …, 18 (round 16), 20 (round 17); z = 3, 5, 5, 7, …, 19 (round 16), 19 (round 17).</li>
+      <li>Round 18: z's route via y would cost 1 + 20 = 21 &gt; 20, so z takes its direct link (20 via x). y follows in round 19 with 21 via z,
+      and the tables are stable.</li>
+    </ol>
+    <p>The general pattern for "two-node loop after a cost increase": the far router switches after b − a rounds, where a is the old cost of
+    the changed path and b the alternative's cost (20 − 2 = 18). The simulator (topology "Triangle x, y, z") reproduces it with costs edited.
+    <span class="ans">Answer: 18</span></p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="5">
+  <div class="q-head"><span class="q-num">W7</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Six routers R1–R2–R3–R4–R5–R6 form a line with unit costs. R1 has been down; every other router lists R1 as unreachable (16). R1
+  comes up. With RIP-style synchronous exchanges, after how many rounds does R6 have a finite route to R1?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Good news travels one hop per round: R2 learns in round 1 (it hears R1 directly), R3 in round 2, …, R6 in round 5.
+    <span class="ans">Answer: 5</span> Contrast with bad news, which can take up to "infinity" rounds.</p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="A,C,D">
+  <div class="q-head"><span class="q-num">W8</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>Which statements are correct?</p>
+  <ol class="opts">
+    <li>Poisoned reverse prevents count-to-infinity in loops that involve only two routers.</li>
+    <li>Split horizon prevents every routing loop in distance vector routing.</li>
+    <li>Link state routing does not suffer from count-to-infinity.</li>
+    <li>RIP's infinity of 16 limits the usable network diameter to 15 hops.</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div><p>B is false: a loop through three or more routers (Example 7.7) defeats both split horizon and
+  poisoned reverse. C: each LS router computes from the full topology, so a failure is known as soon as the LSP floods. <span class="ans">Answer: A, C, D</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="3">
+  <div class="q-head"><span class="q-num">W9</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p><span class="chip c3">PYQ pattern</span> Six routers form a hexagon P–Q 3, Q–R 3, R–S 6, S–T 5, T–U 1, U–P 1, with three diagonals
+  P–S 9, Q–T 9, R–U 9. Every router routes on least-cost paths (all of them are unique). How many links are never used to carry data
+  between any pair of routers?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Each diagonal (cost 9) is beaten by a path around the ring: P→S = P–U–T–S = 7; Q→T = Q–P–U–T = 5; R→U = R–Q–P–U = 7. The ring
+    links are all used (e.g. R–S is the shortest R→S at 6, S–T for S→T at 5). So the three diagonals are unused.
+    <span class="ans">Answer: 3</span> If the diagonals cost 2 instead, the answer becomes 2 (R–S and S–T are then unused): always recompute.</p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="A,B,D">
+  <div class="q-head"><span class="q-num">W10</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>A 13-router network is split into four regions: region 1 = {1A, 1B, 1C}, region 2 = {2A, 2B, 2C, 2D}, region 3 = {3A, 3B, 3C},
+  region 4 = {4A, 4B, 4C}. All links cost 1: 1A–1B, 1A–1C, 1B–1C, 2A–2B, 2B–2C, 2C–2D, 2D–2A, 3A–3B, 3B–3C, 4A–4B, 4B–4C, 1B–2A, 1C–3A,
+  2D–4A, 3C–4C. With two-level hierarchical routing, a region is reached through the line that leads to its nearest router. Which statements
+  about router 1A are correct?</p>
+  <ol class="opts">
+    <li>1A's table has 6 entries instead of 13.</li>
+    <li>Packets from 1A to 4C travel a path of cost 6 although a path of cost 5 exists.</li>
+    <li>Hierarchical routing always finds least-cost paths inside every region.</li>
+    <li>1A reaches region 2 through 1B.</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Entries: 1A, 1B, 1C, region 2, region 3, region 4 = 6 (A ✓). Region 4's nearest router from 1A is 4A at cost 4 via 1B
+    (1A–1B–2A–2D–4A), so all of region 4 goes via 1B; 4C then costs 4 + 2 = 6, while 1A–1C–3A–3B–3C–4C costs 5 (B ✓). C is false: the
+    paths are least-cost to the region's entry, not to each router; the trade-off is smaller tables for longer paths. Region 2's nearest
+    router 2A is at 2 via 1B (D ✓). <span class="ans">Answer: A, B, D</span></p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">W11</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Which pairing of routing protocol and transport is correct?</p>
+  <ol class="opts">
+    <li>RIP over TCP port 520; OSPF over UDP; BGP over TCP port 179</li>
+    <li>RIP over UDP port 520; OSPF over TCP port 89; BGP over UDP port 179</li>
+    <li>RIP over UDP port 520; OSPF directly over IP (protocol 89); BGP over TCP port 179</li>
+    <li>RIP directly over IP; OSPF over UDP port 89; BGP over TCP port 179</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div><p>89 is OSPF's IP protocol number, not a port. <span class="ans">Answer: C</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W12</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Which description is correct?</p>
+  <ol class="opts">
+    <li>DV: every router tells all routers about its neighbours. LS: every router tells its neighbours about all routers.</li>
+    <li>DV: every router tells its neighbours about all destinations. LS: every router tells all routers about its neighbours.</li>
+    <li>Both send full routing tables to all routers periodically.</li>
+    <li>Both send only link costs, to neighbours only.</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div><p>DV: "tell your neighbours about the world"; LS: "tell the world about your neighbours". <span class="ans">Answer: B</span></p></div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="practice">
+<h2>Practice set</h2>
+<p class="muted small">Click an option to check an MCQ; MSQs need the Check button; NAT boxes accept a number. Network G1 is the one of
+Figure 7.2: A–B 3, A–C 1, B–C 4, B–D 2, C–D 6, C–E 3, D–E 2, D–F 2, E–F 5.</p>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P1</span><span class="q-tag">MCQ</span></div>
+  <p>Dijkstra's algorithm can give wrong least-cost paths when</p>
+  <ol class="opts"><li>the graph is directed</li><li>two paths have equal cost</li><li>some link costs are negative</li><li>the graph has cycles</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Once a node joins N' its distance is never revised, which assumes no negative link can later shorten it. <span class="ans">Answer: C</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="7">
+  <div class="q-head"><span class="q-num">P2</span><span class="q-tag nat">NAT</span></div>
+  <p>In G1, what is the least cost from F to C?</p>
+  <details class="solution"><summary>Solution</summary><div><p>F–D 2, D–E 2, E–C 3 = 7 (F–D–B–A–C = 8, F–E–C = 8). <span class="ans">Answer: 7</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P3</span><span class="q-tag">MCQ</span></div>
+  <p>Dijkstra runs at F in G1 with ties broken alphabetically. In which order do nodes join N'?</p>
+  <ol class="opts"><li>F, D, E, B, C, A</li><li>F, D, B, E, A, C</li><li>F, D, B, E, C, A</li><li>F, E, D, B, A, C</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Distances: D 2, B 4, E 4 (via D), A 7, C 7. Ties B/E and A/C go alphabetically. <span class="ans">Answer: B</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="6">
+  <div class="q-head"><span class="q-num">P4</span><span class="q-tag nat">NAT</span></div>
+  <p>Links: U–V 2, U–W 5, V–W 1, V–X 4, W–X 1, W–Y 6, X–Y 2. What is the least cost from U to Y?</p>
+  <details class="solution"><summary>Solution</summary><div><p>U–V 2, V–W 1, W–X 1, X–Y 2 = 6. <span class="ans">Answer: 6</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="8">
+  <div class="q-head"><span class="q-num">P5</span><span class="q-tag nat">NAT</span></div>
+  <p>Router K has neighbours P (cost 5), Q (cost 3) and R (cost 8). Their latest vectors give these distances to U: P 7, Q 5, R 1. What is
+  K's new distance to U?</p>
+  <details class="solution"><summary>Solution</summary><div><p>min(5 + 7, 3 + 5, 8 + 1) = min(12, 8, 9) = 8 via Q. <span class="ans">Answer: 8</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P6</span><span class="q-tag">MCQ</span></div>
+  <p>Same router K as P5. The neighbours report these distances to R: P 8, Q 4, R 0. What does K choose for R?</p>
+  <ol class="opts"><li>8 via R (direct link)</li><li>7 via Q</li><li>13 via P</li><li>4 via Q</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>min(5 + 8, 3 + 4, 8 + 0) = 7 via Q: a direct link is not automatically the best route. <span class="ans">Answer: B</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="22">
+  <div class="q-head"><span class="q-num">P7</span><span class="q-tag nat">NAT</span></div>
+  <p>Routers x, y, z with links x–y 3, y–z 1, x–z 25 have converged. c(x, y) rises to 40. With plain synchronous distance vector, in which
+  round does z switch to its direct link to x?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Same pattern as W6: b − a = 25 − 3 = 22. <span class="ans">Answer: 22</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">P8</span><span class="q-tag">MCQ</span></div>
+  <p>In RIP, a route with metric 16 means</p>
+  <ol class="opts"><li>16 hops away</li><li>16 ms away</li><li>a route learnt from 16 neighbours</li><li>the destination is unreachable</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>16 = infinity; the largest usable metric is 15. <span class="ans">Answer: D</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A,C">
+  <div class="q-head"><span class="q-num">P9</span><span class="q-tag msq">MSQ</span></div>
+  <p>Which statements about OSPF are correct?</p>
+  <ol class="opts"><li>Each router runs Dijkstra on its link-state database.</li><li>OSPF messages are carried in UDP datagrams.</li>
+  <li>An autonomous system can be divided into areas joined by a backbone.</li><li>Its only metric is hop count.</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>OSPF runs directly over IP (protocol 89) and uses administrator-set link costs. <span class="ans">Answer: A, C</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="2">
+  <div class="q-head"><span class="q-num">P10</span><span class="q-tag nat">NAT</span></div>
+  <p>All routers of G1 start knowing only their own links and then run synchronous distance vector rounds. After how many rounds are all
+  tables final?</p>
+  <details class="solution"><summary>Solution</summary><div><p>After round k every router knows the best route that uses at most k + 1 links (round 0 already holds the direct links). The
+  longest least-cost paths of G1 use 3 links (A–B–D–F = 7 and C–E–D–F = 7), so every table is final after round 2.
+  <span class="ans">Answer: 2</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="8">
+  <div class="q-head"><span class="q-num">P11</span><span class="q-tag nat">NAT</span></div>
+  <p>For the network of W5 (P–Q 2, Q–R 1, R–S 3, S–T 1, T–P 9, Q–S 5), what is P's distance to T after round 2?</p>
+  <details class="solution"><summary>Solution</summary><div><p>After round 1, Q knows T = 5 + 1 = 6 via S. In round 2 P computes 2 + 6 = 8 &lt; 9. <span class="ans">Answer: 8</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P12</span><span class="q-tag">MCQ</span></div>
+  <p>The root cause of count-to-infinity is that</p>
+  <ol class="opts">
+    <li>a router may believe a neighbour's distance that itself depends on a path through the router</li>
+    <li>link costs can be negative</li>
+    <li>LSPs are flooded with sequence numbers</li>
+    <li>routers run Dijkstra with different tie-breaking</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div><p>A vector says how far, not which way, so stale routes through yourself look valid. <span class="ans">Answer: A</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A,C,D">
+  <div class="q-head"><span class="q-num">P13</span><span class="q-tag msq">MSQ</span></div>
+  <p>Which statements comparing link state (LS) and distance vector (DV) are correct?</p>
+  <ol class="opts">
+    <li>In LS every router holds a map of the whole topology.</li>
+    <li>DV always converges faster than LS.</li>
+    <li>In LS a router that advertises a wrong link cost corrupts only its own LSP; in DV a wrong distance spreads through other routers' tables.</li>
+    <li>A DV message carries one entry per destination.</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div><p>B is false: DV may converge slowly (count-to-infinity), LS converges as soon as LSPs flood. <span class="ans">Answer: A, C, D</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="2">
+  <div class="q-head"><span class="q-num">P14</span><span class="q-tag nat">NAT</span></div>
+  <p>Repeat W9 with the diagonals costing 2 (P–S 2, Q–T 2, R–U 2) and the ring unchanged. How many links are never used?</p>
+  <details class="solution"><summary>Solution</summary><div><p>R→S = R–U–P–S = 5 &lt; 6 and S→T = S–P–U–T = 4 &lt; 5, so R–S and S–T become unused; every
+  diagonal is now used. <span class="ans">Answer: 2</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P15</span><span class="q-tag">MCQ</span></div>
+  <p>BGP is best described as</p>
+  <ol class="opts"><li>a link state protocol over UDP</li><li>a path vector protocol between autonomous systems, over TCP</li>
+  <li>a distance vector protocol inside an autonomous system</li><li>a flooding protocol for ARP</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>BGP advertises AS paths (loop detection by seeing your own AS number) over TCP port 179. <span class="ans">Answer: B</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P16</span><span class="q-tag">MCQ</span></div>
+  <p>Routing and forwarding differ because</p>
+  <ol class="opts">
+    <li>routing happens per packet, forwarding per minute</li>
+    <li>forwarding builds tables, routing uses them</li>
+    <li>routing builds the table (control plane, network-wide); forwarding uses it per packet (data plane, inside one router)</li>
+    <li>they are two names for the same process</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">Answer: C</span></p></div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="revision" class="no-num">
+<h2>Quick revision</h2>
+<div class="quick-rev">
+  <h3>One-liners for the night before</h3>
+  <ol>
+    <li>Routing builds forwarding tables (control plane); forwarding moves each packet by longest-prefix match (data plane).</li>
+    <li>Link state: hello → measure costs → build LSP (seq number, age) → reliable flooding → every router has the full map → Dijkstra.</li>
+    <li>Dijkstra: N' grows by the closest unvisited node; update only on strict improvement; final costs never depend on tie-breaking, the order and tree may.</li>
+    <li>Dijkstra cost O(N²) with a simple scan, O((N + E) log N) with a heap; needs non-negative costs.</li>
+    <li>Distance vector: D<sub>x</sub>(y) = min over neighbours v of [c(x, v) + D<sub>v</sub>(y)] (Bellman-Ford). Ignore your own old vector.</li>
+    <li>A direct link is not automatically the best route; check every neighbour.</li>
+    <li>DV: good news travels one hop per exchange; bad news counts to infinity.</li>
+    <li>Two-node loop after a cost increase from a to b's alternative: the far router switches after b − a rounds (synchronous model).</li>
+    <li>Split horizon: do not advertise a route back to its next hop. Poisoned reverse: advertise it as ∞. Both fix only two-router loops.</li>
+    <li>RIP: DV, hop count, 16 = ∞, updates every 30 s, timeout 180 s, UDP 520.</li>
+    <li>OSPF: LS, Dijkstra, areas + backbone, flooding of LSAs, directly over IP protocol 89, authenticated, ECMP.</li>
+    <li>BGP: path vector between ASes, TCP 179; eBGP between ASes, iBGP inside; policy beats shortest path.</li>
+    <li>LS vs DV: messages O(N·E) flooded vs to neighbours only; LS converges fast, DV can loop; LS errors stay local, DV errors spread.</li>
+    <li>Hierarchical routing: tables shrink to local routers + one entry per region; paths may become longer.</li>
+    <li>"Unused links" questions: compute all-pairs least-cost paths and mark every link used by at least one; recheck after any cost change.</li>
+  </ol>
+  <h3>Traps that cost marks</h3>
+  <ol>
+    <li>Reading a DV update as "my old value vs new" instead of recomputing from neighbours only.</li>
+    <li>Adding a node to N' before checking which unvisited node is really the minimum (W2's option B).</li>
+    <li>Assuming directed costs are symmetric.</li>
+    <li>Calling OSPF "port 89" or saying RIP runs on TCP.</li>
+    <li>Believing split horizon / poisoned reverse remove all loops.</li>
+  </ol>
+</div>
+</section>
+
+<p class="footer-note">GATE CSE · Computer Networks notes · Chapter 07</p>
+</main>
+
+<aside id="toc" aria-label="On this page"></aside>
+</div>
+
+<script src="assets/cn.js"></script>
+<script>
+/* ---------- Chapter 07 shared graph helpers ---------- */
+var CN07 = (function () {
+  var INF = Infinity;
+  function parse(s) {
+    var E = [];
+    s.split(/[,;\n]+/).map(function (x) { return x.trim(); }).filter(Boolean).forEach(function (t) {
+      var m = t.match(/^(\w+)\s*([->])\s*(\w+)\s+(\d+(?:\.\d+)?)$/);
+      if (!m) throw new Error('cannot read "' + t + '" (write e.g. A-B 3 or A>B 3)');
+      if (m[1] === m[3]) throw new Error('self-loop "' + t + '"');
+      E.push({ u: m[1], v: m[3], w: +m[4], dir: m[2] === ">" });
+    });
+    if (!E.length) throw new Error("no links given");
+    return E;
+  }
+  function nodes(E) { var s = {}; E.forEach(function (e) { s[e.u] = 1; s[e.v] = 1; }); return Object.keys(s).sort(); }
+  function adj(E) {
+    var A = {};
+    nodes(E).forEach(function (n) { A[n] = {}; });
+    E.forEach(function (e) {
+      A[e.u][e.v] = Math.min(A[e.u][e.v] === undefined ? INF : A[e.u][e.v], e.w);
+      if (!e.dir) A[e.v][e.u] = Math.min(A[e.v][e.u] === undefined ? INF : A[e.v][e.u], e.w);
+    });
+    return A;
+  }
+  var G1 = { A: [90, 150], B: [270, 60], C: [270, 240], D: [490, 60], E: [490, 240], F: [670, 150] };
+  function layout(N, given) {
+    var pos = {};
+    if (given && N.every(function (n) { return given[n]; })) { N.forEach(function (n) { pos[n] = given[n]; }); return pos; }
+    if (N.every(function (n) { return G1[n]; })) { N.forEach(function (n) { pos[n] = G1[n]; }); return pos; }
+    N.forEach(function (n, i) {
+      var a = -Math.PI / 2 + 2 * Math.PI * i / N.length;
+      pos[n] = [Math.round(380 + 250 * Math.cos(a)), Math.round(150 + 115 * Math.sin(a))];
+    });
+    return pos;
+  }
+  function fmt(v, cap) { return v === INF ? "∞" : (cap !== INF && v >= cap ? v + "=∞" : String(v)); }
+  /* draw a graph: E edges, pos, opts {nodeCls(n), edgeCls(e), label(e), arrows:[[from,to,cls]], H} */
+  function draw(E, pos, o) {
+    o = o || {};
+    var H = o.H || 300, s = ['<svg class="wg-svg" viewBox="0 0 760 ' + H + '" role="img" aria-label="' + (o.aria || "network graph") + '">'];
+    var R = 20, pairDir = {};
+    E.forEach(function (e) { if (e.dir) pairDir[e.u + ">" + e.v] = 1; });
+    E.forEach(function (e) {
+      var a = pos[e.u], b = pos[e.v], dx = b[0] - a[0], dy = b[1] - a[1], L = Math.hypot(dx, dy) || 1, ux = dx / L, uy = dy / L;
+      var off = (e.dir && pairDir[e.v + ">" + e.u]) ? 6 : 0, px = -uy * off, py = ux * off;
+      var x1 = a[0] + px, y1 = a[1] + py, x2 = b[0] + px, y2 = b[1] + py;
+      if (e.dir) { x1 += ux * (R + 2); y1 += uy * (R + 2); x2 -= ux * (R + 4); y2 -= uy * (R + 4); }
+      var cls = o.edgeCls ? o.edgeCls(e) : "ln";
+      var mk = e.dir ? ' marker-end="' + (/\bc2\b/.test(cls) ? "url(#arr-c2)" : /\bc5\b/.test(cls) ? "url(#arr-c5)" : "url(#arr)") + '"' : "";
+      s.push('<line class="' + cls + '" x1="' + x1.toFixed(1) + '" y1="' + y1.toFixed(1) + '" x2="' + x2.toFixed(1) + '" y2="' + y2.toFixed(1) + '"' + mk + "/>");
+      var t = e.dir ? 0.4 : 0.5, lx = a[0] + dx * t + px * 2.2 - uy * 11, ly = a[1] + dy * t + py * 2.2 + ux * 11 + 4;
+      var lab = o.label ? o.label(e) : String(e.w);
+      s.push('<rect class="lblbg" x="' + (lx - 4 - lab.length * 3.6).toFixed(1) + '" y="' + (ly - 12).toFixed(1) + '" width="' + (8 + lab.length * 7.2).toFixed(1) + '" height="16" rx="3"/>');
+      s.push('<text class="txt small bold mid ' + (o.labelCls ? o.labelCls(e) : "muted") + '" x="' + lx.toFixed(1) + '" y="' + ly.toFixed(1) + '">' + lab + "</text>");
+    });
+    (o.arrows || []).forEach(function (ar) {
+      var a = pos[ar[0]], b = pos[ar[1]], dx = b[0] - a[0], dy = b[1] - a[1], L = Math.hypot(dx, dy) || 1, ux = dx / L, uy = dy / L;
+      var px = -uy * 9, py = ux * 9;
+      s.push('<line class="ln thick ' + (ar[2] || "c4") + '" x1="' + (a[0] + ux * (R + 4) + px).toFixed(1) + '" y1="' + (a[1] + uy * (R + 4) + py).toFixed(1) +
+        '" x2="' + (a[0] + ux * Math.min(L * 0.55, L - R - 8) + px).toFixed(1) + '" y2="' + (a[1] + uy * Math.min(L * 0.55, L - R - 8) + py).toFixed(1) + '" marker-end="url(#arr-c4)"/>');
+    });
+    Object.keys(pos).forEach(function (n) {
+      var c = o.nodeCls ? o.nodeCls(n) : "c1", solid = /solid/.test(c);
+      s.push('<circle class="box ' + c + '" cx="' + pos[n][0] + '" cy="' + pos[n][1] + '" r="' + R + '"/>');
+      s.push('<text class="txt bold mid' + (solid ? " white" : "") + '" x="' + pos[n][0] + '" y="' + (pos[n][1] + 5) + '">' + n + "</text>");
+      if (o.note && o.note(n)) s.push('<text class="txt small mid c4 bold" x="' + pos[n][0] + '" y="' + (pos[n][1] + R + 16) + '">' + o.note(n) + "</text>");
+    });
+    s.push("</svg>");
+    return s.join("");
+  }
+  return { INF: INF, parse: parse, nodes: nodes, adj: adj, layout: layout, draw: draw, fmt: fmt };
+})();
+
+/* ---------- Dijkstra stepper ---------- */
+(function () {
+  var g = function (id) { return document.getElementById(id); };
+  if (!g("dijkstra-widget")) return;
+  var INF = CN07.INF, S = null;
+  function load(keepSrc) {
+    var E;
+    try { E = CN07.parse(g("dj-edges").value); }
+    catch (err) { g("dj-out").innerHTML = '<span class="bad">' + err.message + "</span>"; S = null; g("dj-table").innerHTML = ""; g("dj-svg").innerHTML = ""; return; }
+    var N = CN07.nodes(E);
+    if (N.length > 10) { g("dj-out").innerHTML = '<span class="bad">Use at most 10 nodes.</span>'; S = null; return; }
+    var sel = g("dj-src"), old = sel.value;
+    sel.innerHTML = N.map(function (n) { return '<option value="' + n + '">' + n + "</option>"; }).join("");
+    sel.value = keepSrc && N.indexOf(old) >= 0 ? old : N[0];
+    var src = sel.value, A = CN07.adj(E), D = {}, P = {}, inN = {};
+    N.forEach(function (n) { D[n] = INF; P[n] = null; });
+    D[src] = 0; inN[src] = true;
+    var changed = {};
+    Object.keys(A[src]).forEach(function (v) { D[v] = A[src][v]; P[v] = src; changed[v] = 1; });
+    S = { E: E, N: N, A: A, src: src, D: D, P: P, inN: inN, order: [src], rows: [], step: 0, done: false, pos: CN07.layout(N), log: [] };
+    snap(changed);
+    S.log.push("Step 0: N' = {" + src + "}; D(v) = c(" + src + ", v) for neighbours, ∞ otherwise.");
+    render();
+  }
+  function nextMin() {
+    var best = null;
+    S.N.forEach(function (n) { if (!S.inN[n] && (best === null || S.D[n] < S.D[best])) best = n; });
+    return best !== null && S.D[best] < INF ? best : null;
+  }
+  function snap(changed) {
+    var D = {}, P = {};
+    S.N.forEach(function (n) { D[n] = S.D[n]; P[n] = S.P[n]; });
+    S.rows.push({ order: S.order.slice(), D: D, P: P, inN: Object.assign({}, S.inN), changed: changed, min: nextMin() });
+  }
+  function step() {
+    if (!S || S.done) return;
+    var u = nextMin();
+    if (u === null) { S.done = true; render(); return; }
+    S.inN[u] = true; S.order.push(u);
+    var changed = {}, upd = [];
+    Object.keys(S.A[u]).sort().forEach(function (v) {
+      if (S.inN[v]) return;
+      var nd = S.D[u] + S.A[u][v];
+      if (nd < S.D[v]) { upd.push("D(" + v + ") " + CN07.fmt(S.D[v], INF) + " → " + nd + " via " + u); S.D[v] = nd; S.P[v] = u; changed[v] = 1; }
+      else upd.push("D(" + v + ") stays " + CN07.fmt(S.D[v], INF) + " (" + S.D[u] + " + " + S.A[u][v] + " = " + nd + " is not smaller)");
+    });
+    S.step++;
+    snap(changed);
+    S.log.push("Step " + S.step + ": " + u + " joins N' with D = " + S.D[u] + "." + (upd.length ? " " + upd.join("; ") + "." : " No neighbours outside N'."));
+    if (S.order.length === S.N.length || nextMin() === null) S.done = true;
+    render();
+  }
+  function render() {
+    if (!S) return;
+    var others = S.N.filter(function (n) { return n !== S.src; });
+    var h = "<thead><tr><th>Step</th><th>N'</th>" + others.map(function (n) { return "<th>D(" + n + "), p(" + n + ")</th>"; }).join("") + "</tr></thead><tbody>";
+    S.rows.forEach(function (r, i) {
+      if (r.order.length === S.N.length) return;   /* the final row below shows it */
+      h += "<tr><td>" + i + '</td><td class="mono">' + r.order.join(" ") + "</td>";
+      others.forEach(function (n) {
+        if (r.order.indexOf(n) >= 0) { h += '<td class="blank">—</td>'; return; }   /* already in N' */
+        var cls = [];
+        if (n === r.min) cls.push("minv");
+        if (r.changed[n]) cls.push("chg");
+        h += "<td" + (cls.length ? ' class="' + cls.join(" ") + '"' : "") + ">" + (r.D[n] === INF ? "∞" : r.D[n] + ", " + r.P[n]) + "</td>";
+      });
+      h += "</tr>";
+    });
+    if (S.done) {
+      var last = S.rows[S.rows.length - 1];
+      h += '<tr class="hl"><td>' + S.step + '</td><td class="mono">' + S.order.join(" ") + "</td>" + others.map(function (n) {
+        return "<td>" + (last.D[n] === INF ? "∞" : last.D[n] + ", " + last.P[n]) + "</td>";
+      }).join("") + "</tr>";
+    }
+    g("dj-table").innerHTML = h + "</tbody>";
+    var cur = S.rows[S.rows.length - 1], tree = {};
+    S.N.forEach(function (n) { if (S.P[n] && S.D[n] < INF) tree[S.P[n] + ">" + n] = 1; });
+    g("dj-svg").innerHTML = CN07.draw(S.E, S.pos, {
+      aria: "Dijkstra state",
+      nodeCls: function (n) { return S.inN[n] ? (n === S.src ? "solid c2" : "c2") : (n === cur.min ? "c3" : "c1"); },
+      edgeCls: function (e) { return (tree[e.u + ">" + e.v] || (!e.dir && tree[e.v + ">" + e.u])) ? "ln thick c2" : "ln faint"; },
+      note: function (n) { return S.D[n] === INF ? "∞" : "D=" + S.D[n]; }
+    });
+    var out = S.log.slice(-4);
+    if (S.done) {
+      out.push("");
+      out.push('<span class="k">Forwarding table of ' + S.src + "</span>  (destination: cost, path, first hop)");
+      others.forEach(function (n) {
+        if (S.D[n] === INF) { out.push("  " + n + ": unreachable"); return; }
+        var path = [n], x = n;
+        while (S.P[x] && x !== S.src) { x = S.P[x]; path.unshift(x); }
+        out.push("  " + n + ": " + S.D[n] + "   " + path.join("–") + "   next hop <span class=\"hl\">" + path[1] + "</span>");
+      });
+    }
+    g("dj-out").innerHTML = out.join("\n");
+    g("dj-status").textContent = S.done ? "done after step " + S.step : "step " + S.step + " of " + (S.N.length - 1);
+  }
+  g("dj-step").addEventListener("click", step);
+  g("dj-all").addEventListener("click", function () { var k = 0; while (S && !S.done && k++ < 20) step(); });
+  g("dj-reset").addEventListener("click", function () { load(true); });
+  g("dj-src").addEventListener("change", function () { load(true); });
+  load(false);
+})();
+
+/* ---------- Distance-vector round stepper ---------- */
+(function () {
+  var g = function (id) { return document.getElementById(id); };
+  if (!g("dv-widget")) return;
+  var INF = CN07.INF;
+  var TOPO = {
+    g2: { e: "A-B 1, B-C 2, C-D 1, A-D 8, A-C 6", pos: { A: [200, 50], B: [560, 50], C: [560, 210], D: [200, 210] }, dest: "D", mode: "plain", cap: "inf", link: "A-B", cost: "inf" },
+    line3: { e: "A-B 1, B-C 1", pos: { A: [160, 130], B: [380, 130], C: [600, 130] }, dest: "C", mode: "plain", cap: "16", link: "B-C", cost: "inf" },
+    line5: { e: "A-B 1, B-C 1, C-D 1, D-E 1", pos: { A: [90, 130], B: [235, 130], C: [380, 130], D: [525, 130], E: [670, 130] }, dest: "E", mode: "plain", cap: "16", link: "D-E", cost: "inf" },
+    xyz: { e: "x-y 4, y-z 1, x-z 50", pos: { x: [150, 210], y: [380, 50], z: [610, 210] }, dest: "x", mode: "plain", cap: "inf", link: "x-y", cost: "60" },
+    tri: { e: "A-B 1, A-C 1, B-C 1, C-D 1", pos: { A: [170, 50], B: [170, 220], C: [420, 135], D: [640, 135] }, dest: "D", mode: "pr", cap: "16", link: "C-D", cost: "inf" }
+  };
+  var S = null;
+  function cap() { return g("dv-cap").value === "16" ? 16 : INF; }
+  function mode() { return g("dv-mode").value; }
+  function init(st0) {
+    var N = S.N, A = CN07.adj(S.E), d = {}, nh = {};
+    N.forEach(function (x) {
+      d[x] = {}; nh[x] = {};
+      N.forEach(function (y) {
+        if (x === y) { d[x][y] = 0; nh[x][y] = "-"; }
+        else if (A[x][y] !== undefined && A[x][y] < INF) { d[x][y] = A[x][y]; nh[x][y] = y; }
+        else { d[x][y] = INF; nh[x][y] = "-"; }
+      });
+    });
+    return { d: d, nh: nh };
+  }
+  function round(st) {
+    var N = S.N, A = CN07.adj(S.E), C = cap(), m = mode(), d = {}, nh = {};
+    N.forEach(function (x) {
+      d[x] = {}; nh[x] = {};
+      N.forEach(function (y) {
+        if (x === y) { d[x][y] = 0; nh[x][y] = "-"; return; }
+        var nbrs = Object.keys(A[x]).filter(function (v) { return A[x][v] < INF; }).sort(), cand = [], best = INF, bh = "-";
+        nbrs.forEach(function (v) {
+          var adv = st.d[v][y];
+          if (m !== "plain" && st.nh[v][y] === x) adv = INF;
+          var c = A[x][v] + adv; if (c >= C) c = C;
+          cand.push([v, c]);
+        });
+        cand.forEach(function (z) { if (z[1] < best) { best = z[1]; bh = z[0]; } });
+        if (best < INF && best < C) {
+          var cur = st.nh[x][y], cc = cand.filter(function (z) { return z[0] === cur; })[0];
+          if (cc && cc[1] === best) bh = cur;
+        }
+        if (best >= C) { best = C; bh = "-"; }
+        d[x][y] = best; nh[x][y] = best === INF ? "-" : bh;
+      });
+    });
+    return { d: d, nh: nh };
+  }
+  function diff(a, b) {
+    var ch = {};
+    S.N.forEach(function (x) { S.N.forEach(function (y) { if (a.d[x][y] !== b.d[x][y] || a.nh[x][y] !== b.nh[x][y]) ch[x + ">" + y] = 1; }); });
+    return ch;
+  }
+  function adverts(st) {
+    var dest = g("dv-dest").value, A = CN07.adj(S.E), m = mode(), C = cap(), parts = [];
+    S.N.forEach(function (v) {
+      if (v === dest) return;
+      Object.keys(A[v]).filter(function (x) { return A[v][x] < INF; }).sort().forEach(function (x) {
+        var s;
+        if (m !== "plain" && st.nh[v][dest] === x) s = m === "sh" ? "—" : "∞";
+        else s = CN07.fmt(st.d[v][dest], C);
+        parts.push(v + "→" + x + " " + s);
+      });
+    });
+    return parts.join(", ");
+  }
+  function histLine(st) {
+    var dest = g("dv-dest").value, C = cap();
+    return "r" + S.round + ": " + S.N.filter(function (x) { return x !== dest; }).map(function (x) {
+      return x + "=" + CN07.fmt(st.d[x][dest], C) + (st.nh[x][dest] !== "-" ? "(" + st.nh[x][dest] + ")" : "");
+    }).join("  ") + "   ·  adverts: " + adverts(st);
+  }
+  function load() {
+    var t = TOPO[g("dv-topo").value];
+    S = { E: CN07.parse(t.e), t: t };
+    S.N = CN07.nodes(S.E);
+    g("dv-dest").innerHTML = S.N.map(function (n) { return '<option value="' + n + '">' + n + "</option>"; }).join("");
+    g("dv-dest").value = t.dest;
+    g("dv-mode").value = t.mode; g("dv-cap").value = t.cap;
+    g("dv-link").innerHTML = S.E.map(function (e, i) { return '<option value="' + i + '">' + e.u + "–" + e.v + "</option>"; }).join("");
+    S.E.forEach(function (e, i) { if (e.u + "-" + e.v === t.link) g("dv-link").value = String(i); });
+    g("dv-cost").value = t.cost;
+    reset();
+  }
+  function reset() {
+    S.E.forEach(function (e, i) { e.w = CN07.parse(S.t.e)[i].w; });
+    S.st = init(); S.round = 0; S.ch = {}; S.conv = false; S.hist = ["Cold start: every router knows only its own links.", histLine(S.st)];
+    S.note = "";
+    render();
+  }
+  function next() {
+    var n = round(S.st);
+    S.ch = diff(S.st, n);
+    S.conv = Object.keys(S.ch).length === 0;
+    S.st = n; S.round++;
+    S.hist.push(histLine(S.st) + (S.conv ? "   ← no change: converged" : ""));
+    render();
+  }
+  function converge(limit) {
+    var k = 0;
+    while (k++ < limit) {
+      var n = round(S.st), ch = diff(S.st, n);
+      if (!Object.keys(ch).length) { S.conv = true; return true; }
+      S.st = n; S.round++;
+      S.hist.push(histLine(S.st));
+      S.ch = ch;
+    }
+    return false;
+  }
+  function render() {
+    var dest = g("dv-dest").value, C = cap(), st = S.st;
+    var arrows = [];
+    S.N.forEach(function (x) { if (x !== dest && st.nh[x][dest] !== "-") arrows.push([x, st.nh[x][dest], "c4"]); });
+    g("dv-svg").innerHTML = CN07.draw(S.E, S.t.pos, {
+      H: 260, aria: "Distance-vector network",
+      nodeCls: function (n) { return n === dest ? "solid c3" : "c1"; },
+      edgeCls: function (e) { return e.w === INF ? "ln c5 dash" : "ln"; },
+      labelCls: function (e) { return e.w === INF ? "c5" : "muted"; },
+      label: function (e) { return e.w === INF ? "∞" : String(e.w); },
+      arrows: arrows,
+      note: function (n) { return n === dest ? "" : CN07.fmt(st.d[n][dest], C); }
+    });
+    g("dv-tables").innerHTML = S.N.map(function (x) {
+      return '<div class="dv-card"><span class="who">' + x + "</span>" + S.N.map(function (y) {
+        var v = st.d[x][y], ch = S.ch[x + ">" + y];
+        var txt = y + " " + CN07.fmt(v, C) + (st.nh[x][y] !== "-" ? " (" + st.nh[x][y] + ")" : "");
+        return "<br>" + (ch ? '<span class="chg">' + txt + "</span>" : (v === INF || (C !== INF && v >= C)) ? '<span class="inf">' + txt + "</span>" : txt);
+      }).join("") + "</div>";
+    }).join("");
+    g("dv-hist").innerHTML = S.hist.join("\n") + (S.note ? "\n" + S.note : "");
+    g("dv-hist").scrollTop = 1e6;
+    g("dv-status").textContent = "round " + S.round + (S.conv ? " · converged" : "");
+  }
+  g("dv-topo").addEventListener("change", load);
+  g("dv-reset").addEventListener("click", reset);
+  g("dv-next").addEventListener("click", next);
+  g("dv-conv").addEventListener("click", function () {
+    var ok = converge(150);
+    S.note = ok ? '<span class="ok">Converged after round ' + S.round + ".</span>" :
+      '<span class="bad">Still changing after 150 more rounds: count-to-infinity. Choose infinity = 16, or split horizon / poisoned reverse.</span>';
+    if (ok) S.ch = {};
+    render();
+  });
+  g("dv-apply").addEventListener("click", function () {
+    var ok = converge(200);
+    var e = S.E[+g("dv-link").value], raw = g("dv-cost").value.trim().toLowerCase();
+    var w = (raw === "inf" || raw === "∞" || raw === "infinity") ? INF : parseFloat(raw);
+    if (!(w > 0)) { S.note = '<span class="bad">Cost must be a positive number or inf.</span>'; render(); return; }
+    var before = e.w;
+    S.round = 0; S.ch = {}; S.conv = false;
+    S.hist = [(ok ? "Converged on the old costs." : "Old costs had not converged; using the current tables.") +
+      " Link " + e.u + "–" + e.v + " changes " + CN07.fmt(before, INF) + " → " + CN07.fmt(w, INF) + ". Round 0 = tables just before the change:", histLine(S.st)];
+    e.w = w; S.note = "";
+    render();
+  });
+  ["dv-mode", "dv-cap"].forEach(function (id) { g(id).addEventListener("change", function () { S.note = "Rule changed: it applies from the next round."; render(); }); });
+  g("dv-dest").addEventListener("change", function () { S.hist.push("(watching " + g("dv-dest").value + " from now on)"); S.hist.push(histLine(S.st)); render(); });
+  load();
+})();
+</script>
+</body>
+</html>

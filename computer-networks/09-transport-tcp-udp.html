@@ -1,0 +1,2163 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>09 · TCP &amp; UDP: Flow Control and Congestion Control — GATE CSE Computer Networks</title>
+<script>(function(){try{var t=localStorage.getItem('cn-theme');if(!t)t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.setAttribute('data-theme',t);}catch(e){}})();</script>
+<link rel="stylesheet" href="assets/cn.css">
+<style>
+/* Chapter 09 extras: theme variables only, so dark mode keeps working */
+.plot-box svg { display: block; width: 100%; height: auto; margin-top: 8px; background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px; }
+.sim-tbl { max-height: 380px; overflow: auto; margin-top: 10px; }
+.sim-tbl table.tbl td, .sim-tbl table.tbl th { padding: 5px 10px; font-size: 13.5px; }
+.sim-tbl table.tbl td.ev { color: var(--c5); font-weight: 600; }
+.w-field.inline { flex-direction: row; align-items: center; gap: 6px; }
+pre.hex { font-size: 14px; letter-spacing: .04em; }
+pre.hex .f1 { color: var(--c1); font-weight: 700; } pre.hex .f2 { color: var(--c2); font-weight: 700; }
+pre.hex .f3 { color: var(--c3); font-weight: 700; } pre.hex .f4 { color: var(--c4); font-weight: 700; }
+pre.hex .f5 { color: var(--c5); font-weight: 700; } pre.hex .f6 { color: var(--c6); font-weight: 700; }
+</style>
+</head>
+<body data-page="09">
+<svg class="svg-defs" aria-hidden="true" focusable="false"><defs>
+  <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c1" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c2" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c3" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c4" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c5" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c6" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c6" d="M0,0 L10,5 L0,10 z"/></marker>
+</defs></svg>
+
+<div class="app">
+<nav id="sidebar" aria-label="Chapters"></nav>
+
+<main class="content">
+
+<header class="chapter-hero">
+  <div class="eyebrow">Chapter 09 · Transport Layer</div>
+  <h1>TCP &amp; UDP: Flow Control and Congestion Control</h1>
+  <p class="lede">The transport layer turns IP's host-to-host delivery into process-to-process delivery. This chapter covers
+  ports and demultiplexing, UDP, every field of the TCP header, byte-oriented sequence numbers, the three-way handshake and
+  the teardown, the state diagram, sequence-number wrap-around, flow control with <code>rwnd</code>, retransmission and RTT
+  estimation, and congestion control with round-by-round <code>cwnd</code> tables, which is where most GATE marks in
+  networking come from.</p>
+  <div class="meta-row">
+    <span class="chip c1"><b>Syllabus</b> TCP: flow control and congestion control (+ UDP, header, handshake, timers)</span>
+    <span class="chip c4"><b>GATE weight</b> ≈ 1–3 questions / year (2–5 marks)</span>
+    <span class="chip c2"><b>Reading</b> ~2 h 30 min</span>
+  </div>
+</header>
+
+<div class="radar">
+  <div class="radar-title">🎯 Exam radar: how GATE tests this chapter</div>
+  <ul>
+    <li><span class="r-topic">cwnd evolution</span><span class="r-bar" style="--v:95%"></span><span class="r-note">Slow start, threshold, AIMD; cwnd after a timeout or 3 duplicate ACKs; time to regain a window; data sent in t RTTs.</span></li>
+    <li><span class="r-topic">Sequence / ACK numbers</span><span class="r-bar" style="--v:70%"></span><span class="r-note">ACK = next byte expected; SYN and FIN consume one number each; numbers in the handshake and teardown.</span></li>
+    <li><span class="r-topic">Wrap-around and sequence bits</span><span class="r-bar" style="--v:55%"></span><span class="r-note">2<sup>32</sup> / (bytes per second); minimum bits so numbers do not wrap within the packet lifetime.</span></li>
+    <li><span class="r-topic">Window limit and scaling</span><span class="r-bar" style="--v:45%"></span><span class="r-note">Throughput ≤ window / RTT; RTT beyond which window scaling is needed; maximum 65,535 × 2<sup>14</sup> bytes.</span></li>
+    <li><span class="r-topic">RTT estimation and timeout</span><span class="r-bar" style="--v:45%"></span><span class="r-note">EWMA with the α the question defines; Jacobson RTO = SRTT + 4·RTTVAR; Karn's rule.</span></li>
+    <li><span class="r-topic">Header decoding</span><span class="r-bar" style="--v:40%"></span><span class="r-note">UDP / TCP hex dumps: ports, length, HLEN × 4, flags, payload size.</span></li>
+    <li><span class="r-topic">States and termination</span><span class="r-bar" style="--v:35%"></span><span class="r-note">FIN_WAIT_2, CLOSE_WAIT, TIME_WAIT = 2·MSL; RST after a crash; half-close.</span></li>
+    <li><span class="r-topic">TCP vs UDP, Nagle, SWS</span><span class="r-bar" style="--v:30%"></span><span class="r-note">Which service each gives; silly window syndrome; delayed ACK; which applications use UDP.</span></li>
+  </ul>
+</div>
+
+<!-- ============================================================ -->
+<section id="transport-services">
+<h2>Transport-layer services, ports and sockets</h2>
+
+<p>IP delivers a datagram to a <em>host</em>. A host runs many processes, so the transport layer adds an address for the
+<em>process</em>: the 16-bit <strong>port number</strong>. The transport layer exists only in end systems; routers never
+look at it (NAT boxes and firewalls are the exceptions that break strict layering, see
+<a href="08-ipv4.html">Chapter 08</a>).</p>
+
+<div class="callout def">
+  <div class="callout-title">Vocabulary</div>
+  <ul>
+    <li><strong>Segment</strong>: the TCP PDU. <strong>User datagram</strong>: the UDP PDU.</li>
+    <li><strong>Port</strong>: a 16-bit number (0–65,535) that identifies a process endpoint on a host.</li>
+    <li><strong>Socket address</strong>: IP address + port. <strong>Socket</strong>: the endpoint object an application uses (see <a href="10-socket-api.html">Chapter 10</a>).</li>
+    <li><strong>Multiplexing</strong> (sender): gathering data from many sockets, adding transport headers, passing segments to IP.
+    <strong>Demultiplexing</strong> (receiver): using header fields to deliver each segment to the right socket.</li>
+  </ul>
+</div>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Service</th><th>UDP</th><th>TCP</th></tr></thead>
+<tbody>
+<tr><td>Process-to-process delivery (ports), multiplexing / demultiplexing</td><td>yes</td><td>yes</td></tr>
+<tr><td>Error <em>detection</em> (checksum)</td><td>yes (optional in IPv4)</td><td>yes (mandatory)</td></tr>
+<tr><td>Reliable, in-order delivery (ACKs, retransmission)</td><td>no</td><td>yes</td></tr>
+<tr><td>Connection set-up and teardown</td><td>no</td><td>yes (3-way handshake, FIN exchange)</td></tr>
+<tr><td>Flow control (protect the receiver)</td><td>no</td><td>yes (<code>rwnd</code>)</td></tr>
+<tr><td>Congestion control (protect the network)</td><td>no</td><td>yes (<code>cwnd</code>)</td></tr>
+<tr><td>Delay or bandwidth guarantees</td><td>no</td><td>no (IP is best-effort, so neither can promise them)</td></tr>
+</tbody></table></div>
+
+<h3 id="ports">Port number ranges</h3>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Range</th><th>Name (IANA)</th><th>Used by</th></tr></thead>
+<tbody>
+<tr><td class="mono">0 – 1023</td><td>Well-known (system) ports</td><td>Standard servers: 20/21 FTP, 22 SSH, 23 Telnet, 25 SMTP, 53 DNS, 67/68 DHCP, 69 TFTP, 80 HTTP, 110 POP3, 123 NTP, 143 IMAP, 161/162 SNMP, 179 BGP, 443 HTTPS, 520 RIP (520 is above 511 but still well-known)</td></tr>
+<tr><td class="mono">1024 – 49151</td><td>Registered (user) ports</td><td>Registered services, e.g. 3306 MySQL, 8080 HTTP-alternate</td></tr>
+<tr><td class="mono">49152 – 65535</td><td>Dynamic / private / ephemeral</td><td>Temporary client ports picked by the OS for each outgoing connection (Linux actually uses 32768–60999 by default)</td></tr>
+</tbody></table></div>
+<p class="small muted">Port numbers for TCP and UDP are independent spaces: TCP port 53 and UDP port 53 are different endpoints. That is why the
+protocol is part of the identifier (the 5-tuple). Application ports are listed again in <a href="11-dns-http.html">Chapter 11</a>.</p>
+
+<h3 id="demux">Demultiplexing: which fields pick the socket</h3>
+<div class="grid-2">
+  <div class="card c3"><h4>UDP (connectionless)</h4>
+    <p>A UDP socket is identified by the <strong>2-tuple (destination IP, destination port)</strong>. Datagrams from
+    <em>different</em> sources sent to the same destination IP and port reach the <em>same</em> socket. The source IP and
+    port are carried only so that the receiver can reply.</p></div>
+  <div class="card c1"><h4>TCP (connection-oriented)</h4>
+    <p>A TCP connection socket is identified by the <strong>4-tuple (source IP, source port, destination IP, destination
+    port)</strong>, plus the protocol (= 5-tuple). Two segments with the same destination port but a different source IP
+    <em>or</em> source port go to <em>different</em> sockets. A web server has one listening socket on port 80 and one new
+    socket per accepted connection, all with local port 80.</p></div>
+</div>
+
+<figure class="diagram">
+<svg viewBox="0 0 780 340" role="img" aria-label="TCP demultiplexing by 4-tuple and UDP demultiplexing by destination port">
+  <text class="txt small bold mid c1" x="350" y="16">TCP: demultiplex on the 4-tuple</text>
+  <rect class="box plain" x="20" y="24" width="210" height="150" rx="8"/>
+  <text class="txt bold mid" x="125" y="44">Host A · 198.51.100.5</text>
+  <rect class="box c1" x="35" y="56" width="180" height="26" rx="5"/><text class="txt small mid mono" x="125" y="73">P1 · TCP port 50001</text>
+  <rect class="box c1" x="35" y="90" width="180" height="26" rx="5"/><text class="txt small mid mono" x="125" y="107">P2 · TCP port 50002</text>
+  <rect class="box c3" x="35" y="124" width="180" height="26" rx="5"/><text class="txt small mid mono" x="125" y="141">P3 · UDP port 6000</text>
+  <rect class="box plain" x="20" y="190" width="210" height="118" rx="8"/>
+  <text class="txt bold mid" x="125" y="210">Host B · 203.0.113.7</text>
+  <rect class="box c1" x="35" y="222" width="180" height="26" rx="5"/><text class="txt small mid mono" x="125" y="239">P4 · TCP port 50001</text>
+  <rect class="box c3" x="35" y="256" width="180" height="26" rx="5"/><text class="txt small mid mono" x="125" y="273">P5 · UDP port 7000</text>
+
+  <rect class="box plain" x="470" y="24" width="290" height="284" rx="8"/>
+  <text class="txt bold mid" x="615" y="44">Server S · 192.0.2.10</text>
+  <rect class="box dash" x="485" y="56" width="260" height="28" rx="5"/><text class="txt small mid" x="615" y="74">listening socket · TCP port 80 (LISTEN)</text>
+  <rect class="box c1" x="485" y="94" width="260" height="28" rx="5"/><text class="txt small mid mono" x="615" y="112">⟨A, 50001, S, 80⟩ → socket 1</text>
+  <rect class="box c1" x="485" y="130" width="260" height="28" rx="5"/><text class="txt small mid mono" x="615" y="148">⟨A, 50002, S, 80⟩ → socket 2</text>
+  <rect class="box c1" x="485" y="166" width="260" height="28" rx="5"/><text class="txt small mid mono" x="615" y="184">⟨B, 50001, S, 80⟩ → socket 3</text>
+  <rect class="box c3" x="485" y="214" width="260" height="44" rx="5"/>
+  <text class="txt small mid mono" x="615" y="233">UDP socket ⟨S, port 53⟩</text>
+  <text class="txt tiny mid" x="615" y="249">datagrams from P3 and P5 both land here</text>
+  <text class="txt tiny mid muted" x="615" y="282">3 connection sockets + 1 listening socket,</text>
+  <text class="txt tiny mid muted" x="615" y="296">all with local TCP port 80</text>
+
+  <line class="ln c1" x1="215" y1="69" x2="483" y2="108" marker-end="url(#arr-c1)"/>
+  <line class="ln c1" x1="215" y1="103" x2="483" y2="144" marker-end="url(#arr-c1)"/>
+  <line class="ln c1" x1="215" y1="235" x2="483" y2="180" marker-end="url(#arr-c1)"/>
+  <line class="ln c3 dash" x1="215" y1="137" x2="483" y2="230" marker-end="url(#arr-c3)"/>
+  <line class="ln c3 dash" x1="215" y1="269" x2="483" y2="246" marker-end="url(#arr-c3)"/>
+  <text class="txt small bold mid c3" x="350" y="332">UDP: demultiplex on (destination IP, destination port) only</text>
+</svg>
+<figcaption><b>Figure 9.1</b> P1 and P4 use the same source port 50001 but different source IPs, so the server still keeps them
+apart. Both UDP clients reach one socket; the DNS server reads each datagram's source address to reply.</figcaption>
+</figure>
+
+<div class="callout trap">
+  <div class="callout-title">Trap · "the server uses a new port for each client"</div>
+  <p>False for TCP. Every accepted connection keeps the server's <strong>same</strong> port (80). Connections are told apart by
+  the client's IP and port. The <em>client</em> gets a fresh ephemeral port per connection. Conversely, two UDP clients
+  sending to port 53 are <em>not</em> given separate sockets.</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="udp">
+<h2>UDP: the User Datagram Protocol</h2>
+
+<p>UDP (RFC 768) adds almost nothing to IP: port numbers for demultiplexing and an optional checksum. It is
+<strong>connectionless</strong> (no handshake, no state), <strong>unreliable</strong> (no ACKs, no retransmission, no ordering),
+<strong>message-oriented</strong> (each <code>sendto()</code> produces exactly one datagram and message boundaries are kept) and
+has <strong>no flow or congestion control</strong>.</p>
+
+<h3 id="udp-header">The 8-byte header</h3>
+<figure class="diagram">
+<svg viewBox="0 0 780 240" role="img" aria-label="UDP header and pseudo-header">
+  <text class="txt bold mid" x="220" y="18">UDP header (8 bytes)</text>
+  <text class="txt bold mid" x="615" y="18">Pseudo-header (12 bytes, never sent)</text>
+  <text class="txt tiny muted" x="40" y="35">bit 0</text>
+  <text class="txt tiny muted mid" x="220" y="35">16</text>
+  <text class="txt tiny muted end" x="400" y="35">31</text>
+  <rect class="box c1" x="40" y="40" width="180" height="40"/><text class="txt mid" x="130" y="65">Source port (16)</text>
+  <rect class="box c1" x="220" y="40" width="180" height="40"/><text class="txt mid" x="310" y="65">Destination port (16)</text>
+  <rect class="box c2" x="40" y="80" width="180" height="40"/><text class="txt mid" x="130" y="105">Length (16)</text>
+  <rect class="box c2" x="220" y="80" width="180" height="40"/><text class="txt mid" x="310" y="105">Checksum (16)</text>
+  <rect class="box dash" x="40" y="120" width="360" height="46"/><text class="txt mid" x="220" y="148">Data: Length − 8 bytes</text>
+  <text class="txt tiny muted" x="406" y="64">0–3</text>
+  <text class="txt tiny muted" x="406" y="104">4–7</text>
+
+  <text class="txt tiny muted" x="470" y="35">0</text>
+  <text class="txt tiny muted mid" x="542" y="35">8</text>
+  <text class="txt tiny muted mid" x="615" y="35">16</text>
+  <text class="txt tiny muted end" x="760" y="35">31</text>
+  <rect class="box c4" x="470" y="40" width="290" height="34"/><text class="txt mid" x="615" y="62">Source IP address (32)</text>
+  <rect class="box c4" x="470" y="74" width="290" height="34"/><text class="txt mid" x="615" y="96">Destination IP address (32)</text>
+  <rect class="box" x="470" y="108" width="72" height="34"/><text class="txt small mid" x="506" y="130">zero (8)</text>
+  <rect class="box c4" x="542" y="108" width="73" height="34"/><text class="txt small mid" x="578" y="130">proto = 17</text>
+  <rect class="box c4" x="615" y="108" width="145" height="34"/><text class="txt small mid" x="687" y="130">UDP length (16)</text>
+
+  <text class="txt tiny muted" x="40" y="190">Length = header + data: minimum 8, maximum 65,535</text>
+  <text class="txt tiny muted" x="40" y="206">Source port may be 0 when no reply is expected</text>
+  <text class="txt tiny muted" x="40" y="222">Checksum 0 = "not computed" (allowed in IPv4 only)</text>
+  <text class="txt tiny muted" x="470" y="172">Checksum covers: pseudo-header + UDP header</text>
+  <text class="txt tiny muted" x="470" y="188">(checksum field taken as 0) + data (+1 pad byte if odd)</text>
+  <text class="txt tiny muted" x="470" y="206">TCP uses the same pseudo-header with proto = 6</text>
+  <text class="txt tiny muted" x="470" y="222">and the TCP length (computed; not a TCP header field)</text>
+</svg>
+<figcaption><b>Figure 9.2</b> Four 16-bit fields. The pseudo-header is built only for the checksum calculation; it is never
+transmitted and is not counted in the Length field.</figcaption>
+</figure>
+
+<div class="formula-grid">
+  <div class="formula">
+    <div class="f-name">UDP payload size</div>
+    <div class="f-expr">data = Length − 8 &nbsp;bytes</div>
+    <div class="f-where">Length is the third 16-bit field (header + data). Example: Length = 0x0040 = 64 → 56 bytes of data.</div>
+  </div>
+  <div class="formula">
+    <div class="f-name">Largest UDP payload over IPv4</div>
+    <div class="f-expr">65,535 − 20 − 8 = 65,507 B</div>
+    <div class="f-where">IPv4 Total Length ≤ 65,535 including its 20-byte (minimum) header. With a 60-byte IP header: 65,535 − 60 − 8 = 65,467 B. Such a datagram is then fragmented by IP (<a href="08-ipv4.html">Chapter 08</a>).</div>
+  </div>
+</div>
+
+<h3 id="udp-checksum">The UDP checksum and the pseudo-header</h3>
+<ol class="steps">
+  <li>Build the 12-byte pseudo-header: source IP, destination IP, a zero byte, protocol = 17, UDP length.</li>
+  <li>Set the checksum field to 0; append one zero pad byte if the data length is odd (the pad is not sent).</li>
+  <li>Add all 16-bit words with <strong>one's-complement arithmetic</strong> (wrap the end-around carry back in).</li>
+  <li>Checksum = one's complement (bit inversion) of the sum. If the result is 0x0000 it is sent as 0xFFFF, because 0 means "no checksum".</li>
+  <li>Receiver adds everything including the received checksum: the result must be 0xFFFF (all ones), otherwise the datagram is discarded silently.</li>
+</ol>
+<p>The arithmetic itself is worked bit by bit in <a href="03-error-detection-framing.html">Chapter 03</a>. Including the IP
+addresses and protocol number lets the receiver detect a datagram that IP delivered to the <em>wrong</em> host or protocol.
+It is a deliberate layering violation; it is also why NAT must recompute the TCP/UDP checksum when it rewrites addresses.</p>
+
+<div class="callout remember">
+  <div class="callout-title">Checksum facts GATE likes</div>
+  <ul>
+    <li>UDP checksum: <strong>optional in IPv4</strong> (0 = not used), <strong>mandatory in IPv6</strong> (IPv6 has no header checksum).</li>
+    <li>TCP checksum: always mandatory; same pseudo-header with protocol 6.</li>
+    <li>The IPv4 header checksum covers only the IP header; TCP/UDP checksums cover header + data (+ pseudo-header).</li>
+    <li>A one's-complement checksum cannot detect, for example, two 16-bit words being swapped.</li>
+  </ul>
+</div>
+
+<h3 id="why-udp">Why would anyone choose UDP?</h3>
+<div class="grid-2">
+  <div class="card c2"><h4>Advantages</h4>
+    <ul>
+      <li><strong>No set-up delay</strong>: no handshake, the first datagram carries data (DNS answers in 1 RTT).</li>
+      <li><strong>No connection state</strong>: a server can handle far more clients.</li>
+      <li><strong>Small header</strong>: 8 bytes vs 20–60 for TCP.</li>
+      <li><strong>No congestion control</strong>: the application sends exactly when and as fast as it wants (real-time media).</li>
+      <li>Supports <strong>broadcast and multicast</strong> (TCP is strictly point-to-point).</li>
+    </ul></div>
+  <div class="card c3"><h4>Typical users</h4>
+    <ul>
+      <li>DNS queries (53), DHCP (67 server / 68 client), SNMP (161/162), TFTP (69), RIP (520), NTP (123).</li>
+      <li>Streaming audio/video, VoIP (RTP), online games: late data is useless, so retransmission is pointless.</li>
+      <li>QUIC (HTTP/3) builds its own reliability and congestion control on top of UDP.</li>
+      <li>Reliability can be added in the application if needed (TFTP uses stop-and-wait ACKs).</li>
+    </ul></div>
+</div>
+
+<div class="q">
+  <div class="q-head"><span class="q-tag nat">Worked · NAT</span><span class="q-marks">1 mark</span></div>
+  <p>A UDP header in hex is <code>9C 40 00 7B 00 30 00 00</code>. Find the ports, the payload size and say whether the
+  checksum was computed.</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Source port 0x9C40 = 40,000 (ephemeral range). Destination 0x007B = 123 (NTP). Length 0x0030 = 48 → payload
+    48 − 8 = <span class="ans">40 bytes</span>. Checksum 0x0000 means the sender did not compute one (legal only over IPv4).
+    This is a client-to-server NTP request.</p>
+  </div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="tcp-header">
+<h2>TCP segment structure</h2>
+
+<p>TCP (RFC 793, consolidated in RFC 9293) gives each application a <strong>reliable, in-order, full-duplex byte
+stream</strong> between exactly two endpoints (point-to-point; no multicast). It uses connection set-up, cumulative ACKs,
+retransmission timers, flow control and congestion control. Data from the application is cut into
+<strong>segments</strong> of at most one <strong>MSS</strong> (maximum segment size, data only, typically 1460 B on Ethernet
+= 1500 − 20 − 20).</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 780 360" role="img" aria-label="TCP header layout, 32 bits per row">
+  <text class="txt tiny muted mid" x="80" y="28">0</text>
+  <text class="txt tiny muted mid" x="160" y="28">4</text>
+  <text class="txt tiny muted mid" x="240" y="28">8</text>
+  <text class="txt tiny muted mid" x="400" y="28">16</text>
+  <text class="txt tiny muted mid" x="560" y="28">24</text>
+  <text class="txt tiny muted mid" x="700" y="28">31</text>
+  <text class="txt tiny muted" x="718" y="28">byte</text>
+
+  <rect class="box c1" x="70" y="34" width="320" height="36"/><text class="txt mid" x="230" y="57">Source port (16)</text>
+  <rect class="box c1" x="390" y="34" width="320" height="36"/><text class="txt mid" x="550" y="57">Destination port (16)</text>
+  <text class="txt tiny muted" x="718" y="57">0</text>
+  <rect class="box c2" x="70" y="70" width="640" height="36"/><text class="txt mid" x="390" y="93">Sequence number (32): number of the first data byte</text>
+  <text class="txt tiny muted" x="718" y="93">4</text>
+  <rect class="box c2" x="70" y="106" width="640" height="36"/><text class="txt mid" x="390" y="129">Acknowledgment number (32): next byte expected (valid if ACK = 1)</text>
+  <text class="txt tiny muted" x="718" y="129">8</text>
+  <rect class="box c3" x="70" y="142" width="80" height="36"/><text class="txt small mid" x="110" y="165">HLEN (4)</text>
+  <rect class="box" x="150" y="142" width="80" height="36"/><text class="txt small mid" x="190" y="165">Reserved (4)</text>
+  <rect class="box c4" x="230" y="142" width="20" height="36"/><text class="txt small mid mono bold" x="240" y="165">C</text>
+  <rect class="box c4" x="250" y="142" width="20" height="36"/><text class="txt small mid mono bold" x="260" y="165">E</text>
+  <rect class="box c4" x="270" y="142" width="20" height="36"/><text class="txt small mid mono bold" x="280" y="165">U</text>
+  <rect class="box c4" x="290" y="142" width="20" height="36"/><text class="txt small mid mono bold" x="300" y="165">A</text>
+  <rect class="box c4" x="310" y="142" width="20" height="36"/><text class="txt small mid mono bold" x="320" y="165">P</text>
+  <rect class="box c4" x="330" y="142" width="20" height="36"/><text class="txt small mid mono bold" x="340" y="165">R</text>
+  <rect class="box c4" x="350" y="142" width="20" height="36"/><text class="txt small mid mono bold" x="360" y="165">S</text>
+  <rect class="box c4" x="370" y="142" width="20" height="36"/><text class="txt small mid mono bold" x="380" y="165">F</text>
+  <rect class="box c3" x="390" y="142" width="320" height="36"/><text class="txt mid" x="550" y="165">Window size (16): rwnd in bytes</text>
+  <text class="txt tiny muted" x="718" y="165">12</text>
+  <rect class="box c5" x="70" y="178" width="320" height="36"/><text class="txt mid" x="230" y="201">Checksum (16, mandatory)</text>
+  <rect class="box c6" x="390" y="178" width="320" height="36"/><text class="txt mid" x="550" y="201">Urgent pointer (16)</text>
+  <text class="txt tiny muted" x="718" y="201">16</text>
+  <rect class="box dash" x="70" y="214" width="640" height="44"/><text class="txt small mid" x="390" y="240">Options + padding: 0–40 bytes (MSS, window scale, SACK, timestamps, NOP, EOL)</text>
+  <text class="txt tiny muted" x="718" y="240">20</text>
+  <rect class="box plain dash" x="70" y="258" width="640" height="34"/><text class="txt mid muted" x="390" y="279">Data (payload): may be empty</text>
+  <text class="txt tiny muted" x="718" y="279">HLEN×4</text>
+  <path class="ln c1" d="M62,34 H54 V214 H62"/>
+  <text class="txt tiny mid c1" transform="translate(44,124) rotate(-90)">fixed 20 bytes</text>
+
+  <text class="txt small mid" x="390" y="314">HLEN (data offset) = header length in 32-bit words: 5 → 20 B … 15 → 60 B</text>
+  <text class="txt small mid muted" x="390" y="332">Flags: C = CWR, E = ECE, U = URG, A = ACK, P = PSH, R = RST, S = SYN, F = FIN</text>
+  <text class="txt tiny mid muted" x="390" y="350">RFC 793 drawings show 6 reserved bits + 6 flags; with ECN (RFC 3168, RFC 9293) it is 4 reserved bits + 8 flags</text>
+</svg>
+<figcaption><b>Figure 9.3</b> The TCP header: 20 bytes fixed + up to 40 bytes of options. There is no length field for the
+data; data length = IP total length − IP header − TCP header.</figcaption>
+</figure>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Field</th><th>Bits</th><th>Meaning and exam notes</th></tr></thead>
+<tbody>
+<tr><td>Source / destination port</td><td class="num">16 + 16</td><td>Process endpoints; with the IP addresses they form the 4-tuple.</td></tr>
+<tr><td>Sequence number</td><td class="num">32</td><td>Byte number of the <em>first data byte</em> in this segment. In a SYN it carries the ISN, and the first data byte is ISN + 1.</td></tr>
+<tr><td>Acknowledgment number</td><td class="num">32</td><td>Next byte the sender of this segment expects to receive (cumulative). Meaningful only when ACK = 1, which is every segment after the first SYN.</td></tr>
+<tr><td>HLEN / data offset</td><td class="num">4</td><td>Header length in 4-byte words, 5–15, so the header is 20–60 B; options = HLEN × 4 − 20 bytes.</td></tr>
+<tr><td>Reserved</td><td class="num">4 (6)</td><td>Must be zero.</td></tr>
+<tr><td>Flags</td><td class="num">8 (6)</td><td>CWR, ECE, URG, ACK, PSH, RST, SYN, FIN (next table).</td></tr>
+<tr><td>Window</td><td class="num">16</td><td>Receive window <code>rwnd</code>: how many bytes, starting at the ACK number, the receiver can accept. Max 65,535 unless window scaling is on.</td></tr>
+<tr><td>Checksum</td><td class="num">16</td><td>Mandatory; pseudo-header (protocol 6, TCP length) + header + data.</td></tr>
+<tr><td>Urgent pointer</td><td class="num">16</td><td>Valid only if URG = 1: offset that, added to the sequence number, marks the end of urgent data.</td></tr>
+<tr><td>Options</td><td class="num">0–320</td><td>Up to 40 bytes, padded to a multiple of 4 bytes.</td></tr>
+</tbody></table></div>
+
+<h3 id="tcp-flags">The control flags</h3>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Flag</th><th>Meaning when set</th><th>Where you see it</th></tr></thead>
+<tbody>
+<tr><td><b>SYN</b></td><td>Synchronise sequence numbers: carries the ISN</td><td>First two segments of the handshake only. Consumes 1 sequence number.</td></tr>
+<tr><td><b>ACK</b></td><td>Acknowledgment field is valid</td><td>Every segment except the very first SYN</td></tr>
+<tr><td><b>FIN</b></td><td>Sender has no more data (closes its direction)</td><td>Termination. Consumes 1 sequence number.</td></tr>
+<tr><td><b>RST</b></td><td>Reset: abort the connection immediately</td><td>Segment to a closed port, abort, reply to a segment of a connection the host no longer knows. Consumes nothing; never ACKed.</td></tr>
+<tr><td><b>PSH</b></td><td>Push: deliver buffered data to the application now</td><td>Interactive data, last segment of a write</td></tr>
+<tr><td><b>URG</b></td><td>Urgent pointer is valid</td><td>Out-of-band style signals (Telnet interrupt); rarely used today</td></tr>
+<tr><td><b>ECE</b></td><td>ECN-Echo: receiver saw a congestion mark from a router</td><td>ECN-capable connections (network-assisted congestion signal)</td></tr>
+<tr><td><b>CWR</b></td><td>Congestion Window Reduced: sender has reacted to ECE</td><td>ECN-capable connections</td></tr>
+</tbody></table></div>
+
+<h3 id="tcp-options">Options</h3>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Option</th><th>Kind</th><th>Length (B)</th><th>Sent in</th><th>Purpose</th></tr></thead>
+<tbody>
+<tr><td>End of option list (EOL)</td><td class="num">0</td><td class="num">1</td><td>any</td><td>Marks the end of options</td></tr>
+<tr><td>No-operation (NOP)</td><td class="num">1</td><td class="num">1</td><td>any</td><td>Padding so that the next option starts on a 4-byte boundary</td></tr>
+<tr><td><b>MSS</b></td><td class="num">2</td><td class="num">4</td><td>SYN only</td><td>Largest segment <em>data</em> this host is willing to receive. If absent, the peer assumes 536 B (576-byte IPv4 datagram − 40).</td></tr>
+<tr><td><b>Window scale</b></td><td class="num">3</td><td class="num">3</td><td>SYN only (both sides)</td><td>Shift count S ≤ 14: real window = Window field × 2<sup>S</sup></td></tr>
+<tr><td>SACK-permitted</td><td class="num">4</td><td class="num">2</td><td>SYN only</td><td>Both sides agree to use selective ACKs</td></tr>
+<tr><td><b>SACK</b></td><td class="num">5</td><td class="num">2 + 8n</td><td>after set-up</td><td>Lists up to 4 received out-of-order blocks (3 when timestamps are also used)</td></tr>
+<tr><td><b>Timestamps</b></td><td class="num">8</td><td class="num">10</td><td>any (if agreed in SYN)</td><td>TSval / TSecr: RTT measurement and PAWS (protection against wrapped sequence numbers)</td></tr>
+</tbody></table></div>
+
+<div class="formula-grid">
+  <div class="formula">
+    <div class="f-name">Header and options length</div>
+    <div class="f-expr">header = HLEN × 4 &nbsp;B ,&nbsp; options = HLEN × 4 − 20</div>
+    <div class="f-where">HLEN is the 4-bit value (first hex digit of byte 12). HLEN = 8 → 32-byte header, 12 bytes of options.</div>
+  </div>
+  <div class="formula">
+    <div class="f-name">TCP data length</div>
+    <div class="f-expr">data = IP Total Length − IHL × 4 − HLEN × 4</div>
+    <div class="f-where">TCP has no length field; the receiver derives it from the IP header (<a href="08-ipv4.html">Chapter 08</a>).</div>
+  </div>
+</div>
+
+<h3 id="tcp-decode">Decoding a TCP hex dump</h3>
+<p>Read the 20 fixed bytes in order: 2 + 2 (ports), 4 (sequence), 4 (ACK), then byte 12 (high nibble = HLEN), byte 13 (flags),
+2 (window), 2 (checksum), 2 (urgent pointer), then HLEN × 4 − 20 bytes of options.</p>
+<pre class="hex"><span class="f1">01 BB</span> <span class="f1">C3 50</span>  <span class="f2">7E 4A 21 05</span>  <span class="f2">3A 1F 02 65</span>  <span class="f3">5</span>0 <span class="f4">18</span>  <span class="f3">01 F5</span>  <span class="f5">9C 0A</span>  <span class="f6">00 00</span>  …data…</pre>
+<div class="q">
+  <div class="q-head"><span class="q-tag nat">Worked · decode</span><span class="q-marks">2 marks</span></div>
+  <p>The dump above is a TCP header that arrived in an IPv4 datagram with Total Length 1500 and a 20-byte IP header. Window
+  scaling was agreed with shift 7 for this sender. Decode it.</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <ol class="steps">
+      <li>Ports: 0x01BB = <b>443</b> (source, HTTPS server), 0xC350 = <b>50,000</b> (destination, client's ephemeral port). So this flows server → client.</li>
+      <li>Sequence number 0x7E4A2105 = 2,118,787,333; acknowledgment 0x3A1F0265 = 975,110,757 (next byte the server expects from the client).</li>
+      <li>Byte 12 = 0x50 → HLEN = 5 → header = 20 B, no options. Byte 13 = 0x18 = 0001 1000 → <b>ACK and PSH</b> set.</li>
+      <li>Window 0x01F5 = 501 → real window = 501 × 2<sup>7</sup> = <b>64,128 bytes</b>.</li>
+      <li>Data = 1500 − 20 − 20 = <span class="ans">1460 bytes</span>, a full Ethernet-sized MSS. It occupies sequence numbers 2,118,787,333 … 2,118,788,792, so the client will ACK 2,118,788,793.</li>
+    </ol>
+  </div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="seq-numbers">
+<h2>Sequence and acknowledgment numbers</h2>
+
+<p>TCP numbers <strong>bytes</strong>, not segments. Each direction of a connection has its own 32-bit sequence space starting
+at an <strong>initial sequence number (ISN)</strong> chosen at connection set-up. The sequence number in a segment is the
+number of its first data byte; the acknowledgment number is the number of the <strong>next byte expected</strong>, which
+acknowledges every byte before it (<strong>cumulative ACK</strong>).</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 780 196" role="img" aria-label="Byte numbering of a TCP stream including SYN and FIN">
+  <text class="txt small mid muted" x="390" y="18">One direction of a connection: SYN uses ISN = 7000, then 4200 data bytes, then FIN</text>
+  <text class="txt small mid" x="149" y="48">Seg 1 · 1000 B</text>
+  <text class="txt small mid" x="321" y="48">Seg 2 · 1500 B</text>
+  <text class="txt small mid" x="459" y="48">Seg 3 · 500 B</text>
+  <text class="txt small mid" x="577" y="48">Seg 4 · 1200 B</text>
+  <rect class="box c4" x="40" y="56" width="40" height="40"/>
+  <text class="txt tiny mid bold c4" x="60" y="73">SYN</text><text class="txt tiny mid mono" x="60" y="88">7000</text>
+  <rect class="box c1" x="80" y="56" width="138" height="40"/><text class="txt small mid mono" x="149" y="81">7001–8000</text>
+  <rect class="box c2" x="218" y="56" width="207" height="40"/><text class="txt small mid mono" x="321" y="81">8001–9500</text>
+  <rect class="box c3" x="425" y="56" width="69" height="40"/><text class="txt tiny mid mono" x="459" y="80">9501–10000</text>
+  <rect class="box c6" x="494" y="56" width="166" height="40"/><text class="txt small mid mono" x="577" y="81">10001–11200</text>
+  <rect class="box c5" x="660" y="56" width="40" height="40"/>
+  <text class="txt tiny mid bold c5" x="680" y="73">FIN</text><text class="txt tiny mid mono" x="680" y="88">11201</text>
+  <text class="txt small mid mono" x="60" y="114">seq 7000</text>
+  <text class="txt small mid mono" x="149" y="114">seq 7001</text>
+  <text class="txt small mid mono" x="321" y="114">seq 8001</text>
+  <text class="txt small mid mono" x="459" y="114">seq 9501</text>
+  <text class="txt small mid mono" x="577" y="114">seq 10001</text>
+  <text class="txt small mid mono" x="680" y="114">seq 11201</text>
+  <text class="txt tiny mid c2" x="60" y="132">ACK 7001</text>
+  <text class="txt tiny mid c2" x="149" y="132">ACK 8001</text>
+  <text class="txt tiny mid c2" x="321" y="132">ACK 9501</text>
+  <text class="txt tiny mid c2" x="459" y="132">ACK 10001</text>
+  <text class="txt tiny mid c2" x="577" y="132">ACK 11201</text>
+  <text class="txt tiny mid c2" x="680" y="132">ACK 11202</text>
+  <text class="txt small mid" x="390" y="164">next sequence number = seq + data bytes (+1 if SYN or FIN); a pure ACK uses the next number but does not consume it</text>
+  <text class="txt tiny mid muted" x="390" y="184">green row: the ACK number the receiver returns after each piece arrives in order</text>
+</svg>
+<figcaption><b>Figure 9.4</b> SYN and FIN each occupy one sequence number as if they were a byte of data. Segment 2 is
+acknowledged by 9501 ("send byte 9501 next"), never by "segment 2".</figcaption>
+</figure>
+
+<div class="callout remember">
+  <div class="callout-title">Sequence-space rules</div>
+  <ul>
+    <li><strong>Data</strong> of k bytes consumes k numbers: next seq = seq + k.</li>
+    <li><strong>SYN</strong> consumes 1 number (the ISN). SYN and SYN+ACK normally carry no data.</li>
+    <li><strong>FIN</strong> consumes 1 number, even when the FIN segment also carries data (then next = seq + k + 1).</li>
+    <li>A <strong>pure ACK</strong> (no data, no SYN/FIN) consumes <strong>none</strong>: its seq field shows the next byte to be sent, and the following data segment reuses that number.</li>
+    <li><strong>RST</strong> consumes none and is never acknowledged.</li>
+    <li>ACK number = last in-order byte received + 1. Every segment after the first SYN has ACK = 1 (piggybacking).</li>
+  </ul>
+</div>
+
+<p><strong>Why a random ISN?</strong> If every connection started at 0, a delayed segment from an earlier connection between
+the same two sockets (same 4-tuple, an "old incarnation") could fall inside the new connection's window and be accepted as
+valid data. A changing ISN makes that very unlikely, and an unpredictable ISN also makes blind spoofing of segments
+(guessing the right sequence number) hard. RFC 793 suggested a 32-bit clock ticking about every 4 µs; RFC 6528 adds a keyed
+hash of the 4-tuple so that the ISN cannot be predicted.</p>
+
+<div class="q">
+  <div class="q-head"><span class="q-tag nat">Worked · numbers</span><span class="q-marks">1 mark</span></div>
+  <p>In Figure 9.4, segment 2 is lost but segments 3 and 4 arrive. List the ACK numbers the receiver sends, and the ACK it
+  sends when the retransmitted segment 2 arrives. The receiver buffers out-of-order data and does not delay ACKs.</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>After segment 1: ACK 8001. Segment 3 (bytes 9501–10000) leaves a gap at 8001 → duplicate ACK 8001. Segment 4 → duplicate
+    ACK 8001 again. When segment 2 fills the gap, bytes 7001–11200 are all present, so the receiver jumps straight to
+    <span class="ans">ACK 11201</span>. (A receiver that discarded out-of-order data, as in Go-Back-N, would send ACK 9501 and
+    need segments 3 and 4 again.)</p>
+  </div></details>
+</div>
+
+<div class="callout trap">
+  <div class="callout-title">Traps in seq / ack questions</div>
+  <ul>
+    <li>The ACK number is <em>not</em> "the last byte received"; it is one more than that.</li>
+    <li>The first data byte is <strong>ISN + 1</strong>, not ISN, because the SYN used the ISN.</li>
+    <li>After a FIN with sequence number u, the peer acknowledges <strong>u + 1</strong>.</li>
+    <li>Statements like "if a segment has sequence number m, the next one has m + 1" are false: the next one has m + (bytes in this segment).</li>
+  </ul>
+</div>
+
+<h3 id="wraparound">Wrap-around time and how many sequence bits are needed</h3>
+<p>The sequence space has 2<sup>32</sup> numbers, one per byte. A fast sender uses them up and starts again from the
+beginning (arithmetic is modulo 2<sup>32</sup>). This is safe only if no segment carrying an old use of a number can still
+be alive in the network when the number is reused, i.e. if the wrap-around time exceeds the maximum segment lifetime
+(MSL, 120 s in RFC 793).</p>
+
+<div class="formula-grid">
+  <div class="formula">
+    <div class="f-name">Wrap-around time</div>
+    <div class="f-expr">T<sub>wrap</sub> = <span class="frac"><span>2<sup>n</sup></span><span>B / 8</span></span> &nbsp;s</div>
+    <div class="f-where">n = sequence-number bits (32 for TCP); B = bandwidth in bits/s (powers of 10: 1 Gbps = 10<sup>9</sup>); B/8 = bytes per second. Applies to a sender transmitting continuously at full rate.</div>
+  </div>
+  <div class="formula">
+    <div class="f-name">Minimum sequence bits</div>
+    <div class="f-expr">2<sup>n</sup> ≥ <span class="frac"><span>B</span><span>8</span></span> × L &nbsp;⇒&nbsp; n = ⌈log<sub>2</sub>(B·L / 8)⌉</div>
+    <div class="f-where">L = packet lifetime (MSL) in seconds. The numbers used during one lifetime must all be distinct.</div>
+  </div>
+</div>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Link rate</th><th>Bytes per second</th><th class="num">Time to use 2<sup>32</sup> numbers</th><th>Wraps within MSL = 120 s?</th></tr></thead>
+<tbody>
+<tr><td>T1, 1.544 Mbps</td><td class="mono">193,000</td><td class="num">22,254 s ≈ 6.2 h</td><td>no</td></tr>
+<tr><td>Ethernet, 10 Mbps</td><td class="mono">1.25 × 10<sup>6</sup></td><td class="num">3,436 s ≈ 57 min</td><td>no</td></tr>
+<tr><td>Fast Ethernet, 100 Mbps</td><td class="mono">1.25 × 10<sup>7</sup></td><td class="num">343.6 s ≈ 5.7 min</td><td>no</td></tr>
+<tr><td>OC-12, 622 Mbps</td><td class="mono">7.775 × 10<sup>7</sup></td><td class="num">55.2 s</td><td class="c5"><b>yes</b></td></tr>
+<tr class="hl"><td>Gigabit, 1 Gbps</td><td class="mono">1.25 × 10<sup>8</sup></td><td class="num">34.36 s</td><td class="c5"><b>yes</b></td></tr>
+<tr><td>10 Gbps</td><td class="mono">1.25 × 10<sup>9</sup></td><td class="num">3.44 s</td><td class="c5"><b>yes</b></td></tr>
+</tbody></table></div>
+<p class="small muted">Crossover: 2<sup>32</sup> × 8 / 120 s ≈ 286 Mbps. Above that, 32 bits are not enough on their own; TCP relies on
+the <strong>timestamps option</strong> and <strong>PAWS</strong> (Protection Against Wrapped Sequences, RFC 7323): a segment whose
+timestamp is older than one already seen is discarded even if its sequence number looks valid.</p>
+
+<div class="q">
+  <div class="q-head"><span class="q-tag nat">Worked · NAT</span><span class="q-marks">2 marks</span></div>
+  <p>A TCP connection sends continuously over a 1 Gbps path. (a) After how many seconds can a sequence number repeat?
+  (b) If the maximum packet lifetime is 120 s, how many bits would the sequence-number field need so that numbers never repeat
+  within one lifetime?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <ol class="steps">
+      <li>Bytes per second = 10<sup>9</sup> / 8 = 1.25 × 10<sup>8</sup>.</li>
+      <li>(a) T<sub>wrap</sub> = 2<sup>32</sup> / 1.25 × 10<sup>8</sup> = 4,294,967,296 / 125,000,000 = <span class="ans">34.36 s</span> (≈ 34 s when rounded to an integer).</li>
+      <li>(b) Bytes sent in 120 s = 1.25 × 10<sup>8</sup> × 120 = 1.5 × 10<sup>10</sup>. log<sub>2</sub>(1.5 × 10<sup>10</sup>) = 33.80 → <span class="ans">34 bits</span> (2<sup>33</sup> = 8.59 × 10<sup>9</sup> is too small, 2<sup>34</sup> = 1.72 × 10<sup>10</sup> suffices).</li>
+    </ol>
+    <p class="small muted">If a question numbers <em>packets</em> instead of bytes, divide by the packet size first: numbers needed = packets per second × lifetime.</p>
+  </div></details>
+</div>
+
+<div class="widget" id="wrap-calc">
+  <div class="widget-head">Interactive · Wrap-around time and sequence-number bits</div>
+  <div class="widget-body">
+    <div class="w-row">
+      <label class="w-field">Bandwidth<input type="number" id="wr-bw" value="1" min="0" step="any" style="width:110px"></label>
+      <label class="w-field">Unit
+        <select id="wr-unit"><option value="1e3">kbps</option><option value="1e6">Mbps</option><option value="1e9" selected>Gbps</option></select></label>
+      <label class="w-field">Sequence bits n<input type="number" id="wr-bits" value="32" min="1" max="64" style="width:80px"></label>
+      <label class="w-field">Packet lifetime L (s)<input type="number" id="wr-life" value="120" min="0" step="any" style="width:100px"></label>
+    </div>
+    <div class="w-out" id="wr-out"></div>
+    <div class="w-note">Uses 1 kbps = 10<sup>3</sup> bit/s, 1 Mbps = 10<sup>6</sup>, 1 Gbps = 10<sup>9</sup>, and byte-numbered sequence space (as in TCP). Defaults reproduce the worked example above.</div>
+  </div>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="handshake">
+<h2>Connection establishment: the three-way handshake</h2>
+
+<ol class="steps">
+  <li><strong>Passive open</strong>: the server creates a socket, binds a port and calls <code>listen()</code>; its TCP enters LISTEN. Nothing is sent.</li>
+  <li><strong>SYN</strong> (client → server): <code>connect()</code> sends SYN with seq = x (client ISN) and its options (MSS, window scale, SACK-permitted, timestamps). Client: SYN_SENT.</li>
+  <li><strong>SYN + ACK</strong> (server → client): seq = y (server ISN), ack = x + 1. Server: SYN_RCVD.</li>
+  <li><strong>ACK</strong> (client → server): seq = x + 1, ack = y + 1. Client: ESTABLISHED on sending it; server: ESTABLISHED on receiving it, and <code>accept()</code> can return the new connection.</li>
+</ol>
+
+<figure class="diagram">
+<svg viewBox="0 0 780 490" role="img" aria-label="Three-way handshake with sequence numbers followed by a data exchange">
+  <text class="txt bold mid" x="170" y="20">Client (active open)</text>
+  <text class="txt bold mid" x="610" y="20">Server (passive open)</text>
+  <line class="ln faint" x1="170" y1="30" x2="170" y2="482"/>
+  <line class="ln faint" x1="610" y1="30" x2="610" y2="482"/>
+  <text class="txt small bold end muted" x="158" y="54">CLOSED</text>
+  <text class="txt small bold c2" x="622" y="54">LISTEN</text>
+
+  <line class="ln c1" x1="170" y1="70" x2="606" y2="120" marker-end="url(#arr-c1)"/>
+  <text class="txt small mid c1" x="390" y="80">SYN, seq = 8000</text>
+  <text class="txt tiny end muted" x="158" y="72">connect()</text>
+  <text class="txt small bold end c1" x="158" y="96">SYN_SENT</text>
+  <text class="txt small bold c3" x="622" y="128">SYN_RCVD</text>
+  <text class="txt tiny muted" x="622" y="142">half-open: TCB allocated</text>
+
+  <line class="ln c2" x1="610" y1="140" x2="174" y2="190" marker-end="url(#arr-c2)"/>
+  <text class="txt small mid c2" x="390" y="150">SYN+ACK, seq = 15000, ack = 8001</text>
+  <text class="txt small bold end c4" x="158" y="206">ESTABLISHED</text>
+
+  <line class="ln c1" x1="170" y1="210" x2="606" y2="260" marker-end="url(#arr-c1)"/>
+  <text class="txt small mid c1" x="390" y="220">ACK, seq = 8001, ack = 15001</text>
+  <text class="txt tiny end muted" x="158" y="226">this ACK may already</text>
+  <text class="txt tiny end muted" x="158" y="238">carry data</text>
+  <text class="txt small bold c4" x="622" y="268">ESTABLISHED</text>
+  <text class="txt tiny muted" x="622" y="282">accept() returns</text>
+
+  <line class="ln c1 thick" x1="170" y1="300" x2="606" y2="350" marker-end="url(#arr-c1)"/>
+  <text class="txt small mid c1" x="390" y="309">500 B: seq = 8001, ack = 15001</text>
+  <line class="ln c2 thick" x1="610" y1="360" x2="174" y2="410" marker-end="url(#arr-c2)"/>
+  <text class="txt small mid c2" x="390" y="369">200 B: seq = 15001, ack = 8501</text>
+  <line class="ln c1" x1="170" y1="420" x2="606" y2="470" marker-end="url(#arr-c1)"/>
+  <text class="txt small mid c1" x="390" y="429">ACK: seq = 8501, ack = 15201</text>
+
+  <path class="ln c4" d="M128,70 H122 V190 H128"/>
+  <text class="txt tiny end c4" x="118" y="134">1 RTT</text>
+</svg>
+<figcaption><b>Figure 9.5</b> Client ISN = 8000, server ISN = 15000. The third segment has seq = 8001 and carries no data, so the
+first data segment also starts at 8001. The 500 data bytes are 8001–8500, so the server acknowledges 8501.</figcaption>
+</figure>
+
+<div class="callout remember">
+  <div class="callout-title">Handshake facts</div>
+  <ul>
+    <li>SYN: no data, consumes 1 number. SYN+ACK: no data, consumes 1 number. Final ACK: consumes nothing unless it carries data.</li>
+    <li>The handshake costs <strong>1 RTT</strong> before the client can send data; a request–response exchange costs 2 RTTs plus transfer time (used heavily in HTTP timing, <a href="11-dns-http.html">Chapter 11</a>).</li>
+    <li>Options that need agreement (MSS, window scale, SACK-permitted, timestamps) appear only in SYN segments. The Window field of a SYN is never scaled.</li>
+    <li><strong>MSS is announced, not negotiated</strong>: each side states the largest segment it can receive; the other side never sends more than that. Default 536 B if the option is absent.</li>
+    <li>Each side sends its own ISN and acknowledges the other's: that is the "synchronisation" in SYN.</li>
+  </ul>
+</div>
+
+<h3 id="why-three-way">Why three segments and not two?</h3>
+<p>Both ISNs must be <em>sent and acknowledged</em>: the client's ISN is confirmed by the SYN+ACK and the server's ISN by the
+final ACK. Two messages can confirm only one of them. The third segment also protects against <strong>delayed duplicate
+SYNs</strong>. Suppose an old SYN from a previous, finished connection arrives at the server. With a two-way scheme the server
+would immediately treat the connection as open and allocate resources. With the three-way handshake the server answers
+SYN+ACK; the client, which never asked for this connection, sees an acknowledgment for an ISN it did not send and replies
+<strong>RST</strong>, so the bogus connection never opens.</p>
+
+<h3 id="simultaneous-open">Simultaneous open</h3>
+<p>If both ends send a SYN at the same time (each doing an active open to the other's port), each goes CLOSED → SYN_SENT,
+receives the other's SYN and moves to SYN_RCVD (answering SYN+ACK), then moves to ESTABLISHED when the SYN+ACK arrives. Four
+segments are exchanged and <strong>one</strong> connection results, not two.</p>
+
+<h3 id="syn-flood">SYN flooding and SYN cookies</h3>
+<p>Each SYN makes the server allocate a connection record in SYN_RCVD (a <em>half-open</em> connection) and wait for the final
+ACK. An attacker sending many SYNs with spoofed source addresses never completes the handshake, so the server's backlog queue
+(see <code>listen(backlog)</code> in <a href="10-socket-api.html">Chapter 10</a>) fills and real clients are refused: a
+denial-of-service attack. <strong>SYN cookies</strong> defend against it: the server stores nothing, and instead encodes the
+connection's state (a keyed hash of the 4-tuple, a coarse time value and the MSS) into its own ISN y. A genuine client's
+ACK carries ack = y + 1, from which the server re-checks the hash and only then creates the connection.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="termination">
+<h2>Connection termination</h2>
+
+<p>TCP is full duplex, so each direction is closed separately by a FIN, and each FIN must be acknowledged. The side that sends
+the first FIN is the <strong>active closer</strong> (usually the client, but it can be either side); the other is the
+<strong>passive closer</strong>.</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 780 535" role="img" aria-label="Four-way connection termination with half-close and TIME_WAIT">
+  <text class="txt bold mid" x="170" y="20">Client (active closer)</text>
+  <text class="txt bold mid" x="610" y="20">Server (passive closer)</text>
+  <line class="ln faint" x1="170" y1="30" x2="170" y2="528"/>
+  <line class="ln faint" x1="610" y1="30" x2="610" y2="528"/>
+  <text class="txt small bold end c4" x="158" y="50">ESTABLISHED</text>
+  <text class="txt small bold c4" x="622" y="50">ESTABLISHED</text>
+
+  <line class="ln c1" x1="170" y1="66" x2="606" y2="116" marker-end="url(#arr-c1)"/>
+  <text class="txt small mid c1" x="390" y="76">FIN, seq = 8501, ack = 15201</text>
+  <text class="txt tiny end muted" x="158" y="68">close()</text>
+  <text class="txt small bold end c1" x="158" y="88">FIN_WAIT_1</text>
+  <text class="txt small bold c2" x="622" y="128">CLOSE_WAIT</text>
+  <text class="txt tiny muted" x="622" y="142">app is told end-of-file</text>
+
+  <line class="ln c2" x1="610" y1="156" x2="174" y2="206" marker-end="url(#arr-c2)"/>
+  <text class="txt small mid c2" x="390" y="166">ACK, seq = 15201, ack = 8502</text>
+  <text class="txt small bold end c1" x="158" y="222">FIN_WAIT_2</text>
+
+  <line class="ln c2 thick" x1="610" y1="236" x2="174" y2="286" marker-end="url(#arr-c2)"/>
+  <text class="txt small mid c2" x="390" y="246">300 B, seq = 15201, ack = 8502</text>
+  <text class="txt tiny muted" x="622" y="240">half-close: the server</text>
+  <text class="txt tiny muted" x="622" y="252">can still send data</text>
+
+  <line class="ln c1" x1="170" y1="296" x2="606" y2="346" marker-end="url(#arr-c1)"/>
+  <text class="txt small mid c1" x="390" y="306">ACK, seq = 8502, ack = 15501</text>
+
+  <line class="ln c2" x1="610" y1="366" x2="174" y2="416" marker-end="url(#arr-c2)"/>
+  <text class="txt small mid c2" x="390" y="376">FIN, seq = 15501, ack = 8502</text>
+  <text class="txt tiny muted" x="622" y="364">close()</text>
+  <text class="txt small bold c2" x="622" y="382">LAST_ACK</text>
+
+  <line class="ln c1" x1="170" y1="426" x2="606" y2="476" marker-end="url(#arr-c1)"/>
+  <text class="txt small mid c1" x="390" y="436">ACK, seq = 8502, ack = 15502</text>
+  <text class="txt small bold end c5" x="158" y="442">TIME_WAIT</text>
+  <text class="txt small bold muted" x="622" y="492">CLOSED</text>
+
+  <line class="ln c5 thick" x1="140" y1="452" x2="140" y2="506" marker-start="url(#arr-c5)" marker-end="url(#arr-c5)"/>
+  <text class="txt tiny end c5" x="132" y="483">2·MSL</text>
+  <text class="txt small bold end muted" x="158" y="524">CLOSED</text>
+</svg>
+<figcaption><b>Figure 9.6</b> Continues Figure 9.5. The client's FIN uses number 8501, so the server acknowledges 8502. During the
+half-close the server still sends 300 bytes (15201–15500); its FIN then uses 15501 and is acknowledged with 15502. Only the
+active closer waits in TIME_WAIT.</figcaption>
+</figure>
+
+<div class="grid-2">
+  <div class="card c1"><h4>Four-way close</h4><p>FIN → ACK → (any remaining data from the passive side) → FIN → ACK. Used
+  when the passive closer still has data to send or its application closes later.</p></div>
+  <div class="card c2"><h4>Three-way close</h4><p>FIN → <strong>FIN+ACK</strong> → ACK. The passive closer has nothing left to
+  send, so it puts its FIN in the same segment as the ACK of the first FIN.</p></div>
+</div>
+
+<h3 id="half-close">Half-close</h3>
+<p>After its FIN is acknowledged, the active closer is in FIN_WAIT_2: it can no longer send, but it keeps
+<em>receiving and acknowledging</em> data. An application causes this with <code>shutdown(sock, SHUT_WR)</code> instead of
+<code>close()</code> (<a href="10-socket-api.html">Chapter 10</a>); a classic use is a client that sends its whole input,
+half-closes, and then reads the server's complete answer. The passive side stays in CLOSE_WAIT until <em>its</em> application
+calls <code>close()</code>.</p>
+
+<h3 id="time-wait">TIME_WAIT and the 2·MSL timer</h3>
+<p>After sending the final ACK, the active closer stays in TIME_WAIT for <strong>2 × MSL</strong> (MSL = maximum segment
+lifetime: 2 minutes in RFC 793; implementations use 30 s to 2 min, and Linux holds TIME_WAIT for a fixed 60 s). Two reasons:</p>
+<ol>
+  <li><strong>Reliable termination</strong>: the final ACK may be lost. The passive closer will then time out and retransmit its
+  FIN. The active closer must still have the connection's state so that it can re-send the ACK; otherwise it would answer
+  with RST and the peer would see an error. One MSL for the lost ACK to expire plus one MSL for the retransmitted FIN = 2·MSL.</li>
+  <li><strong>Let old duplicates die</strong>: no new connection with the same 4-tuple (a new "incarnation") can be created
+  during TIME_WAIT, so delayed segments of the old connection cannot be mistaken for data of a new one.</li>
+</ol>
+<div class="callout trap">
+  <div class="callout-title">Trap · who waits?</div>
+  <p>TIME_WAIT belongs to the side that sent the <strong>first FIN</strong>, whether client or server. A busy server that closes
+  connections first (as HTTP/1.0 servers do) accumulates thousands of TIME_WAIT sockets. A process cannot immediately re-bind the
+  same local port while it is in TIME_WAIT unless it sets <code>SO_REUSEADDR</code>. In a <strong>simultaneous close</strong>
+  both sides pass through CLOSING and <em>both</em> enter TIME_WAIT.</p>
+</div>
+
+<h3 id="rst">Abort with RST</h3>
+<ul>
+  <li><strong>RST</strong> closes the connection at once: queued data is discarded, the receiver tells its application
+  "connection reset", no ACK is returned and nobody enters TIME_WAIT.</li>
+  <li>TCP sends RST when a segment arrives for a connection that does not exist: a SYN to a port with no listener
+  (UDP would answer with an ICMP port-unreachable instead), or data for a connection the host has forgotten, for example after a
+  crash and reboot. The peer that still had the connection open (a <em>half-open</em> connection) learns of the crash this way.</li>
+  <li>An application can abort deliberately (for example <code>SO_LINGER</code> with a zero timeout, then <code>close()</code>).</li>
+  <li>If the surviving side never sends anything, it never finds out about the crash; that is what the <strong>keepalive timer</strong> is for (§ timers).</li>
+</ul>
+</section>
+
+<!-- ============================================================ -->
+<section id="state-diagram">
+<h2>The TCP state-transition diagram</h2>
+
+<p>RFC 793 describes a connection as a finite-state machine with 11 states. Each arrow is labelled
+<em>event / action</em>: "rcv SYN / SYN+ACK" means "on receiving a SYN, send a SYN+ACK". The two thick paths are the ones
+GATE asks about: a normal client (active open, active close) and a normal server (passive open, passive close).</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 800 710" role="img" aria-label="TCP state transition diagram">
+  <!-- boxes -->
+  <rect class="box plain" x="335" y="23" width="130" height="34" rx="8"/><text class="txt mid bold" x="400" y="45">CLOSED</text>
+  <rect class="box c2" x="85" y="113" width="130" height="34" rx="8"/><text class="txt mid bold" x="150" y="135">LISTEN</text>
+  <rect class="box c1" x="585" y="113" width="130" height="34" rx="8"/><text class="txt mid bold" x="650" y="135">SYN_SENT</text>
+  <rect class="box c2" x="85" y="223" width="130" height="34" rx="8"/><text class="txt mid bold" x="150" y="245">SYN_RCVD</text>
+  <rect class="box c4" x="320" y="303" width="160" height="34" rx="8"/><text class="txt mid bold" x="400" y="325">ESTABLISHED</text>
+  <rect class="box c1" x="85" y="403" width="130" height="34" rx="8"/><text class="txt mid bold" x="150" y="425">FIN_WAIT_1</text>
+  <rect class="box c2" x="585" y="403" width="130" height="34" rx="8"/><text class="txt mid bold" x="650" y="425">CLOSE_WAIT</text>
+  <rect class="box c3" x="335" y="503" width="130" height="34" rx="8"/><text class="txt mid bold" x="400" y="525">CLOSING</text>
+  <rect class="box c2" x="585" y="503" width="130" height="34" rx="8"/><text class="txt mid bold" x="650" y="525">LAST_ACK</text>
+  <rect class="box c1" x="85" y="583" width="130" height="34" rx="8"/><text class="txt mid bold" x="150" y="605">FIN_WAIT_2</text>
+  <rect class="box c5" x="335" y="643" width="130" height="34" rx="8"/><text class="txt mid bold" x="400" y="665">TIME_WAIT</text>
+  <rect class="box plain dash" x="585" y="643" width="130" height="34" rx="8"/><text class="txt mid bold" x="650" y="665">CLOSED</text>
+  <text class="txt tiny muted" x="722" y="664">(= top)</text>
+
+  <!-- server path (c2, dashed) -->
+  <path class="ln c2 thick dash" d="M335,40 H150 V111" marker-end="url(#arr-c2)"/>
+  <text class="txt small mid c2" x="242" y="33">passive open / –</text>
+  <path class="ln c2 thick dash" d="M150,147 V221" marker-end="url(#arr-c2)"/>
+  <text class="txt small c2" x="158" y="188">rcv SYN / SYN+ACK</text>
+  <path class="ln c2 thick dash" d="M215,240 H380 V301" marker-end="url(#arr-c2)"/>
+  <text class="txt small mid c2" x="298" y="233">rcv ACK / –</text>
+  <path class="ln c2 thick dash" d="M440,337 V420 H583" marker-end="url(#arr-c2)"/>
+  <text class="txt small mid c2" x="512" y="413">rcv FIN / ACK</text>
+  <path class="ln c2 thick dash" d="M650,437 V501" marker-end="url(#arr-c2)"/>
+  <text class="txt small c2" x="658" y="474">close / FIN</text>
+  <path class="ln c2 thick dash" d="M650,537 V641" marker-end="url(#arr-c2)"/>
+  <text class="txt small c2" x="658" y="595">rcv ACK / –</text>
+
+  <!-- client path (c1) -->
+  <path class="ln c1 thick" d="M465,40 H650 V111" marker-end="url(#arr-c1)"/>
+  <text class="txt small mid c1" x="558" y="33">active open / SYN</text>
+  <path class="ln c1 thick" d="M650,147 V320 H482" marker-end="url(#arr-c1)"/>
+  <text class="txt small c1" x="658" y="240">rcv SYN+ACK / ACK</text>
+  <path class="ln c1 thick" d="M360,337 V420 H217" marker-end="url(#arr-c1)"/>
+  <text class="txt small mid c1" x="288" y="413">close / FIN</text>
+  <path class="ln c1 thick" d="M150,437 V581" marker-end="url(#arr-c1)"/>
+  <text class="txt small c1" x="158" y="505">rcv ACK / –</text>
+  <path class="ln c1 thick" d="M215,605 L333,655" marker-end="url(#arr-c1)"/>
+  <text class="txt small c1" x="225" y="660">rcv FIN / ACK</text>
+  <path class="ln c1 thick" d="M465,660 H583" marker-end="url(#arr-c1)"/>
+  <text class="txt small mid c1" x="524" y="652">2·MSL timeout</text>
+
+  <!-- other transitions -->
+  <line class="ln thin" x1="585" y1="140" x2="219" y2="231" marker-end="url(#arr)"/>
+  <text class="txt tiny muted" x="400" y="208">simultaneous open: rcv SYN / SYN+ACK</text>
+  <line class="ln thin" x1="150" y1="257" x2="150" y2="401" marker-end="url(#arr)"/>
+  <text class="txt tiny muted" x="158" y="330">close / FIN</text>
+  <line class="ln thin" x1="210" y1="437" x2="333" y2="510" marker-end="url(#arr)"/>
+  <text class="txt tiny muted" x="268" y="455">rcv FIN / ACK</text>
+  <line class="ln thin" x1="185" y1="437" x2="343" y2="641" marker-end="url(#arr)"/>
+  <text class="txt tiny muted end" x="262" y="560">rcv FIN+ACK / ACK</text>
+  <line class="ln thin" x1="400" y1="537" x2="400" y2="641" marker-end="url(#arr)"/>
+  <text class="txt tiny muted" x="408" y="595">rcv ACK / –</text>
+
+  <!-- legend -->
+  <line class="ln c1 thick" x1="40" y1="691" x2="70" y2="691"/><text class="txt small" x="76" y="695">client: active open + active close</text>
+  <line class="ln c2 thick dash" x1="330" y1="691" x2="360" y2="691"/><text class="txt small" x="366" y="695">server: passive open + passive close</text>
+  <line class="ln thin" x1="620" y1="691" x2="650" y2="691"/><text class="txt small" x="656" y="695">other transitions</text>
+</svg>
+<figcaption><b>Figure 9.7</b> TCP connection states. Client: CLOSED → SYN_SENT → ESTABLISHED → FIN_WAIT_1 → FIN_WAIT_2 → TIME_WAIT
+→ CLOSED. Server: CLOSED → LISTEN → SYN_RCVD → ESTABLISHED → CLOSE_WAIT → LAST_ACK → CLOSED.</figcaption>
+</figure>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>State</th><th>Meaning</th><th>Left when</th></tr></thead>
+<tbody>
+<tr><td><b>CLOSED</b></td><td>No connection (not really a state of a connection)</td><td>application opens</td></tr>
+<tr><td><b>LISTEN</b></td><td>Server waiting for a SYN</td><td>SYN arrives → SYN_RCVD</td></tr>
+<tr><td><b>SYN_SENT</b></td><td>Client sent SYN, waiting for SYN+ACK</td><td>SYN+ACK → ESTABLISHED (send ACK); bare SYN → SYN_RCVD</td></tr>
+<tr><td><b>SYN_RCVD</b></td><td>SYN received and SYN+ACK sent, waiting for ACK</td><td>ACK → ESTABLISHED; RST → back to LISTEN</td></tr>
+<tr><td><b>ESTABLISHED</b></td><td>Data transfer</td><td>close → FIN_WAIT_1; FIN arrives → CLOSE_WAIT</td></tr>
+<tr><td><b>FIN_WAIT_1</b></td><td>Sent FIN, waiting for its ACK</td><td>ACK → FIN_WAIT_2; FIN → CLOSING; FIN+ACK → TIME_WAIT</td></tr>
+<tr><td><b>FIN_WAIT_2</b></td><td>Own FIN acknowledged, waiting for peer's FIN (half-closed: can still receive)</td><td>FIN arrives → TIME_WAIT (send ACK)</td></tr>
+<tr><td><b>CLOSING</b></td><td>Both sent FIN at once (simultaneous close), waiting for ACK</td><td>ACK → TIME_WAIT</td></tr>
+<tr><td><b>TIME_WAIT</b></td><td>Active closer waits 2·MSL after the last ACK</td><td>timer expires → CLOSED</td></tr>
+<tr><td><b>CLOSE_WAIT</b></td><td>Peer has closed; waiting for the local application to close (can still send)</td><td>application calls close → LAST_ACK (send FIN)</td></tr>
+<tr><td><b>LAST_ACK</b></td><td>Passive closer sent its FIN, waiting for the final ACK</td><td>ACK → CLOSED</td></tr>
+</tbody></table></div>
+
+<div class="callout exam">
+  <div class="callout-title">GATE focus · state questions</div>
+  <ul>
+    <li>"The client's FIN has been ACKed; in which state does it wait for the server's FIN?" → <strong>FIN_WAIT_2</strong>.</li>
+    <li>"Server received FIN but its application has not called close()" → <strong>CLOSE_WAIT</strong>. A program that forgets to close sockets leaves them stuck here.</li>
+    <li>Only the passive closer passes through LAST_ACK; only the active closer (or both, in a simultaneous close) passes through TIME_WAIT.</li>
+    <li>A server's TCP goes LISTEN → SYN_RCVD → ESTABLISHED by itself; the application learns about the connection when <code>accept()</code> returns.</li>
+  </ul>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="flow-control">
+<h2>Flow control: rwnd and the sliding window</h2>
+
+<p>Flow control stops a fast sender from overflowing a slow <em>receiver</em>. The receiving TCP puts arriving bytes into a
+receive buffer, from which the application reads at its own pace. In every segment it sends, the receiver advertises the
+free space in that buffer as the <strong>receive window</strong> <code>rwnd</code> (the 16-bit Window field). The sender
+keeps the amount of unacknowledged data within that window. This is the byte-oriented version of the sliding window of
+<a href="04-flow-control-arq.html">Chapter 04</a>.</p>
+
+<div class="formula-grid">
+  <div class="formula">
+    <div class="f-name">Receiver: advertised window</div>
+    <div class="f-expr">rwnd = RcvBuffer − (LastByteRcvd − LastByteRead)</div>
+    <div class="f-where">RcvBuffer = buffer size; LastByteRcvd = highest in-order byte placed in the buffer; LastByteRead = last byte the application has read. Units: bytes.</div>
+  </div>
+  <div class="formula">
+    <div class="f-name">Sender: limit on unacknowledged data</div>
+    <div class="f-expr">LastByteSent − LastByteAcked ≤ min(rwnd, cwnd)</div>
+    <div class="f-where">Usable window = min(rwnd, cwnd) − (LastByteSent − LastByteAcked). cwnd is the congestion window (§ congestion control).</div>
+  </div>
+</div>
+
+<figure class="diagram">
+<svg viewBox="0 0 780 330" role="img" aria-label="Sender sliding window over the byte stream and receiver buffer">
+  <text class="txt bold mid" x="390" y="18">Sender: its outgoing byte stream</text>
+  <path class="ln c4" d="M200,50 V42 H600 V50"/>
+  <text class="txt small mid c4" x="400" y="36">send window = min(rwnd, cwnd) = 5000 B</text>
+  <rect class="box c2" x="40" y="52" width="160" height="40"/>
+  <text class="txt small mid" x="120" y="70">sent &amp; ACKed</text><text class="txt tiny mid mono" x="120" y="85">… 6000</text>
+  <rect class="box c3" x="200" y="52" width="240" height="40"/>
+  <text class="txt small mid" x="320" y="70">sent, not yet ACKed (in flight)</text><text class="txt tiny mid mono" x="320" y="85">6001 – 9000</text>
+  <rect class="box c1" x="440" y="52" width="160" height="40"/>
+  <text class="txt small mid" x="520" y="70">usable: may send now</text><text class="txt tiny mid mono" x="520" y="85">9001 – 11000</text>
+  <rect class="box plain" x="600" y="52" width="140" height="40"/>
+  <text class="txt small mid" x="670" y="70">cannot send yet</text><text class="txt tiny mid mono" x="670" y="85">11001 …</text>
+  <line class="ln thin" x1="200" y1="92" x2="200" y2="102"/>
+  <line class="ln thin" x1="440" y1="92" x2="440" y2="102"/>
+  <line class="ln thin" x1="600" y1="92" x2="600" y2="102"/>
+  <text class="txt tiny mid" x="200" y="114">LastByteAcked = 6000</text>
+  <text class="txt tiny mid" x="440" y="114">LastByteSent = 9000</text>
+  <text class="txt tiny mid" x="600" y="114">6000 + 5000 = 11000</text>
+  <line class="ln c2" x1="200" y1="134" x2="236" y2="134" marker-end="url(#arr-c2)"/>
+  <text class="txt tiny c2" x="242" y="138">left edge moves right when ACKs arrive (closes)</text>
+  <line class="ln c1" x1="600" y1="134" x2="636" y2="134" marker-end="url(#arr-c1)"/>
+  <text class="txt tiny c1" x="642" y="138">right edge → (opens)</text>
+  <line class="ln c5 dash" x1="600" y1="152" x2="566" y2="152" marker-end="url(#arr-c5)"/>
+  <text class="txt tiny end c5" x="560" y="156">right edge moving left = shrinking (discouraged)</text>
+
+  <text class="txt bold mid" x="390" y="190">Receiver: its buffer (RcvBuffer = 8000 B)</text>
+  <rect class="box dash" x="40" y="202" width="80" height="40"/>
+  <text class="txt tiny mid" x="80" y="220">read by app</text><text class="txt tiny mid mono" x="80" y="234">… 3000</text>
+  <rect class="box c3" x="120" y="202" width="240" height="40"/>
+  <text class="txt small mid" x="240" y="220">buffered, not yet read</text><text class="txt tiny mid mono" x="240" y="235">3001 – 6000 (3000 B)</text>
+  <rect class="box c2" x="360" y="202" width="400" height="40"/>
+  <text class="txt small mid" x="560" y="220">free space = rwnd = 5000 B</text><text class="txt tiny mid mono" x="560" y="235">room for 6001 – 11000</text>
+  <line class="ln thin" x1="120" y1="242" x2="120" y2="252"/>
+  <line class="ln thin" x1="360" y1="242" x2="360" y2="252"/>
+  <text class="txt tiny mid" x="120" y="264">LastByteRead = 3000</text>
+  <text class="txt tiny mid" x="360" y="264">LastByteRcvd = 6000</text>
+  <text class="txt tiny end" x="760" y="264">end of buffer</text>
+  <text class="txt small mid" x="390" y="292">rwnd = RcvBuffer − (LastByteRcvd − LastByteRead) = 8000 − (6000 − 3000) = 5000 B</text>
+  <text class="txt tiny mid muted" x="390" y="314">The receiver sends ACK 6001 with rwnd 5000; the sender's window 6001–11000 is exactly the free space in the receiver's buffer.</text>
+</svg>
+<figcaption><b>Figure 9.8</b> Four regions of the sender's byte stream and the receiver buffer that produces rwnd. Here cwnd ≥ 5000 B,
+so rwnd is the binding limit and the sender may send 2000 more bytes (9001–11000).</figcaption>
+</figure>
+
+<div class="q">
+  <div class="q-head"><span class="q-tag nat">Worked · flow control</span><span class="q-marks">1 mark</span></div>
+  <p>Continue Figure 9.8. The 3000 in-flight bytes (6001–9000) arrive, but the application reads nothing. What ACK and window does
+  the receiver send, and how many new bytes may the sender then transmit?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>LastByteRcvd = 9000, LastByteRead = 3000 → buffered = 6000 → rwnd = 8000 − 6000 = 2000. The receiver sends ACK 9001,
+    rwnd 2000. Sender: LastByteAcked = 9000 = LastByteSent, so it may send <span class="ans">2000 bytes</span> (9001–11000).
+    The right edge stays at 9001 + 2000 − 1 = 11000: the window closed from the left without shrinking.</p>
+  </div></details>
+</div>
+
+<h3 id="window-dynamics">Opening, closing and shrinking</h3>
+<ul>
+  <li><strong>Closing</strong>: the left edge moves right as data is acknowledged.</li>
+  <li><strong>Opening</strong>: the right edge moves right as the application reads data and frees buffer space.</li>
+  <li><strong>Shrinking</strong>: moving the right edge <em>left</em> (advertising less room than already promised). Strongly
+  discouraged, because the sender may already have sent bytes that would now fall outside the window. Rule: the new
+  (ACK number + rwnd) must not be smaller than the previous (ACK number + rwnd). The receiver may still <em>close</em> the window
+  to zero (rwnd = 0) temporarily.</li>
+  <li>The receiver does not have to wait for the window to fill before sending an update; window updates ride on ACKs and data.</li>
+</ul>
+
+<h3 id="window-throughput">Window-limited throughput and window scaling</h3>
+<p>At most one window of data can be sent per round-trip time, so the window caps the throughput no matter how fast the link is.</p>
+
+<div class="formula-grid">
+  <div class="formula">
+    <div class="f-name">Window-limited throughput</div>
+    <div class="f-expr">Throughput<sub>max</sub> = <span class="frac"><span>W</span><span>RTT</span></span></div>
+    <div class="f-where">W in bytes (× 8 for bits), RTT in seconds; the actual rate is min(W/RTT, link rate). Assumes transmission time is small compared with the RTT.</div>
+  </div>
+  <div class="formula">
+    <div class="f-name">Window needed to fill the pipe</div>
+    <div class="f-expr">W ≥ B × RTT &nbsp;(bandwidth-delay product)</div>
+    <div class="f-where">B in bytes/s. Counting in segments with the ARQ model: W ≥ 1 + 2a segments, a = T<sub>p</sub>/T<sub>t</sub> (<a href="04-flow-control-arq.html">Chapter 04</a>).</div>
+  </div>
+  <div class="formula">
+    <div class="f-name">Window scale option</div>
+    <div class="f-expr">W<sub>eff</sub> = Window × 2<sup>S</sup>, &nbsp; S ≤ 14</div>
+    <div class="f-where">S agreed in the SYNs (both sides must send the option). Max = 65,535 × 2<sup>14</sup> = 1,073,725,440 B ≈ 2<sup>30</sup> B = 1 GiB.</div>
+  </div>
+  <div class="formula">
+    <div class="f-name">RTT beyond which scaling is needed</div>
+    <div class="f-expr">RTT &gt; <span class="frac"><span>65,535 × 8</span><span>B (bit/s)</span></span></div>
+    <div class="f-where">For larger RTTs a 64 KB window cannot keep a link of rate B busy.</div>
+  </div>
+</div>
+<p class="small muted">Why 14? The window must stay below 2<sup>30</sup> so that, in a 2<sup>32</sup> sequence space, a receiver can
+still tell new data from old duplicates (a window larger than a quarter of the space makes the comparisons ambiguous).</p>
+
+<div class="q">
+  <div class="q-head"><span class="q-tag nat">Worked · NAT</span><span class="q-marks">2 marks</span></div>
+  <p>A transfer uses the largest unscaled window, 65,535 bytes, on a path with RTT = 100 ms. (a) What is the maximum throughput?
+  (b) The link is 1 Gbps: what fraction is used, and what is the smallest window-scale shift that lets one connection fill it?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <ol class="steps">
+      <li>(a) 65,535 × 8 / 0.1 = 5,242,800 bit/s ≈ <span class="ans">5.24 Mbps</span>, whatever the link speed.</li>
+      <li>(b) Utilisation = 5.24 / 1000 ≈ 0.52 %. Bandwidth-delay product = 10<sup>9</sup> × 0.1 / 8 = 12,500,000 B = 12.5 MB.</li>
+      <li>Need 65,535 × 2<sup>S</sup> ≥ 12,500,000 → 2<sup>S</sup> ≥ 190.7 → <span class="ans">S = 8</span> (65,535 × 256 = 16,776,960 B ≥ 12.5 MB; S = 7 gives only 8.39 MB).</li>
+    </ol>
+  </div></details>
+</div>
+
+<div class="widget" id="win-calc">
+  <div class="widget-head">Interactive · Window-limited throughput and window scaling</div>
+  <div class="widget-body">
+    <div class="w-row">
+      <label class="w-field">Window field (bytes)<input type="number" id="wc-w" value="65535" min="1" max="65535" style="width:110px"></label>
+      <label class="w-field">Scale shift S (0–14)<input type="number" id="wc-s" value="0" min="0" max="14" style="width:80px"></label>
+      <label class="w-field">RTT (ms)<input type="number" id="wc-rtt" value="100" min="0.001" step="any" style="width:90px"></label>
+      <label class="w-field">Link rate (Mbps)<input type="number" id="wc-rate" value="1000" min="0.001" step="any" style="width:100px"></label>
+    </div>
+    <div class="w-out" id="wc-out"></div>
+    <div class="w-note">Rates use powers of 10 (1 Mbps = 10<sup>6</sup> bit/s). Throughput = min(window / RTT, link rate); transmission time of a segment is ignored. Defaults reproduce the worked example above.</div>
+  </div>
+</div>
+
+<h3 id="zero-window">Zero window and the persist timer</h3>
+<p>When the buffer fills, the receiver advertises <strong>rwnd = 0</strong> and the sender stops. Later the application reads data
+and the receiver sends a window update (an ACK with rwnd &gt; 0). ACKs are not themselves acknowledged, so if that update is lost
+both sides wait forever: the receiver for data, the sender for a window. To break this deadlock the sender starts the
+<strong>persist timer</strong> when it sees a zero window. When it expires the sender sends a <strong>window probe</strong>
+(a segment with one byte of data, or none) that forces the receiver to reply with its current window. Probe intervals back off
+exponentially, but unlike the retransmission timer the persist timer never gives up.</p>
+
+<h3 id="silly-window">Silly window syndrome, Nagle and Clark</h3>
+<p>Sending segments with only a few bytes of data wastes the network: 1 byte of data costs 40 bytes of TCP/IP headers. This
+<strong>silly window syndrome</strong> can be created by either end.</p>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Cause</th><th>Example</th><th>Remedy</th></tr></thead>
+<tbody>
+<tr><td><b>Sender</b> application produces data slowly</td><td>Telnet / SSH keystrokes, one byte at a time</td><td><b>Nagle's algorithm</b> (RFC 896): send the first piece at once (even one byte). After that, keep collecting data in the send buffer and send only when (a) an ACK arrives for the outstanding data, or (b) a full MSS has accumulated. So at most one small segment is unacknowledged at any time. It adapts automatically: on a fast LAN ACKs return quickly and small segments flow; on a slow WAN data is batched.</td></tr>
+<tr><td><b>Receiver</b> application consumes data slowly</td><td>Receiver reads one byte, advertises a 1-byte window, sender sends 1-byte segments</td><td><b>Clark's solution</b>: advertise a window of 0 until there is room for one full MSS or the buffer is half empty, whichever is smaller. Or <b>delayed acknowledgment</b>: hold the ACK (and window update) until enough space is free.</td></tr>
+</tbody></table></div>
+
+<div class="callout remember">
+  <div class="callout-title">Delayed ACK rules (RFC 1122 / 5681)</div>
+  <ul>
+    <li>An ACK may be delayed, but by <strong>less than 500 ms</strong> (implementations typically use about 200 ms or less).</li>
+    <li>In a stream of full-sized segments, at least <strong>every second segment</strong> must be acknowledged.</li>
+    <li>Out-of-order segments are acknowledged <strong>immediately</strong> (duplicate ACK), never delayed.</li>
+    <li>Nagle + delayed ACK together can stall request/response traffic; interactive programs (games, X11, many RPC systems) turn Nagle off with the <code>TCP_NODELAY</code> socket option.</li>
+  </ul>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="error-control">
+<h2>Reliability: ACKs, retransmission and fast retransmit</h2>
+
+<p>TCP builds a reliable stream on unreliable IP with: a mandatory checksum (corrupted segments are dropped silently),
+sequence numbers (ordering and duplicate detection), cumulative ACKs, a retransmission timer, buffering of out-of-order segments,
+and fast retransmit triggered by duplicate ACKs. TCP has <strong>no negative acknowledgments</strong>; a duplicate ACK is its
+implicit "I am missing byte n".</p>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Event at the receiver</th><th>TCP receiver action (RFC 5681, as tabulated by Kurose–Ross)</th></tr></thead>
+<tbody>
+<tr><td>In-order segment with the expected sequence number; all earlier data already ACKed</td><td>Delayed ACK: wait up to 500 ms for the next in-order segment; if none arrives, send the ACK</td></tr>
+<tr><td>In-order segment with the expected sequence number; one earlier in-order segment is waiting for its ACK</td><td>Immediately send a single cumulative ACK covering both</td></tr>
+<tr><td>Out-of-order segment with a higher-than-expected sequence number (gap detected)</td><td>Immediately send a <b>duplicate ACK</b> carrying the next expected byte (lower end of the gap)</td></tr>
+<tr><td>Segment that partly or completely fills a gap</td><td>Immediately send an ACK (if it starts at the lower end of the gap)</td></tr>
+</tbody></table></div>
+
+<h3 id="retransmission">Timeout and fast retransmit</h3>
+<ul>
+  <li><strong>Timeout</strong>: a single retransmission timer runs for the oldest unacknowledged segment. On expiry TCP
+  retransmits <em>only that segment</em> and <strong>doubles</strong> the timeout (exponential back-off, § RTT).</li>
+  <li><strong>Fast retransmit</strong>: if the sender receives <strong>three duplicate ACKs</strong> for the same data (four
+  identical ACKs in total), it assumes the segment just after the acknowledged data was lost and retransmits it at once,
+  without waiting for the timer.</li>
+  <li>Why three and not one? IP may reorder segments; one or two duplicates are often just reordering. Three is strong evidence of loss.</li>
+</ul>
+
+<figure class="diagram">
+<svg viewBox="0 0 780 400" role="img" aria-label="Fast retransmit after three duplicate ACKs">
+  <text class="txt bold mid" x="170" y="20">Sender</text>
+  <text class="txt bold mid" x="610" y="20">Receiver</text>
+  <line class="ln faint" x1="170" y1="28" x2="170" y2="392"/>
+  <line class="ln faint" x1="610" y1="28" x2="610" y2="392"/>
+  <text class="txt tiny end muted" x="158" y="38">seq sent</text>
+  <text class="txt tiny end muted" x="120" y="38">ACKs received</text>
+
+  <line class="ln c1" x1="170" y1="50" x2="606" y2="90" marker-end="url(#arr-c1)"/>
+  <text class="txt small end mono c1" x="158" y="54">1001</text>
+  <line class="ln c5 dash" x1="170" y1="80" x2="388" y2="100"/>
+  <text class="txt small bold c5" x="394" y="104">✗ lost</text>
+  <text class="txt small end mono c1" x="158" y="84">1501</text>
+  <line class="ln c1" x1="170" y1="110" x2="606" y2="150" marker-end="url(#arr-c1)"/>
+  <text class="txt small end mono c1" x="158" y="114">2001</text>
+  <line class="ln c1" x1="170" y1="140" x2="606" y2="180" marker-end="url(#arr-c1)"/>
+  <text class="txt small end mono c1" x="158" y="144">2501</text>
+  <line class="ln c1" x1="170" y1="170" x2="606" y2="210" marker-end="url(#arr-c1)"/>
+  <text class="txt small end mono c1" x="158" y="174">3001</text>
+
+  <line class="ln c4" x1="610" y1="94" x2="174" y2="134" marker-end="url(#arr-c4)"/>
+  <text class="txt tiny" x="622" y="94">got 1001 → ACK 1501</text>
+  <text class="txt tiny end c4" x="120" y="138">ACK 1501</text>
+  <line class="ln c4" x1="610" y1="154" x2="174" y2="194" marker-end="url(#arr-c4)"/>
+  <text class="txt tiny" x="622" y="154">got 2001: gap → dup ACK 1501</text>
+  <text class="txt tiny end c4" x="120" y="198">dup ACK #1</text>
+  <line class="ln c4" x1="610" y1="184" x2="174" y2="224" marker-end="url(#arr-c4)"/>
+  <text class="txt tiny" x="622" y="184">got 2501 → dup ACK 1501</text>
+  <text class="txt tiny end c4" x="120" y="228">dup ACK #2</text>
+  <line class="ln c4" x1="610" y1="214" x2="174" y2="254" marker-end="url(#arr-c4)"/>
+  <text class="txt tiny" x="622" y="214">got 3001 → dup ACK 1501</text>
+  <text class="txt tiny end bold c4" x="120" y="258">dup ACK #3</text>
+
+  <line class="ln c3 thick" x1="170" y1="266" x2="606" y2="306" marker-end="url(#arr-c3)"/>
+  <text class="txt small mid bold c3" x="390" y="272">fast retransmit of seq 1501</text>
+  <text class="txt small end mono bold c3" x="158" y="270">1501</text>
+  <line class="ln c4 thick" x1="610" y1="310" x2="174" y2="350" marker-end="url(#arr-c4)"/>
+  <text class="txt tiny" x="622" y="310">gap filled → ACK 3501</text>
+  <text class="txt tiny end bold c4" x="120" y="354">ACK 3501</text>
+
+  <line class="ln c5 dash" x1="30" y1="80" x2="30" y2="384" marker-end="url(#arr-c5)"/>
+  <text class="txt tiny mid c5" transform="translate(22,232) rotate(-90)">RTO timer for 1501 would expire only here</text>
+</svg>
+<figcaption><b>Figure 9.9</b> Five 500-byte segments; 1501 is lost. Segments 2001, 2501 and 3001 each produce a duplicate ACK
+1501. The third duplicate triggers retransmission well before the timeout. Because the receiver buffered 2001–3500, one
+retransmission fills the gap and the ACK jumps to 3501.</figcaption>
+</figure>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Feature</th><th>Go-Back-N</th><th>Selective Repeat</th><th>TCP</th></tr></thead>
+<tbody>
+<tr><td>ACKs</td><td>cumulative</td><td>individual</td><td>cumulative (+ SACK blocks if negotiated)</td></tr>
+<tr><td>Out-of-order data at receiver</td><td>discarded</td><td>buffered</td><td>buffered (by practically all implementations; RFC allows either)</td></tr>
+<tr><td>Retransmission on timeout</td><td>every outstanding frame</td><td>only the timed-out frame</td><td>only the oldest unACKed segment</td></tr>
+<tr><td>Timers</td><td>one</td><td>one per frame</td><td>one (recommended by RFC 6298)</td></tr>
+<tr><td>Early loss signal</td><td>—</td><td>NAK (optional)</td><td>3 duplicate ACKs → fast retransmit</td></tr>
+<tr><td>Window limit</td><td>2<sup>k</sup> − 1 frames</td><td>2<sup>k−1</sup> frames</td><td>65,535 B, or up to 2<sup>30</sup> B with scaling</td></tr>
+</tbody></table></div>
+<p>So TCP is a <strong>hybrid</strong>: GBN-style cumulative ACKs with SR-style buffering and single-segment retransmission.
+With the <strong>SACK</strong> option (RFC 2018) the receiver also reports which non-contiguous blocks it holds, and the sender
+retransmits only the holes, which makes TCP behave much like Selective Repeat.</p>
+
+<div class="callout trap">
+  <div class="callout-title">Trap · counting retransmissions</div>
+  <p>Do not apply Go-Back-N rules to TCP. After a single loss TCP retransmits one segment (by fast retransmit or by timeout), not
+  the whole window. Duplicate ACKs are counted <em>after</em> the original ACK: "three duplicate ACKs" means the same ACK number
+  arrived four times.</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="rtt-timeout">
+<h2>RTT estimation, timeout and Karn's algorithm</h2>
+
+<p>The retransmission timeout (RTO) must be longer than the round-trip time, or TCP retransmits segments that were only delayed;
+but not much longer, or TCP reacts slowly to real loss. RTTs vary with queueing, so TCP keeps a smoothed average and a measure
+of its variability, both updated by an <strong>exponentially weighted moving average (EWMA)</strong> each time a new
+<code>SampleRTT</code> is measured (for one segment at a time, never for a retransmitted one).</p>
+
+<div class="formula-grid">
+  <div class="formula">
+    <div class="f-name">Smoothed RTT (Kurose–Ross, RFC 6298)</div>
+    <div class="f-expr">EstRTT ← (1 − α)·EstRTT + α·SampleRTT</div>
+    <div class="f-where">α = 1/8 = 0.125: the weight of the <em>new sample</em>. RFC 6298 calls EstRTT "SRTT". Older samples decay geometrically by (1 − α) per update.</div>
+  </div>
+  <div class="formula">
+    <div class="f-name">RTT deviation</div>
+    <div class="f-expr">DevRTT ← (1 − β)·DevRTT + β·|SampleRTT − EstRTT|</div>
+    <div class="f-where">β = 1/4 = 0.25. RFC 6298 calls it RTTVAR and updates it <em>before</em> SRTT, i.e. with the old SRTT; Kurose's worked solutions use the freshly updated EstRTT. If the question shows an order, follow it.</div>
+  </div>
+  <div class="formula">
+    <div class="f-name">Timeout (Jacobson / Karels)</div>
+    <div class="f-expr">RTO = EstRTT + 4·DevRTT</div>
+    <div class="f-where">Before any sample: RTO = 1 s (RFC 6298; older RFC 2988-era text says 3 s). First sample R: SRTT = R, RTTVAR = R/2, so RTO = 3R. RFC 6298 also rounds RTO up to at least 1 s (Linux uses 200 ms).</div>
+  </div>
+  <div class="formula">
+    <div class="f-name">Original RFC 793 rule</div>
+    <div class="f-expr">SRTT ← α·SRTT + (1 − α)·RTT , &nbsp; RTO = β·SRTT</div>
+    <div class="f-where">Here α (0.8 – 0.9) weights the <em>old</em> estimate and β ≈ 1.3 – 2 (2 in most exam questions), clamped between lower and upper bounds. Ignores variance, so it times out too early when the RTT fluctuates.</div>
+  </div>
+</div>
+
+<div class="callout trap">
+  <div class="callout-title">Trap · the two α conventions</div>
+  <div class="tbl-wrap" style="margin:8px 0"><table class="tbl">
+  <thead><tr><th></th><th>Kurose–Ross, RFC 6298</th><th>RFC 793, Tanenbaum, many GATE questions</th></tr></thead>
+  <tbody>
+  <tr><td>Formula</td><td>new = (1 − α)·old + α·sample</td><td>new = α·old + (1 − α)·sample</td></tr>
+  <tr><td>α is the weight of</td><td>the new sample</td><td>the old estimate</td></tr>
+  <tr><td>Typical α</td><td>1/8 = 0.125</td><td>7/8 = 0.875, or 0.9</td></tr>
+  </tbody></table></div>
+  <p>The two are the same rule when α<sub>exam</sub> = 1 − α<sub>Kurose</sub>. <strong>Always use the formula exactly as the
+  question writes it.</strong> If only "α = 0.9" is given, it is the weight of the old estimate: putting 0.9 on the sample would
+  make the "average" just the latest sample.</p>
+</div>
+
+<div class="q">
+  <div class="q-head"><span class="q-tag nat">Worked · Kurose form</span><span class="q-marks">2 marks</span></div>
+  <p>EstimatedRTT = 80 ms and DevRTT = 8 ms. A SampleRTT of 100 ms is measured, then a segment is retransmitted after a timeout and
+  its ACK arrives 300 ms after the first transmission, then a SampleRTT of 90 ms is measured. Use α = 1/8, β = 1/4. Find the
+  timeout interval after each event.</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <ol class="steps">
+      <li>Sample 100: EstRTT = 0.875 × 80 + 0.125 × 100 = <b>82.5 ms</b>. DevRTT = 0.75 × 8 + 0.25 × |100 − 82.5| = 6 + 4.375 = <b>10.375 ms</b> (Kurose order, new EstRTT). RTO = 82.5 + 4 × 10.375 = <span class="ans">124 ms</span>.</li>
+      <li>The timeout doubled the RTO to 248 ms. The 300 ms value is <b>ignored</b> (Karn's algorithm: the ACK may belong to either transmission). RTO stays <span class="ans">248 ms</span>.</li>
+      <li>Sample 90: EstRTT = 0.875 × 82.5 + 0.125 × 90 = <b>83.4375 ms</b>. DevRTT = 0.75 × 10.375 + 0.25 × |90 − 83.4375| = 7.78125 + 1.640625 = <b>9.421875 ms</b>. RTO = 83.4375 + 37.6875 = <span class="ans">121.125 ms</span>.</li>
+    </ol>
+    <p class="small muted">RFC 6298 order (deviation computed with the old SRTT): DevRTT = 0.75 × 8 + 0.25 × |100 − 80| = 11 → RTO = 126.5 ms; then
+    DevRTT = 0.75 × 11 + 0.25 × |90 − 82.5| = 10.125 → RTO = 123.9375 ms. EstRTT is the same in both orders.</p>
+  </div></details>
+</div>
+
+<div class="q">
+  <div class="q-head"><span class="q-tag nat">Worked · exam form</span><span class="q-marks">1 mark</span></div>
+  <p>A TCP implementation computes RTT<sub>new</sub> = α·RTT<sub>old</sub> + (1 − α)·RTT<sub>sample</sub> with α = 0.9 and sets
+  RTO = 2 × RTT<sub>new</sub>. RTT<sub>old</sub> = 50 ms and a sample of 30 ms arrives. Find RTT<sub>new</sub> and RTO.</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>RTT<sub>new</sub> = 0.9 × 50 + 0.1 × 30 = 45 + 3 = <span class="ans">48 ms</span>; RTO = <span class="ans">96 ms</span>.
+    Plugging α = 0.9 into the Kurose form instead would give 0.1 × 50 + 0.9 × 30 = 32 ms, a wrong answer that appears among the options.</p>
+  </div></details>
+</div>
+
+<h3 id="karn">Karn's algorithm and exponential back-off</h3>
+<p>When a segment is retransmitted and an ACK then arrives, the sender cannot tell whether the ACK is for the original or for the
+retransmission. Taking the time from the first transmission over-estimates the RTT; taking it from the retransmission may badly
+under-estimate it. <strong>Karn's algorithm</strong>:</p>
+<ol>
+  <li>Do <strong>not</strong> update EstRTT / DevRTT from segments that were retransmitted.</li>
+  <li>On every timeout <strong>double the RTO</strong> (exponential back-off: e.g. 1 s, 2 s, 4 s, 8 s … with an upper bound of at least 60 s).</li>
+  <li>Keep using the backed-off RTO for later segments until an ACK arrives for a segment that was sent only once; that valid sample recomputes RTO from the formula.</li>
+</ol>
+<p>The <strong>timestamps option</strong> removes the ambiguity altogether: the receiver echoes the sender's timestamp (TSecr), so
+every ACK identifies exactly which transmission it answers.</p>
+
+<div class="widget" id="rto-calc">
+  <div class="widget-head">Interactive · RTT estimator and RTO calculator</div>
+  <div class="widget-body">
+    <div class="w-row">
+      <label class="w-field">Convention
+        <select id="rt-form">
+          <option value="k" selected>Kurose / RFC 6298: new = (1−α)·old + α·sample</option>
+          <option value="t">Exam / RFC 793: new = α·old + (1−α)·sample</option>
+        </select></label>
+      <label class="w-field">α<input type="number" id="rt-a" value="0.125" min="0" max="1" step="any" style="width:80px"></label>
+      <label class="w-field">β (deviation weight)<input type="number" id="rt-b" value="0.25" min="0" max="1" step="any" style="width:80px"></label>
+      <label class="w-field">RTO multiplier (exam form)<input type="number" id="rt-m" value="2" min="1" step="any" style="width:80px"></label>
+    </div>
+    <div class="w-row">
+      <label class="w-field">Initial EstRTT (ms, blank = from 1st sample)<input type="text" id="rt-e0" value="80" style="width:110px"></label>
+      <label class="w-field">Initial DevRTT (ms)<input type="text" id="rt-d0" value="8" style="width:90px"></label>
+      <label class="w-field">DevRTT uses
+        <select id="rt-ord"><option value="new" selected>updated EstRTT (Kurose)</option><option value="old">previous EstRTT (RFC 6298)</option></select></label>
+      <label class="w-field">Samples in ms (suffix r = retransmitted)<input type="text" id="rt-s" value="100, 300r, 90" style="width:200px"></label>
+    </div>
+    <div class="w-out" id="rt-out"></div>
+    <div class="w-note">A sample marked "r" models a segment that timed out and was retransmitted: the RTO is doubled and the sample is discarded (Karn). Defaults reproduce the Kurose-form worked example; switch the convention to check the exam-form one (α = 0.9, samples "30", initial 50).</div>
+  </div>
+</div>
+
+<h3 id="tcp-timers">The TCP timers</h3>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Timer</th><th>Started when</th><th>On expiry</th><th>Typical value</th></tr></thead>
+<tbody>
+<tr><td><b>Retransmission (RTO)</b></td><td>a segment is sent and the timer is not running</td><td>retransmit the oldest unACKed segment, double RTO, (congestion: cwnd = 1 MSS)</td><td>EstRTT + 4·DevRTT; ≥ 1 s per RFC 6298</td></tr>
+<tr><td><b>Persist</b></td><td>a zero window is advertised</td><td>send a window probe; back off; never gives up</td><td>starts near RTO, capped at about 60 s</td></tr>
+<tr><td><b>Keepalive</b></td><td>the connection is idle (optional feature)</td><td>send a probe; after several unanswered probes declare the peer dead and reset</td><td>2 h idle, then about 9–10 probes 75 s apart</td></tr>
+<tr><td><b>TIME_WAIT (2·MSL)</b></td><td>the active closer sends the last ACK</td><td>delete the connection</td><td>2 × MSL (30 s to 4 min)</td></tr>
+<tr><td>Delayed ACK</td><td>an in-order segment arrives with nothing to piggyback on</td><td>send the ACK</td><td>&lt; 500 ms (≈ 200 ms or less)</td></tr>
+<tr><td>FIN_WAIT_2 (implementation)</td><td>fully closed socket enters FIN_WAIT_2</td><td>drop the connection if no FIN arrives</td><td>e.g. 60 s on Linux</td></tr>
+</tbody></table></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="congestion">
+<h2>Congestion control</h2>
+
+<h3 id="congestion-causes">Why congestion control is needed</h3>
+<p>Router buffers are finite. As the total arrival rate at a link approaches its capacity, queueing delay grows without bound
+and packets are dropped. Congestion has four costs (Kurose–Ross): long <strong>queueing delays</strong>; capacity spent on
+<strong>retransmitting dropped packets</strong>, so goodput falls below throughput; <strong>unneeded retransmissions</strong> of
+packets that were only delayed; and <strong>wasted upstream capacity</strong> when a packet is dropped at a later hop. In the
+extreme, the network carries mostly retransmissions and useful throughput collapses (<em>congestion collapse</em>).</p>
+<div class="grid-2">
+  <div class="card c1"><h4>End-to-end congestion control</h4><p>The network gives no explicit signal; hosts infer congestion from
+  loss (timeouts, duplicate ACKs) or delay. Classic TCP (Tahoe, Reno, CUBIC) works this way, as IP is best-effort.</p></div>
+  <div class="card c4"><h4>Network-assisted</h4><p>Routers signal congestion explicitly: ECN marks in the IP header echoed by the
+  receiver with the TCP ECE flag (sender answers with CWR), choke packets, ATM ABR rate fields.</p></div>
+</div>
+<div class="callout exam">
+  <div class="callout-title">Flow control ≠ congestion control</div>
+  <p>Flow control protects the <strong>receiver</strong> (rwnd, advertised by the receiver). Congestion control protects the
+  <strong>network</strong> (cwnd, computed by the sender alone, never sent in any header). The sender obeys both:
+  unacknowledged data ≤ <strong>min(cwnd, rwnd)</strong>.</p>
+</div>
+
+<h3 id="cwnd-ssthresh">The variables: cwnd and ssthresh</h3>
+<ul>
+  <li><strong>cwnd</strong> (congestion window): sender's estimate of how much data the network can hold. Sending rate ≈ cwnd / RTT bytes per second.</li>
+  <li><strong>ssthresh</strong> (slow-start threshold): the boundary between exponential and linear growth; it remembers half of the window at which the last loss happened. Initially "arbitrarily high" (e.g. 64 KB or the receiver's window).</li>
+  <li><strong>Loss events</strong>: a <strong>timeout</strong> (severe: nothing is getting through) or <strong>three duplicate ACKs</strong> (mild: later segments are arriving, one was lost).</li>
+  <li><strong>Self-clocking</strong>: new segments are released as ACKs return, so the sending rate follows the bottleneck's rate.</li>
+</ul>
+
+<h3 id="slow-start">Slow start: exponential growth</h3>
+<p>A new connection (or one that has just timed out) starts with <strong>cwnd = 1 MSS</strong> and increases cwnd by
+<strong>1 MSS for every ACK</strong> that acknowledges new data. One RTT's worth of ACKs therefore <strong>doubles</strong> cwnd:
+1, 2, 4, 8, … segments per round. "Slow" refers only to the small start. Slow start continues while cwnd &lt; ssthresh.</p>
+<div class="formula-grid">
+  <div class="formula">
+    <div class="f-name">Slow-start growth</div>
+    <div class="f-expr">cwnd<sub>k</sub> = IW × 2<sup>k</sup></div>
+    <div class="f-where">after k RTTs (while below ssthresh); IW = initial window, 1 MSS unless the question says otherwise (RFC 5681 allows 2–4 MSS, RFC 6928 up to 10).</div>
+  </div>
+  <div class="formula">
+    <div class="f-name">Data sent in the first k rounds (IW = 1)</div>
+    <div class="f-expr">1 + 2 + … + 2<sup>k−1</sup> = 2<sup>k</sup> − 1 &nbsp;MSS</div>
+    <div class="f-where">RTTs for cwnd to grow from 1 to W (a power of 2): log<sub>2</sub> W. Valid only while no threshold or rwnd is reached.</div>
+  </div>
+</div>
+
+<h3 id="cong-avoid">Congestion avoidance: additive increase</h3>
+<p>Once cwnd ≥ ssthresh, each new ACK adds only <strong>MSS × MSS / cwnd</strong> bytes. A full window of ACKs (cwnd/MSS of them)
+adds about <strong>1 MSS per RTT</strong>: linear growth. Together with halving on loss this is <strong>AIMD</strong> (additive
+increase, multiplicative decrease), which produces the familiar sawtooth.</p>
+<p class="small muted">Example: MSS = 1000 B, cwnd = 10,000 B. Each ACK adds 1000 × 1000 / 10,000 = 100 B; ten ACKs per RTT add ≈ 1000 B = 1 MSS.</p>
+
+<h3 id="loss-reaction">Reacting to loss: Tahoe vs Reno</h3>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Event</th><th>TCP Tahoe</th><th>TCP Reno (RFC 5681)</th><th>"Exam" simplified Reno</th></tr></thead>
+<tbody>
+<tr><td><b>Timeout</b></td><td colspan="3">ssthresh = max(cwnd/2, 2 MSS); cwnd = 1 MSS; slow start again (all three agree)</td></tr>
+<tr><td><b>3 duplicate ACKs</b></td><td>fast retransmit, then treat like a timeout: ssthresh = cwnd/2, cwnd = 1 MSS, slow start</td><td>fast retransmit + <b>fast recovery</b>: ssthresh = cwnd/2; cwnd = ssthresh + 3 MSS; +1 MSS per further duplicate ACK; when a new ACK arrives cwnd = ssthresh and congestion avoidance continues</td><td>ssthresh = cwnd/2 and cwnd = ssthresh (halve and continue linearly)</td></tr>
+</tbody></table></div>
+<ul>
+  <li><strong>Why "+3"</strong>: each duplicate ACK means one more segment has left the network (it is sitting in the receiver's
+  buffer), so the window is inflated by one segment per duplicate to keep data flowing during recovery. When the retransmission is
+  acknowledged, the window deflates to ssthresh.</li>
+  <li>In real TCP the halving uses the amount of outstanding data: ssthresh = max(FlightSize / 2, 2·MSS).</li>
+  <li><strong>NewReno</strong> (RFC 6582) stays in fast recovery until all data outstanding at the time of the loss is acknowledged,
+  so several losses in one window do not cause several halvings. Linux today uses <strong>CUBIC</strong> (window grows as a cubic
+  function of time since the last loss); these are outside the GATE syllabus.</li>
+</ul>
+
+<h3 id="reno-fsm">Reno as a state machine</h3>
+<figure class="diagram">
+<svg viewBox="0 0 780 480" role="img" aria-label="TCP Reno congestion control finite state machine">
+  <text class="txt small bold" x="20" y="22">start</text>
+  <text class="txt small" x="20" y="40">cwnd = 1 MSS, ssthresh = 64 KB, dupACKcount = 0</text>
+  <path class="ln" d="M30,50 V200 H68" marker-end="url(#arr)"/>
+
+  <rect class="box c1" x="70" y="170" width="160" height="60" rx="14"/><text class="txt mid bold" x="150" y="205">Slow start</text>
+  <rect class="box c2" x="540" y="170" width="180" height="60" rx="14"/><text class="txt mid bold" x="630" y="205">Congestion avoidance</text>
+  <rect class="box c3" x="300" y="370" width="180" height="60" rx="14"/><text class="txt mid bold" x="390" y="405">Fast recovery</text>
+
+  <text class="txt small mid" x="150" y="116">new ACK: cwnd += 1 MSS</text>
+  <text class="txt small mid" x="150" y="134">dup ACK: dupACKcount++</text>
+  <text class="txt tiny mid c5" x="150" y="152">timeout: ssthresh = cwnd/2, cwnd = 1 MSS</text>
+  <text class="txt small mid" x="630" y="134">new ACK: cwnd += MSS·MSS/cwnd</text>
+  <text class="txt small mid" x="630" y="152">dup ACK: dupACKcount++</text>
+
+  <line class="ln c2" x1="232" y1="190" x2="536" y2="190" marker-end="url(#arr-c2)"/>
+  <text class="txt small mid c2 bold" x="385" y="182">cwnd ≥ ssthresh</text>
+  <line class="ln c5" x1="538" y1="214" x2="234" y2="214" marker-end="url(#arr-c5)"/>
+  <text class="txt small mid c5" x="385" y="232">timeout:</text>
+  <text class="txt small mid c5" x="385" y="248">ssthresh = cwnd/2; cwnd = 1 MSS; retransmit</text>
+
+  <line class="ln c3" x1="205" y1="232" x2="309" y2="366" marker-end="url(#arr-c3)"/>
+  <text class="txt small c3" x="100" y="318">3 dup ACKs:</text>
+  <text class="txt small c3" x="100" y="332">ssthresh = cwnd/2</text>
+  <text class="txt small c3" x="100" y="346">cwnd = ssthresh + 3 MSS</text>
+  <text class="txt small c3" x="100" y="360">retransmit missing segment</text>
+
+  <line class="ln c3" x1="600" y1="232" x2="484" y2="378" marker-end="url(#arr-c3)"/>
+  <text class="txt small end c3" x="770" y="300">3 dup ACKs:</text>
+  <text class="txt small end c3" x="770" y="314">ssthresh = cwnd/2</text>
+  <text class="txt small end c3" x="770" y="328">cwnd = ssthresh + 3 MSS</text>
+  <text class="txt small end c3" x="770" y="342">retransmit missing segment</text>
+
+  <line class="ln c2" x1="470" y1="370" x2="558" y2="235" marker-end="url(#arr-c2)"/>
+  <text class="txt small end c2" x="440" y="290">new ACK:</text>
+  <text class="txt small end c2" x="440" y="304">cwnd = ssthresh</text>
+  <text class="txt small end c2" x="440" y="318">dupACKcount = 0</text>
+
+  <path class="ln c5" d="M300,415 H90 V234" marker-end="url(#arr-c5)"/>
+  <text class="txt tiny c5" x="66" y="432">timeout: ssthresh = cwnd/2, cwnd = 1 MSS</text>
+  <text class="txt small mid" x="390" y="450">dup ACK: cwnd += 1 MSS (inflate)</text>
+  <text class="txt tiny mid muted" x="390" y="472">Tahoe has no fast-recovery state: 3 dup ACKs are handled like a timeout (cwnd = 1 MSS, slow start)</text>
+</svg>
+<figcaption><b>Figure 9.10</b> TCP Reno's congestion-control FSM (after Kurose–Ross). Every timeout returns to slow start with
+cwnd = 1 MSS. Every "3 dup ACKs" event halves ssthresh and enters fast recovery, which ends with cwnd = ssthresh in congestion
+avoidance.</figcaption>
+</figure>
+
+<h3 id="exam-conventions">Exam conventions for round-by-round questions</h3>
+<div class="callout remember">
+  <div class="callout-title">State these assumptions before you count</div>
+  <ol>
+    <li><strong>One round = one RTT.</strong> "cwnd in round k" (or "during the k-th transmission") = number of segments sent in that round. "At the end of round k" = after its ACKs = cwnd of round k + 1.</li>
+    <li><strong>Loss "during round k"</strong>: halve using round k's window; the new cwnd is used from round k + 1.</li>
+    <li><strong>Threshold cap</strong>: if doubling would overshoot ssthresh, cwnd is set to <strong>ssthresh</strong> for the next round and then grows by 1 per round. GATE answer keys follow this (with ssthresh = 5: 1, 2, 4, <b>5</b>, 6 …). It is also the closer model of real TCP, because the per-ACK increase stops being exponential as soon as cwnd reaches ssthresh.
+    <em>Alternative reading</em> seen in some solutions: double anyway (1, 2, 4, 8) and then grow linearly (9, 10 …). Use it only if the question clearly implies it; the simulator below has a switch.</li>
+    <li><strong>cwnd = ssthresh</strong>: congestion avoidance (linear). RFC 5681 allows either when they are equal; exam answers use linear.</li>
+    <li><strong>Halving</strong>: ssthresh = cwnd/2 (at least 2 MSS). For odd windows real TCP keeps fractional MSS in bytes; exam questions avoid this or say "floor". The simulator uses ⌊cwnd/2⌋.</li>
+    <li><strong>Restart value</strong>: 1 MSS after a timeout unless the question says, for example, "the window at the start of slow start is 2 MSS", in which case use 2 both initially and after the timeout.</li>
+    <li><strong>Units</strong>: if cwnd is given in KB, divide by the MSS to work in segments, then convert back. Do not mix KB with MSS.</li>
+    <li><strong>rwnd</strong>: the sender never has more than min(cwnd, rwnd) outstanding. Most solutions also stop growing cwnd once it reaches rwnd (Linux does the same when a flow is not cwnd-limited).</li>
+  </ol>
+</div>
+
+<p>The reference example used in Figure 9.11, the simulator defaults and several problems: initial cwnd = 1 MSS, initial
+ssthresh = 16 MSS, no receiver limit, and <strong>three duplicate ACKs during round 9</strong> (cwnd = 20). Then
+ssthresh = 20/2 = 10.</p>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Round</th><th class="num">1</th><th class="num">2</th><th class="num">3</th><th class="num">4</th><th class="num">5</th><th class="num">6</th><th class="num">7</th><th class="num">8</th><th class="num">9</th><th class="num">10</th><th class="num">11</th><th class="num">12</th><th class="num">13</th><th class="num">14</th><th class="num">15</th><th class="num">16</th></tr></thead>
+<tbody>
+<tr><td>ssthresh</td><td class="num">16</td><td class="num">16</td><td class="num">16</td><td class="num">16</td><td class="num">16</td><td class="num">16</td><td class="num">16</td><td class="num">16</td><td class="num">16</td><td class="num">10</td><td class="num">10</td><td class="num">10</td><td class="num">10</td><td class="num">10</td><td class="num">10</td><td class="num">10</td></tr>
+<tr><td>phase</td><td class="num">SS</td><td class="num">SS</td><td class="num">SS</td><td class="num">SS</td><td class="num">CA</td><td class="num">CA</td><td class="num">CA</td><td class="num">CA</td><td class="num">CA ✗</td><td colspan="7">depends on variant</td></tr>
+<tr><td><b>Tahoe</b></td><td class="num">1</td><td class="num">2</td><td class="num">4</td><td class="num">8</td><td class="num">16</td><td class="num">17</td><td class="num">18</td><td class="num">19</td><td class="num">20</td><td class="num">1</td><td class="num">2</td><td class="num">4</td><td class="num">8</td><td class="num">10</td><td class="num">11</td><td class="num">12</td></tr>
+<tr class="hl"><td><b>Reno (+3)</b></td><td class="num">1</td><td class="num">2</td><td class="num">4</td><td class="num">8</td><td class="num">16</td><td class="num">17</td><td class="num">18</td><td class="num">19</td><td class="num">20</td><td class="num">13</td><td class="num">14</td><td class="num">15</td><td class="num">16</td><td class="num">17</td><td class="num">18</td><td class="num">19</td></tr>
+<tr><td><b>Reno, exam form</b></td><td class="num">1</td><td class="num">2</td><td class="num">4</td><td class="num">8</td><td class="num">16</td><td class="num">17</td><td class="num">18</td><td class="num">19</td><td class="num">20</td><td class="num">10</td><td class="num">11</td><td class="num">12</td><td class="num">13</td><td class="num">14</td><td class="num">15</td><td class="num">16</td></tr>
+</tbody></table></div>
+<p class="small muted">Tahoe after the loss: slow start 1, 2, 4, 8, then 16 would overshoot ssthresh = 10, so round 14 uses 10 (cap) and
+grows linearly. "Reno (+3)" is the round-level picture Kurose–Ross draws: cwnd = ssthresh + 3 = 13, then +1 per RTT.</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 350" role="img" aria-label="cwnd against transmission round for Tahoe and Reno">
+  <line class="ln faint thin" x1="70" y1="256" x2="725" y2="256"/><text class="txt small end muted" x="62" y="260">4</text>
+  <line class="ln faint thin" x1="70" y1="212" x2="725" y2="212"/><text class="txt small end muted" x="62" y="216">8</text>
+  <line class="ln faint thin" x1="70" y1="168" x2="725" y2="168"/><text class="txt small end muted" x="62" y="172">12</text>
+  <line class="ln faint thin" x1="70" y1="124" x2="725" y2="124"/><text class="txt small end muted" x="62" y="128">16</text>
+  <line class="ln faint thin" x1="70" y1="80" x2="725" y2="80"/><text class="txt small end muted" x="62" y="84">20</text>
+  <text class="txt small end muted" x="62" y="304">0</text>
+  <line class="ln" x1="70" y1="300" x2="728" y2="300"/>
+  <line class="ln" x1="70" y1="300" x2="70" y2="48"/>
+  <text class="txt small mid muted" x="80" y="318">1</text><text class="txt small mid muted" x="122" y="318">2</text><text class="txt small mid muted" x="164" y="318">3</text><text class="txt small mid muted" x="206" y="318">4</text><text class="txt small mid muted" x="248" y="318">5</text><text class="txt small mid muted" x="290" y="318">6</text><text class="txt small mid muted" x="332" y="318">7</text><text class="txt small mid muted" x="374" y="318">8</text>
+  <text class="txt small mid muted" x="416" y="318">9</text><text class="txt small mid muted" x="458" y="318">10</text><text class="txt small mid muted" x="500" y="318">11</text><text class="txt small mid muted" x="542" y="318">12</text><text class="txt small mid muted" x="584" y="318">13</text><text class="txt small mid muted" x="626" y="318">14</text><text class="txt small mid muted" x="668" y="318">15</text><text class="txt small mid muted" x="710" y="318">16</text>
+  <text class="txt small mid" x="398" y="340">transmission round (1 round = 1 RTT)</text>
+  <text class="txt small mid" transform="translate(24,180) rotate(-90)">cwnd (MSS)</text>
+
+  <path class="ln c3 dash" d="M80,124 H437 V190 H710"/>
+  <text class="txt tiny c3" x="92" y="118">ssthresh = 16</text>
+  <text class="txt tiny c3" x="650" y="206">ssthresh = 10</text>
+  <text class="txt tiny c4" x="100" y="250">slow start</text>
+  <text class="txt tiny c4" x="300" y="140">congestion avoidance</text>
+
+  <polyline class="ln thick" points="80,289 122,278 164,256 206,212 248,124 290,113 332,102 374,91 416,80"/>
+  <polyline class="ln c5" points="416,80 458,289 500,278 542,256 584,212 626,190 668,179 710,168"/>
+  <polyline class="ln c2 dash" points="416,80 458,190 500,179 542,168 584,157 626,146 668,135 710,124"/>
+  <polyline class="ln c1 thick" points="416,80 458,157 500,146 542,135 584,124 626,113 668,102 710,91"/>
+  <circle class="dotm" cx="80" cy="289" r="3"/><circle class="dotm" cx="122" cy="278" r="3"/><circle class="dotm" cx="164" cy="256" r="3"/><circle class="dotm" cx="206" cy="212" r="3"/><circle class="dotm" cx="248" cy="124" r="3"/><circle class="dotm" cx="290" cy="113" r="3"/><circle class="dotm" cx="332" cy="102" r="3"/><circle class="dotm" cx="374" cy="91" r="3"/><circle class="dotm c5" cx="416" cy="80" r="4"/>
+  <circle class="dotm c5" cx="458" cy="289" r="3"/><circle class="dotm c5" cx="500" cy="278" r="3"/><circle class="dotm c5" cx="542" cy="256" r="3"/><circle class="dotm c5" cx="584" cy="212" r="3"/><circle class="dotm c5" cx="626" cy="190" r="3"/><circle class="dotm c5" cx="668" cy="179" r="3"/><circle class="dotm c5" cx="710" cy="168" r="3"/>
+  <circle class="dotm c2" cx="458" cy="190" r="3"/><circle class="dotm c2" cx="500" cy="179" r="3"/><circle class="dotm c2" cx="542" cy="168" r="3"/><circle class="dotm c2" cx="584" cy="157" r="3"/><circle class="dotm c2" cx="626" cy="146" r="3"/><circle class="dotm c2" cx="668" cy="135" r="3"/><circle class="dotm c2" cx="710" cy="124" r="3"/>
+  <circle class="dotm c1" cx="458" cy="157" r="3"/><circle class="dotm c1" cx="500" cy="146" r="3"/><circle class="dotm c1" cx="542" cy="135" r="3"/><circle class="dotm c1" cx="584" cy="124" r="3"/><circle class="dotm c1" cx="626" cy="113" r="3"/><circle class="dotm c1" cx="668" cy="102" r="3"/><circle class="dotm c1" cx="710" cy="91" r="3"/>
+  <text class="txt small mid bold c5" x="416" y="66">3 dup ACKs</text>
+
+  <line class="ln c1 thick" x1="90" y1="58" x2="110" y2="58"/><text class="txt small c1" x="116" y="62">Reno (Kurose): cwnd = ssthresh + 3 MSS</text>
+  <line class="ln c2 dash" x1="90" y1="72" x2="110" y2="72"/><text class="txt small c2" x="116" y="76">Reno, exam form: cwnd = ssthresh</text>
+  <line class="ln c5" x1="90" y1="92" x2="110" y2="92"/><text class="txt small c5" x="116" y="96">Tahoe: cwnd = 1 MSS</text>
+</svg>
+<figcaption><b>Figure 9.11</b> The reference example. All three variants agree until the loss in round 9. Tahoe falls to 1 MSS and
+slow-starts up to the new threshold of 10; Reno halves and keeps growing linearly, the AIMD sawtooth.</figcaption>
+</figure>
+
+<h3 id="cwnd-simulator">Congestion-window simulator</h3>
+<div class="widget" id="cwnd-sim">
+  <div class="widget-head">Interactive · Congestion-window simulator (round by round)</div>
+  <div class="widget-body">
+    <div class="w-row">
+      <label class="w-field">Initial cwnd (MSS)<input type="number" id="cs-iw" value="1" min="1" step="1" style="width:80px"></label>
+      <label class="w-field">cwnd after timeout (MSS)<input type="number" id="cs-lw" value="1" min="1" step="1" style="width:80px"></label>
+      <label class="w-field">Initial ssthresh (MSS)<input type="number" id="cs-ss" value="16" min="1" step="1" style="width:80px"></label>
+      <label class="w-field">rwnd cap (MSS)<input type="number" id="cs-rwnd" value="64" min="1" step="1" style="width:80px"></label>
+      <label class="w-field">Rounds<input type="number" id="cs-n" value="16" min="1" max="60" step="1" style="width:70px"></label>
+      <label class="w-field">File size (segments, optional)<input type="text" id="cs-file" value="" style="width:90px"></label>
+    </div>
+    <div class="w-row">
+      <label class="w-field">Variant
+        <select id="cs-var">
+          <option value="reno" selected>Reno (Kurose): 3 dup → cwnd = ssthresh + 3</option>
+          <option value="exam">Reno, exam form: 3 dup → cwnd = ssthresh</option>
+          <option value="tahoe">Tahoe: 3 dup → cwnd = restart value</option>
+        </select></label>
+      <label class="w-field">Loss events "round:type" (timeout / 3dup)<input type="text" id="cs-ev" value="9:3dup" style="width:210px"></label>
+      <label class="w-field inline"><input type="checkbox" id="cs-cap" checked> cap slow start at ssthresh</label>
+      <label class="w-field inline"><input type="checkbox" id="cs-all" checked> overlay the other variants</label>
+    </div>
+    <div class="w-out" id="cs-out"></div>
+    <div class="plot-box" id="cs-plot"></div>
+    <div class="sim-tbl tbl-wrap" id="cs-tbl"></div>
+    <div class="w-note">Round r sends min(cwnd, rwnd) segments. An event "k:timeout" or "k:3dup" means the loss is detected during round k;
+    ssthresh = max(⌊window/2⌋, 2) and the new cwnd applies from round k + 1. Examples: "6:timeout", "9:3dup, 14:timeout". Defaults reproduce
+    the reference table above; the worked problems below give the settings that reproduce their tables.</div>
+  </div>
+</div>
+
+<h3 id="throughput-fairness">Throughput and fairness</h3>
+<div class="formula-grid">
+  <div class="formula">
+    <div class="f-name">Average throughput of the Reno sawtooth</div>
+    <div class="f-expr">avg ≈ <span class="frac"><span>0.75 · W</span><span>RTT</span></span></div>
+    <div class="f-where">W = window (bytes) at which loss occurs. The window swings between W/2 and W, so its average is 3W/4. Ignores slow start and timeouts.</div>
+  </div>
+  <div class="formula">
+    <div class="f-name">Throughput from the loss rate</div>
+    <div class="f-expr">avg ≈ <span class="frac"><span>1.22 · MSS</span><span>RTT · √p</span></span></div>
+    <div class="f-where">p = segment loss probability (Mathis et al.). Example: MSS 1460 B, RTT 100 ms, p = 10<sup>−4</sup> → 1.22 × 11,680 / (0.1 × 0.01) ≈ 14.25 Mbps. Filling 10 Gbps at that MSS and RTT needs p ≈ 2 × 10<sup>−10</sup>.</div>
+  </div>
+</div>
+<div class="q">
+  <div class="q-head"><span class="q-tag nat">Worked · NAT</span><span class="q-marks">1 mark</span></div>
+  <p>A long-lived Reno connection loses a segment whenever its window reaches 40 segments of 1460 bytes. RTT = 100 ms. Estimate its
+  average throughput in Mbps.</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>W = 40 × 1460 × 8 = 467,200 bits. Average = 0.75 × 467,200 / 0.1 = 3,504,000 bit/s = <span class="ans">3.504 Mbps</span>.</p>
+  </div></details>
+</div>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 330" role="img" aria-label="AIMD converging to a fair share between two connections">
+  <line class="ln" x1="80" y1="300" x2="336" y2="300" marker-end="url(#arr)"/>
+  <line class="ln" x1="80" y1="300" x2="80" y2="44" marker-end="url(#arr)"/>
+  <text class="txt small mid" x="205" y="322">connection 1 throughput</text>
+  <text class="txt small mid" transform="translate(40,180) rotate(-90)">connection 2 throughput</text>
+  <text class="txt small mid bold" x="320" y="316">R</text>
+  <text class="txt small end bold" x="72" y="64">R</text>
+  <line class="ln c3 dash" x1="80" y1="60" x2="320" y2="300"/>
+  <text class="txt small c3" x="96" y="52">full utilisation: x₁ + x₂ = R</text>
+  <line class="ln c2 dash" x1="80" y1="300" x2="320" y2="60"/>
+  <text class="txt small c2" x="258" y="112">equal share: x₁ = x₂</text>
+  <polyline class="ln c1 thick" points="104,180 152,132 116,216 176,156 128,228 188,168 134,234 194,174 137,237" marker-end="url(#arr-c1)"/>
+  <text class="txt tiny end c1" x="98" y="184">start</text>
+  <circle class="dotm c2" cx="200" cy="180" r="4"/>
+  <line class="ln thin c2" x1="205" y1="180" x2="236" y2="180"/>
+  <text class="txt tiny c2" x="240" y="184">fair, efficient point</text>
+
+  <text class="txt small bold" x="400" y="70">AIMD converges to fairness (Chiu–Jain)</text>
+  <text class="txt small" x="400" y="96">additive increase: both flows add 1 MSS per RTT,</text>
+  <text class="txt small" x="400" y="112">so the point moves parallel to the 45° line</text>
+  <text class="txt small" x="400" y="136">multiplicative decrease: on loss both halve,</text>
+  <text class="txt small" x="400" y="152">so the point moves straight toward the origin</text>
+  <text class="txt small" x="400" y="176">each cycle halves the gap x₂ − x₁ → equal share</text>
+  <text class="txt small bold" x="400" y="212">Unfair in practice when</text>
+  <text class="txt small" x="400" y="236">• RTTs differ: short-RTT flows grow faster</text>
+  <text class="txt small" x="400" y="256">• an application opens several parallel connections</text>
+  <text class="txt small" x="400" y="276">• UDP flows share the link and never back off</text>
+</svg>
+<figcaption><b>Figure 9.12</b> Two connections sharing a bottleneck of rate R. Starting from an unfair split (connection 2 far
+ahead), each increase–decrease cycle halves the difference, so the operating point converges to the equal-share line.</figcaption>
+</figure>
+</section>
+
+<!-- ============================================================ -->
+<section id="tcp-vs-udp">
+<h2>TCP vs UDP at a glance</h2>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Property</th><th>TCP</th><th>UDP</th></tr></thead>
+<tbody>
+<tr><td>Connection</td><td>connection-oriented (3-way handshake, FIN/ACK close)</td><td>connectionless</td></tr>
+<tr><td>Reliability</td><td>reliable: ACKs, retransmission, checksum</td><td>unreliable: checksum only, errors dropped</td></tr>
+<tr><td>Ordering / duplicates</td><td>in-order delivery, duplicates removed</td><td>none</td></tr>
+<tr><td>Data unit</td><td>byte stream (no message boundaries)</td><td>messages (boundaries preserved)</td></tr>
+<tr><td>Header</td><td>20–60 bytes</td><td>8 bytes</td></tr>
+<tr><td>Flow / congestion control</td><td>yes (rwnd / cwnd)</td><td>no</td></tr>
+<tr><td>Demultiplexing key</td><td>4-tuple (+ protocol)</td><td>destination IP + destination port</td></tr>
+<tr><td>Communication</td><td>unicast, full duplex, point-to-point</td><td>unicast, broadcast, multicast</td></tr>
+<tr><td>State in end hosts</td><td>buffers, sequence numbers, timers, cwnd</td><td>none</td></tr>
+<tr><td>IP protocol number</td><td>6</td><td>17</td></tr>
+<tr><td>Typical applications</td><td>HTTP/1.1–2, HTTPS, SMTP, FTP, SSH, Telnet, BGP</td><td>DNS, DHCP, SNMP, TFTP, RIP, NTP, VoIP, streaming, QUIC</td></tr>
+</tbody></table></div>
+<div class="callout trap">
+  <div class="callout-title">Trap · routing is not a transport property</div>
+  <p>Packets of one TCP connection, like UDP datagrams, may take <em>different paths</em> through the network: IP routes each
+  datagram independently. TCP's ordering is restored at the receiver, not by keeping packets on one path.</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="worked">
+<h2>Worked GATE-style problems</h2>
+<p class="muted small">Every cwnd answer below can be reproduced in the <a href="#cwnd-simulator">simulator</a>; the settings are given in each solution.</p>
+
+<div class="q nat" data-answer="52">
+  <div class="q-head"><span class="q-num">W1</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>The first 8 bytes of a UDP datagram, in hex, are <code>E2 9A 01 BB 00 3C 7B 1D</code>. How many bytes of application data does the datagram carry?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Source port 0xE29A = 58010 (ephemeral), destination port 0x01BB = 443, length 0x003C = 60 bytes (header + data), checksum 0x7B1D.
+    Data = 60 − 8 = <span class="ans">52 bytes</span>.</p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">W2</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>The first 16 bytes of a TCP header are <code>C3 50 00 50 3A 1F 00 64 00 6B 3C 21 50 18 FA F0</code>. Which statement is correct?</p>
+  <ol class="opts">
+    <li>The segment goes to port 80, the header is 20 bytes long, and the ACK and PSH flags are set.</li>
+    <li>The segment goes to port 80 and the header is 40 bytes long because the data-offset nibble is 5 × 8.</li>
+    <li>The SYN flag is set, so this is the first segment of a handshake.</li>
+    <li>The advertised window is 64,240 × 4 bytes.</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <ol class="steps">
+      <li>Ports: 0xC350 = 50000 (source), 0x0050 = 80 (destination).</li>
+      <li>Sequence number 0x3A1F0064 = 975,110,244; acknowledgment number 0x006B3C21 = 7,027,745.</li>
+      <li>Byte 13 = 0x50: data offset = 5 words = 20 bytes (no options).</li>
+      <li>Byte 14 = 0x18 = 0001 1000: ACK (0x10) and PSH (0x08) set; SYN (0x02) not set.</li>
+      <li>Window 0xFAF0 = 64,240 bytes. It is multiplied only by a window-scale factor negotiated in the SYNs, never by 4.</li>
+    </ol>
+    <p><span class="ans">Answer: (A)</span></p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="1602">
+  <div class="q-head"><span class="q-num">W3</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>A client chooses ISN = 1000. After the handshake it sends three segments carrying 100, 200 and 300 bytes and then a FIN.
+  What acknowledgment number does the server put in the ACK for that FIN?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <ol class="steps">
+      <li>The SYN uses sequence number 1000, so the first data byte is 1001.</li>
+      <li>600 data bytes occupy 1001–1600.</li>
+      <li>The FIN carries sequence number 1601 and consumes one number.</li>
+      <li>ACK = next number expected = <span class="ans">1602</span>.</li>
+    </ol>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">W4</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>In a three-way handshake the client's SYN has sequence number 200 and the server's SYN+ACK has sequence number 500. The
+  third segment (the client's ACK, carrying no data) has</p>
+  <ol class="opts">
+    <li>seq = 200, ack = 500</li>
+    <li>seq = 201, ack = 500</li>
+    <li>seq = 201, ack = 501</li>
+    <li>seq = 501, ack = 201</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>The SYN consumed 200, so the client's next number is 201; the server's SYN consumed 500, so the client acknowledges 501.
+    <span class="ans">Answer: (C)</span> A pure ACK consumes no number, so the client's first data byte will also be 201.</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="38">
+  <div class="q-head"><span class="q-num">W5</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>A TCP-like protocol numbers bytes and must never reuse a sequence number within the 120 s maximum segment lifetime. The link
+  runs at 10 Gbps. Minimum number of bits in the sequence-number field?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Bytes in 120 s = (10<sup>10</sup> / 8) × 120 = 1.5 × 10<sup>11</sup>. log<sub>2</sub>(1.5 × 10<sup>11</sup>) = 37.13 → <span class="ans">38 bits</span>.
+    (With 32 bits the wrap-around time is only 2<sup>32</sup> / 1.25 × 10<sup>9</sup> = 3.44 s.)</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="13.1,13.11">
+  <div class="q-head"><span class="q-num">W6</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>A TCP connection without window scaling has a 65,535-byte receive window and a 40 ms RTT on a 1 Gbps path. Maximum throughput in Mbps? (two decimals)</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Throughput ≤ W / RTT = 65,535 × 8 / 0.04 = 13,107,000 bit/s = <span class="ans">13.11 Mbps</span>, about 1.3 % of the link.</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="7">
+  <div class="q-head"><span class="q-num">W7</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>A 1 Gbps path has an RTT of 50 ms. What is the smallest window-scale shift S that lets one TCP connection fill the path?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Window needed = R × RTT = 10<sup>9</sup> × 0.05 / 8 = 6,250,000 bytes. 65,535 × 2<sup>S</sup> ≥ 6,250,000 → 2<sup>S</sup> ≥ 95.4 → <span class="ans">S = 7</span>
+    (65,535 × 128 = 8,388,480 B).</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="174.9,175">
+  <div class="q-head"><span class="q-num">W8</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>EstimatedRTT = 100 ms and DevRTT = 10 ms. Three samples arrive: 120, 90 and 140 ms (none retransmitted). Using α = 1/8, β = 1/4,
+  RTO = EstimatedRTT + 4·DevRTT, and updating DevRTT with the freshly updated EstimatedRTT, find the RTO after the third sample (ms, one decimal).</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <div class="tbl-wrap"><table class="tbl">
+      <thead><tr><th>Sample</th><th class="num">EstRTT</th><th class="num">DevRTT</th><th class="num">RTO</th></tr></thead>
+      <tbody>
+        <tr><td>120</td><td class="num">0.875·100 + 0.125·120 = 102.5</td><td class="num">0.75·10 + 0.25·17.5 = 11.875</td><td class="num">150.0</td></tr>
+        <tr><td>90</td><td class="num">100.9375</td><td class="num">0.75·11.875 + 0.25·10.9375 = 11.641</td><td class="num">147.5</td></tr>
+        <tr><td>140</td><td class="num">105.8203</td><td class="num">0.75·11.641 + 0.25·34.180 = 17.275</td><td class="num">174.92</td></tr>
+      </tbody></table></div>
+    <p><span class="ans">≈ 174.9 ms</span>. In RFC 6298 order (deviation from the old estimate) the three RTOs are 152.5, 150.94 and 182.38 ms.</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="39.66,39.68">
+  <div class="q-head"><span class="q-num">W9</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>A TCP implementation uses RTT<sub>new</sub> = α·RTT<sub>old</sub> + (1 − α)·RTT<sub>sample</sub> with α = 0.9. The initial estimate is
+  40 ms and the samples are 32, 48 and 36 ms. The estimate after the third sample (ms, two decimals)?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>0.9·40 + 0.1·32 = 39.2 → 0.9·39.2 + 0.1·48 = 40.08 → 0.9·40.08 + 0.1·36 = <span class="ans">39.67 ms</span>.
+    Putting 0.9 on the sample instead gives 37.05 ms, a typical wrong option.</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="9">
+  <div class="q-head"><span class="q-num">W10</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>The window at the start of slow start is 2 MSS (initially and after every timeout) and ssthresh is initially 12 MSS. A timeout
+  occurs during round 6; all other rounds succeed. If doubling would overshoot ssthresh, cwnd is set to ssthresh. What is cwnd (MSS) during round 11?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <div class="tbl-wrap"><table class="tbl">
+      <thead><tr><th>Round</th><th class="num">1</th><th class="num">2</th><th class="num">3</th><th class="num">4</th><th class="num">5</th><th class="num">6</th><th class="num">7</th><th class="num">8</th><th class="num">9</th><th class="num">10</th><th class="num">11</th></tr></thead>
+      <tbody>
+        <tr><td>cwnd</td><td class="num">2</td><td class="num">4</td><td class="num">8</td><td class="num">12</td><td class="num">13</td><td class="num">14 ✗</td><td class="num">2</td><td class="num">4</td><td class="num">7</td><td class="num">8</td><td class="num">9</td></tr>
+        <tr><td>ssthresh</td><td class="num">12</td><td class="num">12</td><td class="num">12</td><td class="num">12</td><td class="num">12</td><td class="num">12</td><td class="num">7</td><td class="num">7</td><td class="num">7</td><td class="num">7</td><td class="num">7</td></tr>
+      </tbody></table></div>
+    <p>8 → 16 would overshoot 12, so round 4 uses 12. Timeout at 14 → ssthresh = 7, cwnd = 2; 4 → 8 would overshoot 7, so round 9 uses 7.
+    <span class="ans">9 MSS</span>. (Without the cap the answer would be 17.) Simulator: initial 2, after-timeout 2, ssthresh 12, events "6:timeout".</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="24">
+  <div class="q-head"><span class="q-num">W11</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>MSS = 2 KB. A timeout occurs when cwnd = 40 KB. Every round after that succeeds. What is cwnd in KB after 6 more RTTs (cap at ssthresh)?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Work in segments: cwnd = 20 MSS at the timeout → ssthresh = 10 MSS, cwnd = 1 MSS. After each RTT: 2, 4, 8, 10 (cap), 11, 12.
+    12 MSS × 2 KB = <span class="ans">24 KB</span>.</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="11">
+  <div class="q-head"><span class="q-num">W12</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>A file of 120 segments is sent with slow start from cwnd = 1 MSS, ssthresh = 32 MSS, and a receiver window of 16 MSS. No segment
+  is lost. How many RTT rounds are needed to send the whole file?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Segments per round = min(cwnd, 16): 1, 2, 4, 8, 16, 16, … Cumulative: 1, 3, 7, 15, 31, 47, 63, 79, 95, 111, 127.
+    The 11th round reaches 120. <span class="ans">11 rounds</span>. The receiver window, not ssthresh, is the limit here.</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="85">
+  <div class="q-head"><span class="q-num">W13</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>With initial cwnd = 1 MSS, ssthresh = 16 MSS and no losses, how many segments are sent in the first 8 RTTs?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>1 + 2 + 4 + 8 + 16 + 17 + 18 + 19 = <span class="ans">85</span>.</p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">W14</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span><span class="q-tag">PYQ pattern</span></div>
+  <p>In TCP's AIMD scheme the window at the start of slow start is 2 MSS and the threshold at the start of the first transmission is
+  8 MSS. A timeout occurs during the fifth transmission. What is the congestion window during the tenth transmission?</p>
+  <ol class="opts"><li>8 MSS</li><li>14 MSS</li><li>7 MSS</li><li>12 MSS</li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Transmissions 1–5: 2, 4, 8 (= threshold), 9, 10 ✗ → threshold = 5, window = 2. Transmissions 6–10: 2, 4, 5 (cap), 6, 7.
+    <span class="ans">Answer: (C) 7 MSS</span>. If the wording were "after the tenth transmission completes", the window would be 8 MSS: read
+    whether the question asks for the window used <em>in</em> a transmission or the one <em>after</em> it.</p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W15</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>cwnd = 24 MSS when three duplicate ACKs arrive. Using the simplified exam form, the new (ssthresh, cwnd) for TCP Reno and TCP Tahoe are</p>
+  <ol class="opts">
+    <li>Reno (12, 1); Tahoe (12, 12)</li>
+    <li>Reno (12, 12); Tahoe (12, 1)</li>
+    <li>Reno (24, 12); Tahoe (12, 1)</li>
+    <li>Reno (12, 15); Tahoe (24, 1)</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Both halve ssthresh to 12. Reno skips slow start (cwnd = 12; Kurose's model gives 12 + 3 = 15); Tahoe treats it like a timeout (cwnd = 1).
+    <span class="ans">Answer: (B)</span></p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="A,C">
+  <div class="q-head"><span class="q-num">W16</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>Which statements about TCP flow control are correct?</p>
+  <ol class="opts">
+    <li>The amount of unacknowledged data a sender may have is limited by min(cwnd, rwnd).</li>
+    <li>When the receiver advertises a window of 0, the sender closes the connection after the retransmission timer expires.</li>
+    <li>Nagle's algorithm makes a sender hold small segments while earlier data is unacknowledged.</li>
+    <li>Clark's solution to silly window syndrome is implemented at the sender.</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>(B) is false: a zero window starts the <em>persist</em> timer and the sender sends window probes. (D) is false: Clark's solution
+    is a receiver rule (advertise 0 until an MSS or half the buffer is free). <span class="ans">A, C</span></p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="2.4">
+  <div class="q-head"><span class="q-num">W17</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>A long-lived Reno flow with 1000-byte segments loses a segment each time its window reaches 20 segments. RTT = 50 ms. Average throughput in Mbps?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>0.75 × 20 × 1000 × 8 / 0.05 = 2,400,000 bit/s = <span class="ans">2.4 Mbps</span>.</p>
+  </div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="practice">
+<h2>Practice set</h2>
+<p class="muted small">Click an option to check an MCQ; MSQs need the Check button; NAT boxes accept a number.</p>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P1</span><span class="q-tag">MCQ</span></div>
+  <p>Which TCP segments consume a sequence number even when they carry no data?</p>
+  <ol class="opts"><li>Only SYN</li><li>SYN and FIN</li><li>SYN, FIN and every ACK</li><li>None</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>SYN and FIN each take one number; pure ACKs take none. <span class="ans">(B)</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P2</span><span class="q-tag">MCQ</span></div>
+  <p>A receiver has received bytes 1–1000 and 2001–3000 of a stream. What acknowledgment number does it send?</p>
+  <ol class="opts"><li>1001</li><li>2001</li><li>3001</li><li>1000</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>ACKs are cumulative: the next byte expected in order is 1001. The out-of-order bytes are buffered (and may be reported with SACK). <span class="ans">(A)</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="13.7,13.8">
+  <div class="q-head"><span class="q-num">P3</span><span class="q-tag nat">NAT</span></div>
+  <p>Wrap-around time (seconds) of TCP's 32-bit sequence space at 2.5 Gbps? (two decimals)</p>
+  <details class="solution"><summary>Solution</summary><div><p>2<sup>32</sup> / (2.5 × 10<sup>9</sup> / 8) = <span class="ans">13.74 s</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="36">
+  <div class="q-head"><span class="q-num">P4</span><span class="q-tag nat">NAT</span></div>
+  <p>Byte-numbered sequence numbers, 4 Gbps link, maximum packet lifetime 90 s. Minimum sequence-number bits so that no number repeats within a lifetime?</p>
+  <details class="solution"><summary>Solution</summary><div><p>5 × 10<sup>8</sup> B/s × 90 = 4.5 × 10<sup>10</sup>; log<sub>2</sub> = 35.39 → <span class="ans">36</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P5</span><span class="q-tag">MCQ</span></div>
+  <p>The largest UDP payload that fits in one IPv4 datagram (no IP options) is</p>
+  <ol class="opts"><li>65,535 bytes</li><li>65,515 bytes</li><li>65,507 bytes</li><li>1,472 bytes</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>65,535 − 20 − 8. (1,472 is the limit for no fragmentation on a 1500-byte MTU.) <span class="ans">(C)</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">P6</span><span class="q-tag">MCQ</span></div>
+  <p>The data-offset field of a TCP header is 0xF. The header length is</p>
+  <ol class="opts"><li>15 bytes</li><li>30 bytes</li><li>40 bytes</li><li>60 bytes</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>15 × 4 = 60 bytes (20 fixed + 40 options). <span class="ans">(D)</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P7</span><span class="q-tag">MCQ</span></div>
+  <p>After a normal close, which side spends 2·MSL in TIME_WAIT?</p>
+  <ol class="opts"><li>The side that received the first FIN</li><li>The side that sent the first FIN (active closer)</li><li>Always the server</li><li>Both sides</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>The active closer waits so that its final ACK can be retransmitted and old duplicates die out. <span class="ans">(B)</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P8</span><span class="q-tag">MCQ</span></div>
+  <p>A receiver advertises rwnd = 0. The sender</p>
+  <ol class="opts"><li>closes the connection</li><li>keeps sending at half rate</li><li>stops sending data and uses the persist timer to send window probes</li><li>resets cwnd to 1 MSS</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Probes prevent deadlock if the window-update segment is lost. <span class="ans">(C)</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A,B">
+  <div class="q-head"><span class="q-num">P9</span><span class="q-tag msq">MSQ</span></div>
+  <p>Which statements about silly window syndrome are true?</p>
+  <ol class="opts">
+    <li>It can be caused by a sender application producing data one byte at a time.</li>
+    <li>It can be caused by a receiver application consuming data one byte at a time.</li>
+    <li>Nagle's algorithm is a receiver-side fix.</li>
+    <li>Delayed ACKs make it worse.</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div><p>Nagle is sender-side; delayed ACKs help by letting the window grow before it is advertised. <span class="ans">A, B</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="300">
+  <div class="q-head"><span class="q-num">P10</span><span class="q-tag nat">NAT</span></div>
+  <p>EstimatedRTT = 200 ms, DevRTT = 20 ms, new SampleRTT = 240 ms, α = 1/8, β = 1/4, DevRTT updated with the new EstimatedRTT. New RTO in ms?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Est = 175 + 30 = 205; Dev = 15 + 0.25 × 35 = 23.75; RTO = 205 + 95 = <span class="ans">300 ms</span> (RFC 6298 order: Dev = 25, RTO = 305).</p></div></details>
+</div>
+
+<div class="q nat" data-answer="48">
+  <div class="q-head"><span class="q-num">P11</span><span class="q-tag nat">NAT</span></div>
+  <p>RTT<sub>new</sub> = α·RTT<sub>old</sub> + (1 − α)·RTT<sub>sample</sub> with α = 0.8, RTT<sub>old</sub> = 50 ms, sample = 40 ms. RTT<sub>new</sub>?</p>
+  <details class="solution"><summary>Solution</summary><div><p>40 + 8 = <span class="ans">48 ms</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="130">
+  <div class="q-head"><span class="q-num">P12</span><span class="q-tag nat">NAT</span></div>
+  <p>cwnd starts at 1 MSS with ssthresh = 32 MSS and nothing is lost. How many segments are sent in the first 8 RTTs?</p>
+  <details class="solution"><summary>Solution</summary><div><p>1 + 2 + 4 + 8 + 16 + 32 + 33 + 34 = <span class="ans">130</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="16">
+  <div class="q-head"><span class="q-num">P13</span><span class="q-tag nat">NAT</span></div>
+  <p>A Reno sender (exam form: cwnd = ssthresh after 3 duplicate ACKs) has cwnd = 24 MSS when three duplicate ACKs arrive. Nothing else is lost.
+  What is cwnd during the 5th RTT after the event?</p>
+  <details class="solution"><summary>Solution</summary><div><p>ssthresh = cwnd = 12, then +1 per RTT: 12, 13, 14, 15, 16. <span class="ans">16 MSS</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="10">
+  <div class="q-head"><span class="q-num">P14</span><span class="q-tag nat">NAT</span></div>
+  <p>A timeout occurs when cwnd = 20 MSS. What is cwnd during the 5th RTT after the timeout (cwnd restarts at 1 MSS; cap at ssthresh)?</p>
+  <details class="solution"><summary>Solution</summary><div><p>ssthresh = 10. RTTs: 1, 2, 4, 8, 10. <span class="ans">10 MSS</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P15</span><span class="q-tag">MCQ</span></div>
+  <p>TCP fast retransmit resends a segment when the sender</p>
+  <ol class="opts"><li>receives one duplicate ACK</li><li>sees its RTO expire</li><li>receives three duplicate ACKs</li><li>receives a NAK</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Three duplicates (four identical ACKs in all); TCP has no NAKs. <span class="ans">(C)</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P16</span><span class="q-tag">MCQ</span></div>
+  <p>Karn's algorithm states that</p>
+  <ol class="opts">
+    <li>RTO is set to twice the smoothed RTT</li>
+    <li>RTT samples are not taken from retransmitted segments, and RTO is backed off on each timeout</li>
+    <li>the window is halved on every duplicate ACK</li>
+    <li>the receiver delays ACKs by up to 500 ms</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">(B)</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P17</span><span class="q-tag">MCQ</span></div>
+  <p>Two clients on different hosts send UDP datagrams to the same server IP and port 53. At the server, the datagrams are delivered to</p>
+  <ol class="opts"><li>the same socket</li><li>two different sockets, one per client</li><li>whichever socket was created first, alternately</li><li>no socket until connect() is called</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>UDP demultiplexes on destination IP and destination port only. <span class="ans">(A)</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">P18</span><span class="q-tag">MCQ</span></div>
+  <p>A web server has three established TCP connections from three clients, all to port 80. How many sockets does the server process hold?</p>
+  <ol class="opts"><li>1</li><li>2</li><li>3</li><li>4</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>One listening socket plus one connected socket per client, told apart by the 4-tuple. <span class="ans">(D)</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="13.1,13.11">
+  <div class="q-head"><span class="q-num">P19</span><span class="q-tag nat">NAT</span></div>
+  <p>A sender's window is fixed at 32 KB (32,768 bytes) and the RTT is 20 ms. Maximum throughput in Mbps (two decimals)?</p>
+  <details class="solution"><summary>Solution</summary><div><p>32,768 × 8 / 0.02 = <span class="ans">13.11 Mbps</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="9">
+  <div class="q-head"><span class="q-num">P20</span><span class="q-tag nat">NAT</span></div>
+  <p>Smallest window-scale shift that lets a single connection fill a 10 Gbps path with a 20 ms RTT?</p>
+  <details class="solution"><summary>Solution</summary><div><p>BDP = 25,000,000 B; 25,000,000 / 65,535 = 381.5 → 2<sup>9</sup> = 512. <span class="ans">9</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A,B,C">
+  <div class="q-head"><span class="q-num">P21</span><span class="q-tag msq">MSQ</span></div>
+  <p>Which are true of the UDP checksum over IPv4?</p>
+  <ol class="opts">
+    <li>It is optional; the value 0 means "not computed".</li>
+    <li>It covers a pseudo-header containing the source and destination IP addresses.</li>
+    <li>It covers the data as well as the UDP header.</li>
+    <li>A datagram with a bad checksum is retransmitted by UDP.</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div><p>UDP never retransmits; a bad datagram is discarded. <span class="ans">A, B, C</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P22</span><span class="q-tag">MCQ</span></div>
+  <p>A client in state SYN_SENT receives a SYN+ACK. It sends an ACK and moves to</p>
+  <ol class="opts"><li>SYN_RCVD</li><li>ESTABLISHED</li><li>LISTEN</li><li>FIN_WAIT_1</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">(B)</span> SYN_RCVD is the server's state after it receives the SYN (or a simultaneous open).</p></div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="revision" class="no-num">
+<h2>Quick revision</h2>
+<div class="quick-rev">
+  <h3>One-liners for the night before</h3>
+  <ol>
+    <li>UDP demux = (dst IP, dst port); TCP demux = 4-tuple. Ports: well-known 0–1023, registered 1024–49151, dynamic 49152–65535.</li>
+    <li>UDP header 8 B; checksum with pseudo-header, optional in IPv4; max payload 65,507 B.</li>
+    <li>TCP header 20–60 B; data offset × 4; flags URG ACK PSH RST SYN FIN; window 16 bits.</li>
+    <li>Sequence numbers count bytes; SYN and FIN consume one each; ACK = next byte expected (cumulative).</li>
+    <li>Handshake: SYN(x) → SYN+ACK(y, ack x+1) → ACK(x+1, ack y+1).</li>
+    <li>Close: FIN, ACK, FIN, ACK; active closer waits 2·MSL in TIME_WAIT.</li>
+    <li>Wrap time = 2<sup>32</sup> / (B/8). Bits needed: 2<sup>n</sup> ≥ (B/8) × lifetime.</li>
+    <li>Throughput ≤ window / RTT; window to fill a path = B × RTT; scale shift ≤ 14 (max ≈ 1 GiB).</li>
+    <li>rwnd = buffer − buffered unread data; zero window → persist timer probes.</li>
+    <li>Silly window: Nagle (sender), Clark (receiver), delayed ACK.</li>
+    <li>Fast retransmit after 3 duplicate ACKs.</li>
+    <li>Kurose: Est = 0.875·Est + 0.125·Sample; Dev = 0.75·Dev + 0.25·|Sample − Est|; RTO = Est + 4·Dev. Exam form may put α on the old value.</li>
+    <li>Karn: no samples from retransmitted segments; double RTO on each timeout.</li>
+    <li>Slow start doubles cwnd per RTT up to ssthresh (cap at ssthresh); congestion avoidance +1 MSS per RTT.</li>
+    <li>Timeout: ssthresh = cwnd/2, cwnd = 1 MSS. 3 dup ACKs: Tahoe as timeout; Reno cwnd = ssthresh (+3 in Kurose).</li>
+    <li>Send limit = min(cwnd, rwnd). Reno average ≈ 0.75 W / RTT.</li>
+  </ol>
+</div>
+</section>
+
+<p class="footer-note">GATE CSE · Computer Networks notes · Chapter 09</p>
+</main>
+
+<aside id="toc" aria-label="On this page"></aside>
+</div>
+
+<script src="assets/cn.js"></script>
+<script>
+/* ---------- helpers ---------- */
+function cn09(id) { return document.getElementById(id); }
+function cn09fmt(x, d) {
+  if (!isFinite(x)) return "∞";
+  var p = (+x.toFixed(d == null ? 4 : d)).toString().split(".");
+  p[0] = p[0].replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+  return p.join(".");
+}
+function cn09dur(s) {
+  if (s < 1e-3) return cn09fmt(s * 1e6, 2) + " µs";
+  if (s < 1) return cn09fmt(s * 1e3, 3) + " ms";
+  if (s < 120) return cn09fmt(s, 3) + " s";
+  if (s < 7200) return cn09fmt(s, 1) + " s (≈ " + cn09fmt(s / 60, 1) + " min)";
+  return cn09fmt(s, 0) + " s (≈ " + cn09fmt(s / 3600, 1) + " h)";
+}
+
+/* ---------- wrap-around calculator ---------- */
+(function () {
+  function run() {
+    var B = (+cn09("wr-bw").value || 0) * (+cn09("wr-unit").value);
+    var n = Math.max(1, Math.min(64, Math.floor(+cn09("wr-bits").value || 32)));
+    var L = Math.max(0, +cn09("wr-life").value || 0);
+    var out = cn09("wr-out");
+    if (B <= 0) { out.innerHTML = '<span class="bad">Enter a positive bandwidth.</span>'; return; }
+    var Bps = B / 8, wrap = Math.pow(2, n) / Bps, need = Bps * L;
+    var bits = need > 1 ? Math.ceil(Math.log2(need)) : 1;
+    out.innerHTML =
+      '<span class="k">bytes per second</span> = ' + cn09fmt(Bps, 2) + "\n" +
+      '<span class="k">wrap-around time</span> = 2^' + n + " / " + cn09fmt(Bps, 2) + " = <span class=\"hl\">" + cn09dur(wrap) + "</span>\n" +
+      (L > 0 ? '<span class="k">within lifetime</span>   ' + (wrap < L ? '<span class="bad">wraps before ' + L + " s: unsafe</span>" : '<span class="ok">does not wrap within ' + L + " s</span>") + "\n" +
+        '<span class="k">numbers needed</span>   = ' + cn09fmt(Bps, 2) + " × " + L + " = " + cn09fmt(need, 0) + "  → log2 = " + cn09fmt(Math.log2(need), 3) +
+        " → <span class=\"hl\">" + bits + " bits</span>" : "");
+  }
+  ["wr-bw", "wr-unit", "wr-bits", "wr-life"].forEach(function (id) { cn09(id).addEventListener("input", run); cn09(id).addEventListener("change", run); });
+  run();
+})();
+
+/* ---------- window-limited throughput ---------- */
+(function () {
+  function run() {
+    var w = Math.max(1, Math.min(65535, Math.floor(+cn09("wc-w").value || 1)));
+    var S = Math.max(0, Math.min(14, Math.floor(+cn09("wc-s").value || 0)));
+    var rtt = (+cn09("wc-rtt").value || 1) / 1000;
+    var rate = (+cn09("wc-rate").value || 1) * 1e6;
+    var W = w * Math.pow(2, S), thr = W * 8 / rtt, eff = Math.min(thr, rate);
+    var bdp = rate * rtt / 8, ratio = bdp / 65535, shift = ratio <= 1 ? 0 : Math.ceil(Math.log2(ratio));
+    cn09("wc-out").innerHTML =
+      '<span class="k">effective window</span> = ' + cn09fmt(w, 0) + " × 2^" + S + " = " + cn09fmt(W, 0) + " B\n" +
+      '<span class="k">window / RTT</span>     = ' + cn09fmt(thr / 1e6, 3) + " Mbps\n" +
+      '<span class="k">throughput</span>       = min(window/RTT, link) = <span class="hl">' + cn09fmt(eff / 1e6, 3) + " Mbps</span>  (" + cn09fmt(100 * eff / rate, 2) + " % of the link)\n" +
+      '<span class="k">window to fill</span>   = rate × RTT = ' + cn09fmt(bdp, 0) + " B → smallest scale shift = " +
+      (shift > 14 ? '<span class="bad">more than 14 (impossible)</span>' : '<span class="hl">' + shift + "</span>");
+  }
+  ["wc-w", "wc-s", "wc-rtt", "wc-rate"].forEach(function (id) { cn09(id).addEventListener("input", run); });
+  run();
+})();
+
+/* ---------- RTT / RTO estimator ---------- */
+(function () {
+  function run() {
+    var form = cn09("rt-form").value, a = +cn09("rt-a").value, b = +cn09("rt-b").value, m = +cn09("rt-m").value || 2;
+    var useNew = cn09("rt-ord").value === "new";
+    var e0 = cn09("rt-e0").value.trim(), d0 = cn09("rt-d0").value.trim();
+    var est = e0 === "" ? null : +e0, dev = d0 === "" ? null : +d0, rto = null;
+    var toks = cn09("rt-s").value.split(/[,\s]+/).filter(Boolean);
+    var lines = [];
+    if (form === "k") lines.push("EstRTT ← (1−α)·EstRTT + α·Sample, DevRTT ← (1−β)·DevRTT + β·|Sample − " + (useNew ? "new" : "old") + " EstRTT|, RTO = EstRTT + 4·DevRTT");
+    else lines.push("RTT ← α·RTT + (1−α)·Sample, RTO = " + m + " × RTT");
+    if (est !== null) {
+      if (form === "k") { if (dev === null) dev = est / 2; rto = est + 4 * dev; } else rto = m * est;
+      lines.push("start: EstRTT = " + cn09fmt(est) + (form === "k" ? ", DevRTT = " + cn09fmt(dev) : "") + ", RTO = " + cn09fmt(rto) + " ms");
+    }
+    toks.forEach(function (t) {
+      var retx = /r$/i.test(t), s = parseFloat(t);
+      if (isNaN(s)) { lines.push('<span class="bad">cannot read "' + t + '"</span>'); return; }
+      if (retx) {
+        rto = (rto === null ? 1000 : rto) * 2;
+        lines.push("sample " + s + " (retransmitted): ignored (Karn); timeout doubled RTO → <span class=\"hl\">" + cn09fmt(rto) + " ms</span>");
+        return;
+      }
+      if (est === null) {
+        est = s;
+        if (form === "k") { dev = s / 2; rto = est + 4 * dev; } else rto = m * est;
+        lines.push("sample " + s + ": first sample → EstRTT = " + cn09fmt(est) + (form === "k" ? ", DevRTT = " + cn09fmt(dev) : "") + ", RTO = <span class=\"hl\">" + cn09fmt(rto) + " ms</span>");
+        return;
+      }
+      var old = est;
+      if (form === "k") {
+        est = (1 - a) * est + a * s;
+        dev = (1 - b) * dev + b * Math.abs(s - (useNew ? est : old));
+        rto = est + 4 * dev;
+        lines.push("sample " + s + ": EstRTT = " + cn09fmt(est) + ", DevRTT = " + cn09fmt(dev) + ", RTO = <span class=\"hl\">" + cn09fmt(rto) + " ms</span>");
+      } else {
+        est = a * est + (1 - a) * s; rto = m * est;
+        lines.push("sample " + s + ": RTT = " + a + "·" + cn09fmt(old) + " + " + cn09fmt(1 - a) + "·" + s + " = " + cn09fmt(est) + ", RTO = <span class=\"hl\">" + cn09fmt(rto) + " ms</span>");
+      }
+    });
+    cn09("rt-out").innerHTML = lines.join("\n");
+  }
+  cn09("rt-form").addEventListener("change", function () {
+    if (cn09("rt-form").value === "t") { cn09("rt-a").value = 0.9; cn09("rt-e0").value = 50; cn09("rt-s").value = "30"; }
+    else { cn09("rt-a").value = 0.125; cn09("rt-e0").value = 80; cn09("rt-d0").value = 8; cn09("rt-s").value = "100, 300r, 90"; }
+    run();
+  });
+  ["rt-a", "rt-b", "rt-m", "rt-e0", "rt-d0", "rt-ord", "rt-s"].forEach(function (id) { cn09(id).addEventListener("input", run); cn09(id).addEventListener("change", run); });
+  run();
+})();
+
+/* ---------- congestion-window simulator ---------- */
+(function () {
+  var NAMES = { reno: "Reno (+3)", exam: "Reno exam form", tahoe: "Tahoe" };
+  function sim(o, variant) {
+    var cwnd = o.iw, ss = o.ss, tot = 0, rows = [];
+    for (var r = 1; r <= o.n; r++) {
+      var w = Math.min(cwnd, o.rwnd), ev = o.ev[r] || "";
+      tot += w;
+      rows.push({ r: r, cwnd: cwnd, ss: ss, w: w, tot: tot, phase: cwnd < ss ? "slow start" : "cong. avoid.", ev: ev });
+      if (ev === "timeout" || (ev === "3dup" && variant === "tahoe")) { ss = Math.max(Math.floor(w / 2), 2); cwnd = o.lw; }
+      else if (ev === "3dup") { ss = Math.max(Math.floor(w / 2), 2); cwnd = variant === "reno" ? ss + 3 : ss; }
+      else {
+        var nx;
+        if (cwnd < ss) { nx = cwnd * 2; if (o.cap && nx > ss) nx = ss; } else nx = cwnd + 1;
+        cwnd = Math.min(nx, o.rwnd);
+      }
+    }
+    return rows;
+  }
+  function read() {
+    var ev = {}, bad = [];
+    cn09("cs-ev").value.split(/[,;]+/).map(function (s) { return s.trim(); }).filter(Boolean).forEach(function (t) {
+      var m = t.match(/^(\d+)\s*:\s*(timeout|3dup|3-dup|tdup|dup)$/i);
+      if (m) ev[+m[1]] = /time/i.test(m[2]) ? "timeout" : "3dup"; else bad.push(t);
+    });
+    return {
+      iw: Math.max(1, Math.floor(+cn09("cs-iw").value || 1)), lw: Math.max(1, Math.floor(+cn09("cs-lw").value || 1)),
+      ss: Math.max(1, Math.floor(+cn09("cs-ss").value || 1)), rwnd: Math.max(1, Math.floor(+cn09("cs-rwnd").value || 1)),
+      n: Math.max(1, Math.min(60, Math.floor(+cn09("cs-n").value || 16))), ev: ev, bad: bad,
+      cap: cn09("cs-cap").checked, file: parseInt(cn09("cs-file").value, 10)
+    };
+  }
+  function plot(o, main, others) {
+    var W = 760, H = 320, L = 56, R = 20, T = 44, B = 40;
+    var all = [main].concat(others.map(function (x) { return x.rows; }));
+    var ymax = 4;
+    all.forEach(function (rows) { rows.forEach(function (x) { ymax = Math.max(ymax, x.cwnd, x.ss); }); });
+    ymax = Math.ceil(ymax / 4) * 4;
+    function X(r) { return L + (r - 1) * (W - L - R) / Math.max(1, o.n - 1); }
+    function Y(v) { return H - B - v * (H - T - B) / ymax; }
+    var s = '<svg viewBox="0 0 ' + W + " " + H + '" role="img" aria-label="cwnd per round">';
+    for (var g = 0; g <= 4; g++) {
+      var v = ymax * g / 4;
+      s += '<line class="ln faint thin" x1="' + L + '" y1="' + Y(v) + '" x2="' + (W - R) + '" y2="' + Y(v) + '"/>' +
+        '<text class="txt small end muted" x="' + (L - 6) + '" y="' + (Y(v) + 4) + '">' + v + "</text>";
+    }
+    var step = o.n > 30 ? 5 : o.n > 16 ? 2 : 1;
+    for (var r = 1; r <= o.n; r += step) s += '<text class="txt tiny mid muted" x="' + X(r) + '" y="' + (H - B + 16) + '">' + r + "</text>";
+    s += '<text class="txt small mid" x="' + ((L + W - R) / 2) + '" y="' + (H - 6) + '">round (RTT)</text>';
+    var sp = main.map(function (x) { return X(x.r) + "," + Y(x.ss); }).join(" ");
+    s += '<polyline class="ln c3 dash" points="' + sp + '"/>';
+    var cls = { reno: "c1", exam: "c2", tahoe: "c5" };
+    others.forEach(function (x) {
+      s += '<polyline class="ln ' + cls[x.v] + ' dash" style="opacity:.75" points="' + x.rows.map(function (q) { return X(q.r) + "," + Y(q.cwnd); }).join(" ") + '"/>';
+    });
+    s += '<polyline class="ln thick ' + cls[o.variant] + '" points="' + main.map(function (q) { return X(q.r) + "," + Y(q.cwnd); }).join(" ") + '"/>';
+    main.forEach(function (q) {
+      s += '<circle class="dotm ' + (q.ev ? "c5" : cls[o.variant]) + '" cx="' + X(q.r) + '" cy="' + Y(q.cwnd) + '" r="' + (q.ev ? 4.5 : 3) + '"/>';
+      if (q.ev) s += '<text class="txt tiny mid bold c5" x="' + X(q.r) + '" y="' + (Y(q.cwnd) - 9) + '">' + q.ev + "</text>";
+    });
+    var lx = L + 10;
+    s += '<line class="ln thick ' + cls[o.variant] + '" x1="' + lx + '" y1="' + 14 + '" x2="' + (lx + 20) + '" y2="' + 14 + '"/><text class="txt small" x="' + (lx + 26) + '" y="' + 18 + '">cwnd · ' + NAMES[o.variant] + "</text>";
+    s += '<line class="ln c3 dash" x1="' + (lx + 250) + '" y1="' + 14 + '" x2="' + (lx + 270) + '" y2="' + 14 + '"/><text class="txt small c3" x="' + (lx + 276) + '" y="' + 18 + '">ssthresh</text>';
+    others.forEach(function (x, i) {
+      var ox = lx + 370 + i * 150;
+      s += '<line class="ln dash ' + cls[x.v] + '" x1="' + ox + '" y1="' + 14 + '" x2="' + (ox + 20) + '" y2="' + 14 + '"/><text class="txt small ' + cls[x.v] + '" x="' + (ox + 26) + '" y="' + 18 + '">' + NAMES[x.v] + "</text>";
+    });
+    return s + "</svg>";
+  }
+  function run() {
+    var o = read(); o.variant = cn09("cs-var").value;
+    var rows = sim(o, o.variant);
+    var others = cn09("cs-all").checked ? ["reno", "exam", "tahoe"].filter(function (v) { return v !== o.variant; }).map(function (v) { return { v: v, rows: sim(o, v) }; }) : [];
+    var last = rows[rows.length - 1];
+    var msg = '<span class="k">' + NAMES[o.variant] + "</span>: cwnd per round = " + rows.map(function (x) { return x.cwnd; }).join(", ") + "\n" +
+      '<span class="k">total segments</span> in ' + o.n + " rounds = " + last.tot + ";  final ssthresh = " + last.ss;
+    if (o.file > 0) {
+      var hit = rows.filter(function (x) { return x.tot >= o.file; })[0];
+      msg += "\n" + '<span class="k">file of ' + o.file + " segments</span> " + (hit ? "is completely sent in round <span class=\"hl\">" + hit.r + "</span>" : '<span class="bad">is not finished within ' + o.n + " rounds</span>");
+    }
+    if (o.bad.length) msg += '\n<span class="bad">ignored events: ' + o.bad.join(", ") + ' (use e.g. "6:timeout" or "9:3dup")</span>';
+    cn09("cs-out").innerHTML = msg;
+    cn09("cs-plot").innerHTML = plot(o, rows, others);
+    var t = '<table class="tbl"><thead><tr><th class="num">Round</th><th class="num">cwnd</th><th class="num">ssthresh</th><th class="num">sent = min(cwnd, rwnd)</th><th class="num">cumulative</th><th>phase</th><th>event</th></tr></thead><tbody>';
+    rows.forEach(function (x) {
+      t += "<tr><td class=\"num\">" + x.r + "</td><td class=\"num\">" + x.cwnd + "</td><td class=\"num\">" + x.ss + "</td><td class=\"num\">" + x.w + "</td><td class=\"num\">" + x.tot +
+        "</td><td>" + x.phase + "</td><td class=\"ev\">" + (x.ev ? (x.ev === "3dup" ? "3 dup ACKs" : "timeout") : "") + "</td></tr>";
+    });
+    cn09("cs-tbl").innerHTML = t + "</tbody></table>";
+  }
+  ["cs-iw", "cs-lw", "cs-ss", "cs-rwnd", "cs-n", "cs-file", "cs-var", "cs-ev", "cs-cap", "cs-all"].forEach(function (id) {
+    cn09(id).addEventListener("input", run); cn09(id).addEventListener("change", run);
+  });
+  document.addEventListener("cn-theme", run);
+  run();
+})();
+</script>
+</body>
+</html>
