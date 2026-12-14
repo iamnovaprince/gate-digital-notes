@@ -1,0 +1,816 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>03 · CPU Scheduling — GATE CSE Operating System</title>
+<script>(function(){try{var t=localStorage.getItem('os-theme');if(!t)t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.setAttribute('data-theme',t);}catch(e){}})();</script>
+<link rel="stylesheet" href="assets/os.css">
+</head>
+<body data-page="03">
+<svg class="svg-defs" aria-hidden="true" focusable="false"><defs>
+  <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c1" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c2" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c3" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c4" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c5" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c6" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c6" d="M0,0 L10,5 L0,10 z"/></marker>
+</defs></svg>
+
+<div class="app">
+<nav id="sidebar" aria-label="Chapters"></nav>
+
+<main class="content">
+
+<header class="chapter-hero">
+  <div class="eyebrow">Chapter 03 · Processes</div>
+  <h1>CPU Scheduling</h1>
+  <p class="lede">The short-term scheduler decides which ready process gets the CPU next. GATE asks this as numericals: draw the Gantt chart, read off
+  completion times, and compute turnaround, waiting and response times. This chapter covers when scheduling decisions happen, every criterion and formula,
+  FCFS, SJF with burst prediction, SRTF, priority with aging, round robin, HRRN, LJF/LRTF, multilevel and multilevel-feedback queues, CPU idle time,
+  context-switch overhead, processes that alternate CPU and I/O bursts, and a glance at multiprocessor and real-time scheduling. Every Gantt chart on
+  this page was produced by the simulator below; change the numbers and run it yourself.</p>
+  <div class="meta-row">
+    <span class="chip c1"><b>Syllabus</b> CPU scheduling</span>
+    <span class="chip c4"><b>GATE weight</b> ≈ 1–2 questions / year (almost always a 2-mark NAT)</span>
+    <span class="chip c2"><b>Reading</b> ~2.5 h</span>
+  </div>
+</header>
+
+<div class="radar">
+  <div class="radar-title">🎯 Exam radar: how GATE tests this chapter</div>
+  <ul>
+    <li><span class="r-topic">Average WT / TAT with arrivals</span><span class="r-bar" style="--v:95%"></span><span class="r-note">SRTF, RR, preemptive priority, SJF with staggered arrival times. Draw the Gantt chart carefully; every tie matters.</span></li>
+    <li><span class="r-topic">Round robin details</span><span class="r-bar" style="--v:70%"></span><span class="r-note">Queue order when an arrival coincides with a quantum expiry; completion time of one process; number of context switches.</span></li>
+    <li><span class="r-topic">CPU + I/O bursts / idle time</span><span class="r-bar" style="--v:55%"></span><span class="r-note">Processes alternating CPU and I/O; percentage of time the CPU is idle; utilisation with overheads.</span></li>
+    <li><span class="r-topic">Properties of algorithms</span><span class="r-bar" style="--v:50%"></span><span class="r-note">Starvation, optimality of SJF/SRTF, convoy effect, RR → FCFS for a large quantum, HRRN behaviour.</span></li>
+    <li><span class="r-topic">Burst prediction, LRTF, MLFQ</span><span class="r-bar" style="--v:30%"></span><span class="r-note">Exponential averaging; longest remaining time first with tie rules; multilevel feedback demotion.</span></li>
+  </ul>
+</div>
+
+<!-- ============================================================ -->
+<section id="basics">
+<h2>Bursts, preemption and when the scheduler runs</h2>
+
+<p>Process execution alternates between <strong>CPU bursts</strong> and <strong>I/O bursts</strong>, ending with a final CPU burst. Most CPU bursts are short; a few are long.
+I/O-bound programs have many short bursts, CPU-bound programs a few long ones. That distribution is why favouring short bursts (SJF, RR) gives good response.</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 120" role="img" aria-label="CPU and I/O burst cycle">
+  <rect class="box c1" x="20" y="40" width="110" height="34" rx="4"/><text class="txt small mid" x="75" y="62">CPU burst</text>
+  <rect class="box c3" x="130" y="40" width="150" height="34" rx="4"/><text class="txt small mid" x="205" y="62">I/O burst (wait)</text>
+  <rect class="box c1" x="280" y="40" width="60" height="34" rx="4"/><text class="txt small mid" x="310" y="62">CPU</text>
+  <rect class="box c3" x="340" y="40" width="180" height="34" rx="4"/><text class="txt small mid" x="430" y="62">I/O burst</text>
+  <rect class="box c1" x="520" y="40" width="90" height="34" rx="4"/><text class="txt small mid" x="565" y="62">CPU</text>
+  <rect class="box c3" x="610" y="40" width="70" height="34" rx="4"/><text class="txt small mid" x="645" y="62">I/O</text>
+  <rect class="box c1" x="680" y="40" width="60" height="34" rx="4"/><text class="txt small mid" x="710" y="62">CPU</text>
+  <text class="txt tiny muted" x="20" y="100">load, add, store … then read(file) → wait for disk → compute → write(file) → wait … → exit. While one process waits, another can use the CPU.</text>
+</svg>
+<figcaption><b>Figure 3.1</b> The CPU–I/O burst cycle. Scheduling is about filling the CPU gaps.</figcaption>
+</figure>
+
+<p>The CPU scheduler may have to decide in four situations:</p>
+<figure class="diagram">
+<svg viewBox="0 0 760 220" role="img" aria-label="Four scheduling decision points">
+  <rect class="box c2" x="80" y="80" width="110" height="44" rx="22"/><text class="txt mid bold" x="135" y="107">ready</text>
+  <rect class="box c1" x="400" y="80" width="120" height="44" rx="22"/><text class="txt mid bold" x="460" y="107">running</text>
+  <rect class="box c3" x="240" y="168" width="120" height="40" rx="20"/><text class="txt mid bold" x="300" y="193">waiting</text>
+  <rect class="box c5" x="620" y="80" width="120" height="44" rx="22"/><text class="txt mid bold" x="680" y="107">terminated</text>
+  <line class="ln" x1="190" y1="94" x2="400" y2="94" marker-end="url(#arr)"/><text class="txt tiny mid" x="295" y="86">dispatch</text>
+  <path class="ln c5" d="M400,114 Q300,140 190,114" fill="none" marker-end="url(#arr-c5)"/><text class="txt small bold c5" x="295" y="146">②</text>
+  <path class="ln c3" d="M430,124 Q400,180 360,186" fill="none" marker-end="url(#arr-c3)"/><text class="txt small bold c3" x="410" y="176">①</text>
+  <path class="ln c2" d="M240,186 Q170,180 150,124" fill="none" marker-end="url(#arr-c2)"/><text class="txt small bold c2" x="170" y="176">③</text>
+  <line class="ln" x1="520" y1="102" x2="620" y2="102" marker-end="url(#arr)"/><text class="txt small bold" x="562" y="94">④</text>
+  <text class="txt tiny" x="20" y="22">① running → waiting (I/O request, wait())           ④ process terminates</text>
+  <text class="txt tiny" x="20" y="40">② running → ready (timer interrupt)                   ③ waiting → ready (I/O completes; a new process arrives)</text>
+  <text class="txt tiny c4" x="20" y="60">Only ① and ④: non-preemptive (cooperative). Deciding at ② or ③ as well: preemptive.</text>
+</svg>
+<figcaption><b>Figure 3.2</b> Decision points. In ① and ④ a new process <em>must</em> be chosen; in ② and ③ the scheduler <em>may</em> take the CPU away.</figcaption>
+</figure>
+
+<div class="grid-2">
+<div class="card c1"><h4>Non-preemptive</h4><p>Once a process has the CPU it keeps it until it blocks or terminates. Simple, no race on kernel data, but a long job delays everyone. FCFS, SJF, non-preemptive priority, HRRN, LJF.</p></div>
+<div class="card c5"><h4>Preemptive</h4><p>The OS can take the CPU away (timer, a better process arrives). Better response; needs care with shared data (Chapter 4). SRTF, RR, preemptive priority, LRTF, MLFQ.</p></div>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="criteria">
+<h2>Criteria and formulas</h2>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 170" role="img" aria-label="Timeline of arrival, first run, completion">
+  <line class="ln" x1="30" y1="80" x2="740" y2="80" marker-end="url(#arr)"/><text class="txt tiny muted" x="730" y="98">time</text>
+  <line class="ln c2" x1="80" y1="66" x2="80" y2="94"/><text class="txt small mid c2" x="80" y="112">AT</text><text class="txt tiny mid muted" x="80" y="126">arrives</text>
+  <line class="ln c1" x1="250" y1="66" x2="250" y2="94"/><text class="txt small mid c1" x="250" y="112">first run</text>
+  <line class="ln c5" x1="640" y1="66" x2="640" y2="94"/><text class="txt small mid c5" x="640" y="112">CT</text><text class="txt tiny mid muted" x="640" y="126">completes</text>
+  <rect class="box c1" x="250" y="70" width="90" height="20"/><rect class="box c1" x="460" y="70" width="70" height="20"/><rect class="box c1" x="580" y="70" width="60" height="20"/>
+  <text class="txt tiny mid" x="295" y="84">run</text><text class="txt tiny mid" x="495" y="84">run</text><text class="txt tiny mid" x="610" y="84">run</text>
+  <line class="ln c4" x1="80" y1="40" x2="640" y2="40" marker-start="url(#arr-c4)" marker-end="url(#arr-c4)"/><text class="txt small mid c4" x="360" y="32">TAT = CT − AT</text>
+  <line class="ln c6" x1="80" y1="56" x2="250" y2="56" marker-start="url(#arr-c6)" marker-end="url(#arr-c6)"/><text class="txt tiny mid c6" x="165" y="52">RT = first run − AT</text>
+  <text class="txt small c3" x="30" y="156">WT = TAT − BT = total time spent in the ready queue (white gaps after AT), BT = sum of the shaded run pieces</text>
+</svg>
+<figcaption><b>Figure 3.3</b> The four per-process times. For pure-CPU processes waiting time is everything in the turnaround that is not running.</figcaption>
+</figure>
+
+<div class="formula-grid">
+<div class="formula"><div class="f-name">Turnaround time</div><div class="f-expr">TAT = CT − AT</div><div class="f-where">submission to completion; minimise</div></div>
+<div class="formula"><div class="f-name">Waiting time</div><div class="f-expr">WT = TAT − BT</div><div class="f-where">time in the ready queue (CPU-only processes); minimise</div></div>
+<div class="formula"><div class="f-name">Response time</div><div class="f-expr">RT = (first time on CPU) − AT</div><div class="f-where">important for interactive systems; minimise</div></div>
+<div class="formula"><div class="f-name">Throughput</div><div class="f-expr">n / (schedule length)</div><div class="f-where">processes completed per unit time; maximise</div></div>
+<div class="formula"><div class="f-name">CPU utilisation</div><div class="f-expr">busy time / total time</div><div class="f-where">idle and context-switch time are not "busy"; maximise</div></div>
+<div class="formula"><div class="f-name">Useful identity</div><div class="f-expr">Σ WT = Σ TAT − Σ BT</div><div class="f-where">so the algorithm with the smallest avg TAT also has the smallest avg WT (same jobs)</div></div>
+</div>
+
+<div class="callout exam">
+  <div class="callout-title">Conventions used on this page (and by most answer keys)</div>
+  <ul>
+    <li>Ties: earlier arrival first, then the lower process number.</li>
+    <li>Preemptive algorithms do not preempt on an exact tie: the running process keeps the CPU (state it if a question says otherwise).</li>
+    <li>Round robin: when a new process arrives at the instant a quantum expires, the <strong>new arrival enters the queue first</strong>, then the preempted process.</li>
+    <li>Priority: a question always says whether a small number means high priority. The simulator's default is "lower number = higher priority".</li>
+    <li>Context-switch time is 0 unless given; when given, it is charged each time the CPU passes to a <em>different</em> process.</li>
+  </ul>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="simulator">
+<h2>The scheduling simulator</h2>
+<p>Edit the process list (name, arrival, burst, optional priority), choose an algorithm and press Run. The Gantt chart, the per-process table, averages,
+utilisation and a decision log are recomputed. Use it to check every answer in this chapter and the practice set.</p>
+
+<div class="sched-sim" data-algo="fcfs" data-q="2">
+P1 0 4
+P2 1 3
+P3 2 1
+P4 3 2
+P5 4 5
+</div>
+
+<p>For this 5-process set (call it <strong>set B</strong>) the algorithms compare as follows:</p>
+<div class="tbl-wrap"><table class="tbl center-cols">
+<thead><tr><th>Algorithm on set B</th><th>Avg TAT</th><th>Avg WT</th><th>Avg RT</th></tr></thead>
+<tbody>
+<tr><td>FCFS</td><td>6.8</td><td>3.8</td><td>3.8</td></tr>
+<tr><td>SJF (non-preemptive)</td><td>6.2</td><td>3.2</td><td>3.2</td></tr>
+<tr class="hl"><td>SRTF</td><td>6.0</td><td>3.0</td><td>2.8</td></tr>
+<tr><td>Round robin, q = 2</td><td>7.6</td><td>4.6</td><td>2.4</td></tr>
+<tr><td>HRRN</td><td>6.4</td><td>3.4</td><td>3.4</td></tr>
+<tr><td>LJF (non-preemptive)</td><td>8.8</td><td>5.8</td><td>5.8</td></tr>
+<tr><td>LRTF (ties → lower number)</td><td>11.0</td><td>8.0</td><td>—</td></tr>
+</tbody></table></div>
+<p class="small muted">SRTF wins on TAT/WT (it is optimal); RR wins on response time; the "longest first" policies are the worst. That pattern is general.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="fcfs">
+<h2>First-come, first-served (FCFS)</h2>
+
+<p>The ready queue is a FIFO queue; the process that arrived first runs to completion (or until it blocks). Non-preemptive, simple, no starvation.
+Its weakness: the average waiting time depends heavily on arrival order.</p>
+
+<div class="grid-2">
+<div>
+  <p class="small"><b>Order P1 (24), P2 (3), P3 (3), all at 0</b></p>
+  <div class="gantt-static" data-g="P1:0-24 P2:24-27 P3:27-30"></div>
+  <p class="small">WT = 0, 24, 27 → average 17.</p>
+</div>
+<div>
+  <p class="small"><b>Order P2, P3, P1</b></p>
+  <div class="gantt-static" data-g="P2:0-3 P3:3-6 P1:6-30"></div>
+  <p class="small">WT = 0, 3, 6 → average 3.</p>
+</div>
+</div>
+
+<div class="callout def">
+  <div class="callout-title">Convoy effect</div>
+  <p>Short (often I/O-bound) processes queue behind one long CPU-bound process, like cars behind a truck. CPU and devices are used poorly: while the
+  long job computes, the I/O devices sit idle; when it does I/O, the CPU sits idle. FCFS is unsuitable for time-sharing.</p>
+</div>
+
+<div class="sched-sim" data-algo="fcfs" data-lock data-title="FCFS on the convoy example">
+P1 0 24
+P2 0 3
+P3 0 3
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="sjf">
+<h2>Shortest job first (SJF) and burst prediction</h2>
+
+<p>When the CPU becomes free, pick the ready process with the <strong>smallest next CPU burst</strong>. Non-preemptive: a running job is not interrupted even if a shorter one arrives.</p>
+
+<div class="callout thm">
+  <div class="callout-title">SJF is optimal</div>
+  <p>For a set of jobs available together, SJF gives the minimum average waiting time among <em>non-preemptive</em> schedules. Exchange argument: if a longer job
+  runs immediately before a shorter one, swapping them reduces the shorter job's wait by the long burst and raises the long job's wait by the short burst — a net gain.
+  With arrivals at different times and preemption allowed, SRTF is optimal.</p>
+</div>
+
+<p>Set B with SJF: at t = 0 only P1 is there, so it runs to 4 although shorter jobs arrive meanwhile. At t = 4 the ready jobs are P2 (3), P3 (1), P4 (2), P5 (5): pick P3, then P4, then P2, then P5.</p>
+<div class="gantt-static" data-g="P1:0-4 P3:4-5 P4:5-7 P2:7-10 P5:10-15"></div>
+<div class="sched-sim" data-algo="sjf" data-lock data-title="SJF (non-preemptive) on set B">
+P1 0 4
+P2 1 3
+P3 2 1
+P4 3 2
+P5 4 5
+</div>
+
+<h3>Predicting the next burst: exponential averaging</h3>
+<p>The real next burst is unknown, so the short-term scheduler predicts it from past bursts:</p>
+<div class="formula">
+  <div class="f-name">Exponential average</div>
+  <div class="f-expr">τₙ₊₁ = α·tₙ + (1 − α)·τₙ ,   0 ≤ α ≤ 1</div>
+  <div class="f-where">tₙ = length of the n-th actual burst, τₙ = its prediction. α = 0: history only (τ never changes). α = 1: only the last burst counts.
+  Expanding: τₙ₊₁ = α tₙ + (1−α) α tₙ₋₁ + … + (1−α)ʲ α tₙ₋ⱼ + … + (1−α)ⁿ⁺¹ τ₀ — older bursts get geometrically less weight.</div>
+</div>
+
+<div class="grid-2">
+<div class="tbl-wrap"><table class="tbl center-cols">
+<thead><tr><th>n</th><th>0</th><th>1</th><th>2</th><th>3</th><th>4</th><th>5</th><th>6</th><th>7</th></tr></thead>
+<tbody>
+<tr><td>actual tₙ</td><td>6</td><td>4</td><td>6</td><td>4</td><td>13</td><td>13</td><td>13</td><td>—</td></tr>
+<tr class="hl"><td>predicted τₙ</td><td>10</td><td>8</td><td>6</td><td>6</td><td>5</td><td>9</td><td>11</td><td>12</td></tr>
+</tbody>
+<caption>α = ½, τ₀ = 10. Each prediction is the average of the previous prediction and the previous actual burst.</caption></table></div>
+<figure class="diagram">
+<svg viewBox="0 0 680 250" role="img" aria-label="Exponential averaging plot">
+  <line class="ln" x1="40" y1="226" x2="660" y2="226"/><line class="ln" x1="40" y1="226" x2="40" y2="40"/>
+  <text class="txt tiny muted" x="10" y="104">10</text><text class="txt tiny muted" x="14" y="166">5</text>
+  <line class="ln faint dash" x1="40" y1="100" x2="660" y2="100"/><line class="ln faint dash" x1="40" y1="160" x2="660" y2="160"/>
+  <polyline class="ln c1 thick" fill="none" points="60,148 140,172 220,148 300,172 380,64 460,64 540,64"/>
+  <polyline class="ln c3 thick dash" fill="none" points="60,100 140,124 220,148 300,148 380,160 460,112 540,88 620,76"/>
+  <circle class="dotm c1" cx="60" cy="148" r="4"/><circle class="dotm c1" cx="140" cy="172" r="4"/><circle class="dotm c1" cx="220" cy="148" r="4"/><circle class="dotm c1" cx="300" cy="172" r="4"/><circle class="dotm c1" cx="380" cy="64" r="4"/><circle class="dotm c1" cx="460" cy="64" r="4"/><circle class="dotm c1" cx="540" cy="64" r="4"/>
+  <circle class="dotm c3" cx="60" cy="100" r="4"/><circle class="dotm c3" cx="140" cy="124" r="4"/><circle class="dotm c3" cx="220" cy="148" r="4"/><circle class="dotm c3" cx="300" cy="148" r="4"/><circle class="dotm c3" cx="380" cy="160" r="4"/><circle class="dotm c3" cx="460" cy="112" r="4"/><circle class="dotm c3" cx="540" cy="88" r="4"/><circle class="dotm c3" cx="620" cy="76" r="4"/>
+  <text class="txt small c1" x="400" y="54">actual burst tₙ</text><text class="txt small c3" x="560" y="120">prediction τₙ</text>
+  <text class="txt tiny muted" x="56" y="244">0</text><text class="txt tiny muted" x="136" y="244">1</text><text class="txt tiny muted" x="216" y="244">2</text><text class="txt tiny muted" x="296" y="244">3</text><text class="txt tiny muted" x="376" y="244">4</text><text class="txt tiny muted" x="456" y="244">5</text><text class="txt tiny muted" x="536" y="244">6</text><text class="txt tiny muted" x="616" y="244">7</text>
+</svg>
+<figcaption><b>Figure 3.4</b> The prediction lags the actual bursts and catches up geometrically when behaviour changes at n = 4.</figcaption>
+</figure>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="srtf">
+<h2>Shortest remaining time first (SRTF)</h2>
+
+<p>Preemptive SJF: whenever a new process arrives, compare its burst with the <strong>remaining</strong> time of the running process; the smaller runs.
+Decisions happen only at arrivals and completions (the running process's remaining time only shrinks, so nothing else can overtake it).</p>
+
+<p>Classic example (P1 0 8, P2 1 4, P3 2 9, P4 3 5): at t = 1, P2 (4) beats P1's remaining 7; P3 (9) and P4 (5) cannot beat P2's remaining; at 5, P4 (5) &lt; P1 (7) &lt; P3 (9).</p>
+<div class="gantt-static" data-g="P1:0-1 P2:1-5 P4:5-10 P1:10-17 P3:17-26"></div>
+<div class="tbl-wrap"><table class="tbl center-cols">
+<thead><tr><th>Process</th><th>AT</th><th>BT</th><th>CT</th><th>TAT</th><th>WT</th><th>RT</th></tr></thead>
+<tbody>
+<tr><td>P1</td><td>0</td><td>8</td><td>17</td><td>17</td><td>9</td><td>0</td></tr>
+<tr><td>P2</td><td>1</td><td>4</td><td>5</td><td>4</td><td>0</td><td>0</td></tr>
+<tr><td>P3</td><td>2</td><td>9</td><td>26</td><td>24</td><td>15</td><td>15</td></tr>
+<tr><td>P4</td><td>3</td><td>5</td><td>10</td><td>7</td><td>2</td><td>2</td></tr>
+<tr class="hl"><td>Average</td><td></td><td></td><td></td><td>13</td><td>6.5</td><td>4.25</td></tr>
+</tbody></table></div>
+<div class="sched-sim" data-algo="srtf" data-lock data-title="SRTF">
+P1 0 8
+P2 1 4
+P3 2 9
+P4 3 5
+</div>
+<div class="callout trap">
+  <div class="callout-title">Trap: compare with the remaining time, not the original burst</div>
+  <p>At t = 10 in the example above P1 has 7 units left, not 8. Most SRTF mistakes are forgetting to subtract the part already executed.</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="priority">
+<h2>Priority scheduling</h2>
+
+<p>Each process has a priority; the CPU goes to the highest-priority ready process. SJF is the special case priority = predicted burst. Priority can be
+<strong>static</strong> (fixed at creation) or <strong>dynamic</strong>, and scheduling can be non-preemptive or preemptive (a newly arrived higher-priority process takes the CPU at once).</p>
+
+<div class="grid-2">
+<div class="callout trap"><div class="callout-title">Starvation (indefinite blocking)</div><p>A steady stream of high-priority processes can keep a low-priority process waiting forever.</p></div>
+<div class="callout tip"><div class="callout-title">Aging</div><p>Gradually raise the priority of processes that wait long (e.g. +1 every 15 minutes). Eventually every process becomes the highest priority.</p></div>
+</div>
+
+<p>Example (lower number = higher priority): P1 (0, 5, 3), P2 (1, 3, 1), P3 (2, 4, 4), P4 (4, 2, 2) as (arrival, burst, priority).</p>
+<div class="grid-2">
+<div><p class="small"><b>Preemptive</b>: P2 preempts P1 at 1; at 4 P4 (2) beats P1 (3).</p><div class="gantt-static" data-g="P1:0-1 P2:1-4 P4:4-6 P1:6-10 P3:10-14"></div><p class="small">Avg WT = (5 + 0 + 8 + 0)/4 = 3.25, avg TAT = 6.75.</p></div>
+<div><p class="small"><b>Non-preemptive</b>: P1 keeps the CPU until 5.</p><div class="gantt-static" data-g="P1:0-5 P2:5-8 P4:8-10 P3:10-14"></div><p class="small">Avg WT = (0 + 4 + 8 + 4)/4 = 4, avg TAT = 7.5.</p></div>
+</div>
+<div class="sched-sim" data-algo="prio-p" data-lock data-title="Preemptive priority (lower number = higher priority)">
+P1 0 5 3
+P2 1 3 1
+P3 2 4 4
+P4 4 2 2
+</div>
+
+<p><strong>Priority inversion</strong> (detail in Chapter 4): a high-priority process waits for a lock held by a low-priority one, which in turn is preempted by medium-priority
+processes. Fix: <em>priority inheritance</em> — the lock holder temporarily inherits the waiter's priority.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="rr">
+<h2>Round robin (RR)</h2>
+
+<p>FCFS plus preemption by a timer: each process gets at most one <strong>time quantum</strong> q, then goes to the tail of the ready queue. If its burst ends earlier,
+it releases the CPU at once and the next process starts immediately.</p>
+
+<p>Set B with q = 2, ready-queue trace:</p>
+<ol class="steps">
+  <li><b>0–2</b> P1 runs (rem 2). Arrivals P2 (1), P3 (2) join first, then P1 → queue [P2, P3, P1].</li>
+  <li><b>2–4</b> P2 (rem 1). Arrivals P4 (3), P5 (4), then P2 → [P3, P1, P4, P5, P2].</li>
+  <li><b>4–5</b> P3 finishes. <b>5–7</b> P1 finishes. <b>7–9</b> P4 finishes. <b>9–11</b> P5 (rem 3) → [P2, P5].</li>
+  <li><b>11–12</b> P2 finishes. <b>12–15</b> P5 runs alone (quanta merge) and finishes.</li>
+</ol>
+<div class="gantt-static" data-g="P1:0-2 P2:2-4 P3:4-5 P1:5-7 P4:7-9 P5:9-11 P2:11-12 P5:12-15"></div>
+<div class="sched-sim" data-algo="rr" data-q="2" data-lock data-title="Round robin, q = 2, on set B">
+P1 0 4
+P2 1 3
+P3 2 1
+P4 3 2
+P5 4 5
+</div>
+
+<h3>Choosing the quantum</h3>
+<div class="grid-2">
+<figure class="diagram">
+<svg viewBox="0 0 360 260" role="img" aria-label="Average turnaround versus quantum">
+  <line class="ln" x1="40" y1="220" x2="350" y2="220"/><line class="ln" x1="40" y1="220" x2="40" y2="30"/>
+  <text class="txt tiny muted" x="4" y="157">11.0</text><text class="txt tiny muted" x="4" y="107">12.0</text>
+  <line class="ln faint dash" x1="40" y1="154" x2="350" y2="154"/><line class="ln faint dash" x1="40" y1="104" x2="350" y2="104"/>
+  <rect class="box c1" x="55" y="154" width="28" height="66"/><rect class="box c1" x="97" y="129" width="28" height="91"/><rect class="box c1" x="139" y="166" width="28" height="54"/>
+  <rect class="box c1" x="181" y="129" width="28" height="91"/><rect class="box c1" x="223" y="91" width="28" height="129"/><rect class="box c1" x="265" y="179" width="28" height="41"/><rect class="box c1" x="307" y="179" width="28" height="41"/>
+  <text class="txt tiny mid" x="69" y="236">1</text><text class="txt tiny mid" x="111" y="236">2</text><text class="txt tiny mid" x="153" y="236">3</text><text class="txt tiny mid" x="195" y="236">4</text><text class="txt tiny mid" x="237" y="236">5</text><text class="txt tiny mid" x="279" y="236">6</text><text class="txt tiny mid" x="321" y="236">7</text>
+  <text class="txt tiny mid" x="69" y="148">11</text><text class="txt tiny mid" x="111" y="123">11.5</text><text class="txt tiny mid" x="153" y="160">10.75</text><text class="txt tiny mid" x="195" y="123">11.5</text><text class="txt tiny mid" x="237" y="85">12.25</text><text class="txt tiny mid" x="279" y="173">10.5</text><text class="txt tiny mid" x="321" y="173">10.5</text>
+  <text class="txt tiny muted mid" x="195" y="254">quantum q (bursts 6, 3, 1, 7, all at 0)</text>
+  <text class="txt tiny muted" x="48" y="22">avg TAT (axis starts at 9.5)</text>
+</svg>
+<figcaption><b>Figure 3.5</b> Average TAT does not change monotonically with q. Context switches: 15 at q = 1, 3 at q ≥ 6.</figcaption>
+</figure>
+<div>
+  <ul>
+    <li><b>q very large</b> (≥ longest burst): RR degenerates to <strong>FCFS</strong>.</li>
+    <li><b>q very small</b>: "processor sharing" — each of n processes seems to run at 1/n speed, but context-switch overhead dominates.</li>
+    <li>Rule of thumb: about 80 % of CPU bursts should be shorter than q; q ≫ context-switch time (q ≈ 10–100 ms, switch ≈ µs).</li>
+    <li>Average TAT improves when most processes finish within one quantum.</li>
+  </ul>
+  <div class="formula"><div class="f-name">Response-time bound</div><div class="f-expr">wait before first run ≤ (n − 1)·q</div><div class="f-where">n processes in the queue; with switch cost s: ≤ (n − 1)(q + s)</div></div>
+  <div class="formula"><div class="f-name">Utilisation with switch overhead s (bursts ≥ q)</div><div class="f-expr">U = q / (q + s)</div><div class="f-where">e.g. q = 4 ms, s = 1 ms → 80 %</div></div>
+</div>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="hrrn">
+<h2>Highest response ratio next (HRRN)</h2>
+
+<div class="formula">
+  <div class="f-name">Response ratio (computed whenever the CPU becomes free)</div>
+  <div class="f-expr">RR = (W + S) / S = 1 + W / S</div>
+  <div class="f-where">W = time waited so far, S = burst (service) time. Non-preemptive. Short jobs start with a high ratio; a long job's ratio grows as it waits, so <strong>no starvation</strong>.</div>
+</div>
+
+<p>Set B: P1 runs 0–4. At t = 4: P2 (3 + 3)/3 = 2, P3 (2 + 1)/1 = <b>3</b>, P4 (1 + 2)/2 = 1.5, P5 (0 + 5)/5 = 1 → P3. At t = 5: P2 (4 + 3)/3 = <b>2.33</b>, P4 (2 + 2)/2 = 2, P5 (1 + 5)/5 = 1.2 → P2.
+At t = 8: P4 (5 + 2)/2 = <b>3.5</b>, P5 (4 + 5)/5 = 1.8 → P4, then P5.</p>
+<div class="gantt-static" data-g="P1:0-4 P3:4-5 P2:5-8 P4:8-10 P5:10-15"></div>
+<div class="sched-sim" data-algo="hrrn" data-lock data-title="HRRN on set B (decision log shows the ratios)">
+P1 0 4
+P2 1 3
+P3 2 1
+P4 3 2
+P5 4 5
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="ljf">
+<h2>Longest job first and LRTF</h2>
+<p>The "opposite" policies appear in GATE as puzzles. <strong>LJF</strong>: non-preemptive, pick the longest burst. <strong>LRTF</strong>: preemptive, at every instant run the process with the
+<em>longest remaining</em> time. Unlike SRTF, LRTF must be re-evaluated continuously: as the running process's remaining time drops, another process can become the longest,
+so processes keep alternating. Both give poor average times and can starve short jobs.</p>
+
+<p>PYQ pattern: P0, P1, P2 with bursts 2, 4, 8, all at t = 0, LRTF, ties broken in favour of the lower process number.</p>
+<div class="gantt-static" data-g="P2:0-4 P1:4-5 P2:5-6 P1:6-7 P2:7-8 P0:8-9 P1:9-10 P2:10-11 P0:11-12 P1:12-13 P2:13-14"></div>
+<p>P2 runs until its remaining time falls to 4 (= P1's), then the tie goes to P1; from then on the leaders alternate one unit at a time. CT = 12, 13, 14, so average TAT = 39/3 = <strong>13</strong>.
+Notice that every process finishes near the end: LRTF equalises remaining times.</p>
+<div class="callout note">
+  <div class="callout-title">Work LRTF by hand, unit by unit</div>
+  <p>At each time unit, list remaining times, pick the largest (tie rule as stated), subtract 1. When all remaining times are equal the processes finish in consecutive units at the very end.
+  The simulator's LRTF option follows the same rule (ties to the earlier arrival, then the lower index); use it to check your hand work.</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="multilevel">
+<h2>Multilevel queue and multilevel feedback queue</h2>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 250" role="img" aria-label="Multilevel feedback queue">
+  <text class="txt small bold" x="20" y="22">MLFQ: new processes enter Q0. Use the whole quantum → move down. Higher queues preempt lower ones.</text>
+  <rect class="box c5" x="120" y="46" width="360" height="40" rx="6"/><text class="txt small bold" x="30" y="71">Q0</text><text class="txt small mid" x="300" y="71">RR, q = 8 (highest priority)</text>
+  <rect class="box c3" x="120" y="110" width="360" height="40" rx="6"/><text class="txt small bold" x="30" y="135">Q1</text><text class="txt small mid" x="300" y="135">RR, q = 16</text>
+  <rect class="box c1" x="120" y="174" width="360" height="40" rx="6"/><text class="txt small bold" x="30" y="199">Q2</text><text class="txt small mid" x="300" y="199">FCFS (lowest)</text>
+  <line class="ln" x1="480" y1="66" x2="560" y2="66"/><line class="ln" x1="560" y1="66" x2="560" y2="98"/><line class="ln" x1="560" y1="98" x2="300" y2="98"/><line class="ln" x1="300" y1="98" x2="300" y2="110" marker-end="url(#arr)"/>
+  <line class="ln" x1="480" y1="130" x2="560" y2="130"/><line class="ln" x1="560" y1="130" x2="560" y2="162"/><line class="ln" x1="560" y1="162" x2="300" y2="162"/><line class="ln" x1="300" y1="162" x2="300" y2="174" marker-end="url(#arr)"/>
+  <text class="txt tiny" x="570" y="86">quantum used up → demote</text><text class="txt tiny" x="570" y="150">quantum used up → demote</text>
+  <path class="ln c2 dash" d="M490,200 Q680,140 490,60" fill="none" marker-end="url(#arr-c2)"/><text class="txt tiny c2" x="600" y="200">aging / priority boost → promote</text>
+  <text class="txt tiny muted" x="20" y="240">I/O-bound processes (short bursts) stay in the top queues; CPU-bound ones sink. Q1 runs only when Q0 is empty, Q2 only when Q0 and Q1 are empty.</text>
+</svg>
+<figcaption><b>Figure 3.6</b> A three-level feedback queue. A multilevel queue (MLQ) is the same picture without the arrows between queues.</figcaption>
+</figure>
+
+<div class="grid-2">
+<div class="card c1"><h4>Multilevel queue (MLQ)</h4><p>Processes are permanently assigned to a queue by type (system, interactive, batch …). Each queue has its own algorithm (e.g. RR for foreground, FCFS for background).
+Between queues: fixed priority (lower queues can starve) or time slicing (e.g. 80 % / 20 %).</p></div>
+<div class="card c3"><h4>Multilevel feedback queue (MLFQ)</h4><p>Processes move between queues based on behaviour. Parameters: number of queues, algorithm per queue, when to promote, when to demote, which queue a new process enters.
+Most general (and most complex) scheme; it approximates SJF without knowing bursts. Starvation possible in the bottom queue unless aged.</p></div>
+</div>
+
+<h3>Worked MLFQ example</h3>
+<p>Queues as in Figure 3.6. P1 (arrives 0, burst 30), P2 (arrives 4, burst 12), P3 (arrives 40, burst 5). A newly arrived process in a higher queue preempts a running lower-queue process.</p>
+<ol class="steps">
+  <li><b>0–8</b> P1 in Q0 uses its full quantum (rem 22) → demoted to Q1. P2 arrived at 4 into Q0 and waits for P1's quantum to end (same queue, RR).</li>
+  <li><b>8–16</b> P2 in Q0 uses its quantum (rem 4) → Q1, behind P1.</li>
+  <li><b>16–32</b> P1 in Q1 uses q = 16 (rem 6) → Q2. <b>32–36</b> P2 in Q1 finishes (CT 36).</li>
+  <li><b>36–40</b> P1 runs in Q2 (FCFS). At 40, P3 arrives in Q0 and preempts it (P1 rem 2).</li>
+  <li><b>40–45</b> P3 finishes within its first quantum (CT 45). <b>45–47</b> P1 finishes (CT 47).</li>
+</ol>
+<div class="gantt-static" data-g="P1:0-8 P2:8-16 P1:16-32 P2:32-36 P1:36-40 P3:40-45 P1:45-47"></div>
+<p>TAT: P1 = 47, P2 = 32, P3 = 5 → average 28. The short newcomer P3 got through almost immediately: that is the point of MLFQ.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="special">
+<h2>Idle time, overhead, and CPU + I/O processes</h2>
+
+<h3>CPU idle time</h3>
+<p>If no process is ready, the CPU is idle until the next arrival; idle time counts in the schedule length but not in "busy". Example FCFS: P1 (0, 3), P2 (5, 2), P3 (6, 4), P4 (7, 1).</p>
+<div class="gantt-static" data-g="P1:0-3 idle:3-5 P2:5-7 P3:7-11 P4:11-12"></div>
+<p>Utilisation = 10/12 = 83.33 %. Note that P2's waiting time is 0: waiting is measured from <em>its own</em> arrival.</p>
+
+<h3>Context-switch overhead</h3>
+<p>RR, q = 3, switch time 1, P1 (0, 5), P2 (0, 4), P3 (0, 2). A switch is charged whenever the CPU passes to a different process (4 times here).</p>
+<div class="gantt-static" data-g="P1:0-3 cs:3-4 P2:4-7 cs:7-8 P3:8-10 cs:10-11 P1:11-13 cs:13-14 P2:14-15"></div>
+<p>Useful work 11 of 15 units → utilisation 73.33 %; completion times 13, 15, 10 (avg TAT 12.67 instead of 9.67 with free switches).</p>
+<div class="sched-sim" data-algo="rr" data-q="3" data-cs="1" data-lock data-title="RR with switching overhead">
+P1 0 5
+P2 0 4
+P3 0 2
+</div>
+
+<h3>Processes that alternate CPU and I/O bursts</h3>
+<p>Each process runs a CPU burst, then does I/O (on its own device, so I/O of different processes overlaps), then needs the CPU again. Track two things: who holds the CPU, and when each process becomes ready again.</p>
+<div class="tbl-wrap"><table class="tbl center-cols">
+<thead><tr><th>Process (all arrive at 0)</th><th>CPU</th><th>I/O</th><th>CPU</th></tr></thead>
+<tbody><tr><td>P1</td><td>2</td><td>10</td><td>2</td></tr><tr><td>P2</td><td>3</td><td>8</td><td>1</td></tr><tr><td>P3</td><td>1</td><td>6</td><td>2</td></tr></tbody>
+<caption>FCFS on the ready queue (a process that comes back from I/O joins the tail).</caption></table></div>
+<ol class="steps">
+  <li>P1 CPU 0–2, then I/O 2–12. P2 CPU 2–5, I/O 5–13. P3 CPU 5–6, I/O 6–12.</li>
+  <li>6–12: nobody is ready → <b>CPU idle 6 units</b>.</li>
+  <li>At 12 P1 and P3 both return; tie → P1 first: P1 12–14 (CT 14). Queue: P3 (ready 12), P2 (ready 13).</li>
+  <li>P3 14–16 (CT 16), P2 16–17 (CT 17).</li>
+</ol>
+<div class="gantt-static" data-g="P1:0-2 P2:2-5 P3:5-6 idle:6-12 P1:12-14 P3:14-16 P2:16-17"></div>
+<p>CPU busy 11 of 17 units: utilisation 64.71 %, idle 35.29 %.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="advanced">
+<h2>Multiprocessor and real-time scheduling (one-liners)</h2>
+<ul>
+  <li><strong>Asymmetric</strong> multiprocessing: one master CPU runs the scheduler. <strong>Symmetric</strong> (SMP): each CPU schedules itself, from a common or a per-CPU ready queue.</li>
+  <li><strong>Processor affinity</strong>: keep a process on the same CPU to reuse its warm cache (soft affinity: preferred; hard: enforced).</li>
+  <li><strong>Load balancing</strong>: push migration (a task moves work off busy CPUs) or pull migration (an idle CPU steals work); it fights affinity.</li>
+  <li><strong>Lottery / fair-share</strong>: processes hold tickets, a random draw picks the winner; fair-share divides CPU among users or groups first.</li>
+  <li><strong>Rate-monotonic</strong> (static priority = shorter period higher): guaranteed schedulable if U = Σ Cᵢ/Tᵢ ≤ n(2^{1/n} − 1) (0.828 for 2 tasks, 0.780 for 3, → ln 2 ≈ 0.693).</li>
+  <li><strong>Earliest-deadline-first</strong> (dynamic priority): schedulable iff U ≤ 1 (periodic tasks with deadline = period).</li>
+</ul>
+</section>
+
+<!-- ============================================================ -->
+<section id="compare">
+<h2>Comparison table</h2>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Algorithm</th><th>Preemptive?</th><th>Starvation?</th><th>Strength</th><th>Weakness</th></tr></thead>
+<tbody>
+<tr><td>FCFS</td><td>No</td><td>No</td><td>simplest, fair in order</td><td>convoy effect, high avg WT</td></tr>
+<tr><td>SJF</td><td>No</td><td><b>Yes</b></td><td>optimal avg WT (non-preemptive)</td><td>needs burst prediction; long jobs starve</td></tr>
+<tr><td>SRTF</td><td>Yes</td><td><b>Yes</b></td><td>optimal avg WT / TAT overall</td><td>many preemptions; prediction; starvation</td></tr>
+<tr><td>Priority</td><td>Either</td><td><b>Yes</b></td><td>expresses importance</td><td>starvation (fix: aging), priority inversion</td></tr>
+<tr><td>Round robin</td><td>Yes</td><td>No</td><td>good response time, fair</td><td>higher avg TAT; overhead if q small; FCFS if q large</td></tr>
+<tr><td>HRRN</td><td>No</td><td>No</td><td>favours short jobs yet ages long ones</td><td>needs burst estimates; ratio computation</td></tr>
+<tr><td>LJF / LRTF</td><td>No / Yes</td><td><b>Yes</b></td><td>—</td><td>worst average times</td></tr>
+<tr><td>MLQ</td><td>Either</td><td><b>Yes</b></td><td>different policies per class</td><td>inflexible; lower queues starve</td></tr>
+<tr><td>MLFQ</td><td>Yes</td><td>Possible</td><td>adapts; approximates SJF</td><td>many parameters; needs aging</td></tr>
+</tbody></table></div>
+<p class="small muted">"Yes" in the starvation column means the algorithm <em>can</em> make some process wait indefinitely.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="worked">
+<h2>Worked GATE-style problems</h2>
+
+<div class="q nat" data-answer="17">
+  <div class="q-head"><span class="q-num">W1</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>P1, P2, P3 arrive at t = 0 in that order with bursts 24, 3 and 3. Average waiting time under FCFS?</p>
+  <details class="solution"><summary>Solution</summary><div><div class="gantt-static" data-g="P1:0-24 P2:24-27 P3:27-30"></div><p>WT = 0, 24, 27 → 51/3 = <span class="ans">17</span>. Had the short jobs come first, it would be 3.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="3.2">
+  <div class="q-head"><span class="q-num">W2</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>Set B: (AT, BT) = P1 (0, 4), P2 (1, 3), P3 (2, 1), P4 (3, 2), P5 (4, 5). Average waiting time under non-preemptive SJF?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <div class="gantt-static" data-g="P1:0-4 P3:4-5 P4:5-7 P2:7-10 P5:10-15"></div>
+    <p>CT = 4, 10, 5, 7, 15 → TAT = 4, 9, 3, 4, 11 → WT = 0, 6, 2, 2, 6. Sum 16, average <span class="ans">3.2</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="6.5">
+  <div class="q-head"><span class="q-num">W3</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>P1 (0, 8), P2 (1, 4), P3 (2, 9), P4 (3, 5) as (AT, BT). Average waiting time under SRTF?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <div class="gantt-static" data-g="P1:0-1 P2:1-5 P4:5-10 P1:10-17 P3:17-26"></div>
+    <p>WT: P1 = 17 − 0 − 8 = 9, P2 = 0, P3 = 26 − 2 − 9 = 15, P4 = 10 − 3 − 5 = 2. Average 26/4 = <span class="ans">6.5</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="7.6">
+  <div class="q-head"><span class="q-num">W4</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>Set B with round robin, q = 2 (a newly arrived process joins the queue before the preempted one). Average turnaround time?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <div class="gantt-static" data-g="P1:0-2 P2:2-4 P3:4-5 P1:5-7 P4:7-9 P5:9-11 P2:11-12 P5:12-15"></div>
+    <p>CT = 7, 12, 5, 9, 15 → TAT = 7, 11, 3, 6, 11 → sum 38, average <span class="ans">7.6</span>. (Queue trace in the RR section.)</p></div></details>
+</div>
+
+<div class="q nat" data-answer="3.25">
+  <div class="q-head"><span class="q-num">W5</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>Preemptive priority, lower number = higher priority. (AT, BT, priority): P1 (0, 5, 3), P2 (1, 3, 1), P3 (2, 4, 4), P4 (4, 2, 2). Average waiting time?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <div class="gantt-static" data-g="P1:0-1 P2:1-4 P4:4-6 P1:6-10 P3:10-14"></div>
+    <p>WT: P1 = 10 − 0 − 5 = 5, P2 = 0, P3 = 14 − 2 − 4 = 8, P4 = 0. Average 13/4 = <span class="ans">3.25</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="6.4">
+  <div class="q-head"><span class="q-num">W6</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>Set B under HRRN. Average turnaround time?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Ratios computed in the HRRN section: order P1, P3, P2, P4, P5.</p>
+    <div class="gantt-static" data-g="P1:0-4 P3:4-5 P2:5-8 P4:8-10 P5:10-15"></div>
+    <p>TAT = 4, 7, 3, 7, 11 → 32/5 = <span class="ans">6.4</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="13">
+  <div class="q-head"><span class="q-num">W7</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>PYQ pattern. Three processes P0, P1, P2 arrive at t = 0 with bursts 2, 4 and 8. LRTF scheduling; ties broken in favour of the lower process number. Average turnaround time?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <ol class="steps"><li>0–4: P2 alone is longest (8 → 4). Now P1 = P2 = 4.</li><li>Ties to the lower number: P1, P2, P1, P2 (4 → 2 each) over 4–8. Now all three = 2.</li><li>8–14: P0, P1, P2, P0, P1, P2.</li></ol>
+    <div class="gantt-static" data-g="P2:0-4 P1:4-5 P2:5-6 P1:6-7 P2:7-8 P0:8-9 P1:9-10 P2:10-11 P0:11-12 P1:12-13 P2:13-14"></div>
+    <p>CT = 12, 13, 14 → average TAT = <span class="ans">13</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="73.33" data-tol="0.1">
+  <div class="q-head"><span class="q-num">W8</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>RR with q = 3 and context-switch time 1 unit (charged whenever the CPU passes to a different process). P1, P2, P3 arrive at 0 with bursts 5, 4, 2. What percentage of the time is the CPU doing useful work, until all finish?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <div class="gantt-static" data-g="P1:0-3 cs:3-4 P2:4-7 cs:7-8 P3:8-10 cs:10-11 P1:11-13 cs:13-14 P2:14-15"></div>
+    <p>4 switches, schedule length 15, useful 11 → 11/15 = <span class="ans">73.33 %</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="83.33" data-tol="0.1">
+  <div class="q-head"><span class="q-num">W9</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>FCFS: P1 (0, 3), P2 (5, 2), P3 (6, 4), P4 (7, 1). CPU utilisation in percent up to the last completion?</p>
+  <details class="solution"><summary>Solution</summary><div><div class="gantt-static" data-g="P1:0-3 idle:3-5 P2:5-7 P3:7-11 P4:11-12"></div><p>Busy 10 of 12 → <span class="ans">83.33 %</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="64.71" data-tol="0.1">
+  <div class="q-head"><span class="q-num">W10</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>Three processes arrive at 0. Each runs CPU, I/O, CPU: P1 (2, 10, 2), P2 (3, 8, 1), P3 (1, 6, 2). I/O operations overlap fully; the CPU uses FCFS (ties to the lower number). CPU utilisation (percent) until all finish?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <div class="gantt-static" data-g="P1:0-2 P2:2-5 P3:5-6 idle:6-12 P1:12-14 P3:14-16 P2:16-17"></div>
+    <p>Busy = 2 + 3 + 1 + 2 + 2 + 1 = 11; length 17. 11/17 = <span class="ans">64.71 %</span> (idle 35.29 %).</p></div></details>
+</div>
+
+<div class="q nat" data-answer="10.6" data-tol="0.1">
+  <div class="q-head"><span class="q-num">W11</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>PYQ pattern. Three processes arrive at 0 with total times 10, 20 and 30. Each spends the first 20 % of its time doing I/O, the next 70 % computing and the last 10 % doing I/O.
+  The OS uses shortest-remaining-compute-time-first and reschedules only when the running process blocks or finishes its compute burst. I/O overlaps fully. For what percentage of the time is the CPU idle?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <ol class="steps"><li>Compute bursts: 7, 14, 21; first I/O: 2, 4, 6; last I/O: 1, 2, 3.</li><li>0–2 everyone in I/O: idle. P1 computes 2–9 (P2 ready at 4, P3 at 6 wait).</li>
+    <li>At 9 pick the shorter: P2 9–23, then P3 23–44. P3's final I/O 44–47: idle.</li></ol>
+    <div class="gantt-static" data-g="idle:0-2 P1:2-9 P2:9-23 P3:23-44 idle:44-47"></div>
+    <p>Idle 5 of 47 → <span class="ans">10.6 %</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="9">
+  <div class="q-head"><span class="q-num">W12</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Exponential averaging with α = 0.5 and τ₀ = 10. The first five actual bursts are 6, 4, 6, 4, 13. What is the predicted length of the sixth burst (τ₅)?</p>
+  <details class="solution"><summary>Solution</summary><div><p>τ₁ = 8, τ₂ = 6, τ₃ = 6, τ₄ = 5, τ₅ = 0.5·13 + 0.5·5 = <span class="ans">9</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="28">
+  <div class="q-head"><span class="q-num">W13</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>MLFQ with Q0 (RR, q = 8), Q1 (RR, q = 16), Q2 (FCFS); new processes enter Q0; a process that uses its full quantum is demoted; a higher queue preempts a lower one.
+  P1 (0, 30), P2 (4, 12), P3 (40, 5). Average turnaround time?</p>
+  <details class="solution"><summary>Solution</summary><div><div class="gantt-static" data-g="P1:0-8 P2:8-16 P1:16-32 P2:32-36 P1:36-40 P3:40-45 P1:45-47"></div><p>CT 47, 36, 45 → TAT 47, 32, 5 → 84/3 = <span class="ans">28</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B,D">
+  <div class="q-head"><span class="q-num">W14</span><span class="q-tag msq">MSQ</span><span class="q-marks">1 mark</span></div>
+  <p>Which scheduling algorithms can cause starvation?</p>
+  <ol class="opts"><li>FCFS</li><li>SRTF</li><li>Round robin</li><li>Non-preemptive priority</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>FCFS and RR serve everybody in bounded time. SRTF (long jobs) and priority (low priority) can wait forever. <span class="ans">B, D</span>.</p></div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="practice">
+<h2>Practice set</h2>
+
+<div class="q nat" data-answer="4.25">
+  <div class="q-head"><span class="q-num">P1</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>FCFS: (AT, BT) = P1 (0, 6), P2 (2, 4), P3 (4, 2), P4 (5, 3). Average waiting time?</p>
+  <details class="solution"><summary>Solution</summary><div><div class="gantt-static" data-g="P1:0-6 P2:6-10 P3:10-12 P4:12-15"></div><p>WT = 0, 4, 6, 7 → <span class="ans">4.25</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="7.25">
+  <div class="q-head"><span class="q-num">P2</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>Same processes as P1 with non-preemptive SJF. Average turnaround time?</p>
+  <details class="solution"><summary>Solution</summary><div><div class="gantt-static" data-g="P1:0-6 P3:6-8 P4:8-11 P2:11-15"></div><p>TAT = 6, 13, 4, 6 → 29/4 = <span class="ans">7.25</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="3.25">
+  <div class="q-head"><span class="q-num">P3</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>SRTF: P1 (0, 10), P2 (3, 6), P3 (7, 1), P4 (8, 3). Average waiting time?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <div class="gantt-static" data-g="P1:0-3 P2:3-7 P3:7-8 P2:8-10 P4:10-13 P1:13-20"></div>
+    <p>At 3: P2 (6) &lt; P1 rem 7. At 7: P3 (1) &lt; P2 rem 2. At 8: P2 rem 2 &lt; P4 (3). WT = 10, 1, 0, 2 → <span class="ans">3.25</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="18">
+  <div class="q-head"><span class="q-num">P4</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>RR, q = 2: A (0, 4), B (1, 5), C (2, 2), D (3, 1), E (4, 6). Completion time of E?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <div class="gantt-static" data-g="A:0-2 B:2-4 C:4-6 A:6-8 D:8-9 E:9-11 B:11-13 E:13-15 B:15-16 E:16-18"></div>
+    <p>Queue after A's first quantum: [B, C, A]; after B's: [C, A, D, E, B]. E finishes at <span class="ans">18</span>. (Average TAT = 9.4.)</p></div></details>
+</div>
+
+<div class="q nat" data-answer="9">
+  <div class="q-head"><span class="q-num">P5</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>In the schedule of P4, how many context switches occur (each change of the running process; the first dispatch at t = 0 is not counted)?</p>
+  <details class="solution"><summary>Solution</summary><div><p>10 Gantt segments, each boundary is a change of process: <span class="ans">9</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="6">
+  <div class="q-head"><span class="q-num">P6</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>Preemptive priority where a <strong>higher number means higher priority</strong>. (AT, BT, prio): P1 (0, 4, 2), P2 (1, 2, 4), P3 (2, 3, 6), P4 (3, 5, 10), P5 (4, 1, 8). Average waiting time?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <div class="gantt-static" data-g="P1:0-1 P2:1-2 P3:2-3 P4:3-8 P5:8-9 P3:9-11 P2:11-12 P1:12-15"></div>
+    <p>WT = 11, 9, 6, 0, 4 → 30/5 = <span class="ans">6</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P7</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>HRRN: P1 (0, 3), P2 (2, 6), P3 (4, 4), P4 (6, 5), P5 (8, 2). Which process runs immediately after P3?</p>
+  <ol class="opts"><li>P2</li><li>P4</li><li>P5</li><li>P1</li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <div class="gantt-static" data-g="P1:0-3 P2:3-9 P3:9-13 P5:13-15 P4:15-20"></div>
+    <p>At 9: P3 (5 + 4)/4 = 2.25, P4 (3 + 5)/5 = 1.6, P5 (1 + 2)/2 = 1.5 → P3. At 13: P4 (7 + 5)/5 = 2.4, P5 (5 + 2)/2 = 3.5 → <span class="ans">P5</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="12.25">
+  <div class="q-head"><span class="q-num">P8</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>τ₀ = 12, α = 0.25. Actual bursts 8 and then 16. Predicted next burst τ₂?</p>
+  <details class="solution"><summary>Solution</summary><div><p>τ₁ = 0.25·8 + 0.75·12 = 11; τ₂ = 0.25·16 + 0.75·11 = 4 + 8.25 = <span class="ans">12.25</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P9</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Round robin with a time quantum larger than every CPU burst behaves like</p>
+  <ol class="opts"><li>FCFS</li><li>SJF</li><li>SRTF</li><li>Priority</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">A</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="83.33" data-tol="0.1">
+  <div class="q-head"><span class="q-num">P10</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>RR with q = 10 ms; each context switch costs 2 ms; every process uses its full quantum. CPU efficiency in percent?</p>
+  <details class="solution"><summary>Solution</summary><div><p>q/(q + s) = 10/12 = <span class="ans">83.33 %</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="180">
+  <div class="q-head"><span class="q-num">P11</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>10 processes are in an RR ready queue with q = 20 ms and negligible switching cost. Maximum time (ms) a process waits before it first gets the CPU?</p>
+  <details class="solution"><summary>Solution</summary><div><p>(n − 1)q = 9 × 20 = <span class="ans">180</span> ms.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="10">
+  <div class="q-head"><span class="q-num">P12</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>LRTF (ties → lower process number): P1 (0, 3), P2 (1, 5), P3 (2, 4). Average turnaround time?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <div class="gantt-static" data-g="P1:0-1 P2:1-3 P3:3-4 P2:4-5 P3:5-6 P1:6-7 P2:7-8 P3:8-9 P1:9-10 P2:10-11 P3:11-12"></div>
+    <p>CT = 10, 11, 12 → TAT = 10, 10, 10 → <span class="ans">10</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="5">
+  <div class="q-head"><span class="q-num">P13</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>SRTF: P1 (0, 7), P2 (2, 4), P3 (4, 1), P4 (5, 4). Number of context switches (changes of running process after the first dispatch, ignoring the final exit)?</p>
+  <details class="solution"><summary>Solution</summary><div><div class="gantt-static" data-g="P1:0-2 P2:2-4 P3:4-5 P2:5-7 P4:7-11 P1:11-16"></div><p>Six segments → <span class="ans">5</span> switches. (At 7, P4 (4) &lt; P1 rem 5.)</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P14</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>A scheduler makes decisions only when a process switches from running to waiting or terminates. It is</p>
+  <ol class="opts"><li>preemptive</li><li>non-preemptive</li><li>round robin</li><li>SRTF</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A,B,C">
+  <div class="q-head"><span class="q-num">P15</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>Which statements are true?</p>
+  <ol class="opts"><li>SJF minimises average waiting time for jobs that are all available at time 0.</li><li>SJF cannot be implemented exactly at the short-term level because the next burst is unknown.</li>
+  <li>For the same input, SRTF never gives a larger average waiting time than non-preemptive SJF.</li><li>SJF is starvation-free.</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>(C) SRTF is optimal over all schedules (with free preemption). (D) long jobs can starve. <span class="ans">A, B, C</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="7.5">
+  <div class="q-head"><span class="q-num">P16</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Four jobs arrive together with bursts 8, 4, 9, 5. Average waiting time under SJF?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Order 4, 5, 8, 9: WT = 0, 4, 9, 17 → 30/4 = <span class="ans">7.5</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P17</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>In an MLFQ that demotes processes using their full quantum, a CPU-bound process typically</p>
+  <ol class="opts"><li>sinks to the lowest-priority queue</li><li>stays in the top queue</li><li>is never preempted</li><li>is terminated</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">A</span>. I/O-bound processes keep high priority.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P18</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>The convoy effect is associated with</p>
+  <ol class="opts"><li>round robin</li><li>SRTF</li><li>FCFS</li><li>HRRN</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">P19</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Periodic tasks (C, T) = (1, 4), (2, 6), (1, 8). Which is true?</p>
+  <ol class="opts"><li>Not schedulable by any algorithm, since U &gt; 1</li><li>Schedulable by EDF only</li><li>Schedulable by rate-monotonic only</li><li>Schedulable by EDF, and rate-monotonic is guaranteed by the Liu–Layland bound</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>U = 0.25 + 0.333 + 0.125 = 0.708 ≤ 3(2^{1/3} − 1) = 0.780 ≤ 1. <span class="ans">D</span>.</p></div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="revision">
+<h2>Traps and quick revision</h2>
+
+<div class="callout trap">
+  <div class="callout-title">Mistakes that cost marks</div>
+  <ul>
+    <li>Measuring waiting time from 0 instead of from the process's own arrival time.</li>
+    <li>In SRTF, comparing a newcomer's burst with the running process's <em>original</em> burst instead of its remaining time.</li>
+    <li>In RR, putting the preempted process ahead of a process that arrives at the same instant (keys put the newcomer first).</li>
+    <li>Giving a process its full quantum when its burst ends earlier: it leaves at once.</li>
+    <li>Applying SJF preemptively (that is SRTF) or forgetting that non-preemptive SJF lets a running job finish.</li>
+    <li>Forgetting idle gaps (CPU utilisation) or double-charging context switches when the same process continues.</li>
+    <li>Treating LRTF like SRTF reversed with decisions only at arrivals: it must be re-evaluated every unit.</li>
+    <li>Reading "priority 1" as low when the question says lower number = higher priority (or vice versa).</li>
+  </ul>
+</div>
+
+<div class="quick-rev">
+  <h3>Night-before list</h3>
+  <ol>
+    <li>Decision points: running → waiting, running → ready, waiting → ready, terminate. Only 1st and 4th ⇒ non-preemptive.</li>
+    <li>TAT = CT − AT; WT = TAT − BT; RT = first run − AT; Σ WT = Σ TAT − Σ BT.</li>
+    <li>Throughput = n / length; utilisation = busy / length (idle and switches are not busy).</li>
+    <li>FCFS: non-preemptive, no starvation, convoy effect; avg WT depends on order.</li>
+    <li>SJF: optimal avg WT among non-preemptive (jobs together); needs prediction; starvation.</li>
+    <li>τₙ₊₁ = α tₙ + (1 − α) τₙ. α = 0 ignores history updates, α = 1 uses only the last burst.</li>
+    <li>SRTF: preemptive SJF; optimal avg WT/TAT; compare remaining times; no preemption on ties.</li>
+    <li>Priority: starvation → aging; priority inversion → inheritance.</li>
+    <li>RR: q → ∞ ⇒ FCFS; small q ⇒ overhead. Newcomer joins the queue before the preempted process.</li>
+    <li>RR first-response bound (n − 1)q; utilisation q/(q + s).</li>
+    <li>HRRN ratio (W + S)/S, non-preemptive, no starvation.</li>
+    <li>LJF/LRTF: worst averages; LRTF unit by unit with the tie rule given.</li>
+    <li>MLQ: fixed queues; MLFQ: demote on full quantum, promote by aging; I/O-bound stays high.</li>
+    <li>RR gives the best response time; SRTF the best TAT/WT.</li>
+    <li>Starvation possible: SJF, SRTF, priority, LJF/LRTF, MLQ (and MLFQ without aging). Not: FCFS, RR, HRRN.</li>
+    <li>CPU + I/O questions: I/O of different processes overlaps; a process back from I/O rejoins the ready queue.</li>
+    <li>Context switch charged only when the next process differs from the previous one.</li>
+    <li>Multiprocessor: affinity vs load balancing (push / pull migration).</li>
+    <li>RMS bound n(2^{1/n} − 1) (0.828, 0.780 → 0.693); EDF works up to U = 1.</li>
+    <li>Always draw the Gantt chart with times under each boundary before computing anything.</li>
+  </ol>
+</div>
+</section>
+
+</main>
+
+<aside id="toc" aria-label="On this page"></aside>
+</div>
+
+<script src="assets/os.js"></script>
+</body>
+</html>

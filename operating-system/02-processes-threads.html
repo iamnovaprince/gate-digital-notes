@@ -1,0 +1,766 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>02 · Processes & Threads — GATE CSE Operating System</title>
+<script>(function(){try{var t=localStorage.getItem('os-theme');if(!t)t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.setAttribute('data-theme',t);}catch(e){}})();</script>
+<link rel="stylesheet" href="assets/os.css">
+</head>
+<body data-page="02">
+<svg class="svg-defs" aria-hidden="true" focusable="false"><defs>
+  <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c1" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c2" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c3" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c4" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c5" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c6" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c6" d="M0,0 L10,5 L0,10 z"/></marker>
+</defs></svg>
+
+<div class="app">
+<nav id="sidebar" aria-label="Chapters"></nav>
+
+<main class="content">
+
+<header class="chapter-hero">
+  <div class="eyebrow">Chapter 02 · Processes</div>
+  <h1>Processes &amp; Threads</h1>
+  <p class="lede">A process is a program in execution: code plus everything that changes while it runs. This chapter covers the
+  process memory layout, the PCB, the 5-state and 7-state models and which transitions are legal, the three schedulers,
+  the dispatcher and context switches, process creation and cooperation, and then threads: what threads of a process share,
+  user-level versus kernel-level threads, the multithreading models, Pthreads, fork in a multithreaded program, cancellation,
+  thread pools and Amdahl's law.</p>
+  <div class="meta-row">
+    <span class="chip c1"><b>Syllabus</b> processes, threads</span>
+    <span class="chip c4"><b>GATE weight</b> ≈ 1 question / year (state transitions, thread sharing, ULT vs KLT)</span>
+    <span class="chip c2"><b>Reading</b> ~1.5 h</span>
+  </div>
+</header>
+
+<div class="radar">
+  <div class="radar-title">🎯 Exam radar: how GATE tests this chapter</div>
+  <ul>
+    <li><span class="r-topic">What threads share</span><span class="r-bar" style="--v:85%"></span><span class="r-note">"Which of these is shared by the threads of a process?" Heap, globals, code, open files: shared. Stack, registers, PC: private.</span></li>
+    <li><span class="r-topic">State transitions</span><span class="r-bar" style="--v:75%"></span><span class="r-note">Which transition is impossible; what causes each transition; min/max number of processes in each state with N CPUs.</span></li>
+    <li><span class="r-topic">ULT vs KLT</span><span class="r-bar" style="--v:60%"></span><span class="r-note">Blocking system call in a user-level thread; who schedules; context-switch cost; multiprocessor use.</span></li>
+    <li><span class="r-topic">Schedulers &amp; context switch</span><span class="r-bar" style="--v:45%"></span><span class="r-note">Which scheduler controls the degree of multiprogramming; what is saved on a context switch; overhead arithmetic.</span></li>
+    <li><span class="r-topic">Counting threads / processes</span><span class="r-bar" style="--v:30%"></span><span class="r-note">fork + pthread_create combinations; fork in a multithreaded process copies only the calling thread.</span></li>
+  </ul>
+</div>
+
+<!-- ============================================================ -->
+<section id="process">
+<h2>Program vs process, and the process in memory</h2>
+
+<div class="callout def">
+  <div class="callout-title">Process</div>
+  <p>A <strong>program in execution</strong>. A program is a passive file of instructions on disk; a process is an <em>active</em> entity with a program counter,
+  registers, a stack, a heap and allocated resources. One program can give rise to many processes (two users running the same editor), and one process can
+  run several programs over its life (via <code>exec</code>).</p>
+</div>
+
+<div class="grid-2">
+<figure class="diagram">
+<svg viewBox="0 0 360 330" role="img" aria-label="Process memory layout">
+  <text class="txt tiny muted" x="10" y="18">high address (max)</text>
+  <rect class="box c1" x="110" y="24" width="160" height="52" rx="4"/><text class="txt small mid bold" x="190" y="48">stack</text><text class="txt tiny mid" x="190" y="66">locals, return addresses</text>
+  <line class="ln c1" x1="190" y1="76" x2="190" y2="106" marker-end="url(#arr-c1)"/><text class="txt tiny c1" x="200" y="96">grows down</text>
+  <rect class="box plain dash" x="110" y="108" width="160" height="56" rx="4"/><text class="txt tiny mid muted" x="190" y="140">free (gap)</text>
+  <line class="ln c3" x1="190" y1="196" x2="190" y2="166" marker-end="url(#arr-c3)"/><text class="txt tiny c3" x="200" y="186">grows up</text>
+  <rect class="box c3" x="110" y="196" width="160" height="40" rx="4"/><text class="txt small mid bold" x="190" y="214">heap</text><text class="txt tiny mid" x="190" y="230">malloc / new</text>
+  <rect class="box c4" x="110" y="236" width="160" height="22" rx="4"/><text class="txt tiny mid" x="190" y="251">bss (uninitialised globals)</text>
+  <rect class="box c4" x="110" y="258" width="160" height="22" rx="4"/><text class="txt tiny mid" x="190" y="273">data (initialised globals)</text>
+  <rect class="box c2" x="110" y="280" width="160" height="34" rx="4"/><text class="txt small mid bold" x="190" y="302">text (code)</text>
+  <text class="txt tiny muted" x="10" y="324">0</text>
+</svg>
+<figcaption><b>Figure 2.1</b> Layout of a process address space. Stack and heap grow toward each other.</figcaption>
+</figure>
+<div class="card">
+  <h4>Where does each thing live?</h4>
+  <ul>
+    <li><code>int g = 5;</code> (global, initialised) → <strong>data</strong></li>
+    <li><code>int h;</code> (global, uninitialised) or <code>static int s;</code> → <strong>bss</strong> (zero-filled, takes no space in the file)</li>
+    <li><code>static int k = 3;</code> inside a function → <strong>data</strong> (static storage, not on the stack)</li>
+    <li>Local <code>int x;</code>, function arguments, return address → <strong>stack</strong></li>
+    <li><code>p = malloc(100)</code> → the 100 bytes on the <strong>heap</strong>; the pointer <code>p</code> itself on the stack (if local)</li>
+    <li>Machine instructions, string literals (read-only) → <strong>text</strong> / read-only data</li>
+  </ul>
+  <p class="small muted">Text is read-only and can be shared by several processes running the same program.</p>
+</div>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="pcb">
+<h2>Process control block (PCB)</h2>
+
+<p>The kernel represents each process by a <strong>PCB</strong> (task control block; <code>task_struct</code> in Linux). Everything needed to stop the process
+and later resume it exactly where it was is stored here.</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 270" role="img" aria-label="PCB fields">
+  <rect class="box c4" x="40" y="14" width="250" height="244" rx="8"/>
+  <text class="txt bold mid" x="165" y="36">PCB of process P</text>
+  <rect class="box plain" x="56" y="46" width="218" height="24" rx="3"/><text class="txt small" x="64" y="63">process state (ready, running …)</text>
+  <rect class="box plain" x="56" y="72" width="218" height="24" rx="3"/><text class="txt small" x="64" y="89">process ID (PID), parent PID</text>
+  <rect class="box c3" x="56" y="98" width="218" height="24" rx="3"/><text class="txt small" x="64" y="115">program counter</text>
+  <rect class="box c3" x="56" y="124" width="218" height="24" rx="3"/><text class="txt small" x="64" y="141">CPU registers, stack pointer, PSW</text>
+  <rect class="box plain" x="56" y="150" width="218" height="24" rx="3"/><text class="txt small" x="64" y="167">scheduling info (priority, queue ptrs)</text>
+  <rect class="box plain" x="56" y="176" width="218" height="24" rx="3"/><text class="txt small" x="64" y="193">memory info (page table / base, limit)</text>
+  <rect class="box plain" x="56" y="202" width="218" height="24" rx="3"/><text class="txt small" x="64" y="219">accounting (CPU used, time limits)</text>
+  <rect class="box plain" x="56" y="228" width="218" height="24" rx="3"/><text class="txt small" x="64" y="245">I/O status: open files, devices</text>
+  <text class="txt small bold c3" x="330" y="112">Saved and restored on every context switch</text>
+  <text class="txt small muted" x="330" y="132">(the "context": PC, registers, PSW, plus the memory map pointer)</text>
+  <line class="ln c3" x1="324" y1="118" x2="280" y2="122" marker-end="url(#arr-c3)"/>
+  <text class="txt small bold" x="330" y="176">Not in the PCB:</text>
+  <text class="txt small muted" x="330" y="196">the program's code and data themselves (they are in memory / on disk;</text>
+  <text class="txt small muted" x="330" y="214">the PCB only points to them through the memory-management info),</text>
+  <text class="txt small muted" x="330" y="232">and other processes' information.</text>
+</svg>
+<figcaption><b>Figure 2.2</b> PCB fields. PCBs are linked into queues (ready queue, device queues) through the scheduling fields.</figcaption>
+</figure>
+</section>
+
+<!-- ============================================================ -->
+<section id="states">
+<h2>Process states and transitions</h2>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 290" role="img" aria-label="Five state process model">
+  <rect class="box c6" x="30" y="40" width="110" height="46" rx="23"/><text class="txt mid bold" x="85" y="68">new</text>
+  <rect class="box c2" x="210" y="120" width="120" height="46" rx="23"/><text class="txt mid bold" x="270" y="148">ready</text>
+  <rect class="box c1" x="470" y="120" width="120" height="46" rx="23"/><text class="txt mid bold" x="530" y="148">running</text>
+  <rect class="box c3" x="340" y="226" width="120" height="46" rx="23"/><text class="txt mid bold" x="400" y="254">waiting</text>
+  <rect class="box c5" x="630" y="40" width="120" height="46" rx="23"/><text class="txt mid bold" x="690" y="68">terminated</text>
+  <path class="ln" d="M140,70 Q200,80 232,122" fill="none" marker-end="url(#arr)"/><text class="txt tiny" x="148" y="104">admitted (long-term)</text>
+  <path class="ln c1" d="M330,134 L470,134" fill="none" marker-end="url(#arr-c1)"/><text class="txt tiny c1 mid" x="400" y="126">scheduler dispatch</text>
+  <path class="ln c5" d="M470,154 Q400,190 330,154" fill="none" marker-end="url(#arr-c5)"/><text class="txt tiny c5 mid" x="400" y="194">interrupt / quantum expires</text>
+  <path class="ln c3" d="M520,166 Q500,230 460,246" fill="none" marker-end="url(#arr-c3)"/><text class="txt tiny c3" x="510" y="224">I/O or event wait</text>
+  <path class="ln c2" d="M340,250 Q290,230 272,166" fill="none" marker-end="url(#arr-c2)"/><text class="txt tiny c2" x="200" y="224">I/O or event completion</text>
+  <path class="ln" d="M570,122 Q620,90 652,86" fill="none" marker-end="url(#arr)"/><text class="txt tiny" x="590" y="104">exit</text>
+  <text class="txt tiny muted" x="30" y="20">Never: waiting → running (must pass through ready) · ready → waiting (only a running process can request I/O)</text>
+</svg>
+<figcaption><b>Figure 2.3</b> The 5-state model. At most one process per CPU is running.</figcaption>
+</figure>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Transition</th><th>Caused by</th><th>Possible?</th></tr></thead>
+<tbody>
+<tr><td>new → ready</td><td>long-term scheduler admits the job</td><td class="yes">Yes</td></tr>
+<tr><td>ready → running</td><td>short-term scheduler / dispatcher picks it</td><td class="yes">Yes</td></tr>
+<tr><td>running → ready</td><td>timer interrupt (quantum over) or a higher-priority process becomes ready — only in <strong>preemptive</strong> systems (or a voluntary yield)</td><td class="yes">Yes</td></tr>
+<tr><td>running → waiting</td><td>I/O request, <code>wait()</code>, semaphore wait, sleep</td><td class="yes">Yes</td></tr>
+<tr><td>waiting → ready</td><td>I/O completion interrupt, event signalled</td><td class="yes">Yes</td></tr>
+<tr><td>running → terminated</td><td><code>exit()</code>, fatal error, killed</td><td class="yes">Yes</td></tr>
+<tr><td>waiting → running</td><td>—</td><td class="no">No: it becomes ready first, then must be dispatched</td></tr>
+<tr><td>ready → waiting</td><td>—</td><td class="no">No: a process must be running to issue a request</td></tr>
+<tr><td>terminated → anything</td><td>—</td><td class="no">No</td></tr>
+</tbody></table></div>
+
+<h3>Seven-state model: suspended processes</h3>
+<p>When memory is short, the <strong>medium-term scheduler</strong> swaps a process out to disk. A swapped-out process is <em>suspended</em>. Two new states appear:
+<strong>ready-suspended</strong> (on disk, could run if brought in) and <strong>blocked-suspended</strong> (on disk and also waiting for an event).</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 330" role="img" aria-label="Seven state model with suspend">
+  <rect class="box c6" x="20" y="30" width="100" height="40" rx="20"/><text class="txt small mid bold" x="70" y="55">new</text>
+  <rect class="box c2" x="220" y="30" width="110" height="40" rx="20"/><text class="txt small mid bold" x="275" y="55">ready</text>
+  <rect class="box c1" x="460" y="30" width="110" height="40" rx="20"/><text class="txt small mid bold" x="515" y="55">running</text>
+  <rect class="box c5" x="640" y="30" width="105" height="40" rx="20"/><text class="txt small mid bold" x="692" y="55">exit</text>
+  <rect class="box c3" x="340" y="140" width="120" height="40" rx="20"/><text class="txt small mid bold" x="400" y="165">blocked</text>
+  <rect class="box c2 dash" x="160" y="250" width="160" height="40" rx="20"/><text class="txt small mid bold" x="240" y="275">ready-suspended</text>
+  <rect class="box c3 dash" x="430" y="250" width="170" height="40" rx="20"/><text class="txt small mid bold" x="515" y="275">blocked-suspended</text>
+  <line class="ln" x1="120" y1="50" x2="220" y2="50" marker-end="url(#arr)"/>
+  <path class="ln" d="M100,70 Q120,230 160,262" fill="none" marker-end="url(#arr)"/><text class="txt tiny muted" x="40" y="200">admit to disk</text>
+  <line class="ln c1" x1="330" y1="44" x2="460" y2="44" marker-end="url(#arr-c1)"/><text class="txt tiny mid c1" x="395" y="38">dispatch</text>
+  <line class="ln c5" x1="460" y1="60" x2="330" y2="60" marker-end="url(#arr-c5)"/><text class="txt tiny mid c5" x="395" y="76">timeout</text>
+  <line class="ln" x1="570" y1="50" x2="640" y2="50" marker-end="url(#arr)"/>
+  <path class="ln c3" d="M500,70 Q480,120 458,146" fill="none" marker-end="url(#arr-c3)"/><text class="txt tiny c3" x="488" y="112">wait</text>
+  <path class="ln c2" d="M350,146 Q310,110 292,70" fill="none" marker-end="url(#arr-c2)"/><text class="txt tiny c2" x="270" y="112">event occurs</text>
+  <path class="ln c4" d="M440,180 Q480,220 500,250" fill="none" marker-end="url(#arr-c4)"/><text class="txt tiny c4" x="482" y="214">suspend</text>
+  <path class="ln c4 dash" d="M530,250 Q500,210 455,180" fill="none" marker-end="url(#arr-c4)"/><text class="txt tiny c4" x="530" y="214">activate</text>
+  <line class="ln c2" x1="430" y1="276" x2="320" y2="276" marker-end="url(#arr-c2)"/><text class="txt tiny mid c2" x="375" y="300">event occurs</text>
+  <path class="ln c4" d="M260,70 Q250,160 245,250" fill="none" marker-end="url(#arr-c4)"/><text class="txt tiny c4" x="190" y="164">suspend</text>
+  <path class="ln c4 dash" d="M215,250 Q200,160 235,70" fill="none" marker-end="url(#arr-c4)"/><text class="txt tiny c4" x="140" y="132">activate</text>
+  <text class="txt tiny muted" x="20" y="322">Dashed boxes: process image is on disk (swapped out). Suspend / activate are medium-term scheduler decisions.</text>
+</svg>
+<figcaption><b>Figure 2.4</b> 7-state model. Blocked-suspended → ready-suspended when the awaited event happens while the process is still on disk.</figcaption>
+</figure>
+
+<div class="callout exam">
+  <div class="callout-title">Counting processes per state (N CPUs, M processes, M ≥ N)</div>
+  <p>Running: at most <strong>N</strong> (one per CPU), at least <strong>0</strong> (all could be blocked). Ready: at most <strong>M</strong> (when an instant catches all of them waiting for a CPU
+  — e.g. right after a timer interrupt preempts and before dispatch; textbook answers take M), at least 0. Blocked: at most <strong>M</strong>, at least 0.
+  So the minimum in every state is 0; maxima are M (ready), N (running), M (blocked).</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="schedulers">
+<h2>Schedulers, queues and the dispatcher</h2>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 250" role="img" aria-label="Queueing diagram">
+  <text class="txt small bold" x="14" y="66">job pool</text>
+  <rect class="box c6" x="14" y="76" width="80" height="34" rx="5"/><text class="txt tiny mid" x="54" y="97">on disk</text>
+  <line class="ln c6" x1="94" y1="93" x2="160" y2="93" marker-end="url(#arr-c6)"/><text class="txt tiny c6 mid" x="128" y="84">long-term</text>
+  <rect class="box c2" x="160" y="76" width="220" height="34" rx="5"/>
+  <line class="ln faint" x1="200" y1="76" x2="200" y2="110"/><line class="ln faint" x1="240" y1="76" x2="240" y2="110"/><line class="ln faint" x1="280" y1="76" x2="280" y2="110"/><line class="ln faint" x1="320" y1="76" x2="320" y2="110"/>
+  <text class="txt small mid bold" x="270" y="68">ready queue</text>
+  <line class="ln c1" x1="380" y1="93" x2="460" y2="93" marker-end="url(#arr-c1)"/><text class="txt tiny c1 mid" x="420" y="84">short-term</text>
+  <rect class="box c1" x="460" y="70" width="90" height="46" rx="8"/><text class="txt mid bold" x="505" y="98">CPU</text>
+  <line class="ln" x1="550" y1="93" x2="620" y2="93" marker-end="url(#arr)"/><text class="txt tiny" x="626" y="97">exit</text>
+  <path class="ln c3" d="M505,116 L505,170 L470,170" fill="none" marker-end="url(#arr-c3)"/>
+  <rect class="box c3" x="330" y="156" width="140" height="30" rx="5"/><text class="txt tiny mid" x="400" y="175">I/O wait queue → I/O</text>
+  <path class="ln c3" d="M330,171 L150,171 L150,100 L160,96" fill="none" marker-end="url(#arr-c3)"/>
+  <path class="ln c5" d="M530,116 L530,210 L120,210 L120,104 L158,100" fill="none" marker-end="url(#arr-c5)"/>
+  <text class="txt tiny c5" x="240" y="204">time slice expired / preempted</text>
+  <rect class="box c4 dash" x="600" y="150" width="150" height="56" rx="6"/>
+  <text class="txt tiny mid c4" x="675" y="170">medium-term:</text><text class="txt tiny mid c4" x="675" y="186">swap out ↔ swap in</text><text class="txt tiny mid c4" x="675" y="200">(partially executed)</text>
+</svg>
+<figcaption><b>Figure 2.5</b> Queueing diagram. Processes migrate among the job pool, ready queue, CPU and device queues.</figcaption>
+</figure>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Scheduler</th><th>Chooses</th><th>Runs</th><th>Controls</th></tr></thead>
+<tbody>
+<tr><td>Long-term (job scheduler)</td><td>which new jobs are admitted to memory (new → ready)</td><td>rarely (seconds, minutes)</td><td><strong>Degree of multiprogramming</strong>; the mix of I/O-bound and CPU-bound jobs</td></tr>
+<tr><td>Short-term (CPU scheduler)</td><td>which ready process gets the CPU next</td><td>very often (every few ms): must be fast</td><td>CPU utilisation, response time (Chapter 3)</td></tr>
+<tr><td>Medium-term (swapper)</td><td>which processes to swap out / back in</td><td>occasionally</td><td>Reduces the degree of multiprogramming under memory pressure; improves the mix</td></tr>
+</tbody></table></div>
+
+<ul>
+  <li><strong>I/O-bound</strong> process: many short CPU bursts, spends most time in I/O. <strong>CPU-bound</strong>: few long CPU bursts. A good long-term scheduler mixes them: all I/O-bound → ready queue empty, CPU idle; all CPU-bound → devices idle.</li>
+  <li><strong>Dispatcher</strong>: the module that gives the CPU to the process chosen by the short-term scheduler: (1) context switch, (2) switch to user mode, (3) jump to the saved PC. The time it takes is the <strong>dispatch latency</strong>.</li>
+  <li>Time-sharing systems (UNIX, Windows) often have no long-term scheduler: every new process goes straight to the ready queue.</li>
+</ul>
+</section>
+
+<!-- ============================================================ -->
+<section id="context-switch">
+<h2>Context switch</h2>
+
+<p>Switching the CPU from process P₀ to P₁ means <strong>saving the state</strong> of P₀ into PCB₀ and <strong>loading the saved state</strong> of P₁ from PCB₁.
+During this time no user process does useful work: context-switch time is <strong>pure overhead</strong>.</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 220" role="img" aria-label="Context switch between two processes">
+  <text class="txt small bold" x="10" y="40">P₀</text><text class="txt small bold" x="10" y="186">P₁</text>
+  <line class="ln c2 thick" x1="60" y1="36" x2="220" y2="36"/><text class="txt tiny c2 mid" x="140" y="26">executing</text>
+  <line class="ln faint dash" x1="220" y1="36" x2="560" y2="36"/><text class="txt tiny muted mid" x="390" y="26">idle (ready / waiting)</text>
+  <line class="ln c2 thick" x1="560" y1="36" x2="740" y2="36"/><text class="txt tiny c2 mid" x="650" y="26">executing</text>
+  <line class="ln faint dash" x1="60" y1="182" x2="330" y2="182"/>
+  <line class="ln c1 thick" x1="330" y1="182" x2="450" y2="182"/><text class="txt tiny c1 mid" x="390" y="200">executing</text>
+  <line class="ln faint dash" x1="450" y1="182" x2="740" y2="182"/>
+  <rect class="box c4" x="220" y="70" width="110" height="74" rx="6"/><text class="txt tiny mid" x="275" y="92">interrupt / syscall</text><text class="txt tiny mid" x="275" y="110">save state → PCB₀</text><text class="txt tiny mid" x="275" y="128">reload ← PCB₁</text>
+  <rect class="box c4" x="450" y="70" width="110" height="74" rx="6"/><text class="txt tiny mid" x="505" y="92">interrupt / syscall</text><text class="txt tiny mid" x="505" y="110">save state → PCB₁</text><text class="txt tiny mid" x="505" y="128">reload ← PCB₀</text>
+  <line class="ln" x1="220" y1="40" x2="226" y2="70" marker-end="url(#arr)"/><line class="ln" x1="330" y1="144" x2="334" y2="178" marker-end="url(#arr)"/>
+  <line class="ln" x1="450" y1="178" x2="456" y2="144" marker-end="url(#arr)"/><line class="ln" x1="560" y1="70" x2="562" y2="40" marker-end="url(#arr)"/>
+  <text class="txt tiny c4 mid" x="390" y="160">kernel mode: overhead</text>
+</svg>
+<figcaption><b>Figure 2.6</b> Two context switches. The kernel boxes are time in which neither process advances.</figcaption>
+</figure>
+
+<div class="grid-2">
+<div class="card c1"><h4>What is saved / restored</h4><ul><li>Program counter, general registers, stack pointer, PSW / flags</li><li>Memory-management state: page-table base register (switching address space ⇒ TLB flush or ASID change)</li><li>Floating-point / vector registers (often lazily)</li><li>Process state field and queue links in the PCB</li></ul></div>
+<div class="card c3"><h4>Why it costs more than the register copy</h4><ul><li>TLB and cache entries of the old process become useless (cold misses after the switch).</li><li>Scheduler code itself runs.</li><li>A thread switch <em>within the same process</em> is cheaper: the address space stays, so no TLB flush.</li><li>Hardware help: multiple register sets (switch = change a pointer).</li></ul></div>
+</div>
+
+<div class="callout trap">
+  <div class="callout-title">Trap: mode switch vs context switch (again)</div>
+  <p>An interrupt or system call causes a <em>mode</em> switch into the kernel; a context switch happens only if the kernel then runs a <em>different</em> process.
+  Handling a keyboard interrupt and returning to the same process is a mode switch, not a context switch.</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="creation">
+<h2>Process creation, termination and cooperation</h2>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 200" role="img" aria-label="Process tree">
+  <rect class="box c4" x="320" y="14" width="120" height="34" rx="17"/><text class="txt small mid bold" x="380" y="36">init / systemd (1)</text>
+  <rect class="box c1" x="110" y="84" width="130" height="34" rx="17"/><text class="txt small mid" x="175" y="106">login (812)</text>
+  <rect class="box c1" x="315" y="84" width="130" height="34" rx="17"/><text class="txt small mid" x="380" y="106">sshd (930)</text>
+  <rect class="box c1" x="520" y="84" width="130" height="34" rx="17"/><text class="txt small mid" x="585" y="106">kthreadd (2)</text>
+  <rect class="box c2" x="40" y="150" width="120" height="34" rx="17"/><text class="txt small mid" x="100" y="172">bash (1401)</text>
+  <rect class="box c2" x="190" y="150" width="120" height="34" rx="17"/><text class="txt small mid" x="250" y="172">ps (1522)</text>
+  <rect class="box c2" x="330" y="150" width="120" height="34" rx="17"/><text class="txt small mid" x="390" y="172">sshd (2077)</text>
+  <line class="ln" x1="360" y1="48" x2="190" y2="84"/><line class="ln" x1="380" y1="48" x2="380" y2="84"/><line class="ln" x1="400" y1="48" x2="570" y2="84"/>
+  <line class="ln" x1="160" y1="118" x2="110" y2="150"/><line class="ln" x1="110" y1="167" x2="190" y2="167"/>
+  <line class="ln" x1="385" y1="118" x2="390" y2="150"/>
+  <text class="txt tiny muted" x="480" y="170">each process has exactly one parent;</text><text class="txt tiny muted" x="480" y="186">a parent may have many children</text>
+</svg>
+<figcaption><b>Figure 2.7</b> Processes form a tree rooted at init (PID 1). Here bash forked ps.</figcaption>
+</figure>
+
+<ul>
+  <li><strong>Resource sharing options</strong>: parent and child share all resources, a subset, or none. <strong>Execution</strong>: parent continues concurrently, or waits for children.
+  <strong>Address space</strong>: child is a duplicate of the parent (UNIX <code>fork</code>), or loads a new program (UNIX <code>fork</code>+<code>exec</code>, Windows <code>CreateProcess</code>).</li>
+  <li><strong>Termination</strong>: normal <code>exit</code>; parent may kill a child (<code>kill</code>/<code>abort</code>) if it exceeds resources or is no longer needed. Some systems use
+  <strong>cascading termination</strong>: when a parent ends, all its children are ended too. Zombie and orphan: Chapter 1.</li>
+  <li><strong>Independent</strong> processes cannot affect or be affected by others. <strong>Cooperating</strong> processes share data, for information sharing, computation speed-up,
+  modularity and convenience. Cooperation needs IPC (Chapter 5) and synchronisation (Chapter 4).</li>
+</ul>
+</section>
+
+<!-- ============================================================ -->
+<section id="threads">
+<h2>Threads: what is shared and what is private</h2>
+
+<div class="callout def">
+  <div class="callout-title">Thread</div>
+  <p>A <strong>basic unit of CPU utilisation</strong> within a process: a thread ID, a program counter, a register set and a stack. All threads of a process share its
+  code section, data section, heap and OS resources (open files, signals). A traditional ("heavyweight") process has one thread.</p>
+</div>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 290" role="img" aria-label="Single and multithreaded process">
+  <text class="txt bold mid" x="180" y="20">single-threaded process</text>
+  <rect class="box c2" x="40" y="32" width="280" height="40" rx="5"/><text class="txt small mid" x="180" y="57">code · data · heap · files</text>
+  <rect class="box c3" x="60" y="86" width="110" height="30" rx="4"/><text class="txt tiny mid" x="115" y="105">registers, PC</text>
+  <rect class="box c3" x="190" y="86" width="110" height="30" rx="4"/><text class="txt tiny mid" x="245" y="105">stack</text>
+  <path class="ln c1 thick" d="M180,130 q12,20 0,40 q-12,20 0,40 q12,20 0,40" fill="none"/>
+  <text class="txt tiny mid c1" x="180" y="272">one thread of control</text>
+  <text class="txt bold mid" x="560" y="20">multithreaded process</text>
+  <rect class="box c2" x="400" y="32" width="320" height="40" rx="5"/><text class="txt small mid" x="560" y="50">SHARED: code · data (globals) · heap</text><text class="txt tiny mid" x="560" y="66">open files · signal handlers · address space · PID</text>
+  <rect class="box c3" x="410" y="86" width="92" height="30" rx="4"/><text class="txt tiny mid" x="456" y="105">regs, PC</text>
+  <rect class="box c3" x="514" y="86" width="92" height="30" rx="4"/><text class="txt tiny mid" x="560" y="105">regs, PC</text>
+  <rect class="box c3" x="618" y="86" width="92" height="30" rx="4"/><text class="txt tiny mid" x="664" y="105">regs, PC</text>
+  <rect class="box c3" x="410" y="120" width="92" height="30" rx="4"/><text class="txt tiny mid" x="456" y="139">stack</text>
+  <rect class="box c3" x="514" y="120" width="92" height="30" rx="4"/><text class="txt tiny mid" x="560" y="139">stack</text>
+  <rect class="box c3" x="618" y="120" width="92" height="30" rx="4"/><text class="txt tiny mid" x="664" y="139">stack</text>
+  <path class="ln c1 thick" d="M456,160 q12,20 0,40 q-12,20 0,40" fill="none"/>
+  <path class="ln c4 thick" d="M560,160 q12,20 0,40 q-12,20 0,40" fill="none"/>
+  <path class="ln c6 thick" d="M664,160 q12,20 0,40 q-12,20 0,40" fill="none"/>
+  <text class="txt tiny mid c3" x="560" y="262">PRIVATE per thread: thread ID, PC, registers, stack, state</text>
+  <text class="txt tiny mid muted" x="560" y="280">(thread-local storage is also per thread)</text>
+</svg>
+<figcaption><b>Figure 2.8</b> Threads share the address space; each has its own execution context and stack.</figcaption>
+</figure>
+
+<div class="drill" data-title="Drill: shared by all threads of a process, or private to each thread?" data-options="Shared|Private">
+  <div class="drill-item" data-a="Shared" data-why="Heap memory belongs to the address space; any thread holding a pointer can use it.">Heap (memory from malloc)</div>
+  <div class="drill-item" data-a="Private" data-why="Each thread runs its own call chain, so it needs its own stack of frames.">Stack</div>
+  <div class="drill-item" data-a="Shared" data-why="Global variables live in the data/bss segment of the shared address space.">Global variables</div>
+  <div class="drill-item" data-a="Private" data-why="Each thread is at a different point in the code.">Program counter</div>
+  <div class="drill-item" data-a="Private" data-why="Register contents are part of each thread's execution context.">General-purpose registers</div>
+  <div class="drill-item" data-a="Shared" data-why="The file-descriptor table belongs to the process.">Open file descriptors</div>
+  <div class="drill-item" data-a="Shared" data-why="All threads execute the same program text.">Code (text segment)</div>
+  <div class="drill-item" data-a="Shared" data-why="One process, one address space: the page table is per process.">Page table / address space</div>
+  <div class="drill-item" data-a="Private" data-why="Each thread has its own identifier (TID).">Thread ID</div>
+  <div class="drill-item" data-a="Shared" data-why="Signal dispositions (handlers) are per process; signal masks are per thread.">Signal handlers</div>
+  <div class="drill-item" data-a="Private" data-why="A local (automatic) variable lives in the stack frame of the thread executing the function.">Local (automatic) variables of a function</div>
+  <div class="drill-item" data-a="Shared" data-why="Static locals live in the data segment, not on the stack.">A static variable declared inside a function</div>
+  <div class="drill-item" data-a="Shared" data-why="Process ID belongs to the process (getpid returns the same value in all threads).">Process ID</div>
+  <div class="drill-item" data-a="Private" data-why="Each thread can be running, ready or blocked independently.">Scheduling state (running / ready / blocked)</div>
+</div>
+
+<h3>Benefits of threads</h3>
+<div class="grid-2">
+  <div class="card c1"><h4>Responsiveness</h4><p>One thread blocks (e.g. on I/O) while another keeps serving the user.</p></div>
+  <div class="card c2"><h4>Resource sharing</h4><p>Threads share memory by default; no IPC set-up needed.</p></div>
+  <div class="card c3"><h4>Economy</h4><p>Creating a thread and switching between threads is much cheaper than for processes (no new address space, no TLB flush).</p></div>
+  <div class="card c4"><h4>Scalability</h4><p>Threads of one process can run in parallel on several cores.</p></div>
+</div>
+
+<h3>Multicore programming and Amdahl's law</h3>
+<p><strong>Concurrency</strong> = several tasks make progress (possibly interleaved on one core); <strong>parallelism</strong> = several tasks execute at the same instant (needs several cores).
+<em>Data</em> parallelism splits the data across threads; <em>task</em> parallelism splits different operations across threads.</p>
+<div class="formula">
+  <div class="f-name">Amdahl's law</div>
+  <div class="f-expr">speed-up ≤ 1 / ( S + (1 − S) / N )</div>
+  <div class="f-where">S = serial fraction, N = number of cores. As N → ∞ the speed-up tends to 1/S. Example: S = 0.25, N = 4 → 1 / (0.25 + 0.1875) = 2.2857.</div>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="ult-klt">
+<h2>User-level vs kernel-level threads</h2>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Aspect</th><th>User-level threads (ULT)</th><th>Kernel-level threads (KLT)</th></tr></thead>
+<tbody>
+<tr><td>Managed by</td><td>a thread library in user space; the kernel sees only the process</td><td>the kernel; it has a TCB for each thread</td></tr>
+<tr><td>Create / switch cost</td><td>very low: a procedure call, no mode switch</td><td>higher: system call, kernel involvement</td></tr>
+<tr><td>Blocking system call by one thread</td><td><strong>blocks the whole process</strong> (all its threads)</td><td>blocks only that thread; others keep running</td></tr>
+<tr><td>Multiprocessor</td><td>cannot run threads of one process on different CPUs (kernel schedules the process as one unit)</td><td>threads can run in parallel on different CPUs</td></tr>
+<tr><td>Scheduling</td><td>application-specific policy possible; kernel gives the process its time slice regardless of thread count</td><td>kernel schedules each thread</td></tr>
+<tr><td>Portability</td><td>runs on any OS (even one without thread support)</td><td>OS-specific</td></tr>
+<tr><td>Examples</td><td>early Java "green threads", GNU Portable Threads</td><td>Linux (NPTL), Windows threads, Solaris LWPs</td></tr>
+</tbody></table></div>
+
+<div class="callout remember">
+  <div class="callout-title">One-line summary</div>
+  <p>ULT: fast but "one blocks, all block" and no true parallelism. KLT: slower to manage but blocking and parallelism behave per thread.
+  A ULT context switch needs no kernel (no mode switch); a KLT switch does.</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="models">
+<h2>Multithreading models</h2>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 260" role="img" aria-label="Many-to-one, one-to-one, many-to-many models">
+  <text class="txt small bold mid" x="125" y="18">many-to-one</text>
+  <text class="txt small bold mid" x="380" y="18">one-to-one</text>
+  <text class="txt small bold mid" x="635" y="18">many-to-many</text>
+  <text class="txt tiny muted" x="4" y="50">user</text><text class="txt tiny muted" x="4" y="210">kernel</text>
+  <g>
+    <circle class="box c1" cx="65" cy="50" r="14"/><circle class="box c1" cx="105" cy="50" r="14"/><circle class="box c1" cx="145" cy="50" r="14"/><circle class="box c1" cx="185" cy="50" r="14"/>
+    <circle class="box c4" cx="125" cy="200" r="16"/><text class="txt tiny mid" x="125" y="204">K</text>
+    <line class="ln" x1="65" y1="64" x2="120" y2="185"/><line class="ln" x1="105" y1="64" x2="122" y2="185"/><line class="ln" x1="145" y1="64" x2="128" y2="185"/><line class="ln" x1="185" y1="64" x2="130" y2="185"/>
+  </g>
+  <g>
+    <circle class="box c1" cx="320" cy="50" r="14"/><circle class="box c1" cx="360" cy="50" r="14"/><circle class="box c1" cx="400" cy="50" r="14"/><circle class="box c1" cx="440" cy="50" r="14"/>
+    <circle class="box c4" cx="320" cy="200" r="16"/><circle class="box c4" cx="360" cy="200" r="16"/><circle class="box c4" cx="400" cy="200" r="16"/><circle class="box c4" cx="440" cy="200" r="16"/>
+    <line class="ln" x1="320" y1="64" x2="320" y2="184"/><line class="ln" x1="360" y1="64" x2="360" y2="184"/><line class="ln" x1="400" y1="64" x2="400" y2="184"/><line class="ln" x1="440" y1="64" x2="440" y2="184"/>
+  </g>
+  <g>
+    <circle class="box c1" cx="575" cy="50" r="14"/><circle class="box c1" cx="615" cy="50" r="14"/><circle class="box c1" cx="655" cy="50" r="14"/><circle class="box c1" cx="695" cy="50" r="14"/>
+    <circle class="box c4" cx="595" cy="200" r="16"/><circle class="box c4" cx="635" cy="200" r="16"/><circle class="box c4" cx="675" cy="200" r="16"/>
+    <line class="ln" x1="575" y1="64" x2="595" y2="184"/><line class="ln" x1="615" y1="64" x2="595" y2="184"/><line class="ln" x1="615" y1="64" x2="635" y2="184"/><line class="ln" x1="655" y1="64" x2="635" y2="184"/><line class="ln" x1="655" y1="64" x2="675" y2="184"/><line class="ln" x1="695" y1="64" x2="675" y2="184"/>
+  </g>
+  <text class="txt tiny mid muted" x="125" y="240">one block ⇒ all block; no parallelism</text>
+  <text class="txt tiny mid muted" x="380" y="240">parallel, but a kernel thread per user thread</text>
+  <text class="txt tiny mid muted" x="635" y="240">m user on ≤ m kernel threads; best of both</text>
+</svg>
+<figcaption><b>Figure 2.9</b> Mapping user threads (blue) onto kernel threads (purple). Two-level = many-to-many that also allows binding a user thread to its own kernel thread.</figcaption>
+</figure>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Model</th><th>Blocking call</th><th>Parallelism on multicore</th><th>Limit / cost</th><th>Used by</th></tr></thead>
+<tbody>
+<tr><td>Many-to-one</td><td class="no">blocks all</td><td class="no">none</td><td>cheap; pure ULT</td><td>Green threads, GNU Pth</td></tr>
+<tr><td>One-to-one</td><td class="yes">only that thread</td><td class="yes">full</td><td>kernel-thread overhead; systems may cap the number of threads</td><td>Linux, Windows</td></tr>
+<tr><td>Many-to-many</td><td class="yes">others still run</td><td class="yes">up to #kernel threads</td><td>complex to implement</td><td>older Solaris, Windows ThreadFiber</td></tr>
+<tr><td>Two-level</td><td class="yes">as many-to-many</td><td class="yes">yes</td><td>adds bound threads</td><td>IRIX, HP-UX, Solaris 8 and earlier</td></tr>
+</tbody></table></div>
+<p class="small muted">Scheduler activations (one line): in many-to-many, the kernel provides virtual processors called LWPs and notifies the library by "upcalls" when a thread is about to block, so the library can schedule another user thread.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="pthreads">
+<h2>Pthreads and threading issues</h2>
+
+<pre><code>#include &lt;pthread.h&gt;
+int sum;                                 /* global: shared by all threads        */
+void *runner(void *param) {              /* the thread's start routine            */
+    int upper = atoi(param);             /* local: on this thread's own stack     */
+    sum = 0;
+    for (int i = 1; i &lt;= upper; i++) sum += i;
+    pthread_exit(0);
+}
+int main(int argc, char *argv[]) {
+    pthread_t tid;  pthread_attr_t attr;
+    pthread_attr_init(&amp;attr);
+    pthread_create(&amp;tid, &amp;attr, runner, argv[1]);   /* new thread starts in runner */
+    pthread_join(tid, NULL);                          /* wait for it (like wait())    */
+    printf("sum = %d\n", sum);
+}</code></pre>
+
+<div class="grid-2">
+<div class="card c1"><h4>fork() and exec() in a multithreaded program</h4>
+  <p>POSIX <code>fork</code> duplicates <strong>only the calling thread</strong> into the child (some systems also offer a "duplicate all threads" variant).
+  If the child calls <code>exec</code> immediately, duplicating all threads would be wasted work anyway. <code>exec</code> replaces the <em>entire</em> process, all threads included.</p></div>
+<div class="card c3"><h4>Thread cancellation</h4>
+  <p><strong>Asynchronous</strong>: the target is terminated immediately (may leave shared data inconsistent, resources unreleased).
+  <strong>Deferred</strong> (default in Pthreads): the target checks periodically at <em>cancellation points</em> and terminates itself cleanly.</p></div>
+<div class="card c2"><h4>Thread pools</h4>
+  <p>Create N threads at start-up; each request is handed to an idle thread. Faster than creating a thread per request, and bounds the number of concurrent threads.</p></div>
+<div class="card c4"><h4>Signals, TLS, hyper-threading</h4>
+  <p>A signal may go to the thread it applies to, all threads, or a designated thread. Thread-local storage gives each thread its own copy of chosen data.
+  Hyper-threading (SMT): one physical core exposes two logical CPUs by duplicating register state.</p></div>
+</div>
+
+<h3>Process vs thread</h3>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Aspect</th><th>Process</th><th>Thread</th></tr></thead>
+<tbody>
+<tr><td>Address space</td><td>its own</td><td>shares its process's</td></tr>
+<tr><td>Creation / termination time</td><td>high</td><td>low</td></tr>
+<tr><td>Context switch</td><td>expensive (new memory map, TLB flush)</td><td>cheap within a process</td></tr>
+<tr><td>Communication</td><td>needs IPC through the kernel</td><td>through shared memory directly (needs synchronisation)</td></tr>
+<tr><td>Isolation</td><td>a crash affects only that process</td><td>a crashing thread kills the whole process</td></tr>
+<tr><td>Owns resources</td><td>yes (unit of resource ownership)</td><td>no (unit of scheduling / dispatching)</td></tr>
+</tbody></table></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="worked">
+<h2>Worked GATE-style problems</h2>
+
+<div class="q mcq" data-answer="A,C">
+  <div class="q-head"><span class="q-num">W1</span><span class="q-tag msq">MSQ</span><span class="q-marks">1 mark</span></div>
+  <p>PYQ pattern. Which of the following are shared by all threads of a process?</p>
+  <ol class="opts"><li>Heap memory</li><li>Stack</li><li>Global variables</li><li>Program counter</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Heap and globals live in the shared address space. Each thread has its own stack and PC. <span class="ans">A, C</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">W2</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Which state transition is <strong>not</strong> possible in the 5-state model?</p>
+  <ol class="opts"><li>running → ready</li><li>waiting → ready</li><li>waiting → running</li><li>running → waiting</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>When the event completes, the process becomes ready; only the dispatcher moves a ready process to running. <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W3</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>PYQ pattern. A system has N CPUs and M processes (M ≥ N). What are the <strong>minimum</strong> numbers of processes in the ready, running and blocked states respectively?</p>
+  <ol class="opts"><li>M − N, N, 0</li><li>0, 0, 0</li><li>0, N, 0</li><li>M − N, 0, 0</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>All M processes may be blocked on I/O at the same time; then ready = running = 0 and blocked = M. Equally, a state with nobody blocked is possible. So the minimum of each is 0. <span class="ans">B</span>.
+  (Maxima: ready M, running N, blocked M.)</p></div></details>
+</div>
+
+<div class="q nat" data-answer="2.68">
+  <div class="q-head"><span class="q-num">W4</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>On a context switch the kernel saves and later restores 32 general registers, the PC and the PSW (34 registers). Saving or restoring one register takes 10 ns.
+  The scheduler code that picks the next process takes 2 µs. What is the total context-switch time in µs (save old + run scheduler + restore new)?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <ol class="steps"><li>Save 34 registers: 34 × 10 = 340 ns. Restore 34 registers: 340 ns. Total copy = 680 ns.</li><li>Scheduler: 2000 ns.</li><li>Total = 2680 ns = <span class="ans">2.68</span> µs.</li></ol></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">W5</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>A process has 4 user-level threads mapped onto a single kernel entity (many-to-one). Thread T2 makes a blocking <code>read()</code> system call. What happens?</p>
+  <ol class="opts"><li>Only T2 blocks; T1, T3, T4 continue.</li><li>The thread library moves T2 to another CPU.</li><li>The kernel blocks T2 and schedules T1.</li><li>The whole process, all four threads, blocks until the read completes.</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>The kernel does not know about the user threads; it sees one process making a blocking call and blocks it. <span class="ans">D</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A,C">
+  <div class="q-head"><span class="q-num">W6</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>Which statements are true?</p>
+  <ol class="opts">
+    <li>Switching between user-level threads of the same process needs no mode switch.</li>
+    <li>User-level threads of one process can run in parallel on two CPUs.</li>
+    <li>Kernel-level threads of one process can be scheduled on different CPUs at the same time.</li>
+    <li>Kernel-level threads are always cheaper to create than user-level threads.</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div><p>(A) the library switches with a procedure call. (B) false: the kernel schedules the process as one unit. (C) true. (D) false: the reverse. <span class="ans">A, C</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="6">
+  <div class="q-head"><span class="q-num">W7</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>How many processes exist at the end, including the original? (<code>thread_create</code> creates a thread inside the calling process.)</p>
+<pre><code>pid_t pid = fork();
+if (pid == 0) {          /* child only */
+    fork();
+    thread_create(...);
+}
+fork();</code></pre>
+  <details class="solution"><summary>Solution</summary><div>
+    <ol class="steps"><li>First fork: P0 and C1. Only C1 enters the if.</li><li>C1 forks: C1 and C2. Both call thread_create → 2 new threads (no new processes).</li>
+    <li>P0, C1, C2 each execute the last fork → 3 more processes. Total = 6.</li></ol>
+    <p>Answer <span class="ans">6</span> processes; thread_create was executed 2 times. The children made by the last fork from C1 and C2 contain only one thread each (POSIX fork copies only the calling thread).</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">W8</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>The degree of multiprogramming is controlled by the</p>
+  <ol class="opts"><li>long-term scheduler</li><li>short-term scheduler</li><li>dispatcher</li><li>interrupt handler</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>It decides how many jobs are admitted into memory. (The medium-term scheduler can also <em>reduce</em> it by swapping.) <span class="ans">A</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A,C">
+  <div class="q-head"><span class="q-num">W9</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>In a system with <strong>non-preemptive</strong> CPU scheduling (no yield calls), which transitions can occur?</p>
+  <ol class="opts"><li>running → waiting</li><li>running → ready</li><li>waiting → ready</li><li>ready → waiting</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Running → ready needs preemption (timer or higher priority). Ready → waiting never happens. <span class="ans">A, C</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="2.2857" data-tol="0.01">
+  <div class="q-head"><span class="q-num">W10</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>25 % of an application must run serially. Using Amdahl's law, what is the maximum speed-up on 4 cores (up to 2 decimals)?</p>
+  <details class="solution"><summary>Solution</summary><div><p>1 / (0.25 + 0.75/4) = 1 / 0.4375 = <span class="ans">2.29</span>. With infinitely many cores it could never exceed 1/0.25 = 4.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W11</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>A process is in the <em>blocked-suspended</em> state and the event it was waiting for occurs. It moves to</p>
+  <ol class="opts"><li>ready</li><li>ready-suspended</li><li>running</li><li>blocked</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>The event clears the "blocked" part; the process is still on disk. <span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A,B,D">
+  <div class="q-head"><span class="q-num">W12</span><span class="q-tag msq">MSQ</span><span class="q-marks">1 mark</span></div>
+  <p>Which of these are stored in a process's PCB?</p>
+  <ol class="opts"><li>Saved program counter</li><li>Pointer to the page table</li><li>The executable code of the program</li><li>List of open files</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>The code itself is in memory; the PCB only points to it. <span class="ans">A, B, D</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">W13</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Two threads of the same process each execute <code>void f() { int a = 0; static int b = 0; a++; b++; }</code> once. Which is correct?</p>
+  <ol class="opts"><li>Each thread has its own a and its own b.</li><li>a and b are both shared.</li><li>Each thread has its own a; b is shared by both threads.</li><li>a is shared; each thread has its own b.</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Automatic locals live on the calling thread's stack; static locals live in the data segment. <span class="ans">C</span>. (And b++ by two threads is a race — Chapter 4.)</p></div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="practice">
+<h2>Practice set</h2>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P1</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Which item is <strong>not</strong> shared among threads of the same process?</p>
+  <ol class="opts"><li>Address space</li><li>Stack</li><li>Open files</li><li>Code</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">P2</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>A running process issues a disk read. The sequence of states it goes through until it runs again is</p>
+  <ol class="opts"><li>running → ready → running</li><li>running → waiting → running</li><li>running → terminated → ready</li><li>running → waiting → ready → running</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">D</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P3</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Which scheduler is invoked most frequently?</p>
+  <ol class="opts"><li>Long-term</li><li>Medium-term</li><li>Short-term</li><li>All equally</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">C</span>. It runs at least every time slice.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P4</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Swapping a partially executed process out of memory and later back in is done by the</p>
+  <ol class="opts"><li>medium-term scheduler</li><li>long-term scheduler</li><li>dispatcher</li><li>short-term scheduler</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">A</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="4">
+  <div class="q-head"><span class="q-num">P5</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>A single-threaded process calls <code>fork()</code> once; afterwards parent and child each call <code>pthread_create</code> once. How many threads exist in total (count every thread of every process)?</p>
+  <details class="solution"><summary>Solution</summary><div><p>2 processes × (main thread + 1 created) = <span class="ans">4</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P6</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>A thread switch between two threads of the same process is cheaper than a process switch mainly because</p>
+  <ol class="opts"><li>threads have no registers</li><li>the address space (page table, TLB contents) does not change</li><li>threads never enter the kernel</li><li>threads have no stack</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A,D">
+  <div class="q-head"><span class="q-num">P7</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>Which are disadvantages of pure user-level threads (many-to-one)?</p>
+  <ol class="opts"><li>A blocking system call blocks every thread of the process.</li><li>Thread switches require a system call.</li><li>They cannot be implemented on an OS that lacks kernel threads.</li><li>They cannot exploit multiple processors for one process.</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>(B) and (C) describe kernel threads, not ULTs. <span class="ans">A, D</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P8</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>The dispatcher does <strong>not</strong></p>
+  <ol class="opts"><li>switch context</li><li>switch to user mode</li><li>choose which jobs are admitted to the system</li><li>jump to the right location in the user program</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Admission is the long-term scheduler's job. <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="1">
+  <div class="q-head"><span class="q-num">P9</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>A uniprocessor system has 12 processes. What is the maximum number that can be in the running state at any instant?</p>
+  <details class="solution"><summary>Solution</summary><div><p>One CPU: <span class="ans">1</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P10</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>In which multithreading model can a blocking call by one user thread block all the other user threads of the process?</p>
+  <ol class="opts"><li>One-to-one</li><li>Many-to-one</li><li>Many-to-many</li><li>Two-level</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">P11</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>A thread of a multithreaded process calls <code>exec()</code> successfully. Then</p>
+  <ol class="opts"><li>only the calling thread is replaced</li><li>a new process is created for the new program</li><li>the other threads continue the old program</li><li>the whole process, with all its threads, is replaced by the new program</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">D</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P12</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Deferred cancellation of a thread means</p>
+  <ol class="opts"><li>the target thread terminates itself at a cancellation point when it checks for a pending request</li><li>the target is killed immediately</li><li>the whole process is cancelled</li><li>cancellation is ignored</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">A</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="3.33" data-tol="0.01">
+  <div class="q-head"><span class="q-num">P13</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>A program is 70 % parallelisable. What is the limit of its speed-up as the number of cores grows without bound (2 decimals)?</p>
+  <details class="solution"><summary>Solution</summary><div><p>1/S = 1/0.3 = <span class="ans">3.33</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P14</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>A process whose image is on disk and which is waiting for an I/O event is in state</p>
+  <ol class="opts"><li>ready-suspended</li><li>blocked</li><li>blocked-suspended</li><li>new</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B,C">
+  <div class="q-head"><span class="q-num">P15</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>Which events can move a process from running to ready?</p>
+  <ol class="opts"><li>The process calls read() on a disk file</li><li>The timer interrupt signals the end of its time quantum</li><li>A higher-priority process becomes ready (preemptive priority scheduling)</li><li>The process calls exit()</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>(A) goes to waiting; (D) to terminated. <span class="ans">B, C</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">P16</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p><code>int g; int main() { int *p = malloc(4); static int s = 1; ... }</code> In which segments are g, *p, p and s?</p>
+  <ol class="opts"><li>data, stack, heap, stack</li><li>bss, stack, heap, data</li><li>heap, heap, stack, data</li><li>bss, heap, stack, data</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>g uninitialised global → bss; the malloc'd int → heap; the pointer variable p (local) → stack; initialised static → data. <span class="ans">D</span>.</p></div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="revision">
+<h2>Traps and quick revision</h2>
+
+<div class="callout trap">
+  <div class="callout-title">Mistakes that cost marks</div>
+  <ul>
+    <li>Saying threads share the stack or registers. They share the address space and resources, not the execution context.</li>
+    <li>Allowing waiting → running or ready → waiting.</li>
+    <li>Giving the medium-term scheduler credit for <em>increasing</em> the degree of multiprogramming — admission is long-term; medium-term swaps.</li>
+    <li>Forgetting that running → ready only happens with preemption (or a voluntary yield).</li>
+    <li>Saying a ULT blocking call blocks just that thread (true only with a kernel thread per user thread).</li>
+    <li>Counting threads as processes in fork/thread_create questions; fork in a multithreaded process copies only the calling thread.</li>
+    <li>Confusing a static local (data segment, shared) with an automatic local (stack, private).</li>
+  </ul>
+</div>
+
+<div class="quick-rev">
+  <h3>Night-before list</h3>
+  <ol>
+    <li>Process = program in execution: text, data, bss, heap, stack + PC, registers, resources.</li>
+    <li>PCB: state, PID, PC, registers, scheduling info, memory info (page table), accounting, I/O status.</li>
+    <li>5 states: new, ready, running, waiting, terminated. Illegal: waiting → running, ready → waiting.</li>
+    <li>running → ready = preemption (timer / higher priority). running → waiting = I/O or event wait.</li>
+    <li>7-state adds ready-suspended and blocked-suspended (on disk). Event in blocked-suspended → ready-suspended.</li>
+    <li>N CPUs, M processes: running ≤ N; ready, blocked ≤ M; minimum of each = 0.</li>
+    <li>Long-term → degree of multiprogramming; short-term → CPU (fast, frequent); medium-term → swapping.</li>
+    <li>Dispatcher: context switch, user mode, jump to PC. Its time = dispatch latency.</li>
+    <li>Context switch = save PCB of old + load PCB of new; pure overhead; plus TLB/cache effects.</li>
+    <li>Mode switch ≠ context switch.</li>
+    <li>Cooperating processes need IPC; reasons: sharing, speed-up, modularity, convenience.</li>
+    <li>Threads share: code, data, heap, open files, signal handlers, address space, PID.</li>
+    <li>Threads own: TID, PC, registers, stack, state (and TLS).</li>
+    <li>ULT: fast, no kernel; one blocks ⇒ all block; no multiprocessor parallelism.</li>
+    <li>KLT: kernel-managed; per-thread blocking; parallel on cores; costlier.</li>
+    <li>Models: many-to-one, one-to-one (Linux, Windows), many-to-many, two-level.</li>
+    <li>POSIX fork copies only the calling thread; exec replaces all threads.</li>
+    <li>Cancellation: asynchronous (immediate) vs deferred (at cancellation points).</li>
+    <li>Thread pool: pre-created threads, bounded concurrency, no per-request creation.</li>
+    <li>Amdahl: speed-up ≤ 1 / (S + (1 − S)/N) → 1/S as N → ∞.</li>
+  </ol>
+</div>
+</section>
+
+</main>
+
+<aside id="toc" aria-label="On this page"></aside>
+</div>
+
+<script src="assets/os.js"></script>
+</body>
+</html>

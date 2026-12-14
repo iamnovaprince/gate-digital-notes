@@ -1,0 +1,917 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>04 · Synchronization — GATE CSE Operating System</title>
+<script>(function(){try{var t=localStorage.getItem('os-theme');if(!t)t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.setAttribute('data-theme',t);}catch(e){}})();</script>
+<link rel="stylesheet" href="assets/os.css">
+</head>
+<body data-page="04">
+<svg class="svg-defs" aria-hidden="true" focusable="false"><defs>
+  <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c1" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c2" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c3" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c4" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c5" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c6" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c6" d="M0,0 L10,5 L0,10 z"/></marker>
+</defs></svg>
+
+<div class="app">
+<nav id="sidebar" aria-label="Chapters"></nav>
+
+<main class="content">
+
+<header class="chapter-hero">
+  <div class="eyebrow">Chapter 04 · Concurrency</div>
+  <h1>Process Synchronization: Critical Sections, Locks, Semaphores, Monitors</h1>
+  <p class="lede">When processes or threads share data, the result can depend on the order in which their instructions interleave.
+  This chapter shows why <code>counter++</code> is not safe, states the critical-section problem and its three requirements, and then
+  walks through every classic solution: lock variables, strict alternation, flag arrays, Peterson, Dekker, Bakery, Test-and-Set,
+  Swap, Compare-and-Swap, semaphores and monitors. For each wrong solution you will see the exact interleaving that breaks it,
+  because that is exactly what GATE asks. The interleaving explorer enumerates every schedule for you.</p>
+  <div class="meta-row">
+    <span class="chip c1"><b>Syllabus</b> concurrency and synchronization</span>
+    <span class="chip c4"><b>GATE weight</b> ≈ 1–2 questions / year (code analysis, semaphore values)</span>
+    <span class="chip c2"><b>Reading</b> ~2.5 h</span>
+  </div>
+</header>
+
+<div class="radar">
+  <div class="radar-title">🎯 Exam radar: how GATE tests this chapter</div>
+  <ul>
+    <li><span class="r-topic">Analyse a given entry/exit protocol</span><span class="r-bar" style="--v:95%"></span><span class="r-note">Code with flags / turn / TSL is shown: does it guarantee mutual exclusion? progress? bounded waiting? deadlock-freedom?</span></li>
+    <li><span class="r-topic">Semaphore value arithmetic</span><span class="r-bar" style="--v:75%"></span><span class="r-note">"S = 7, then 20 P and 15 V operations: final value?" (= 7 − 20 + 15). Number of blocked processes from a negative value.</span></li>
+    <li><span class="r-topic">Possible values of a shared variable</span><span class="r-bar" style="--v:70%"></span><span class="r-note">Processes do load–modify–store on x (with or without a counting semaphore): max / min / number of distinct values.</span></li>
+    <li><span class="r-topic">Ordering with semaphores</span><span class="r-bar" style="--v:50%"></span><span class="r-note">Which output sequences are possible; where to put P and V so that A runs before B.</span></li>
+    <li><span class="r-topic">Hardware primitives</span><span class="r-bar" style="--v:45%"></span><span class="r-note">Test-and-Set / Fetch-and-Add lock implementations: correct? starvation? busy waiting?</span></li>
+    <li><span class="r-topic">Monitors, priority inversion</span><span class="r-bar" style="--v:20%"></span><span class="r-note">One-liners: only one process active in a monitor; condition signal is lost if nobody waits; priority inheritance.</span></li>
+  </ul>
+</div>
+
+<!-- ============================================================ -->
+<section id="race">
+<h2>Race conditions</h2>
+
+<div class="callout def">
+  <div class="callout-title">Race condition</div>
+  <p>A situation where several processes access and manipulate shared data concurrently and the <strong>outcome depends on the particular
+  order</strong> (interleaving) in which the accesses take place. It happens because high-level statements are not atomic: the scheduler (or another CPU)
+  can step in between their machine instructions.</p>
+</div>
+
+<p>The statement <code>counter++</code> compiles to three machine instructions, and <code>counter--</code> likewise:</p>
+<div class="grid-2">
+<pre><code>/* counter++ in P1 */
+r1 = counter;      /* LOAD  */
+r1 = r1 + 1;       /* ADD   */
+counter = r1;      /* STORE */</code></pre>
+<pre><code>/* counter-- in P2 */
+r2 = counter;      /* LOAD  */
+r2 = r2 - 1;       /* SUB   */
+counter = r2;      /* STORE */</code></pre>
+</div>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 250" role="img" aria-label="Interleaving that loses an update">
+  <text class="txt small bold" x="16" y="24">counter = 5 initially. One bad interleaving:</text>
+  <text class="txt small bold c1" x="16" y="62">P1</text><text class="txt small bold c3" x="16" y="132">P2</text>
+  <line class="ln faint" x1="60" y1="90" x2="740" y2="90"/>
+  <rect class="box c1" x="60" y="44" width="110" height="30" rx="5"/><text class="txt tiny mid mono" x="115" y="63">r1 = counter (5)</text>
+  <rect class="box c1" x="180" y="44" width="110" height="30" rx="5"/><text class="txt tiny mid mono" x="235" y="63">r1 = r1+1 (6)</text>
+  <rect class="box c3" x="300" y="114" width="110" height="30" rx="5"/><text class="txt tiny mid mono" x="355" y="133">r2 = counter (5)</text>
+  <rect class="box c3" x="420" y="114" width="110" height="30" rx="5"/><text class="txt tiny mid mono" x="475" y="133">r2 = r2−1 (4)</text>
+  <rect class="box c1" x="540" y="44" width="90" height="30" rx="5"/><text class="txt tiny mid mono" x="585" y="63">counter = 6</text>
+  <rect class="box c3" x="640" y="114" width="96" height="30" rx="5"/><text class="txt tiny mid mono" x="688" y="133">counter = 4</text>
+  <line class="ln c5" x1="688" y1="150" x2="688" y2="180" marker-end="url(#arr-c5)"/>
+  <text class="txt small c5" x="420" y="200">Final counter = 4, but the correct answer is 5.</text>
+  <text class="txt small c5" x="420" y="220">P1's increment is lost (the "lost update").</text>
+  <text class="txt tiny muted" x="16" y="200">Other orders give 6 (P2's update lost)</text>
+  <text class="txt tiny muted" x="16" y="218">or 5 (no overlap). Possible values: 4, 5, 6.</text>
+</svg>
+<figcaption><b>Figure 4.1</b> The two STOREs race; whichever writes last wins and the other update disappears.</figcaption>
+</figure>
+
+<p>Try it: the explorer below runs <em>every</em> interleaving of the six instructions (C(6,3) = 20 schedules) and counts the outcomes.</p>
+
+<div class="inter-sim" data-show="counter" data-title="Interleaving explorer: counter++ ‖ counter--">
+init counter=5
+P1: r1 = counter; r1 = r1 + 1; counter = r1
+P2: r2 = counter; r2 = r2 - 1; counter = r2
+</div>
+
+<div class="callout remember">
+  <div class="callout-title">What the explorer shows</div>
+  <p>20 schedules: counter = 4 in 9 of them, 6 in 9, and the correct 5 in only 2 (the two serial orders). Replace <code>r2 - 1</code> by <code>r2 + 1</code> to see that two
+  concurrent increments give 1 or 2, never anything else.</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="cs-problem">
+<h2>The critical-section problem</h2>
+
+<p>A <strong>critical section</strong> (CS) is a code segment in which a process accesses shared data. The problem is to design a protocol that the
+processes use to cooperate, so that the shared data stays consistent. Each process is structured as:</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 200" role="img" aria-label="General structure of a process">
+  <rect class="box c4" x="200" y="14" width="360" height="36" rx="6"/><text class="txt small mid bold" x="380" y="37">entry section: ask permission</text>
+  <rect class="box c5" x="200" y="60" width="360" height="36" rx="6"/><text class="txt small mid bold" x="380" y="83">critical section: touch shared data</text>
+  <rect class="box c4" x="200" y="106" width="360" height="36" rx="6"/><text class="txt small mid bold" x="380" y="129">exit section: announce leaving</text>
+  <rect class="box c2" x="200" y="152" width="360" height="36" rx="6"/><text class="txt small mid bold" x="380" y="175">remainder section: private work</text>
+  <path class="ln" d="M560,170 C660,170 660,32 560,32" fill="none" marker-end="url(#arr)"/>
+  <text class="txt tiny muted" x="640" y="104">do { … } while (true)</text>
+  <text class="txt tiny muted" x="20" y="37">the protocol = entry + exit</text>
+</svg>
+<figcaption><b>Figure 4.2</b> General structure. Solutions differ only in the entry and exit sections.</figcaption>
+</figure>
+
+<div class="grid-3">
+  <div class="card c5"><h4>1 · Mutual exclusion</h4><p>If a process is executing in its CS, no other process can be executing in its CS. <em>Safety</em>: nothing bad happens.</p></div>
+  <div class="card c1"><h4>2 · Progress</h4><p>If no process is in its CS and some want to enter, only processes <em>not in their remainder sections</em> take part in deciding who enters next, and the decision cannot be postponed indefinitely. No deadlock, and a process that does not want the CS cannot block others.</p></div>
+  <div class="card c2"><h4>3 · Bounded waiting</h4><p>After a process requests entry, there is a bound on how many times <em>other</em> processes may enter their CS before it is granted. No starvation.</p></div>
+</div>
+
+<div class="callout note">
+  <div class="callout-title">Assumptions</div>
+  <ul>
+    <li>Each process runs at a non-zero speed, but <strong>no assumption</strong> is made about relative speeds or the number of CPUs.</li>
+    <li>Basic machine instructions (load, store, test) are atomic; a process may be preempted between any two of them.</li>
+    <li>A process stays in its CS for a finite time.</li>
+  </ul>
+</div>
+
+<div class="callout exam">
+  <div class="callout-title">How to test a protocol in an exam</div>
+  <ol class="steps">
+    <li><b>Mutual exclusion</b>: look for an interleaving in which both processes pass the entry section. Usual culprit: a <em>check</em> and a <em>set</em> that are not atomic together.</li>
+    <li><b>Progress</b>: (a) can both get stuck in the entry section forever (deadlock / livelock)? (b) can a process be kept out while the CS is empty because the <em>other</em> process is in its remainder (strict alternation)?</li>
+    <li><b>Bounded waiting</b>: can one process re-enter again and again while the other keeps waiting?</li>
+  </ol>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="software">
+<h2>Software solutions for two processes</h2>
+<p>Processes are P<sub>i</sub> and P<sub>j</sub> (j = 1 − i). Shared variables are written in plain C; each load and store is atomic.</p>
+
+<h3>Attempt 1: a lock variable</h3>
+<pre><code>int lock = 0;                     /* shared */
+while (lock == 1) ;               /* entry: wait while busy  */
+lock = 1;                         /*        then take it     */
+    /* critical section */
+lock = 0;                         /* exit */</code></pre>
+<div class="callout trap">
+  <div class="callout-title">Fails mutual exclusion</div>
+  <p>P<sub>i</sub> sees lock = 0 and is preempted before <code>lock = 1</code>; P<sub>j</sub> also sees lock = 0, sets it and enters; P<sub>i</sub> resumes, sets lock = 1 and enters too.
+  The test and the set are two separate actions. (Progress holds; bounded waiting does not.)</p>
+</div>
+
+<h3>Attempt 2: strict alternation (turn variable)</h3>
+<pre><code>int turn = 0;                     /* shared: whose turn it is */
+/* process Pi */
+while (turn != i) ;               /* entry */
+    /* critical section */
+turn = j;                         /* exit: hand over to the other */</code></pre>
+<div class="callout trap">
+  <div class="callout-title">Mutual exclusion ✓, bounded waiting ✓, progress ✗</div>
+  <p>The processes must alternate: P0, P1, P0, P1, … Suppose P0 leaves its CS (turn = 1) and P1 is busy for a long time in its <em>remainder</em> section. P0 now wants
+  to enter again but must wait until P1 enters and leaves, although the CS is empty. A process in its remainder section is taking part in the decision: progress is violated.
+  It also fails if one process stops forever.</p>
+</div>
+
+<h3>Attempt 3: flag array, check then set</h3>
+<pre><code>bool flag[2] = {false, false};
+while (flag[j]) ;                 /* entry: wait while the other wants in */
+flag[i] = true;
+    /* critical section */
+flag[i] = false;</code></pre>
+<div class="callout trap">
+  <div class="callout-title">Fails mutual exclusion</div>
+  <p>Both see the other's flag false, then both set their own flag and both enter. Same flaw as the lock variable.</p>
+</div>
+
+<h3>Attempt 4: flag array, set then check</h3>
+<pre><code>flag[i] = true;                   /* entry: announce first ...           */
+while (flag[j]) ;                 /*        ... then wait for the other  */
+    /* critical section */
+flag[i] = false;</code></pre>
+<div class="callout trap">
+  <div class="callout-title">Mutual exclusion ✓, but deadlock: progress ✗</div>
+  <p>P<sub>i</sub> sets flag[i] = true, is preempted; P<sub>j</sub> sets flag[j] = true. Now each waits for the other's flag to become false: both spin forever and the CS stays empty.
+  Mutual exclusion holds: whoever enters saw the other's flag false <em>after</em> setting its own, so the other had not set its flag yet and will then wait.</p>
+</div>
+
+<h3>Peterson's solution</h3>
+<p>Combine the two ideas: a flag says "I want to enter"; <code>turn</code> breaks the tie, and each process politely gives the turn to the other.</p>
+<pre><code>bool flag[2] = {false, false};
+int  turn;
+/* process Pi */
+flag[i] = true;                   /* I want in            */
+turn = j;                         /* but you go first     */
+while (flag[j] &amp;&amp; turn == j) ;    /* wait only if you want in AND it is your turn */
+    /* critical section */
+flag[i] = false;                  /* exit */</code></pre>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 190" role="img" aria-label="Peterson tie breaking">
+  <text class="txt small bold" x="16" y="22">Both want in at the same time: the LAST writer of turn waits</text>
+  <rect class="box c1" x="30" y="40" width="160" height="30" rx="5"/><text class="txt tiny mid mono" x="110" y="59">P0: flag[0] = true</text>
+  <rect class="box c3" x="200" y="40" width="160" height="30" rx="5"/><text class="txt tiny mid mono" x="280" y="59">P1: flag[1] = true</text>
+  <rect class="box c1" x="370" y="40" width="160" height="30" rx="5"/><text class="txt tiny mid mono" x="450" y="59">P0: turn = 1</text>
+  <rect class="box c3" x="540" y="40" width="190" height="30" rx="5"/><text class="txt tiny mid mono" x="635" y="59">P1: turn = 0 (last write)</text>
+  <rect class="box c1" x="30" y="110" width="330" height="34" rx="5"/><text class="txt tiny mid mono" x="195" y="131">P0: flag[1] &amp;&amp; turn==1 → false → ENTERS</text>
+  <rect class="box c3" x="400" y="110" width="330" height="34" rx="5"/><text class="txt tiny mid mono" x="565" y="131">P1: flag[0] &amp;&amp; turn==0 → true → WAITS</text>
+  <line class="ln" x1="635" y1="70" x2="565" y2="110" marker-end="url(#arr)"/><line class="ln" x1="635" y1="70" x2="195" y2="110" marker-end="url(#arr)"/>
+  <text class="txt tiny muted" x="30" y="172">turn can hold only one value, so at most one process finds its loop condition false while both flags are true.</text>
+</svg>
+<figcaption><b>Figure 4.3</b> Peterson's tie-break: whoever writes <code>turn</code> last defers to the other.</figcaption>
+</figure>
+
+<div class="grid-3">
+  <div class="card c5"><h4>Mutual exclusion ✓</h4><p>If both were in the CS, both flags are true, so each passed its loop because turn ≠ its j at the time. turn cannot be both 0 and 1; the one who wrote turn last saw turn == j and had to wait.</p></div>
+  <div class="card c1"><h4>Progress ✓</h4><p>P<sub>i</sub> waits only if flag[j] is true and turn == j. If P<sub>j</sub> is in its remainder, flag[j] is false. If both wait, turn lets exactly one through.</p></div>
+  <div class="card c2"><h4>Bounded waiting ✓ (bound 1)</h4><p>When P<sub>j</sub> leaves and tries again, it sets turn = i, so P<sub>i</sub> (already waiting) gets in next. P<sub>i</sub> waits at most one CS entry of P<sub>j</sub>.</p></div>
+</div>
+
+<div class="callout trap">
+  <div class="callout-title">Trap: swap the first two lines and Peterson breaks</div>
+  <p>With <code>turn = j; flag[i] = true;</code> mutual exclusion fails: P0 sets turn = 1; P1 sets turn = 0; P1 sets flag[1] and checks flag[0] (still false) → enters. P0 sets flag[0],
+  checks <code>flag[1] &amp;&amp; turn == 1</code>: turn is 0 → false → enters. Both are inside. Also note that Peterson assumes loads and stores are not reordered; on modern CPUs it needs memory barriers.</p>
+</div>
+
+<h3>Dekker's algorithm (the first correct software solution)</h3>
+<pre><code>flag[i] = true;
+while (flag[j]) {                 /* the other also wants in */
+    if (turn == j) {              /* not my turn: back off   */
+        flag[i] = false;
+        while (turn == j) ;
+        flag[i] = true;
+    }
+}
+    /* critical section */
+turn = j;  flag[i] = false;</code></pre>
+<p>Dekker uses the same two ingredients as Peterson (flags + turn) but resolves a tie by having the process whose turn it is <em>not</em> withdraw its flag and wait. It satisfies all three
+requirements; Peterson is the simpler, later formulation.</p>
+
+<h3>Bakery algorithm (n processes, Lamport)</h3>
+<pre><code>bool choosing[n];  int number[n];          /* all 0 / false */
+/* process Pi */
+choosing[i] = true;
+number[i]   = 1 + max(number[0], …, number[n-1]);   /* take a ticket */
+choosing[i] = false;
+for (j = 0; j &lt; n; j++) {
+    while (choosing[j]) ;                           /* wait until j has its ticket */
+    while (number[j] != 0 &amp;&amp; (number[j], j) &lt; (number[i], i)) ;
+}
+    /* critical section */
+number[i] = 0;</code></pre>
+<p>Like a bakery: take a ticket, the smallest ticket is served first. Two processes can draw the <strong>same</strong> number (the max is not atomic); ties are broken by process id:
+(a, b) &lt; (c, d) iff a &lt; c, or a = c and b &lt; d. First-come-first-served, so all three requirements hold; ticket numbers can grow without bound.</p>
+
+<div class="tbl-wrap"><table class="tbl center-cols">
+<thead><tr><th>Protocol</th><th>Mutual exclusion</th><th>Progress</th><th>Bounded waiting</th><th>Failure in one line</th></tr></thead>
+<tbody>
+<tr><td>Lock variable</td><td class="no">No</td><td class="yes">Yes</td><td class="no">No</td><td>test and set not atomic</td></tr>
+<tr><td>Strict alternation</td><td class="yes">Yes</td><td class="no">No</td><td class="yes">Yes</td><td>forced alternation; a process in its remainder blocks the other</td></tr>
+<tr><td>Flags, check then set</td><td class="no">No</td><td class="yes">Yes</td><td class="no">No</td><td>both see false, both enter</td></tr>
+<tr><td>Flags, set then check</td><td class="yes">Yes</td><td class="no">No</td><td class="yes">Yes*</td><td>both set, both spin forever (deadlock)</td></tr>
+<tr><td>Peterson</td><td class="yes">Yes</td><td class="yes">Yes</td><td class="yes">Yes</td><td>two processes only; busy waiting</td></tr>
+<tr><td>Dekker</td><td class="yes">Yes</td><td class="yes">Yes</td><td class="yes">Yes</td><td>two processes; busy waiting</td></tr>
+<tr><td>Bakery</td><td class="yes">Yes</td><td class="yes">Yes</td><td class="yes">Yes</td><td>n processes; unbounded tickets; busy waiting</td></tr>
+</tbody>
+<caption>* Bounded waiting is moot when the protocol can deadlock; most keys mark only "progress violated / deadlock possible" for this one.</caption></table></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="hardware">
+<h2>Hardware support</h2>
+
+<h3>Disabling interrupts</h3>
+<p>On a <strong>uniprocessor</strong>, a process can disable interrupts before its CS and enable them after: no timer interrupt means no preemption. It is unacceptable for user
+code (a process could never give the CPU back; disabling interrupts is privileged) and useless on a multiprocessor (other CPUs keep running). Kernels use it for very short sections.</p>
+
+<h3>Test-and-Set (TSL)</h3>
+<p>An atomic instruction that returns the old value of a word and sets it to true, as one indivisible step (the bus is locked).</p>
+<div class="grid-2">
+<pre><code>bool TestAndSet(bool *target) {   /* atomic */
+    bool rv = *target;
+    *target = true;
+    return rv;
+}</code></pre>
+<pre><code>bool lock = false;
+while (TestAndSet(&amp;lock)) ;       /* spin */
+    /* critical section */
+lock = false;</code></pre>
+</div>
+
+<h3>Swap / XCHG and Compare-and-Swap</h3>
+<div class="grid-2">
+<pre><code>void Swap(bool *a, bool *b) {     /* atomic */
+    bool t = *a; *a = *b; *b = t;
+}
+/* lock with Swap */
+key = true;
+while (key == true) Swap(&amp;lock, &amp;key);
+    /* critical section */
+lock = false;</code></pre>
+<pre><code>int CAS(int *v, int expected, int new) { /* atomic */
+    int old = *v;
+    if (old == expected) *v = new;
+    return old;
+}
+/* lock with CAS */
+while (CAS(&amp;lock, 0, 1) != 0) ;
+    /* critical section */
+lock = 0;</code></pre>
+</div>
+
+<div class="callout remember">
+  <div class="callout-title">Simple TSL / Swap / CAS locks</div>
+  <p><strong>Mutual exclusion ✓, progress ✓, bounded waiting ✗</strong>: when the lock is released, any spinning process may grab it; an unlucky one can lose every race (starvation).
+  They are <strong>busy-waiting</strong> locks (spinlocks).</p>
+</div>
+
+<h3>Bounded-waiting mutual exclusion with TSL</h3>
+<pre><code>bool waiting[n] = {false}, lock = false;
+/* process Pi */
+waiting[i] = true;
+key = true;
+while (waiting[i] &amp;&amp; key) key = TestAndSet(&amp;lock);
+waiting[i] = false;
+    /* critical section */
+j = (i + 1) % n;
+while (j != i &amp;&amp; !waiting[j]) j = (j + 1) % n;   /* scan for the next waiter in cyclic order */
+if (j == i) lock = false;          /* nobody waiting: release the lock     */
+else        waiting[j] = false;    /* hand the CS directly to Pj          */
+    /* remainder section */</code></pre>
+<p>The exiting process scans the others in the cyclic order i+1, i+2, …, n−1, 0, …, i−1 and passes the CS to the first one waiting, <em>without releasing the lock</em>.
+Every waiting process gets in within <strong>n − 1</strong> turns: all three requirements hold.</p>
+
+<h3>Spinlocks and priority inversion</h3>
+<p><strong>Busy waiting</strong> wastes CPU cycles, but it avoids a context switch. Spinlocks are good on multiprocessors when critical sections are short (shorter than two context switches);
+on a uniprocessor a spinning process just burns its time slice while the lock holder cannot run.</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 210" role="img" aria-label="Priority inversion">
+  <text class="txt small bold" x="16" y="56">H (high)</text><text class="txt small bold" x="16" y="106">M (medium)</text><text class="txt small bold" x="16" y="156">L (low)</text>
+  <line class="ln faint" x1="100" y1="180" x2="740" y2="180"/><text class="txt tiny muted" x="700" y="196">time →</text>
+  <rect class="box c2" x="100" y="140" width="110" height="26" rx="4"/><text class="txt tiny mid" x="155" y="157">L locks R</text>
+  <rect class="box c1" x="210" y="40" width="60" height="26" rx="4"/><text class="txt tiny mid" x="240" y="57">H runs</text>
+  <rect class="box plain dash" x="270" y="40" width="330" height="26" rx="4"/><text class="txt tiny mid c5" x="435" y="57">H blocked on R (held by L)</text>
+  <rect class="box c3" x="270" y="90" width="230" height="26" rx="4"/><text class="txt tiny mid" x="385" y="107">M runs (preempts L)</text>
+  <rect class="box c2" x="500" y="140" width="100" height="26" rx="4"/><text class="txt tiny mid" x="550" y="157">L unlocks R</text>
+  <rect class="box c1" x="600" y="40" width="130" height="26" rx="4"/><text class="txt tiny mid" x="665" y="57">H finally runs</text>
+  <text class="txt tiny c5" x="270" y="134">H effectively waits for M, a lower-priority process: priority inversion</text>
+</svg>
+<figcaption><b>Figure 4.4</b> Priority inversion. Fix: <strong>priority inheritance</strong>: while L holds a resource that H wants, L runs at H's priority, so M cannot preempt it.</figcaption>
+</figure>
+</section>
+
+<!-- ============================================================ -->
+<section id="semaphores">
+<h2>Semaphores</h2>
+
+<div class="callout def">
+  <div class="callout-title">Semaphore (Dijkstra)</div>
+  <p>An integer variable S that, apart from initialisation, is accessed only through two <strong>atomic</strong> operations:
+  <code>wait(S)</code> (also P, down, from Dutch <em>proberen</em>) and <code>signal(S)</code> (also V, up, <em>verhogen</em>).</p>
+</div>
+
+<div class="grid-2">
+<div class="card c3">
+<h4>Busy-waiting definition (textbook classic)</h4>
+<pre><code>wait(S) {
+    while (S &lt;= 0) ;     /* spin */
+    S--;
+}
+signal(S) {
+    S++;
+}</code></pre>
+<p>S never goes negative. Waiting processes spin (a spinlock).</p>
+</div>
+<div class="card c1">
+<h4>Blocking definition (with a queue)</h4>
+<pre><code>wait(S) {
+    S.value--;
+    if (S.value &lt; 0) {
+        add this process to S.list;
+        block();           /* → waiting state */
+    }
+}
+signal(S) {
+    S.value++;
+    if (S.value &lt;= 0) {
+        remove a process P from S.list;
+        wakeup(P);         /* → ready state   */
+    }
+}</code></pre>
+<p>S can be negative: <strong>S = −k means k processes are blocked</strong> on it.</p>
+</div>
+</div>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 170" role="img" aria-label="Blocking semaphore with a queue">
+  <rect class="box c4" x="40" y="40" width="150" height="70" rx="8"/><text class="txt mid bold" x="115" y="70">S.value = −3</text><text class="txt tiny mid muted" x="115" y="92">3 processes blocked</text>
+  <line class="ln" x1="190" y1="75" x2="250" y2="75" marker-end="url(#arr)"/>
+  <rect class="box c5" x="250" y="56" width="80" height="38" rx="6"/><text class="txt small mid" x="290" y="80">P7</text>
+  <rect class="box c5" x="340" y="56" width="80" height="38" rx="6"/><text class="txt small mid" x="380" y="80">P2</text>
+  <rect class="box c5" x="430" y="56" width="80" height="38" rx="6"/><text class="txt small mid" x="470" y="80">P9</text>
+  <text class="txt tiny muted" x="250" y="48">S.list (FIFO queue of blocked PCBs)</text>
+  <line class="ln c2" x1="290" y1="94" x2="290" y2="140" marker-end="url(#arr-c2)"/>
+  <text class="txt tiny c2" x="300" y="130">signal(S): value → −2, P7 woken (ready queue)</text>
+  <text class="txt tiny c5" x="530" y="80">wait(S): value → −4, caller joins tail</text>
+</svg>
+<figcaption><b>Figure 4.5</b> Blocking semaphore. A FIFO list gives bounded waiting; a LIFO list could starve processes.</figcaption>
+</figure>
+
+<div class="callout exam">
+  <div class="callout-title">Which convention does a question use?</div>
+  <p>If a question lets the value go negative or asks "how many processes are blocked", it uses the blocking definition. If it says "busy-waiting" or uses
+  <code>while (S &lt;= 0);</code>, the value stops at 0. The <strong>final value</strong> after a set of completed operations is the same in both:
+  <span class="m">S_final = S_initial − (#wait) + (#signal)</span> (in the busy-waiting version only if no wait is still spinning).</p>
+</div>
+
+<h3>Kinds and uses</h3>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Use</th><th>Initial value</th><th>Pattern</th></tr></thead>
+<tbody>
+<tr><td>Mutual exclusion (binary semaphore, "mutex")</td><td>1</td><td><code>wait(m); CS; signal(m);</code></td></tr>
+<tr><td>At most k processes inside (counting semaphore)</td><td>k</td><td>k identical resource instances, e.g. k printers, k buffer slots</td></tr>
+<tr><td>Ordering: S<sub>1</sub> in P1 before S<sub>2</sub> in P2</td><td>0</td><td>P1: <code>S1; signal(sync);</code> · P2: <code>wait(sync); S2;</code></td></tr>
+<tr><td>Rendezvous (each waits for the other)</td><td>0, 0</td><td>P1: <code>signal(a); wait(b);</code> · P2: <code>signal(b); wait(a);</code></td></tr>
+</tbody></table></div>
+
+<div class="grid-2">
+<div class="card c1"><h4>Binary vs counting</h4><p>A binary semaphore takes only 0 and 1; a counting semaphore ranges over an unrestricted domain. A counting semaphore can be implemented with binary semaphores plus an integer.</p></div>
+<div class="card c3"><h4>Mutex lock vs binary semaphore</h4><p>A mutex has an <strong>owner</strong>: only the thread that locked it may unlock it (enables priority inheritance). A binary semaphore has no owner: any process may signal it, which is what makes it usable for ordering.</p></div>
+</div>
+
+<h3>Mutual exclusion with a semaphore</h3>
+<p>Wrap the three instructions of <code>counter++</code> in <code>wait(s)</code> / <code>signal(s)</code> with s = 1: only the two serial orders survive and the result is always 2.
+Now change <code>s=1</code> to <code>s=2</code> in the init line: two processes can be inside together and the lost update is back.</p>
+
+<div class="inter-sim" data-show="x" data-title="Interleaving explorer: x++ protected by a semaphore">
+init x=0 s=1
+P1: wait(s); r1 = x; r1 = r1 + 1; x = r1; signal(s)
+P2: wait(s); r2 = x; r2 = r2 + 1; x = r2; signal(s)
+</div>
+
+<h3>Ordering with semaphores</h3>
+<pre><code>semaphore s = 0, t = 0;
+P1:  print("1");  signal(s);  wait(t);  print("3");
+P2:  wait(s);     print("2"); signal(t); print("4");</code></pre>
+<p>"1" must come before "2" (s), and "2" before "3" (t). "4" is unconstrained after "2". So the only outputs are <strong>1234</strong> and <strong>1243</strong>; 1324 or 2134 are impossible.
+(The explorer confirms it: encode printing as <code>o = o * 10 + digit</code>.)</p>
+
+<h3>Deadlock and starvation with semaphores</h3>
+<pre><code>semaphore a = 1, b = 1;
+P1:  wait(a);  wait(b);  …  signal(b);  signal(a);
+P2:  wait(b);  wait(a);  …  signal(a);  signal(b);</code></pre>
+<p>If P1 gets a and P2 gets b, each waits for the other forever: <strong>deadlock</strong> (2 of the 6 schedules of the four waits deadlock). Fix: every process acquires semaphores in
+the same global order. Starvation (indefinite blocking) happens if the semaphore queue is served LIFO or by priority.</p>
+
+<div class="callout trap">
+  <div class="callout-title">Classic slips with semaphores</div>
+  <ul>
+    <li><code>signal(m); CS; wait(m);</code> (swapped): several processes inside → mutual exclusion violated.</li>
+    <li><code>wait(m); CS; wait(m);</code>: the process blocks itself forever → deadlock.</li>
+    <li>Omitting <code>signal</code>: everyone else blocks forever.</li>
+  </ul>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="values">
+<h2>Possible values of a shared variable</h2>
+
+<p>A favourite GATE pattern: several processes do load–modify–store on a shared x (sometimes guarded by a counting semaphore that lets more than one in). Find the max, the min or the
+number of distinct final values. Method: the <strong>maximum</strong> usually comes from letting the "bad" updates (decrements) be lost and the good ones survive; the <strong>minimum</strong>
+from the opposite.</p>
+
+<h3>Counting semaphore initialised to 2</h3>
+<p>x = 0. W and X each do <code>x = x + 1</code>, Y and Z each do <code>x = x − 2</code>, as load / modify / store, each wrapped in <code>wait(S) … signal(S)</code> with <strong>S = 2</strong>.
+Two processes can be inside together, so one update can overwrite another.</p>
+
+<div class="inter-sim" data-show="x" data-title="Interleaving explorer: W, X add 1; Y, Z subtract 2; S = 2">
+init x=0 s=2
+W: wait(s); r1 = x; r1 = r1 + 1; x = r1; signal(s)
+X: wait(s); r2 = x; r2 = r2 + 1; x = r2; signal(s)
+Y: wait(s); r3 = x; r3 = r3 - 2; x = r3; signal(s)
+Z: wait(s); r4 = x; r4 = r4 - 2; x = r4; signal(s)
+</div>
+
+<ol class="steps">
+  <li><b>Maximum = 2</b>: W enters, reads x = 0 and pauses. With the second slot, Y enters, reads 0, writes −2, leaves; then Z enters, reads −2, writes −4, leaves. W now writes 1, so both decrements are lost. X runs alone: x = 2.</li>
+  <li><b>Minimum = −4</b>: X and W overwritten symmetrically, e.g. Y reads 0 and waits while W and X complete (x = 2), Y writes −2, then Z: −4.</li>
+  <li>All values from −4 to 2 occur (7 distinct values). With S = 1 the only result is 1 + 1 − 2 − 2 = −2.</li>
+</ol>
+
+<h3>n processes, each doing x++ k times (no lock)</h3>
+<div class="formula-grid">
+<div class="formula"><div class="f-name">Maximum</div><div class="f-expr">n · k</div><div class="f-where">every increment survives (serial order)</div></div>
+<div class="formula"><div class="f-name">Minimum (n ≥ 2, k ≥ 2)</div><div class="f-expr">2</div><div class="f-where">for k = 1 the minimum is 1</div></div>
+</div>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 200" role="img" aria-label="Schedule giving minimum value 2">
+  <text class="txt small bold" x="16" y="22">Two processes, k increments each: how x can end at 2</text>
+  <text class="txt small bold c1" x="16" y="60">P1</text><text class="txt small bold c3" x="16" y="130">P2</text>
+  <rect class="box c1" x="60" y="44" width="100" height="28" rx="4"/><text class="txt tiny mid mono" x="110" y="62">read x = 0</text>
+  <rect class="box c3" x="170" y="114" width="150" height="28" rx="4"/><text class="txt tiny mid mono" x="245" y="132">k−1 full ++ (x = k−1)</text>
+  <rect class="box c1" x="330" y="44" width="90" height="28" rx="4"/><text class="txt tiny mid mono" x="375" y="62">write x = 1</text>
+  <rect class="box c3" x="430" y="114" width="90" height="28" rx="4"/><text class="txt tiny mid mono" x="475" y="132">read x = 1</text>
+  <rect class="box c1" x="530" y="44" width="130" height="28" rx="4"/><text class="txt tiny mid mono" x="595" y="62">k−1 full ++ (x = k)</text>
+  <rect class="box c3" x="670" y="114" width="80" height="28" rx="4"/><text class="txt tiny mid mono" x="710" y="132">write 2</text>
+  <text class="txt tiny muted" x="60" y="175">P1's first write wipes out P2's k−1 increments; P2's last write wipes out P1's k−1 increments. Final x = 2.</text>
+</svg>
+<figcaption><b>Figure 4.6</b> The "minimum is 2" schedule. It needs each process to have at least 2 increments.</figcaption>
+</figure>
+
+<p>Verified with the explorer: two processes with three increments each give 48 620 schedules and the values 2, 3, 4, 5, 6 (minimum 2, maximum 6).</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="monitors">
+<h2>Monitors and condition variables</h2>
+
+<div class="callout def">
+  <div class="callout-title">Monitor</div>
+  <p>A high-level language construct (an abstract data type) that bundles shared variables with the procedures that operate on them, and guarantees that <strong>only one process
+  is active inside the monitor at a time</strong>. Mutual exclusion is automatic; the compiler inserts the lock. For waiting on a condition it provides
+  <strong>condition variables</strong> with two operations: <code>x.wait()</code> (suspend the caller and release the monitor) and <code>x.signal()</code> (resume exactly one waiter, if any).</p>
+</div>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 230" role="img" aria-label="Monitor structure">
+  <rect class="box c4" x="200" y="20" width="360" height="190" rx="12"/>
+  <text class="txt bold mid" x="380" y="44">monitor</text>
+  <rect class="box c2" x="230" y="60" width="300" height="34" rx="6"/><text class="txt small mid" x="380" y="82">shared data</text>
+  <rect class="box c1" x="230" y="104" width="140" height="30" rx="6"/><text class="txt tiny mid" x="300" y="124">procedure P1()</text>
+  <rect class="box c1" x="390" y="104" width="140" height="30" rx="6"/><text class="txt tiny mid" x="460" y="124">procedure P2()</text>
+  <rect class="box c3" x="230" y="146" width="300" height="30" rx="6"/><text class="txt tiny mid" x="380" y="166">initialisation code</text>
+  <text class="txt tiny mid muted" x="380" y="198">at most ONE process active inside</text>
+  <text class="txt small bold" x="20" y="60">entry queue</text>
+  <circle class="box c5" cx="40" cy="90" r="12"/><circle class="box c5" cx="72" cy="90" r="12"/><circle class="box c5" cx="104" cy="90" r="12"/>
+  <line class="ln" x1="120" y1="90" x2="200" y2="90" marker-end="url(#arr)"/>
+  <text class="txt small bold" x="590" y="60">condition queues</text>
+  <text class="txt tiny" x="590" y="92">x:</text><circle class="box c6" cx="625" cy="88" r="11"/><circle class="box c6" cx="655" cy="88" r="11"/>
+  <text class="txt tiny" x="590" y="132">y:</text><circle class="box c6" cx="625" cy="128" r="11"/>
+  <line class="ln dash" x1="560" y1="110" x2="608" y2="92" marker-end="url(#arr)"/>
+  <text class="txt tiny muted" x="580" y="170">x.wait(): leave the monitor,</text><text class="txt tiny muted" x="580" y="186">sleep on queue x</text>
+</svg>
+<figcaption><b>Figure 4.7</b> A monitor: one entry queue for the monitor lock and one queue per condition variable.</figcaption>
+</figure>
+
+<div class="grid-2">
+<div class="card c1"><h4>Signal semantics</h4>
+<p>When P signals and Q is waiting, both cannot be active. <strong>Signal-and-wait</strong> (Hoare): Q runs at once, P waits. <strong>Signal-and-continue</strong> (Mesa, Java, Pthreads):
+P continues; Q runs later and must <em>re-check</em> its condition, hence <code>while (!cond) x.wait();</code> instead of <code>if</code>.</p></div>
+<div class="card c5"><h4>Condition variable ≠ semaphore</h4>
+<p><code>x.signal()</code> with no waiting process has <strong>no effect</strong> (it is lost). A semaphore <code>signal</code> always increments the value, so a later wait passes.
+Condition variables have no value; they are only queues.</p></div>
+</div>
+
+<pre><code>monitor BoundedCounter {          /* a counting resource written as a monitor */
+    int available = 3;
+    condition free;
+    void acquire() { while (available == 0) free.wait(); available--; }
+    void release() { available++; free.signal(); }
+}</code></pre>
+
+<p>Monitors can be implemented with semaphores (a mutex for entry, a <code>next</code> semaphore for signalers that wait, and one semaphore + counter per condition), so they are no more
+powerful than semaphores; they are just safer, because the programmer cannot forget a <code>signal(mutex)</code>.</p>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Mechanism</th><th>Level</th><th>Busy waits?</th><th>Typical bug</th></tr></thead>
+<tbody>
+<tr><td>Peterson / Bakery</td><td>software, user code</td><td>yes</td><td>wrong line order; needs memory barriers on real CPUs</td></tr>
+<tr><td>TSL / CAS spinlock</td><td>hardware instruction</td><td>yes</td><td>starvation (no bounded waiting)</td></tr>
+<tr><td>Semaphore (blocking)</td><td>OS primitive</td><td>no</td><td>misplaced / missing wait or signal → deadlock or race</td></tr>
+<tr><td>Mutex lock</td><td>OS / library</td><td>no (or adaptive)</td><td>unlock by non-owner is an error</td></tr>
+<tr><td>Monitor</td><td>language construct</td><td>no</td><td>using <code>if</code> instead of <code>while</code> around wait (Mesa)</td></tr>
+</tbody></table></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="worked">
+<h2>Worked GATE-style problems</h2>
+
+<div class="q nat" data-answer="3">
+  <div class="q-head"><span class="q-num">W1</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>counter = 5. P1 executes <code>counter++</code> and P2 executes <code>counter--</code> concurrently, each compiled to load / modify / store. How many distinct final values of counter are possible?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Serial orders give 5. If P1's store is overwritten by P2's (P2 loaded before P1 stored) the result is 4; the mirror case gives 6. Values {4, 5, 6}: <span class="ans">3</span>. (The explorer at the top of the chapter lists all 20 schedules.)</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W2</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Two processes use a shared <code>turn</code> (initially 0). P<sub>i</sub>: <code>while (turn != i); CS; turn = 1 − i;</code>. Which is true?</p>
+  <ol class="opts">
+    <li>Mutual exclusion is violated.</li>
+    <li>Mutual exclusion holds but progress is violated.</li>
+    <li>Progress holds but bounded waiting is violated.</li>
+    <li>All three requirements hold.</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div><p>turn has one value, so only one can be inside. But if P0 leaves (turn = 1) and P1 never wants the CS, P0 can never re-enter although the CS is empty. <span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">W3</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>PYQ pattern. Two processes share <code>bool wants1 = false, wants2 = false</code>.</p>
+<pre><code>P1: while (true) { wants1 = true; while (wants2 == true); /* CS */ wants1 = false; /* remainder */ }
+P2: while (true) { wants2 = true; while (wants1 == true); /* CS */ wants2 = false; /* remainder */ }</code></pre>
+  <ol class="opts">
+    <li>It does not ensure mutual exclusion.</li>
+    <li>It ensures bounded waiting but not mutual exclusion.</li>
+    <li>It ensures mutual exclusion but can deadlock.</li>
+    <li>It ensures mutual exclusion and is deadlock-free.</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div><p>"Set then check": a process enters only after seeing the other's flag false <em>after</em> raising its own, so both cannot be inside. If both raise their flags before either checks, both spin forever. <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">W4</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>Peterson's algorithm is modified so that P<sub>i</sub> executes <code>turn = j;</code> <em>before</em> <code>flag[i] = true;</code> (the rest unchanged). Then</p>
+  <ol class="opts">
+    <li>mutual exclusion can be violated</li>
+    <li>mutual exclusion holds but deadlock is possible</li>
+    <li>all three requirements still hold</li>
+    <li>bounded waiting fails but mutual exclusion and progress hold</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div>
+  <ol class="steps"><li>P0: turn = 1. P1: turn = 0. P1: flag[1] = true; checks flag[0] (false) → enters.</li><li>P0: flag[0] = true; checks flag[1] &amp;&amp; turn == 1; turn is 0 → enters.</li></ol>
+  <p>Both are in the CS. <span class="ans">A</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="2">
+  <div class="q-head"><span class="q-num">W5</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>A counting semaphore is initialised to 7. Then 20 wait (P) operations and 15 signal (V) operations are performed (blocking implementation). Final value?</p>
+  <details class="solution"><summary>Solution</summary><div><p>7 − 20 + 15 = <span class="ans">2</span>. The order does not matter for the final value.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="2">
+  <div class="q-head"><span class="q-num">W6</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>PYQ pattern. x = 0 is shared by W, X, Y, Z. W and X each read x, add 1 and write it back; Y and Z each read x, subtract 2 and write it back. Each process does <code>wait(S)</code> before
+  reading and <code>signal(S)</code> after writing; S is a counting semaphore initialised to 2. What is the maximum possible value of x after all four finish?</p>
+  <details class="solution"><summary>Solution</summary><div>
+  <ol class="steps">
+    <li>W enters, reads 0, and pauses (one slot left).</li>
+    <li>Y enters, reads 0, writes −2, leaves. Z enters, reads −2, writes −4, leaves.</li>
+    <li>W writes 0 + 1 = 1, wiping out both decrements, and leaves. X runs alone: x = 2.</li>
+  </ol>
+  <p>Both increments cannot overwrite a decrement more than this. Maximum = <span class="ans">2</span> (the explorer in "Possible values" confirms the range −4 … 2).</p></div></details>
+</div>
+
+<div class="q nat" data-answer="2">
+  <div class="q-head"><span class="q-num">W7</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>Two threads each execute <code>for (i = 0; i &lt; 3; i++) x = x + 1;</code> on shared x = 0, where each <code>x = x + 1</code> is a separate load, add and store. Minimum possible final value of x?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Figure 4.6 with k = 3: T1 reads 0; T2 completes 2 increments; T1 writes 1; T2 reads 1; T1 completes its last 2 increments (x = 3); T2 writes 2. Minimum <span class="ans">2</span> (maximum 6).</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A,B,D">
+  <div class="q-head"><span class="q-num">W8</span><span class="q-tag msq">MSQ</span><span class="q-marks">1 mark</span></div>
+  <p>The lock <code>while (TestAndSet(&amp;lock)); CS; lock = false;</code> (no other variables) guarantees</p>
+  <ol class="opts"><li>mutual exclusion</li><li>progress</li><li>bounded waiting</li><li>that waiting processes busy-wait</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>TSL is atomic, so only the process that found lock = false enters; a free lock is always grabbed by somebody. But nothing orders the spinners: one can lose forever. <span class="ans">A, B, D</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="3">
+  <div class="q-head"><span class="q-num">W9</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>Binary semaphore <code>mutex</code> = 1. Processes P1 … P9 each execute <code>wait(mutex); CS; signal(mutex);</code>. P10 executes, once, <code>signal(mutex); CS; signal(mutex);</code>.
+  Maximum number of processes that can be in the CS at the same time?</p>
+  <details class="solution"><summary>Solution</summary><div>
+  <ol class="steps">
+    <li>P1 enters (mutex 0).</li>
+    <li>P10 signals (mutex 1) and enters. P2 waits and enters (mutex 0). Now P1, P2, P10 are inside.</li>
+    <li>When P10 leaves it signals again, letting P3 in, but P10 itself is gone: still 3.</li>
+  </ol>
+  <p>Maximum <span class="ans">3</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W10</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>Semaphores s = t = 0. P1: <code>print 1; signal(s); wait(t); print 3;</code> P2: <code>wait(s); print 2; signal(t); print 4;</code>. Which set contains exactly the possible outputs?</p>
+  <ol class="opts"><li>{1234}</li><li>{1234, 1243}</li><li>{1234, 1243, 1324}</li><li>{1234, 1324, 2134}</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>1 before 2 (s), 2 before 3 (t). After 2, P2's "4" and P1's "3" race. <span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W11</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>PYQ pattern. <code>Fetch_And_Add(X, i)</code> atomically returns the old X and adds i. A lock (L = 0 means free):</p>
+<pre><code>AcquireLock(L) { while (Fetch_And_Add(L, 1)) L = 1; }
+ReleaseLock(L) { L = 0; }</code></pre>
+  <ol class="opts">
+    <li>It fails because L can overflow.</li>
+    <li>It fails because L can hold a non-zero value while the lock is actually free.</li>
+    <li>It works correctly but may starve some processes.</li>
+    <li>It works correctly without starvation.</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div><p>A holds the lock (L = 1). B's FAA returns 1 (L = 2), so B is about to execute <code>L = 1</code>. A releases: L = 0. B now sets L = 1 and loops; every FAA from now on returns ≥ 1,
+  so nobody ever acquires the free lock. <span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="4">
+  <div class="q-head"><span class="q-num">W12</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>A blocking counting semaphore S starts at 3. Eight different processes execute wait(S) and then one process executes signal(S). None of the processes that got through has signalled yet. How many processes are blocked on S?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Value = 3 − 8 + 1 = −4, so <span class="ans">4</span> processes are blocked (3 passed at once, 1 was woken by the signal: 8 − 4 = 4 got through).</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A,C">
+  <div class="q-head"><span class="q-num">W13</span><span class="q-tag msq">MSQ</span><span class="q-marks">1 mark</span></div>
+  <p>Which statements about monitors are true?</p>
+  <ol class="opts">
+    <li>At most one process can be active inside a monitor at any time.</li>
+    <li><code>x.signal()</code> on a condition with no waiting process is remembered, like a semaphore V.</li>
+    <li>Under signal-and-continue semantics the woken process must re-check its condition.</li>
+    <li>Monitors can solve problems that semaphores cannot.</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div><p>(B) false: the signal is lost. (D) false: monitors and semaphores are equally powerful (each implements the other). <span class="ans">A, C</span>.</p></div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="practice">
+<h2>Practice set</h2>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P1</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>A shared <code>lock</code> is used as: <code>while (lock); lock = 1; CS; lock = 0;</code>. Which requirement fails?</p>
+  <ol class="opts"><li>Mutual exclusion</li><li>Only progress</li><li>Only bounded waiting</li><li>None</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Both can read lock = 0 before either sets it. <span class="ans">A</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P2</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>In Peterson's algorithm a process waiting to enter waits for at most how many CS entries of the other process?</p>
+  <ol class="opts"><li>0</li><li>Unbounded</li><li>1</li><li>2</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>The other sets turn in our favour on its next attempt. <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="8">
+  <div class="q-head"><span class="q-num">P3</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Semaphore S = 10. Six P operations and four V operations complete. Final value?</p>
+  <details class="solution"><summary>Solution</summary><div><p>10 − 6 + 4 = <span class="ans">8</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="2">
+  <div class="q-head"><span class="q-num">P4</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Two processes each execute <code>x = x + 1</code> once (load / add / store), x = 0 initially. How many distinct final values are possible?</p>
+  <details class="solution"><summary>Solution</summary><div><p>1 (lost update) or 2: <span class="ans">2</span> values.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="1">
+  <div class="q-head"><span class="q-num">P5</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Three processes each execute <code>x++</code> once (load / add / store), x = 0. Minimum final value?</p>
+  <details class="solution"><summary>Solution</summary><div><p>All three read 0 before any stores: x = <span class="ans">1</span>. (k = 1, so the "minimum 2" rule does not apply.)</p></div></details>
+</div>
+
+<div class="q nat" data-answer="40">
+  <div class="q-head"><span class="q-num">P6</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Four processes each execute <code>x++</code> 10 times without synchronisation. Maximum final value of x (x = 0 initially)?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Serial execution keeps every increment: 4 × 10 = <span class="ans">40</span>. (Minimum is 2.)</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">P7</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Disabling interrupts to protect a critical section is unsuitable for user processes on a multiprocessor because</p>
+  <ol class="opts"><li>it is too slow</li><li>it causes priority inversion</li><li>it needs special hardware</li><li>it is privileged and does not stop other CPUs</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">D</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P8</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>To make statement S1 in P1 always execute before S2 in P2 with one semaphore <code>sync</code>, use</p>
+  <ol class="opts">
+    <li>sync = 1; P1: S1; wait(sync). P2: signal(sync); S2</li>
+    <li>sync = 0; P1: S1; signal(sync). P2: wait(sync); S2</li>
+    <li>sync = 0; P1: wait(sync); S1. P2: S2; signal(sync)</li>
+    <li>sync = 1; P1: S1; signal(sync). P2: wait(sync); S2</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div><p>Initial 0 blocks P2 until P1 signals after S1. With 1 (D) P2 could pass at once. (C) orders S2 before S1. <span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P9</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>A process executes <code>wait(m); CS; wait(m);</code> by mistake (m = 1 initially). Result?</p>
+  <ol class="opts"><li>Mutual exclusion is violated</li><li>Nothing goes wrong</li><li>Deadlock: the process and every later process block forever</li><li>Only starvation of other processes</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>The second wait finds m = 0 and blocks; nobody will ever signal. <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P10</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>A process executes <code>signal(m); CS; wait(m);</code> by mistake (m = 1). Result?</p>
+  <ol class="opts"><li>Several processes can be in the CS simultaneously</li><li>Deadlock</li><li>Nothing goes wrong</li><li>Only bounded waiting fails</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>The value rises to 2, letting two more through. <span class="ans">A</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B,C">
+  <div class="q-head"><span class="q-num">P11</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>Which statements are true?</p>
+  <ol class="opts">
+    <li>Peterson's algorithm works for any number of processes.</li>
+    <li>The Bakery algorithm can give two processes the same ticket number.</li>
+    <li>A simple TSL spinlock can starve a process.</li>
+    <li>Strict alternation violates mutual exclusion.</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div><p>(A) Peterson as given is for two processes. (D) strict alternation violates progress, not mutual exclusion. <span class="ans">B, C</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">P12</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>A high-priority task waits for a lock held by a low-priority task, which keeps getting preempted by medium-priority tasks. This is fixed by</p>
+  <ol class="opts"><li>aging</li><li>a larger time quantum</li><li>busy waiting</li><li>priority inheritance</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Priority inversion; the lock holder temporarily inherits the waiter's priority. <span class="ans">D</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="3">
+  <div class="q-head"><span class="q-num">P13</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>A semaphore uses the blocking implementation and currently has value −3. How many processes are in its waiting queue?</p>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">3</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P14</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Semaphores a = b = 1. P1: <code>wait(a); wait(b); … signal(b); signal(a);</code> P2: <code>wait(b); wait(a); … signal(a); signal(b);</code>. Then</p>
+  <ol class="opts"><li>mutual exclusion is violated</li><li>the code is correct in all interleavings</li><li>deadlock is possible</li><li>starvation is certain</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>P1 holds a, P2 holds b, each waits for the other. <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P15</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>In the bounded-waiting TSL algorithm with n processes, a process that requests the CS waits for at most how many other CS entries?</p>
+  <ol class="opts"><li>1</li><li>n − 1</li><li>n</li><li>unbounded</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>The exiting process passes the CS cyclically; at most every other process goes once first. <span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P16</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Busy waiting (spinlocks) is preferable to blocking when</p>
+  <ol class="opts"><li>the system is a multiprocessor and critical sections are very short</li><li>the system is a uniprocessor</li><li>critical sections are long</li><li>there are many more threads than CPUs</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Spinning a few cycles is cheaper than two context switches, and the holder can run meanwhile on another CPU. <span class="ans">A</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="7">
+  <div class="q-head"><span class="q-num">P17</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>In W6 (W, X add 1; Y, Z subtract 2; S = 2), how many distinct final values of x are possible?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Every integer from −4 to 2: <span class="ans">7</span> (confirmed by the explorer).</p></div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="revision">
+<h2>Traps and quick revision</h2>
+
+<div class="callout trap">
+  <div class="callout-title">Mistakes that cost marks</div>
+  <ul>
+    <li>Saying strict alternation violates mutual exclusion. It violates <strong>progress</strong>.</li>
+    <li>Saying "set flag then check" violates mutual exclusion. It is safe; it can <strong>deadlock</strong>.</li>
+    <li>Forgetting that Peterson's line order matters (<code>flag</code> first, then <code>turn</code>).</li>
+    <li>Claiming a plain TSL lock gives bounded waiting.</li>
+    <li>Mixing semaphore conventions: the negative value counts blocked processes only in the blocking version.</li>
+    <li>Treating <code>x.signal()</code> on a condition variable like a semaphore V: it is lost if nobody waits.</li>
+    <li>Taking the minimum of "n processes × k increments" as 1 or 0: it is 2 when k ≥ 2.</li>
+  </ul>
+</div>
+
+<div class="quick-rev">
+  <h3>Night-before list</h3>
+  <ol>
+    <li>Race condition: result depends on interleaving; <code>x++</code> = load, add, store.</li>
+    <li>CS requirements: mutual exclusion, progress, bounded waiting (+ no speed assumptions).</li>
+    <li>Progress: only processes not in their remainder decide, and they decide in finite time (no deadlock).</li>
+    <li>Lock variable and check-then-set flags: ME fails.</li>
+    <li>Strict alternation: ME ✓, progress ✗, bounded waiting ✓.</li>
+    <li>Set-then-check flags: ME ✓, deadlock possible.</li>
+    <li>Peterson: flag[i] = true; turn = j; while (flag[j] &amp;&amp; turn == j); — all three, 2 processes, bound 1.</li>
+    <li>Swapping Peterson's first two lines breaks mutual exclusion.</li>
+    <li>Dekker: first correct 2-process solution. Bakery: n processes, tickets, ties by id.</li>
+    <li>Disabling interrupts: uniprocessor kernel only.</li>
+    <li>TSL / Swap / CAS spinlock: ME ✓, progress ✓, bounded waiting ✗. With waiting[] scan: bound n − 1.</li>
+    <li>Priority inversion → priority inheritance.</li>
+    <li>Semaphore: wait = P = down, signal = V = up; atomic.</li>
+    <li>Blocking semaphore: value −k ⇒ k blocked. Final value = initial − #P + #V.</li>
+    <li>Mutex = 1; k instances = k; ordering = 0 (signal after the first, wait before the second).</li>
+    <li>Wrong acquisition order of two semaphores ⇒ deadlock; global ordering fixes it.</li>
+    <li>Mutex has an owner; binary semaphore does not.</li>
+    <li>n processes × k load/add/store increments: max nk, min 2 (k ≥ 2), min 1 (k = 1).</li>
+    <li>Counting semaphore &gt; 1 around load/modify/store still allows lost updates.</li>
+    <li>Monitor: one active process at a time; condition wait releases the monitor.</li>
+    <li>Condition signal with no waiter is lost; semaphore V is not.</li>
+    <li>Hoare = signal-and-wait; Mesa = signal-and-continue (use <code>while</code>).</li>
+    <li>Monitors ≡ semaphores in power.</li>
+  </ol>
+</div>
+</section>
+
+</main>
+
+<aside id="toc" aria-label="On this page"></aside>
+</div>
+
+<script src="assets/os.js"></script>
+</body>
+</html>

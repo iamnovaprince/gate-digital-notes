@@ -1,0 +1,722 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>09 · File Systems — GATE CSE Operating System</title>
+<script>(function(){try{var t=localStorage.getItem('os-theme');if(!t)t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.setAttribute('data-theme',t);}catch(e){}})();</script>
+<link rel="stylesheet" href="assets/os.css">
+</head>
+<body data-page="09">
+<svg class="svg-defs" aria-hidden="true" focusable="false"><defs>
+  <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c1" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c2" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c3" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c4" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c5" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c6" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c6" d="M0,0 L10,5 L0,10 z"/></marker>
+</defs></svg>
+
+<div class="app">
+<nav id="sidebar" aria-label="Chapters"></nav>
+
+<main class="content">
+
+<header class="chapter-hero">
+  <div class="eyebrow">Chapter 09 · Storage &amp; I/O</div>
+  <h1>File Systems: Files, Directories, Allocation &amp; Free Space</h1>
+  <p class="lede">A file system turns a disk (a big array of blocks) into named, protected, persistent files. This chapter covers the file concept and
+  the open-file tables, access methods, directory structures from single-level to general graphs, hard and soft links, mounting, protection bits,
+  the on-disk layout, the three allocation methods (contiguous, linked / FAT, indexed / inode) with all the arithmetic GATE asks — maximum file size,
+  index blocks needed, number of disk accesses, FAT and bitmap sizes — free-space management, directory implementation, and journaling.</p>
+  <div class="meta-row">
+    <span class="chip c1"><b>Syllabus</b> file systems</span>
+    <span class="chip c4"><b>GATE weight</b> ≈ 1 question / year (inode max-file-size NAT is the favourite)</span>
+    <span class="chip c2"><b>Reading</b> ~2 h</span>
+  </div>
+</header>
+
+<div class="radar">
+  <div class="radar-title">🎯 Exam radar: how GATE tests this chapter</div>
+  <ul>
+    <li><span class="r-topic">Inode max file size</span><span class="r-bar" style="--v:90%"></span><span class="r-note">Block size, pointer size, direct / single / double / triple indirect → maximum file size (NAT, often in GB/TB).</span></li>
+    <li><span class="r-topic">Allocation methods</span><span class="r-bar" style="--v:65%"></span><span class="r-note">Which supports random access, which suffers external fragmentation, number of disk accesses to reach block i.</span></li>
+    <li><span class="r-topic">Free-space / FAT sizing</span><span class="r-bar" style="--v:45%"></span><span class="r-note">Bit-vector size, FAT entries and size, first free block from a bitmap.</span></li>
+    <li><span class="r-topic">Directories and links</span><span class="r-bar" style="--v:35%"></span><span class="r-note">Hard vs soft links, deletion with links, path-lookup disk reads.</span></li>
+    <li><span class="r-topic">Protection, journaling</span><span class="r-bar" style="--v:20%"></span><span class="r-note">rwx octal codes, umask; what a journal protects.</span></li>
+  </ul>
+</div>
+
+<!-- ============================================================ -->
+<section id="file-concept">
+<h2>The file concept</h2>
+
+<div class="callout def">
+  <div class="callout-title">File</div>
+  <p>A named collection of related information recorded on secondary storage: the smallest unit of logical storage a user sees. The OS maps files onto
+  physical blocks; to the user it is a sequence of bytes (UNIX) or records.</p>
+</div>
+
+<div class="grid-2">
+<div class="card c1">
+  <h4>Attributes (kept in the FCB / inode)</h4>
+  <ul>
+    <li>Name (the only human-readable one; kept in the <em>directory</em>, not the inode, in UNIX)</li>
+    <li>Identifier (inode number), type, location (block pointers), size</li>
+    <li>Protection (owner, group, permission bits), timestamps (created, modified, accessed), owner id</li>
+  </ul>
+</div>
+<div class="card c3">
+  <h4>Operations</h4>
+  <ul>
+    <li>create, write (at the write pointer), read (at the read pointer), reposition / seek, delete, truncate</li>
+    <li><code>open()</code> searches the directory once and caches the FCB; later calls use the returned handle; <code>close()</code> releases it.</li>
+    <li>Others (append, rename, copy) are built from these.</li>
+  </ul>
+</div>
+</div>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 250" role="img" aria-label="Open file tables">
+  <text class="txt small bold mid" x="110" y="20">per-process open-file tables</text>
+  <rect class="box c2" x="30" y="32" width="160" height="88" rx="6"/><text class="txt small bold" x="40" y="50">process A (fd table)</text>
+  <text class="txt tiny mono" x="40" y="70">0 stdin  1 stdout  2 stderr</text><text class="txt tiny mono" x="40" y="90">3 → entry X</text><text class="txt tiny mono" x="40" y="110">4 → entry Y</text>
+  <rect class="box c3" x="30" y="140" width="160" height="70" rx="6"/><text class="txt small bold" x="40" y="158">process B (fd table)</text>
+  <text class="txt tiny mono" x="40" y="180">3 → entry Z</text><text class="txt tiny mono" x="40" y="198">4 → entry X (after fork)</text>
+  <text class="txt small bold mid" x="390" y="20">system-wide open-file table</text>
+  <rect class="box c4" x="300" y="40" width="180" height="46" rx="6"/><text class="txt tiny" x="310" y="58">X: offset 120, mode r, count 2</text><text class="txt tiny" x="310" y="76">→ inode 57</text>
+  <rect class="box c4" x="300" y="96" width="180" height="46" rx="6"/><text class="txt tiny" x="310" y="114">Y: offset 0, mode w, count 1</text><text class="txt tiny" x="310" y="132">→ inode 81</text>
+  <rect class="box c4" x="300" y="152" width="180" height="46" rx="6"/><text class="txt tiny" x="310" y="170">Z: offset 900, mode r, count 1</text><text class="txt tiny" x="310" y="188">→ inode 57</text>
+  <text class="txt small bold mid" x="640" y="20">in-memory inodes</text>
+  <rect class="box c1" x="560" y="60" width="160" height="46" rx="6"/><text class="txt small mid" x="640" y="80">inode 57</text><text class="txt tiny mid" x="640" y="97">open count 2, size, blocks</text>
+  <rect class="box c1" x="560" y="130" width="160" height="46" rx="6"/><text class="txt small mid" x="640" y="150">inode 81</text><text class="txt tiny mid" x="640" y="167">open count 1</text>
+  <line class="ln" x1="190" y1="86" x2="300" y2="63" marker-end="url(#arr)"/><line class="ln" x1="190" y1="106" x2="300" y2="119" marker-end="url(#arr)"/>
+  <line class="ln" x1="190" y1="176" x2="300" y2="175" marker-end="url(#arr)"/><line class="ln" x1="190" y1="194" x2="300" y2="70" marker-end="url(#arr)"/>
+  <line class="ln" x1="480" y1="70" x2="560" y2="80" marker-end="url(#arr)"/><line class="ln" x1="480" y1="175" x2="560" y2="90" marker-end="url(#arr)"/><line class="ln" x1="480" y1="119" x2="560" y2="150" marker-end="url(#arr)"/>
+  <text class="txt tiny muted" x="20" y="236">Two independent open()s of the same file → two entries (own offsets). fork / dup → one shared entry (shared offset). Close decrements counts.</text>
+</svg>
+<figcaption><b>Figure 9.1</b> Open-file tables: per-process descriptor table → system-wide table (offset, mode, count) → in-memory inode (location, size, open count).</figcaption>
+</figure>
+
+<ul>
+  <li><strong>File locks</strong>: shared (reader) vs exclusive (writer); <em>mandatory</em> (the OS enforces it, Windows) vs <em>advisory</em> (processes must check, UNIX).</li>
+  <li><strong>File types</strong> are recognised by extension (Windows), magic numbers (UNIX), or attributes (macOS creator). Directories and device files are files too.</li>
+</ul>
+
+<h3>Access methods</h3>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Method</th><th>Operations</th><th>Typical use</th></tr></thead>
+<tbody>
+<tr><td>Sequential</td><td>read next, write next, reset (rewind); pointer advances automatically</td><td>editors, compilers, tape model</td></tr>
+<tr><td>Direct (relative)</td><td>read n, write n, position to n — block numbers are relative to the file start</td><td>databases; disk model</td></tr>
+<tr><td>Indexed (ISAM)</td><td>search a (small, in-memory) index of keys, then read the block it points to; large files use a two-level index</td><td>record lookup by key</td></tr>
+</tbody></table></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="directories">
+<h2>Directory structures</h2>
+
+<p>A directory maps file names to FCBs (inode numbers). Operations: search, create, delete, list, rename, traverse. The structure decides naming, grouping and sharing.</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 270" role="img" aria-label="Single-level and two-level directories">
+  <text class="txt small bold" x="20" y="20">Single-level: one directory for everybody</text>
+  <rect class="box c4" x="20" y="30" width="330" height="30" rx="5"/>
+  <text class="txt small mono" x="30" y="50">cat   bo   a   test   data   mail   cont</text>
+  <circle class="box c1" cx="45" cy="90" r="10"/><circle class="box c1" cx="85" cy="90" r="10"/><circle class="box c1" cx="125" cy="90" r="10"/><circle class="box c1" cx="165" cy="90" r="10"/><circle class="box c1" cx="210" cy="90" r="10"/><circle class="box c1" cx="260" cy="90" r="10"/><circle class="box c1" cx="310" cy="90" r="10"/>
+  <line class="ln thin" x1="45" y1="60" x2="45" y2="80"/><line class="ln thin" x1="85" y1="60" x2="85" y2="80"/><line class="ln thin" x1="125" y1="60" x2="125" y2="80"/><line class="ln thin" x1="165" y1="60" x2="165" y2="80"/><line class="ln thin" x1="210" y1="60" x2="210" y2="80"/><line class="ln thin" x1="260" y1="60" x2="260" y2="80"/><line class="ln thin" x1="310" y1="60" x2="310" y2="80"/>
+  <text class="txt tiny muted" x="20" y="124">names must be unique system-wide; no grouping</text>
+  <text class="txt small bold" x="400" y="20">Two-level: master + one per user</text>
+  <rect class="box c5" x="470" y="30" width="200" height="28" rx="5"/><text class="txt small mid mono" x="570" y="49">MFD: user1 user2 user3</text>
+  <rect class="box c4" x="400" y="90" width="110" height="26" rx="5"/><text class="txt tiny mid mono" x="455" y="107">cat bo a test</text>
+  <rect class="box c4" x="525" y="90" width="90" height="26" rx="5"/><text class="txt tiny mid mono" x="570" y="107">a data</text>
+  <rect class="box c4" x="630" y="90" width="110" height="26" rx="5"/><text class="txt tiny mid mono" x="685" y="107">a test x</text>
+  <line class="ln" x1="510" y1="58" x2="455" y2="90" marker-end="url(#arr)"/><line class="ln" x1="570" y1="58" x2="570" y2="90" marker-end="url(#arr)"/><line class="ln" x1="630" y1="58" x2="685" y2="90" marker-end="url(#arr)"/>
+  <text class="txt tiny muted" x="400" y="140">UFDs isolate users; same name "a" allowed in each; path = user/file</text>
+  <text class="txt small bold" x="20" y="170">Tree-structured: arbitrary depth, current directory, absolute and relative paths</text>
+  <rect class="box c5" x="320" y="182" width="60" height="24" rx="5"/><text class="txt tiny mid mono" x="350" y="198">/</text>
+  <rect class="box c4" x="160" y="226" width="70" height="24" rx="5"/><text class="txt tiny mid mono" x="195" y="242">bin</text>
+  <rect class="box c4" x="315" y="226" width="70" height="24" rx="5"/><text class="txt tiny mid mono" x="350" y="242">usr</text>
+  <rect class="box c4" x="470" y="226" width="70" height="24" rx="5"/><text class="txt tiny mid mono" x="505" y="242">home</text>
+  <line class="ln thin" x1="340" y1="206" x2="200" y2="226"/><line class="ln thin" x1="350" y1="206" x2="350" y2="226"/><line class="ln thin" x1="360" y1="206" x2="500" y2="226"/>
+  <text class="txt tiny muted" x="560" y="242">/home/ana/notes.txt (absolute)</text><text class="txt tiny muted" x="560" y="258">../ana/notes.txt (relative)</text>
+</svg>
+<figcaption><b>Figure 9.2</b> Single-level, two-level and tree directories. Every file in a tree has exactly one path.</figcaption>
+</figure>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 220" role="img" aria-label="Acyclic graph directory with shared file">
+  <text class="txt small bold" x="20" y="20">Acyclic graph: a file or subdirectory may appear in several directories (sharing)</text>
+  <rect class="box c5" x="330" y="34" width="70" height="26" rx="5"/><text class="txt small mid mono" x="365" y="52">root</text>
+  <rect class="box c4" x="180" y="90" width="80" height="26" rx="5"/><text class="txt small mid mono" x="220" y="108">dict</text>
+  <rect class="box c4" x="470" y="90" width="80" height="26" rx="5"/><text class="txt small mid mono" x="510" y="108">spell</text>
+  <line class="ln thin" x1="355" y1="60" x2="225" y2="90"/><line class="ln thin" x1="375" y1="60" x2="505" y2="90"/>
+  <circle class="box c1" cx="160" cy="170" r="20"/><text class="txt tiny mid" x="160" y="174">all</text>
+  <circle class="box c2" cx="365" cy="170" r="24"/><text class="txt tiny mid" x="365" y="166">list</text><text class="txt tiny mid muted" x="365" y="180">shared</text>
+  <circle class="box c1" cx="560" cy="170" r="20"/><text class="txt tiny mid" x="560" y="174">w7</text>
+  <line class="ln thin" x1="210" y1="116" x2="165" y2="150"/><line class="ln c2" x1="235" y1="116" x2="350" y2="150"/>
+  <line class="ln c2 dash" x1="495" y1="116" x2="383" y2="152"/><line class="ln thin" x1="520" y1="116" x2="555" y2="150"/>
+  <text class="txt tiny c2" x="410" y="140">second link to the same file</text>
+  <text class="txt tiny muted" x="20" y="212">Problems: one file, several names (aliasing during traversal/backup); deleting one name must not free a file still reachable from another.</text>
+</svg>
+<figcaption><b>Figure 9.3</b> Acyclic-graph directory. A general graph also allows cycles (links to ancestor directories), which breaks reference counting.</figcaption>
+</figure>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Structure</th><th>Sharing</th><th>Main problem</th></tr></thead>
+<tbody>
+<tr><td>Single-level</td><td>everything shared</td><td>unique names system-wide, no grouping</td></tr>
+<tr><td>Two-level</td><td>none (or via a system directory / full path)</td><td>users isolated; no subgroups</td></tr>
+<tr><td>Tree</td><td>only via paths</td><td>a file has one parent; deleting a non-empty directory (delete recursively or refuse)</td></tr>
+<tr><td>Acyclic graph</td><td>links</td><td>when may the file be freed? (reference count); traversal must avoid visiting a file twice</td></tr>
+<tr><td>General graph</td><td>links, cycles allowed</td><td>infinite loops in search; reference count may never reach 0 → <strong>garbage collection</strong>; avoided by forbidding links to directories or running cycle detection</td></tr>
+</tbody></table></div>
+
+<h3>Hard links vs soft (symbolic) links</h3>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th></th><th>Hard link</th><th>Soft / symbolic link</th></tr></thead>
+<tbody>
+<tr><td>What it is</td><td>another directory entry with the <strong>same inode number</strong></td><td>a small file whose content is a <strong>path name</strong></td></tr>
+<tr><td>Own inode?</td><td class="no">No (shares the target's inode)</td><td class="yes">Yes</td></tr>
+<tr><td>Link count</td><td>increments the inode's link count</td><td>does not change the target's count</td></tr>
+<tr><td>Target deleted</td><td>data survives until the count reaches 0</td><td>link <strong>dangles</strong> (points to a missing path)</td></tr>
+<tr><td>Across file systems</td><td class="no">No (inode numbers are per file system)</td><td class="yes">Yes</td></tr>
+<tr><td>To a directory</td><td class="no">Not allowed for users (would create cycles)</td><td class="yes">Allowed</td></tr>
+<tr><td>Lookup cost</td><td>none extra</td><td>extra path resolution</td></tr>
+<tr><td>Command</td><td><code>ln a b</code></td><td><code>ln -s a b</code></td></tr>
+</tbody></table></div>
+
+<p><strong>Mounting</strong>: a file system must be mounted before use: the OS checks it and attaches its root at a <em>mount point</em> (an existing directory) of the
+already-accessible tree. Mounting over a non-empty directory hides its old contents until unmount. The mount table records what is mounted where.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="protection">
+<h2>Protection</h2>
+
+<p>Access types: read, write, execute, append, delete, list. The general mechanism is an <strong>access-control list</strong> (ACL) per file — precise but long —
+so UNIX condenses it to three classes (<strong>owner, group, others</strong>) × three bits (<strong>r w x</strong>).</p>
+
+<div class="grid-2">
+<div class="tbl-wrap"><table class="tbl center-cols">
+<thead><tr><th>Octal</th><th>Bits</th><th>Meaning</th></tr></thead>
+<tbody>
+<tr><td>7</td><td>rwx</td><td>4 + 2 + 1</td></tr><tr><td>6</td><td>rw-</td><td>4 + 2</td></tr><tr><td>5</td><td>r-x</td><td>4 + 1</td></tr>
+<tr><td>4</td><td>r--</td><td>4</td></tr><tr><td>0</td><td>---</td><td>none</td></tr>
+</tbody></table></div>
+<div class="card c1">
+  <h4>Examples</h4>
+  <ul>
+    <li><code>chmod 754 f</code> → <span class="mono">rwxr-xr--</span>: owner all, group read + execute, others read only.</li>
+    <li><code>chmod 640 f</code> → <span class="mono">rw-r-----</span>.</li>
+    <li><strong>umask</strong> removes bits from the default (666 for files, 777 for directories): umask 022 → files 644, dirs 755; umask 027 → files 640, dirs 750.</li>
+    <li>On a <strong>directory</strong>: r = list names, w = create / delete entries, x = search (traverse / access files inside).</li>
+  </ul>
+</div>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="layout">
+<h2>File-system implementation</h2>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 140" role="img" aria-label="On-disk layout of a UNIX-like file system">
+  <rect class="box c5" x="20" y="30" width="90" height="50"/><text class="txt small mid" x="65" y="52">boot</text><text class="txt small mid" x="65" y="70">block</text>
+  <rect class="box c4" x="110" y="30" width="110" height="50"/><text class="txt small mid" x="165" y="52">superblock</text><text class="txt tiny mid" x="165" y="70">(volume control)</text>
+  <rect class="box c3" x="220" y="30" width="130" height="50"/><text class="txt small mid" x="285" y="52">free-space</text><text class="txt tiny mid" x="285" y="70">bitmaps</text>
+  <rect class="box c1" x="350" y="30" width="140" height="50"/><text class="txt small mid" x="420" y="52">inode table</text><text class="txt tiny mid" x="420" y="70">(FCBs)</text>
+  <rect class="box c2" x="490" y="30" width="250" height="50"/><text class="txt small mid" x="615" y="52">data blocks</text><text class="txt tiny mid" x="615" y="70">(file contents and directory files)</text>
+  <text class="txt tiny muted" x="20" y="108">boot block: code to boot the OS from this partition · superblock: number and size of blocks, free-block and free-inode counts, pointers</text>
+  <text class="txt tiny muted" x="20" y="126">inode: file attributes + block pointers (no name) · a directory is a data file of (name, inode number) pairs</text>
+</svg>
+<figcaption><b>Figure 9.4</b> On-disk layout of a UNIX-like file system (NTFS keeps the same information in its master file table).</figcaption>
+</figure>
+
+<ul>
+  <li><strong>Layers</strong>: application → logical file system (directories, FCBs, protection) → file-organisation module (logical → physical blocks, free space) → basic file system (buffers, generic block I/O) → I/O control (drivers, interrupts) → devices.</li>
+  <li><strong>In-memory structures</strong>: mount table, directory cache, system-wide and per-process open-file tables, buffer / page cache.</li>
+  <li><strong>VFS</strong> (virtual file system): an object-oriented layer (vnode, file, superblock objects) so one set of system calls works over ext4, NFS, FAT …</li>
+  <li><strong>Performance</strong>: buffer cache / unified page cache, read-ahead and free-behind for sequential access, asynchronous (delayed) writes.</li>
+</ul>
+</section>
+
+<!-- ============================================================ -->
+<section id="allocation">
+<h2>Allocation methods</h2>
+
+<h3>Contiguous allocation</h3>
+<figure class="diagram">
+<svg viewBox="0 0 760 150" role="img" aria-label="Contiguous allocation">
+  <text class="txt small bold" x="20" y="20">directory: (name, start, length)</text>
+  <text class="txt small mono" x="20" y="42">count  0 2 · tr  14 3 · mail 19 6 · list 28 4</text>
+  <g>
+  <rect class="box c1" x="20" y="60" width="30" height="30"/><rect class="box c1" x="50" y="60" width="30" height="30"/>
+  <rect class="box plain" x="80" y="60" width="330" height="30"/>
+  <rect class="box c2" x="160" y="60" width="90" height="30"/>
+  <rect class="box c3" x="280" y="60" width="180" height="30"/>
+  <rect class="box c4" x="550" y="60" width="120" height="30"/>
+  </g>
+  <text class="txt tiny mid" x="50" y="80">count</text><text class="txt tiny mid" x="205" y="80">tr (14–16)</text><text class="txt tiny mid" x="370" y="80">mail (19–24)</text><text class="txt tiny mid" x="610" y="80">list (28–31)</text>
+  <text class="txt tiny muted" x="20" y="112">✓ sequential and direct access trivial: block of byte b = start + ⌊b / B⌋; minimal seeks</text>
+  <text class="txt tiny muted" x="20" y="130">✗ external fragmentation (needs first/best fit, compaction); file size must be known in advance; growing is hard → extents</text>
+</svg>
+<figcaption><b>Figure 9.5</b> Contiguous allocation: each file is one run of blocks.</figcaption>
+</figure>
+
+<h3>Linked allocation and the FAT</h3>
+<figure class="diagram">
+<svg viewBox="0 0 760 210" role="img" aria-label="Linked allocation and FAT">
+  <text class="txt small bold" x="20" y="20">Linked: directory holds (start = 9, end = 25); each block holds a pointer to the next</text>
+  <rect class="box c2" x="30" y="40" width="70" height="40" rx="4"/><text class="txt tiny mid" x="65" y="58">block 9</text><text class="txt tiny mid mono" x="65" y="73">→16</text>
+  <rect class="box c2" x="170" y="40" width="70" height="40" rx="4"/><text class="txt tiny mid" x="205" y="58">block 16</text><text class="txt tiny mid mono" x="205" y="73">→1</text>
+  <rect class="box c2" x="310" y="40" width="70" height="40" rx="4"/><text class="txt tiny mid" x="345" y="58">block 1</text><text class="txt tiny mid mono" x="345" y="73">→10</text>
+  <rect class="box c2" x="450" y="40" width="70" height="40" rx="4"/><text class="txt tiny mid" x="485" y="58">block 10</text><text class="txt tiny mid mono" x="485" y="73">→25</text>
+  <rect class="box c2" x="590" y="40" width="70" height="40" rx="4"/><text class="txt tiny mid" x="625" y="58">block 25</text><text class="txt tiny mid mono" x="625" y="73">−1</text>
+  <line class="ln c2" x1="100" y1="60" x2="170" y2="60" marker-end="url(#arr-c2)"/><line class="ln c2" x1="240" y1="60" x2="310" y2="60" marker-end="url(#arr-c2)"/><line class="ln c2" x1="380" y1="60" x2="450" y2="60" marker-end="url(#arr-c2)"/><line class="ln c2" x1="520" y1="60" x2="590" y2="60" marker-end="url(#arr-c2)"/>
+  <text class="txt small bold" x="20" y="116">FAT: the same chain moved into one table at the start of the volume (cached in memory)</text>
+  <text class="txt tiny mono" x="30" y="140">index :  1    9   10   16   25</text>
+  <text class="txt tiny mono" x="30" y="158">entry : 10   16   25    1  EOF     (0 = free block)</text>
+  <text class="txt tiny muted" x="20" y="184">✓ no external fragmentation, files grow freely · ✗ linked: only sequential access, pointer space (4 of every 512 B), one bad pointer loses the rest</text>
+  <text class="txt tiny muted" x="20" y="202">FAT: random access by following the chain in memory (no disk reads); FAT size = number of blocks × entry size</text>
+</svg>
+<figcaption><b>Figure 9.6</b> Linked allocation (pointers inside blocks) and the File Allocation Table (pointers in one table). Clustering several blocks reduces pointer overhead.</figcaption>
+</figure>
+
+<h3>Indexed allocation and the UNIX inode</h3>
+<figure class="diagram">
+<svg viewBox="0 0 760 300" role="img" aria-label="UNIX inode with direct and indirect pointers">
+  <rect class="box c4" x="20" y="20" width="170" height="260" rx="8"/><text class="txt small mid bold" x="105" y="40">inode</text>
+  <text class="txt tiny" x="32" y="62">mode, owners, size,</text><text class="txt tiny" x="32" y="76">timestamps, link count</text>
+  <rect class="box c2" x="32" y="88" width="146" height="70" rx="4"/><text class="txt tiny mid" x="105" y="106">direct pointers</text><text class="txt tiny mid" x="105" y="122">0 … 11</text><text class="txt tiny mid muted" x="105" y="140">(12 data blocks)</text>
+  <rect class="box c1" x="32" y="166" width="146" height="28" rx="4"/><text class="txt tiny mid" x="105" y="184">single indirect</text>
+  <rect class="box c3" x="32" y="200" width="146" height="28" rx="4"/><text class="txt tiny mid" x="105" y="218">double indirect</text>
+  <rect class="box c5" x="32" y="234" width="146" height="28" rx="4"/><text class="txt tiny mid" x="105" y="252">triple indirect</text>
+  <rect class="box c2" x="250" y="96" width="60" height="22"/><text class="txt tiny mid" x="280" y="111">data</text>
+  <rect class="box c2" x="250" y="126" width="60" height="22"/><text class="txt tiny mid" x="280" y="141">data</text>
+  <line class="ln c2" x1="178" y1="110" x2="250" y2="107" marker-end="url(#arr-c2)"/><line class="ln c2" x1="178" y1="135" x2="250" y2="137" marker-end="url(#arr-c2)"/>
+  <rect class="box c1" x="250" y="166" width="70" height="28"/><text class="txt tiny mid" x="285" y="184">k ptrs</text>
+  <rect class="box c2" x="380" y="160" width="60" height="22"/><text class="txt tiny mid" x="410" y="175">data</text>
+  <line class="ln c1" x1="178" y1="180" x2="250" y2="180" marker-end="url(#arr-c1)"/><line class="ln c1" x1="320" y1="180" x2="380" y2="172" marker-end="url(#arr-c1)"/>
+  <rect class="box c3" x="250" y="200" width="70" height="28"/><text class="txt tiny mid" x="285" y="218">k ptrs</text>
+  <rect class="box c3" x="380" y="200" width="70" height="28"/><text class="txt tiny mid" x="415" y="218">k ptrs</text>
+  <rect class="box c2" x="510" y="200" width="60" height="22"/><text class="txt tiny mid" x="540" y="215">data</text>
+  <line class="ln c3" x1="178" y1="214" x2="250" y2="214" marker-end="url(#arr-c3)"/><line class="ln c3" x1="320" y1="214" x2="380" y2="214" marker-end="url(#arr-c3)"/><line class="ln c3" x1="450" y1="214" x2="510" y2="211" marker-end="url(#arr-c3)"/>
+  <rect class="box c5" x="250" y="240" width="70" height="28"/><text class="txt tiny mid" x="285" y="258">k ptrs</text>
+  <rect class="box c5" x="380" y="240" width="70" height="28"/><text class="txt tiny mid" x="415" y="258">k ptrs</text>
+  <rect class="box c5" x="510" y="240" width="70" height="28"/><text class="txt tiny mid" x="545" y="258">k ptrs</text>
+  <rect class="box c2" x="640" y="243" width="60" height="22"/><text class="txt tiny mid" x="670" y="258">data</text>
+  <line class="ln c5" x1="178" y1="248" x2="250" y2="254" marker-end="url(#arr-c5)"/><line class="ln c5" x1="320" y1="254" x2="380" y2="254" marker-end="url(#arr-c5)"/><line class="ln c5" x1="450" y1="254" x2="510" y2="254" marker-end="url(#arr-c5)"/><line class="ln c5" x1="580" y1="254" x2="640" y2="254" marker-end="url(#arr-c5)"/>
+  <text class="txt small" x="470" y="60">k = block size / pointer size</text>
+  <text class="txt small" x="470" y="84">data blocks reachable:</text>
+  <text class="txt small mono" x="470" y="106">12 + k + k² + k³</text>
+  <text class="txt small muted" x="470" y="130">accesses to a data block</text>
+  <text class="txt small muted" x="470" y="148">(inode in memory): 1 / 2 / 3 / 4</text>
+</svg>
+<figcaption><b>Figure 9.7</b> The combined scheme of the UNIX inode: small files use only direct pointers; big files pay extra index-block reads.</figcaption>
+</figure>
+
+<ul>
+  <li><strong>Indexed allocation</strong>: all pointers of a file are in its <strong>index block</strong>. Direct access without external fragmentation; costs a whole block of pointers even for a tiny file.</li>
+  <li>Large files: <strong>linked scheme</strong> (the last entry of an index block points to the next index block), <strong>multilevel index</strong> (an index of index blocks), or the <strong>combined scheme</strong> (inode).</li>
+</ul>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th></th><th>Contiguous</th><th>Linked</th><th>FAT</th><th>Indexed / inode</th></tr></thead>
+<tbody>
+<tr><td>Sequential access</td><td class="yes">Excellent</td><td class="yes">Yes</td><td class="yes">Yes</td><td class="yes">Yes</td></tr>
+<tr><td>Direct (random) access</td><td class="yes">1 computation</td><td class="no">Follow i pointers on disk</td><td class="yes">Follow chain in memory</td><td class="yes">Via index block(s)</td></tr>
+<tr><td>External fragmentation</td><td class="no">Yes</td><td class="yes">None</td><td class="yes">None</td><td class="yes">None</td></tr>
+<tr><td>Space overhead</td><td>start + length</td><td>a pointer in every block</td><td>one table entry per disk block</td><td>index blocks</td></tr>
+<tr><td>File growth</td><td>hard</td><td>easy</td><td>easy</td><td>easy (up to the max size)</td></tr>
+<tr><td>Disk reads for logical block i (metadata in memory)</td><td>1</td><td>i + 1</td><td>1 (FAT cached)</td><td>1 + (index levels)</td></tr>
+</tbody></table></div>
+
+<h3>Inode arithmetic</h3>
+<div class="formula-grid">
+<div class="formula"><div class="f-name">Maximum file size</div><div class="f-expr">(D + S·k + DI·k² + T·k³) × B</div><div class="f-where">B = block size, p = pointer size, k = B / p; D, S, DI, T = numbers of direct, single, double, triple pointers.</div></div>
+<div class="formula"><div class="f-name">Cap from the pointer size</div><div class="f-expr">file ≤ 2^(8p) × B</div><div class="f-where">A p-byte block number can name only 2^(8p) blocks; if this is smaller, it is the real limit (the file cannot exceed the disk the pointers can address).</div></div>
+</div>
+
+<p><strong>Example.</strong> B = 4 KB, p = 4 B ⇒ k = 1024. 12 direct + 1 single + 1 double + 1 triple: (12 + 2¹⁰ + 2²⁰ + 2³⁰) × 4 KB = 48 KB + 4 MB + 4 GB + 4 TB ≈ <strong>4 TB</strong>
+(exactly 4,402,345,721,856 B). Cap 2³² × 4 KB = 16 TB is larger, so 4 TB stands.</p>
+
+<div class="inode-calc" data-block="4K" data-ptr="4" data-direct="12" data-single="1" data-double="1" data-triple="1" data-offset="5M"></div>
+
+<div class="callout trap">
+  <div class="callout-title">Traps in inode questions</div>
+  <ul>
+    <li>Pointer size in <em>bits</em> ("block address is 32 bits") → divide by 8 first.</li>
+    <li>"Approximately" usually means keep only the largest term (k³ × B), but compute all terms if a NAT asks for an exact value.</li>
+    <li>Check the pointer-size cap: 2-byte pointers with 4 KB blocks cap everything at 2¹⁶ × 4 KB = 256 MB.</li>
+    <li>Disk accesses: count index blocks on the path + the data block; add 1 for the inode itself only if it is not in memory.</li>
+  </ul>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="free-space">
+<h2>Free-space management</h2>
+
+<div class="grid-2">
+<div class="card c1">
+  <h4>Bit vector (bitmap)</h4>
+  <p>One bit per block; Galvin's convention: <b>1 = free</b>, 0 = allocated. Size = number of blocks bits. Finding the first free block: skip zero words, then
+  block = (bits per word) × (number of 0-valued words) + offset of the first 1 bit. Fast and simple, but must be in memory to be fast: 1 TB with 4 KB blocks → 2²⁸ bits = 32 MB.</p>
+</div>
+<div class="card c3">
+  <h4>Linked list</h4>
+  <p>Free blocks are chained; only the head pointer is kept (and cached). No wasted space, but traversing the list needs a disk read per block (rarely needed: usually take the first).
+  FAT folds the free list into the table (entry 0 = free).</p>
+</div>
+<div class="card c2">
+  <h4>Grouping</h4>
+  <p>The first free block stores the addresses of n free blocks; n − 1 are really free and the last holds the next n addresses. Many free blocks found with one read.</p>
+</div>
+<div class="card c4">
+  <h4>Counting</h4>
+  <p>Store (first free block, count of contiguous free blocks) pairs. Compact when space is freed in runs (contiguous allocation, extents). ZFS uses per-region <em>space maps</em> (logs of alloc/free).</p>
+</div>
+</div>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 120" role="img" aria-label="Bit vector example">
+  <text class="txt small bold" x="20" y="22">blocks 0–15, free = {2, 3, 4, 5, 8, 9, 10, 11, 12, 13}</text>
+  <g>
+  <rect class="box c5" x="20" y="36" width="40" height="30"/><rect class="box c5" x="60" y="36" width="40" height="30"/><rect class="box c2" x="100" y="36" width="40" height="30"/><rect class="box c2" x="140" y="36" width="40" height="30"/>
+  <rect class="box c2" x="180" y="36" width="40" height="30"/><rect class="box c2" x="220" y="36" width="40" height="30"/><rect class="box c5" x="260" y="36" width="40" height="30"/><rect class="box c5" x="300" y="36" width="40" height="30"/>
+  <rect class="box c2" x="340" y="36" width="40" height="30"/><rect class="box c2" x="380" y="36" width="40" height="30"/><rect class="box c2" x="420" y="36" width="40" height="30"/><rect class="box c2" x="460" y="36" width="40" height="30"/>
+  <rect class="box c2" x="500" y="36" width="40" height="30"/><rect class="box c2" x="540" y="36" width="40" height="30"/><rect class="box c5" x="580" y="36" width="40" height="30"/><rect class="box c5" x="620" y="36" width="40" height="30"/>
+  </g>
+  <text class="txt small mono mid" x="40" y="57">0</text><text class="txt small mono mid" x="80" y="57">0</text><text class="txt small mono mid" x="120" y="57">1</text><text class="txt small mono mid" x="160" y="57">1</text>
+  <text class="txt small mono mid" x="200" y="57">1</text><text class="txt small mono mid" x="240" y="57">1</text><text class="txt small mono mid" x="280" y="57">0</text><text class="txt small mono mid" x="320" y="57">0</text>
+  <text class="txt small mono mid" x="360" y="57">1</text><text class="txt small mono mid" x="400" y="57">1</text><text class="txt small mono mid" x="440" y="57">1</text><text class="txt small mono mid" x="480" y="57">1</text>
+  <text class="txt small mono mid" x="520" y="57">1</text><text class="txt small mono mid" x="560" y="57">1</text><text class="txt small mono mid" x="600" y="57">0</text><text class="txt small mono mid" x="640" y="57">0</text>
+  <text class="txt tiny muted" x="20" y="88">bitmap 0011110011111100 (1 = free). Counting form: (2, 4), (8, 6). Linked form: 2 → 3 → 4 → 5 → 8 → … → 13.</text>
+</svg>
+<figcaption><b>Figure 9.8</b> The same free set as a bit vector, as counting pairs and as a linked list.</figcaption>
+</figure>
+
+<div class="callout tip">
+  <div class="callout-title">Bitmap vs free list (space)</div>
+  <p>Disk of N blocks, block numbers of d bits, F free blocks: bitmap = N bits; free list (block numbers stored) ≈ F × d bits. The list is smaller only when F &lt; N / d,
+  i.e. when the disk is almost full. Example: N = 2²⁰, d = 32 → list smaller only if fewer than 32,768 blocks (3.125 %) are free.</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="dir-impl">
+<h2>Directory implementation and recovery</h2>
+
+<div class="grid-2">
+<div class="card c1">
+  <h4>Linear list</h4>
+  <p>(name, pointer) entries in a list. Simple; search is linear O(n) (keep it sorted, or in a B-tree, to speed up; caching recent entries helps). Delete = mark unused or move the last entry in.</p>
+</div>
+<div class="card c3">
+  <h4>Hash table</h4>
+  <p>Hash of the name → entry in a linear list. Lookup O(1) on average; must handle <strong>collisions</strong> (chained overflow); a fixed-size table must be rehashed when it fills.</p>
+</div>
+</div>
+
+<h3>Consistency, journaling and log-structured file systems</h3>
+<p>A crash in the middle of an update (e.g. a block taken from the free list but not yet linked into the inode) leaves metadata inconsistent.</p>
+<ul>
+  <li><strong>Consistency checker</strong> (<code>fsck</code>, <code>chkdsk</code>): scans all metadata at boot, compares directory structure with block usage and fixes counts; slow on big disks.</li>
+  <li><strong>Journaling (log-based transaction-oriented) file systems</strong> (ext3/ext4, NTFS, XFS): each metadata update is written to a sequential <em>log</em> as a transaction and <em>committed</em>
+  before the real structures are changed; after a crash, committed transactions in the log are replayed and uncommitted ones are discarded, so recovery is fast and metadata stays consistent
+  (data blocks are usually not journaled).</li>
+  <li><strong>Log-structured file system</strong> (LFS): <em>all</em> writes (data and metadata) are appended sequentially to a log, turning random writes into sequential ones; a cleaner reclaims old segments.</li>
+  <li><strong>Copy-on-write / snapshots</strong> (ZFS, WAFL, Btrfs): never overwrite blocks in place; new versions are written elsewhere and the root pointer is switched atomically.</li>
+  <li><strong>Backups</strong>: full + incremental (only files changed since the last backup).</li>
+</ul>
+
+<div class="drill" data-title="Drill: which allocation method?" data-options="Contiguous|Linked|FAT|Indexed">
+  <div class="drill-item" data-a="Contiguous" data-why="Only contiguous needs a single run of free blocks, so it fragments externally.">Suffers from external fragmentation.</div>
+  <div class="drill-item" data-a="Linked" data-why="To reach block i you must read blocks 0 … i − 1 to find the pointers.">Reaching the 100th block of a file needs about 100 disk reads.</div>
+  <div class="drill-item" data-a="FAT" data-why="The chain lives in one table that can be cached, so random access needs no extra disk reads.">Pointers for every file are kept together in one table at the start of the volume.</div>
+  <div class="drill-item" data-a="Indexed" data-why="The index block is allocated even for a 1-byte file.">Wastes a whole block of pointers for a very small file.</div>
+  <div class="drill-item" data-a="Contiguous" data-why="Block = start + ⌊offset / B⌋: one computation, one read.">Directory entry stores only start block and length.</div>
+  <div class="drill-item" data-a="Linked" data-why="A damaged pointer cuts the file at that point.">One corrupted pointer makes the rest of the file unreachable.</div>
+  <div class="drill-item" data-a="Indexed" data-why="The UNIX inode combines direct pointers with single, double and triple indirect index blocks.">The UNIX inode is a variant of it.</div>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="worked">
+<h2>Worked GATE-style problems</h2>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">W1</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>An inode has 12 direct pointers and one single, one double and one triple indirect pointer. Blocks are 4 KB and block addresses are 32 bits. The maximum file size is approximately</p>
+  <ol class="opts"><li>4 GB</li><li>16 GB</li><li>4 TB</li><li>16 TB</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>k = 4096 / 4 = 1024. (12 + 2¹⁰ + 2²⁰ + 2³⁰) × 2¹² B ≈ 2⁴² B = 4 TB. The 32-bit addresses can name 2³² × 4 KB = 16 TB, so they do not bind. <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="65800">
+  <div class="q-head"><span class="q-num">W2</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>Block size 1 KB, disk block address 4 bytes. An inode has 8 direct pointers, one single indirect and one double indirect pointer. Maximum file size in KB?</p>
+  <details class="solution"><summary>Solution</summary><div><p>k = 1024 / 4 = 256. Blocks = 8 + 256 + 256² = 8 + 256 + 65,536 = 65,800. Size = 65,800 × 1 KB = <span class="ans">65800</span> KB ≈ 64.26 MB.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W3</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>Block size 4 KB, block numbers are 16 bits. An inode has 10 direct pointers, one single and one double indirect pointer. The largest file the system can hold is</p>
+  <ol class="opts"><li>about 16 GB</li><li>256 MB</li><li>8 MB</li><li>about 4 GB</li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Pointer structure: k = 4096 / 2 = 2048, blocks = 10 + 2048 + 2048² = 4,196,362 → ≈ 16 GB. But a 16-bit block number can address only 2¹⁶ blocks = 2¹⁶ × 4 KB = 256 MB of disk.
+    The file cannot be larger than what its pointers can address: <span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="4">
+  <div class="q-head"><span class="q-num">W4</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>Block 4 KB, pointer 4 B, inode with 12 direct, one single and one double indirect pointer. How many <strong>index (indirect) blocks</strong> does a 10 MB file need?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>10 MB / 4 KB = 2560 data blocks. Direct: 12. Single indirect: 1 index block covers 1024 → total 1036. Remaining 2560 − 1036 = 1524 blocks through the double indirect:
+    1 top-level block + ⌈1524 / 1024⌉ = 2 second-level blocks. Index blocks = 1 + 1 + 2 = <span class="ans">4</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="3">
+  <div class="q-head"><span class="q-num">W5</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>Block size 1 KB, 4-byte pointers, inode (already in memory) with 10 direct, one single and one double indirect pointer. How many disk accesses are needed to read the byte at offset 300,000?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Logical block = ⌊300,000 / 1024⌋ = 292. Direct covers 0–9; single covers 10–265 (k = 256); 292 ≥ 266 → double indirect. Reads: double-indirect block, second-level index block, data block = <span class="ans">3</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="7">
+  <div class="q-head"><span class="q-num">W6</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>Only the root directory's inode is in memory. Every directory fits in one block, and nothing is cached. How many disk reads are needed to read the first data block of <code>/usr/ast/mbox</code>?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>root directory block (find "usr") → usr inode → usr directory block (find "ast") → ast inode → ast directory block (find "mbox") → mbox inode → first data block (direct pointer).
+    Total <span class="ans">7</span>. (Opening the file alone takes 6.)</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">W7</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>A file of 100 blocks is stored with (i) contiguous, (ii) linked and (iii) indexed allocation (single index block). The directory entry is in memory; the index block is not. Disk reads to read logical block 50 (counting from 0)?</p>
+  <ol class="opts"><li>1, 50, 1</li><li>1, 50, 2</li><li>1, 51, 1</li><li>1, 51, 2</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Contiguous: compute the address, 1 read. Linked: blocks 0 … 50 = 51 reads. Indexed: index block + data block = 2. <span class="ans">D</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="300">
+  <div class="q-head"><span class="q-num">W8</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>A 100 MB disk with 1 KB blocks uses a FAT. Each FAT entry is a whole number of bytes, just large enough to hold a block number. Size of the FAT in KB?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Blocks = 100 × 2²⁰ / 2¹⁰ = 102,400. log₂ 102,400 ≈ 16.6 → 17 bits → 3 bytes per entry (2 bytes can name only 65,536 blocks).
+  FAT = 102,400 × 3 B = 307,200 B = <span class="ans">300</span> KB.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="32">
+  <div class="q-head"><span class="q-num">W9</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>A 1 TB disk with 4 KB blocks keeps free space in a bit vector. Bitmap size in MB?</p>
+  <details class="solution"><summary>Solution</summary><div><p>2⁴⁰ / 2¹² = 2²⁸ blocks → 2²⁸ bits = 2²⁵ bytes = <span class="ans">32</span> MB.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="101">
+  <div class="q-head"><span class="q-num">W10</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>A bitmap (1 = free) is scanned in 32-bit words from block 0. The first three words are all 0; in the fourth word the first 1 is at bit offset 5 (offsets from 0). Which block is allocated next?</p>
+  <details class="solution"><summary>Solution</summary><div><p>32 × 3 + 5 = <span class="ans">101</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W11</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>After <code>chmod 754 report</code>, which is true?</p>
+  <ol class="opts"><li>Group members can write report</li><li>Others can read but not execute report</li><li>The owner cannot execute report</li><li>Everyone can execute report</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>7 = rwx (owner), 5 = r-x (group), 4 = r-- (others). <span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A,C">
+  <div class="q-head"><span class="q-num">W12</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>File <code>f</code> has one hard link <code>h</code> and one symbolic link <code>s</code>. Then <code>f</code> is deleted. Which are true?</p>
+  <ol class="opts"><li>The data is still reachable through h.</li><li>The data is still reachable through s.</li><li>The inode's link count went from 2 to 1.</li><li>h and s have their own inodes.</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>h shares f's inode (count 2 → 1, data kept). s stores the path "f", which no longer exists: dangling. Only s has its own inode. <span class="ans">A, C</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">W13</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>With umask 027, a newly created regular file (default 666) and directory (default 777) get</p>
+  <ol class="opts"><li>644 and 755</li><li>666 and 777</li><li>640 and 750</li><li>027 and 027</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Remove the umask bits: 666 &amp; ~027 = 640; 777 &amp; ~027 = 750. <span class="ans">C</span>.</p></div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="practice">
+<h2>Practice set</h2>
+
+<div class="q nat" data-answer="2">
+  <div class="q-head"><span class="q-num">P1</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>A 16 GB disk with 1 KB blocks. Size of the free-space bitmap in MB?</p>
+  <details class="solution"><summary>Solution</summary><div><p>2³⁴ / 2¹⁰ = 2²⁴ bits = 2²¹ B = <span class="ans">2</span> MB.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="32768">
+  <div class="q-head"><span class="q-num">P2</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>A disk has 2²⁰ blocks and 32-bit block numbers. A free list stores free block numbers. Below how many free blocks does the list take less space than a bitmap?</p>
+  <details class="solution"><summary>Solution</summary><div><p>F × 32 &lt; 2²⁰ ⇒ F &lt; 2¹⁵ = <span class="ans">32768</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P3</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Block 4 KB, 4-byte pointers, 12 direct + 1 single + 1 double indirect. Maximum file size is approximately</p>
+  <ol class="opts"><li>4 GB</li><li>4 MB</li><li>4 TB</li><li>16 GB</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>(12 + 1024 + 2²⁰) × 4 KB = 48 KB + 4 MB + 4 GB ≈ <span class="ans">A</span> (exactly 4,299,210,752 B).</p></div></details>
+</div>
+
+<div class="q nat" data-answer="16">
+  <div class="q-head"><span class="q-num">P4</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>A 4 GB disk with 1 KB blocks uses a FAT with 4-byte entries. FAT size in MB?</p>
+  <details class="solution"><summary>Solution</summary><div><p>2³² / 2¹⁰ = 2²² entries × 4 B = 2²⁴ B = <span class="ans">16</span> MB.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="102">
+  <div class="q-head"><span class="q-num">P5</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>A contiguously allocated file starts at block 100; blocks are 512 B. In which disk block is byte 1300 of the file (bytes counted from 0)?</p>
+  <details class="solution"><summary>Solution</summary><div><p>⌊1300 / 512⌋ = 2 → block 100 + 2 = <span class="ans">102</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="20">
+  <div class="q-head"><span class="q-num">P6</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>Linked allocation with 512-byte blocks, each holding a 4-byte pointer to the next block. How many blocks does a 10,000-byte file occupy?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Data per block = 508 B. ⌈10,000 / 508⌉ = ⌈19.69⌉ = <span class="ans">20</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="266">
+  <div class="q-head"><span class="q-num">P7</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Block 1 KB, 4-byte pointers, inode with 10 direct and one single indirect pointer only. Maximum file size in KB?</p>
+  <details class="solution"><summary>Solution</summary><div><p>(10 + 256) × 1 KB = <span class="ans">266</span> KB.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="32">
+  <div class="q-head"><span class="q-num">P8</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Blocks are 512 B and block numbers are 16 bits. Largest file system (in MB) these pointers can address?</p>
+  <details class="solution"><summary>Solution</summary><div><p>2¹⁶ × 512 B = 2²⁵ B = <span class="ans">32</span> MB.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="4">
+  <div class="q-head"><span class="q-num">P9</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Indexed allocation with a single 4 KB index block of 4-byte pointers and 4 KB data blocks. Maximum file size in MB?</p>
+  <details class="solution"><summary>Solution</summary><div><p>1024 pointers × 4 KB = <span class="ans">4</span> MB.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="4">
+  <div class="q-head"><span class="q-num">P10</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>With the inode in memory, how many disk accesses are needed to read a data block reached through the triple indirect pointer?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Three index blocks + one data block = <span class="ans">4</span> (5 if the inode must also be read).</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P11</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Which allocation method suffers from external fragmentation?</p>
+  <ol class="opts"><li>Contiguous</li><li>Linked</li><li>FAT</li><li>Indexed</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">A</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P12</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Which allocation method is worst for direct (random) access?</p>
+  <ol class="opts"><li>Contiguous</li><li>Linked (pointers in the blocks)</li><li>Indexed</li><li>FAT with the table cached in memory</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">B</span>: block i needs i + 1 disk reads.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P13</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>In an acyclic-graph directory, a shared file's space can be freed when</p>
+  <ol class="opts"><li>the owner deletes it</li><li>any one of its names is deleted</li><li>its reference (link) count becomes 0</li><li>a garbage collector finds a cycle</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">C</span>. Garbage collection is needed only for general graphs with cycles.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">P14</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Why can't a hard link point to a file on another file system?</p>
+  <ol class="opts"><li>Hard links are read-only</li><li>The link count would overflow</li><li>Path names are too long</li><li>A hard link names an inode number, which is meaningful only inside one file system</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">D</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P15</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>A journaling file system guarantees, after a crash, that</p>
+  <ol class="opts"><li>no user data is ever lost</li><li>metadata can be brought back to a consistent state by replaying committed log transactions</li><li>fsck must scan the whole disk</li><li>all writes are synchronous</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">B</span>. Data written but not yet flushed can still be lost; the point is fast, consistent metadata recovery.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A,B,D">
+  <div class="q-head"><span class="q-num">P16</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>Which are true?</p>
+  <ol class="opts">
+    <li>A hash-table directory gives fast lookup but must handle collisions.</li>
+    <li>In UNIX, the file name is stored in the directory entry, not in the inode.</li>
+    <li>Two processes that open the same file independently share one file offset.</li>
+    <li>After fork, parent and child share the offset of files opened before the fork.</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div><p>(C) false: each open() creates its own system-wide entry with its own offset; fork shares the entry. <span class="ans">A, B, D</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P17</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>On a directory, the x (execute) permission allows a user to</p>
+  <ol class="opts"><li>list the names in it</li><li>create files in it</li><li>traverse it (access files inside by name)</li><li>run it as a program</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">C</span>. r lists, w creates / deletes entries.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P18</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Grouping free-space management stores in the first free block</p>
+  <ol class="opts"><li>the addresses of n free blocks, the last of which holds the next n addresses</li><li>one bit per disk block</li><li>(start, count) pairs</li><li>a pointer to the next free block only</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">A</span>. (B) bitmap, (C) counting, (D) linked list.</p></div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="revision">
+<h2>Traps and quick revision</h2>
+
+<div class="callout trap">
+  <div class="callout-title">Mistakes that cost marks</div>
+  <ul>
+    <li>Forgetting the pointer-size cap on the maximum file size.</li>
+    <li>Using bits as bytes for block addresses ("32-bit address" = 4 bytes).</li>
+    <li>Counting linked-allocation reads as i instead of i + 1 for logical block i (from 0).</li>
+    <li>Counting only data blocks when asked for index blocks (or forgetting the top-level double-indirect block).</li>
+    <li>Rounding FAT entries: an entry must hold the largest block number; round up to whole bytes if the question says so.</li>
+    <li>Thinking a symbolic link keeps the file alive, or that a hard link can cross file systems.</li>
+    <li>Mixing 1 KB = 1000 B into power-of-two arithmetic.</li>
+  </ul>
+</div>
+
+<div class="quick-rev">
+  <h3>Night-before list</h3>
+  <ol>
+    <li>File = named persistent data; attributes in the FCB / inode; name in the directory entry.</li>
+    <li>open(): directory search once → system-wide entry (offset, count) → per-process fd. fork shares entries; separate opens do not.</li>
+    <li>Access methods: sequential, direct (relative block n), indexed (key → index → block).</li>
+    <li>Directories: single-level, two-level (MFD + UFD), tree, acyclic graph (links), general graph (needs GC).</li>
+    <li>Hard link = same inode, count++, same FS, no dirs. Soft link = path in its own inode, may dangle, crosses FS.</li>
+    <li>Mount: attach a file system's root at a mount point; hides what was there.</li>
+    <li>rwx = 4 2 1 for owner / group / others; umask removes bits from 666 / 777.</li>
+    <li>Layout: boot block, superblock, free-space map, inode table, data blocks.</li>
+    <li>Contiguous: fast, random access, external fragmentation, size known in advance.</li>
+    <li>Linked: no fragmentation, sequential only, pointer overhead, fragile. FAT: chain in a cached table.</li>
+    <li>Indexed: index block; inode combines direct + single + double + triple indirect.</li>
+    <li>Max file = (D + k + k² + k³) × B, k = B / p, capped by 2^(8p) × B.</li>
+    <li>Accesses with inode in memory: direct 1, single 2, double 3, triple 4.</li>
+    <li>Linked: logical block i needs i + 1 reads; contiguous 1; FAT 1 (cached).</li>
+    <li>FAT size = #blocks × entry size; bitmap = #blocks bits.</li>
+    <li>First free block = word size × zero words + bit offset (1 = free).</li>
+    <li>Free list beats a bitmap only when F &lt; N / d (disk nearly full).</li>
+    <li>Grouping: n addresses per block; counting: (start, run length).</li>
+    <li>Directory as linear list (O(n)) or hash table (fast, collisions, fixed size).</li>
+    <li>Journaling: commit metadata transactions to a log, replay after a crash. LFS: everything appended to a log.</li>
+  </ol>
+</div>
+</section>
+
+</main>
+
+<aside id="toc" aria-label="On this page"></aside>
+</div>
+
+<script src="assets/os.js"></script>
+</body>
+</html>

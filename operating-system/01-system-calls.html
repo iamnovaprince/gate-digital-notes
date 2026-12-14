@@ -1,0 +1,752 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>01 · OS Basics & System Calls — GATE CSE Operating System</title>
+<script>(function(){try{var t=localStorage.getItem('os-theme');if(!t)t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.setAttribute('data-theme',t);}catch(e){}})();</script>
+<link rel="stylesheet" href="assets/os.css">
+</head>
+<body data-page="01">
+<svg class="svg-defs" aria-hidden="true" focusable="false"><defs>
+  <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c1" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c2" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c3" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c4" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c5" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c6" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c6" d="M0,0 L10,5 L0,10 z"/></marker>
+</defs></svg>
+
+<div class="app">
+<nav id="sidebar" aria-label="Chapters"></nav>
+
+<main class="content">
+
+<header class="chapter-hero">
+  <div class="eyebrow">Chapter 01 · Processes</div>
+  <h1>OS Basics, Dual Mode &amp; System Calls</h1>
+  <p class="lede">Everything else in the subject rests on three ideas: the hardware runs in two modes, the only legal way for a user
+  program to enter the kernel is a trap, and the kernel is driven by interrupts. This chapter covers the kinds of operating
+  system, interrupts and traps, privileged instructions, the system-call mechanism step by step, kernel structures, and the
+  UNIX process system calls <code>fork</code>, <code>exec</code>, <code>wait</code> and <code>exit</code>, including the
+  fork-counting questions GATE asks almost every other year.</p>
+  <div class="meta-row">
+    <span class="chip c1"><b>Syllabus</b> system calls</span>
+    <span class="chip c4"><b>GATE weight</b> ≈ 1 question / year (fork counting, privileged instructions, syscall behaviour)</span>
+    <span class="chip c2"><b>Reading</b> ~1.5 h</span>
+  </div>
+</header>
+
+<div class="radar">
+  <div class="radar-title">🎯 Exam radar: how GATE tests this chapter</div>
+  <ul>
+    <li><span class="r-topic">fork() counting</span><span class="r-bar" style="--v:95%"></span><span class="r-note">"How many child processes / how many times is X printed?" Sequential forks, forks in loops, forks inside && / || conditions, values of variables in parent and child.</span></li>
+    <li><span class="r-topic">Privileged instructions</span><span class="r-bar" style="--v:70%"></span><span class="r-note">"Which of these must run in kernel mode?" Set timer, disable interrupts, I/O, read clock (not), trap (not).</span></li>
+    <li><span class="r-topic">System-call behaviour</span><span class="r-bar" style="--v:60%"></span><span class="r-note">What happens on a syscall (mode switch, not necessarily a context switch); which library calls always make a syscall.</span></li>
+    <li><span class="r-topic">Interrupts vs traps</span><span class="r-bar" style="--v:45%"></span><span class="r-note">Synchronous vs asynchronous; what can interrupt a running process; who handles a page fault.</span></li>
+    <li><span class="r-topic">Multiprogramming / kernel types</span><span class="r-bar" style="--v:25%"></span><span class="r-note">CPU utilisation 1 − pⁿ, monolithic vs microkernel trade-offs. Cheap marks when they appear.</span></li>
+  </ul>
+</div>
+
+<!-- ============================================================ -->
+<section id="what-is-os">
+<h2>What an operating system is</h2>
+
+<div class="callout def">
+  <div class="callout-title">Operating system</div>
+  <p>The program that runs at all times on the computer (the <strong>kernel</strong>), together with the system programs around it.
+  It plays two roles: a <strong>resource manager</strong> (it allocates CPU time, memory, disk space and devices among competing programs,
+  fairly and safely) and an <strong>extended machine</strong> (it hides the hardware behind clean abstractions: processes, address spaces, files, sockets).</p>
+</div>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 250" role="img" aria-label="Layers of a computer system">
+  <rect class="box c1" x="30" y="16" width="700" height="44" rx="8"/><text class="txt mid bold" x="380" y="43">Users</text>
+  <rect class="box c2" x="30" y="72" width="700" height="44" rx="8"/><text class="txt mid" x="380" y="99">Application programs: editor, compiler, browser, shell (user mode)</text>
+  <rect class="box c4" x="30" y="128" width="700" height="44" rx="8"/><text class="txt mid bold" x="380" y="148">Operating system (kernel mode)</text>
+  <text class="txt small mid muted" x="380" y="165">process, memory, file, device and protection management</text>
+  <rect class="box c3" x="30" y="184" width="700" height="44" rx="8"/><text class="txt mid" x="380" y="211">Hardware: CPU, memory, I/O devices</text>
+  <line class="ln c5 dash" x1="20" y1="122" x2="740" y2="122"/>
+  <text class="txt tiny c5 end" x="740" y="118">system-call interface: the only door between the two halves</text>
+</svg>
+<figcaption><b>Figure 1.1</b> The OS sits between programs and hardware. Programs cross the dashed line only through system calls.</figcaption>
+</figure>
+
+<h3>Kinds of operating system</h3>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Type</th><th>Idea</th><th>What it optimises / adds</th></tr></thead>
+<tbody>
+<tr><td>Batch</td><td>Jobs with similar needs are grouped and run one after another without interaction.</td><td>Throughput; no interaction; CPU idles while a job waits for I/O.</td></tr>
+<tr><td>Multiprogramming</td><td>Several jobs are in memory; when the running job waits for I/O the CPU switches to another.</td><td>CPU utilisation. Number of jobs in memory = <strong>degree of multiprogramming</strong>.</td></tr>
+<tr><td>Multitasking / time-sharing</td><td>Multiprogramming + a timer: the CPU switches among jobs so often that each user can interact.</td><td>Response time. Needs CPU scheduling, a timer interrupt, memory protection.</td></tr>
+<tr><td>Multiprocessor (SMP / AMP)</td><td>Two or more CPUs share memory. SMP: every CPU runs the OS; AMP: one master CPU.</td><td>Throughput, reliability (graceful degradation). Speed-up is less than n.</td></tr>
+<tr><td>Real-time</td><td>Results must be produced before deadlines. <em>Hard</em>: a missed deadline is a failure; <em>soft</em>: it only lowers quality.</td><td>Predictability, bounded latency, priority scheduling.</td></tr>
+<tr><td>Distributed / network</td><td>Independent computers cooperate over a network.</td><td>Resource sharing, reliability.</td></tr>
+</tbody></table></div>
+
+<div class="formula">
+  <div class="f-name">CPU utilisation under multiprogramming (probabilistic model)</div>
+  <div class="f-expr">U = 1 − pⁿ</div>
+  <div class="f-where">n processes in memory, each waiting for I/O a fraction p of the time, independently. The CPU is idle only when all n wait at once.
+  Example: p = 0.8, n = 4 → U = 1 − 0.8⁴ = 1 − 0.4096 = 0.5904 ≈ 59 %.</div>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="interrupts">
+<h2>Interrupts, traps and exceptions</h2>
+
+<p>A modern OS is <strong>interrupt driven</strong>: when nothing happens, it does nothing. It gets control back from a running program in exactly three ways:</p>
+<div class="grid-3">
+  <div class="card c1"><h4>Hardware interrupt</h4><p>A device or the timer raises a signal on the interrupt line (I/O done, key pressed, timer expired). <strong>Asynchronous</strong>: unrelated to the instruction running.</p></div>
+  <div class="card c3"><h4>Trap / software interrupt</h4><p>The program executes a special instruction (<code>syscall</code>, <code>int 0x80</code>, <code>svc</code>) on purpose to ask for a service. <strong>Synchronous</strong>.</p></div>
+  <div class="card c5"><h4>Exception (fault)</h4><p>The instruction itself fails: divide by zero, illegal opcode, page fault, protection violation. <strong>Synchronous</strong>, not intended.</p></div>
+</div>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 230" role="img" aria-label="Timeline of an interrupt">
+  <text class="txt small bold" x="16" y="30">CPU</text>
+  <rect class="box c2" x="80" y="14" width="190" height="26" rx="4"/><text class="txt small mid" x="175" y="32">user process P</text>
+  <rect class="box c4" x="270" y="14" width="150" height="26" rx="4"/><text class="txt small mid" x="345" y="32">ISR (kernel mode)</text>
+  <rect class="box c2" x="420" y="14" width="140" height="26" rx="4"/><text class="txt small mid" x="490" y="32">P resumes</text>
+  <rect class="box c4" x="560" y="14" width="80" height="26" rx="4"/><text class="txt small mid" x="600" y="32">ISR</text>
+  <rect class="box c2" x="640" y="14" width="100" height="26" rx="4"/><text class="txt small mid" x="690" y="32">P</text>
+  <text class="txt small bold" x="16" y="110">Disk</text>
+  <rect class="box c3" x="80" y="94" width="190" height="26" rx="4"/><text class="txt small mid" x="175" y="112">transferring a block</text>
+  <rect class="box plain" x="270" y="94" width="290" height="26" rx="4"/><text class="txt small mid muted" x="415" y="112">idle</text>
+  <text class="txt small bold" x="16" y="190">Timer</text>
+  <line class="ln" x1="80" y1="182" x2="740" y2="182"/>
+  <line class="ln c1" x1="270" y1="94" x2="270" y2="44" marker-end="url(#arr-c1)"/><text class="txt tiny c1" x="276" y="72">disk interrupt</text>
+  <line class="ln c5" x1="560" y1="182" x2="560" y2="44" marker-end="url(#arr-c5)"/><text class="txt tiny c5" x="566" y="150">timer interrupt</text>
+  <text class="txt tiny muted" x="80" y="216">1. save PC + PSW · 2. switch to kernel mode · 3. jump through the interrupt vector to the ISR · 4. ISR runs · 5. restore state, return to user mode</text>
+</svg>
+<figcaption><b>Figure 1.2</b> Interrupts arrive at any time. The hardware saves the program counter and status word, switches to kernel mode and jumps to the handler found in the <strong>interrupt vector</strong>.</figcaption>
+</figure>
+
+<ul>
+  <li><strong>Interrupt vector</strong>: a table of handler addresses indexed by interrupt number, so no search is needed.</li>
+  <li><strong>Masking</strong>: maskable interrupts can be disabled during critical kernel work; non-maskable ones (memory error, power failure) cannot.</li>
+  <li><strong>Priorities and nesting</strong>: a higher-priority interrupt may preempt a lower-priority ISR.</li>
+  <li><strong>Polling</strong> is the alternative: the CPU keeps reading a device status register. Simple, but it wastes CPU time when events are rare (Chapter 10 quantifies it).</li>
+</ul>
+
+<div class="callout trap">
+  <div class="callout-title">Trap: "which of these can interrupt a running process?"</div>
+  <p>A device, the timer and a power failure can all interrupt a running process. The <strong>scheduler</strong> cannot: it is kernel code that runs only
+  <em>after</em> the kernel already has control (from a timer interrupt, a system call or a blocking event). It is a consequence, not a cause.</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="dual-mode">
+<h2>Dual-mode operation and privileged instructions</h2>
+
+<p>The CPU has a <strong>mode bit</strong>: kernel (supervisor, monitor, privileged) mode = 0 and user mode = 1. Instructions that could harm other
+programs or the OS are <strong>privileged</strong>: the hardware executes them only in kernel mode; in user mode they cause a trap
+(illegal-instruction exception) and the OS usually kills the program.</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 200" role="img" aria-label="Mode transitions">
+  <rect class="box c2" x="40" y="30" width="680" height="54" rx="10"/>
+  <text class="txt bold" x="56" y="52">User mode (mode bit = 1)</text>
+  <text class="txt small muted" x="56" y="72">user process executing → calls system call → … → return from system call</text>
+  <rect class="box c4" x="40" y="128" width="680" height="54" rx="10"/>
+  <text class="txt bold" x="56" y="150">Kernel mode (mode bit = 0)</text>
+  <text class="txt small muted" x="56" y="170">execute the system call / handle the interrupt</text>
+  <line class="ln c5" x1="260" y1="84" x2="260" y2="128" marker-end="url(#arr-c5)"/><text class="txt small c5" x="268" y="110">trap / interrupt: mode bit ← 0</text>
+  <line class="ln c1" x1="560" y1="128" x2="560" y2="84" marker-end="url(#arr-c1)"/><text class="txt small c1" x="568" y="110">return-from-trap: mode bit ← 1</text>
+</svg>
+<figcaption><b>Figure 1.3</b> User → kernel happens <em>only</em> through a trap or an interrupt (the hardware flips the bit). Kernel → user happens through a privileged return instruction.</figcaption>
+</figure>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Privileged (kernel mode only)</th><th>Not privileged (allowed in user mode)</th></tr></thead>
+<tbody>
+<tr><td>I/O instructions, access to device registers</td><td>Read the time-of-day clock</td></tr>
+<tr><td>Set / load the timer</td><td>The trap / <code>syscall</code> instruction itself (it is <em>how</em> user code enters the kernel)</td></tr>
+<tr><td>Disable / enable interrupts</td><td>Arithmetic, logic, branches, loads / stores to the process's own memory</td></tr>
+<tr><td>Load base / limit registers, page-table base register, flush TLB</td><td>Function calls, stack operations</td></tr>
+<tr><td>Set the mode bit directly (switch user → kernel without a trap)</td><td>Reading the processor status word (on most ISAs)</td></tr>
+<tr><td>Halt the CPU, modify the interrupt vector or device-status table, clear all of memory</td><td>Generating a software interrupt for a system call</td></tr>
+</tbody></table></div>
+
+<div class="callout remember">
+  <div class="callout-title">Rule of thumb</div>
+  <p>An instruction is privileged if a user program could use it to <strong>take the CPU</strong> away from the OS (timer, interrupts, halt),
+  <strong>touch another program's memory</strong> (base/limit, page tables) or <strong>touch devices</strong> directly (I/O). Reading the clock harms nobody.</p>
+</div>
+
+<h3>Protecting the CPU and memory</h3>
+<div class="grid-2">
+<div class="card c1">
+  <h4>Timer</h4>
+  <p>Before handing the CPU to a user program the OS loads a counter; when it reaches 0 the timer interrupts and the kernel regains control.
+  This stops infinite loops from hogging the CPU and is what makes time-sharing (and round-robin scheduling) possible. Loading the timer is privileged.</p>
+</div>
+<div class="card c3">
+  <h4>Base and limit registers</h4>
+  <p>Every address a user program generates is checked by hardware: legal iff <span class="m">base ≤ address &lt; base + limit</span>; otherwise a trap
+  (addressing error). Only the kernel can load these registers. Paging (Chapter 7) generalises this.</p>
+</div>
+</div>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 120" role="img" aria-label="Base and limit check">
+  <rect class="box c1" x="20" y="40" width="110" height="40" rx="6"/><text class="txt small mid" x="75" y="65">CPU address a</text>
+  <rect class="box c4" x="190" y="40" width="130" height="40" rx="6"/><text class="txt small mid" x="255" y="65">a ≥ base ?</text>
+  <rect class="box c4" x="390" y="40" width="160" height="40" rx="6"/><text class="txt small mid" x="470" y="65">a &lt; base + limit ?</text>
+  <rect class="box c2" x="620" y="40" width="120" height="40" rx="6"/><text class="txt small mid" x="680" y="65">memory</text>
+  <line class="ln" x1="130" y1="60" x2="190" y2="60" marker-end="url(#arr)"/>
+  <line class="ln c2" x1="320" y1="60" x2="390" y2="60" marker-end="url(#arr-c2)"/><text class="txt tiny c2" x="340" y="54">yes</text>
+  <line class="ln c2" x1="550" y1="60" x2="620" y2="60" marker-end="url(#arr-c2)"/><text class="txt tiny c2" x="570" y="54">yes</text>
+  <line class="ln c5" x1="255" y1="80" x2="255" y2="108" marker-end="url(#arr-c5)"/><line class="ln c5" x1="470" y1="80" x2="470" y2="108" marker-end="url(#arr-c5)"/>
+  <text class="txt tiny c5" x="262" y="104">no → trap to OS (addressing error)</text><text class="txt tiny c5" x="477" y="104">no → trap</text>
+</svg>
+<figcaption><b>Figure 1.4</b> Hardware address protection with base and limit registers.</figcaption>
+</figure>
+
+<div class="drill" data-title="Drill: privileged or not?" data-options="Privileged|Not privileged">
+  <div class="drill-item" data-a="Privileged" data-why="A user program could otherwise prevent the timer interrupt and keep the CPU forever.">Set the value of the timer</div>
+  <div class="drill-item" data-a="Not privileged" data-why="Reading the clock cannot hurt other processes; gettimeofday can even run without entering the kernel (vDSO).">Read the time-of-day clock</div>
+  <div class="drill-item" data-a="Privileged" data-why="Clearing all of memory would destroy other processes and the kernel.">Clear (zero) all of memory</div>
+  <div class="drill-item" data-a="Not privileged" data-why="The trap instruction is the legal way into the kernel; it must be usable from user mode.">Issue a trap (system-call) instruction</div>
+  <div class="drill-item" data-a="Privileged" data-why="With interrupts off, the timer cannot take the CPU back.">Turn off interrupts</div>
+  <div class="drill-item" data-a="Privileged" data-why="Device tables belong to the kernel.">Modify entries in the device-status table</div>
+  <div class="drill-item" data-a="Privileged" data-why="Changing the mode bit directly would give user code kernel powers without a trap.">Switch from user mode to kernel mode by setting the mode bit</div>
+  <div class="drill-item" data-a="Privileged" data-why="Direct device access bypasses protection; all I/O goes through the kernel.">Access an I/O device (IN / OUT instruction)</div>
+  <div class="drill-item" data-a="Privileged" data-why="The base/limit (or page-table base) registers define which memory a process may touch.">Load the base and limit registers</div>
+  <div class="drill-item" data-a="Not privileged" data-why="Ordinary arithmetic on the process's own registers.">Add two registers</div>
+  <div class="drill-item" data-a="Privileged" data-why="Stops the CPU for everyone.">HALT</div>
+  <div class="drill-item" data-a="Privileged" data-why="Stale or forged TLB entries would break memory protection.">Flush / load the TLB</div>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="system-calls">
+<h2>System calls: the mechanism</h2>
+
+<div class="callout def">
+  <div class="callout-title">System call</div>
+  <p>A <strong>programmatic request to the kernel</strong> for a service that the program is not allowed to perform itself: create a process, open a file, read
+  a device, allocate memory pages, send a message. It is implemented by a trap, so it always causes a <strong>switch from user mode to kernel mode</strong> and back.</p>
+</div>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 300" role="img" aria-label="System call flow for open">
+  <rect class="box c2" x="20" y="20" width="200" height="60" rx="8"/><text class="txt small mid bold" x="120" y="44">user program</text><text class="txt small mid mono" x="120" y="64">fd = open("a.txt", O_RDONLY)</text>
+  <rect class="box c2" x="280" y="20" width="200" height="60" rx="8"/><text class="txt small mid bold" x="380" y="44">C library wrapper</text><text class="txt tiny mid mono" x="380" y="64">rax ← 2 (number), args → regs</text>
+  <rect class="box c5" x="540" y="20" width="200" height="60" rx="8"/><text class="txt small mid bold" x="640" y="44">trap instruction</text><text class="txt tiny mid mono" x="640" y="64">syscall / int 0x80 / svc</text>
+  <line class="ln" x1="220" y1="50" x2="280" y2="50" marker-end="url(#arr)"/><line class="ln" x1="480" y1="50" x2="540" y2="50" marker-end="url(#arr)"/>
+  <line class="ln c5 dash" x1="10" y1="120" x2="750" y2="120"/><text class="txt tiny c5" x="14" y="114">user mode</text><text class="txt tiny c4" x="14" y="134">kernel mode</text>
+  <line class="ln c5" x1="640" y1="80" x2="640" y2="160" marker-end="url(#arr-c5)"/><text class="txt tiny c5" x="646" y="104">mode bit ← 0, save state</text>
+  <rect class="box c4" x="540" y="160" width="200" height="60" rx="8"/><text class="txt small mid bold" x="640" y="184">syscall dispatcher</text><text class="txt tiny mid mono" x="640" y="204">handler = table[rax]</text>
+  <rect class="box c4" x="280" y="160" width="200" height="60" rx="8"/><text class="txt small mid bold" x="380" y="184">sys_open()</text><text class="txt tiny mid" x="380" y="204">checks, file table, inode</text>
+  <rect class="box c4" x="20" y="160" width="200" height="60" rx="8"/><text class="txt small mid bold" x="120" y="184">return-from-trap</text><text class="txt tiny mid mono" x="120" y="204">rax ← fd (or −errno)</text>
+  <line class="ln" x1="540" y1="190" x2="480" y2="190" marker-end="url(#arr)"/><line class="ln" x1="280" y1="190" x2="220" y2="190" marker-end="url(#arr)"/>
+  <line class="ln c1" x1="120" y1="160" x2="120" y2="80" marker-end="url(#arr-c1)"/><text class="txt tiny c1" x="126" y="140">mode bit ← 1</text>
+  <text class="txt small muted" x="20" y="256">The process does not change: the same process now runs kernel code on its kernel stack.</text>
+  <text class="txt small muted" x="20" y="278">If sys_open has to wait for the disk, the process blocks and the scheduler runs another one (then a context switch happens too).</text>
+</svg>
+<figcaption><b>Figure 1.5</b> Life of a system call. Two mode switches (user → kernel, kernel → user); a context switch only if the call blocks.</figcaption>
+</figure>
+
+<h3>Passing parameters</h3>
+<ol class="steps">
+  <li><b>In registers</b>: fastest; limited by the number of registers (Linux x86-64 passes up to 6 arguments this way).</li>
+  <li><b>In a block / table in memory</b>, whose address is passed in a register (used when there are many parameters).</li>
+  <li><b>On the stack</b>: pushed by the program, popped by the OS.</li>
+</ol>
+<p>The system-call <strong>number</strong> selects the handler in the kernel's system-call table, so the caller never needs to know kernel addresses.</p>
+
+<h3>API vs system call</h3>
+<p>Programmers use an <strong>API</strong> (POSIX, the C library, Win32), not raw traps. One API function may make zero, one or several system calls:</p>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Library function</th><th>Always enters the kernel?</th><th>Why</th></tr></thead>
+<tbody>
+<tr><td><code>exit()</code></td><td class="yes">Yes</td><td>Ends with the <code>_exit</code> / <code>exit_group</code> system call; only the kernel can destroy a process.</td></tr>
+<tr><td><code>sleep()</code></td><td class="yes">Yes</td><td>Blocking the process and arming a timer are kernel jobs (<code>nanosleep</code>).</td></tr>
+<tr><td><code>malloc()</code></td><td class="no">No</td><td>Usually served from the heap already owned by the process; calls <code>brk</code>/<code>mmap</code> only when the heap must grow.</td></tr>
+<tr><td><code>printf()</code></td><td class="no">No</td><td>Writes into a user-space buffer; <code>write</code> happens when the buffer is flushed (newline on a terminal, full buffer, exit).</td></tr>
+<tr><td><code>strlen()</code>, <code>sqrt()</code></td><td class="no">No</td><td>Pure computation in user mode.</td></tr>
+<tr><td><code>fork()</code>, <code>read()</code>, <code>open()</code></td><td class="yes">Yes</td><td>Thin wrappers around the system calls of the same name.</td></tr>
+</tbody></table></div>
+
+<h3>Categories (with UNIX examples)</h3>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Category</th><th>UNIX</th><th>Windows</th></tr></thead>
+<tbody>
+<tr><td>Process control</td><td>fork, exec, exit, wait, kill, nice</td><td>CreateProcess, ExitProcess, WaitForSingleObject</td></tr>
+<tr><td>File management</td><td>open, read, write, close, lseek, unlink</td><td>CreateFile, ReadFile, WriteFile, CloseHandle</td></tr>
+<tr><td>Device management</td><td>ioctl, read, write</td><td>SetConsoleMode, DeviceIoControl</td></tr>
+<tr><td>Information maintenance</td><td>getpid, alarm, sleep, time</td><td>GetCurrentProcessID, SetTimer, Sleep</td></tr>
+<tr><td>Communication</td><td>pipe, shmget, mmap, socket, send, recv</td><td>CreatePipe, CreateFileMapping, MapViewOfFile</td></tr>
+<tr><td>Protection</td><td>chmod, umask, chown</td><td>SetFileSecurity, SetSecurityDescriptorGroup</td></tr>
+</tbody></table></div>
+
+<div class="callout exam">
+  <div class="callout-title">Mode switch ≠ context switch</div>
+  <p>A <strong>mode switch</strong> changes the privilege level of the <em>same</em> process (cheap: save a few registers). A <strong>context switch</strong> saves one
+  process's state in its PCB and loads another's (expensive: registers, memory map, TLB / cache effects). A system call always needs two mode switches but needs
+  a context switch only if the process blocks or the scheduler decides to run someone else on return.</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="structure">
+<h2>Kernel structures</h2>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 250" role="img" aria-label="Monolithic versus microkernel">
+  <text class="txt bold mid" x="185" y="20">Monolithic kernel</text>
+  <rect class="box c2" x="40" y="32" width="290" height="40" rx="6"/><text class="txt small mid" x="185" y="57">applications (user mode)</text>
+  <rect class="box c4" x="40" y="84" width="290" height="120" rx="6"/>
+  <text class="txt small mid" x="185" y="108">one big kernel binary, one address space:</text>
+  <text class="txt small mid" x="185" y="130">scheduler · memory manager · file systems</text>
+  <text class="txt small mid" x="185" y="152">device drivers · network stack · IPC</text>
+  <text class="txt tiny mid muted" x="185" y="180">components call each other directly (fast)</text>
+  <rect class="box c3" x="40" y="212" width="290" height="28" rx="6"/><text class="txt small mid" x="185" y="231">hardware</text>
+  <text class="txt bold mid" x="570" y="20">Microkernel</text>
+  <rect class="box c2" x="410" y="32" width="70" height="72" rx="6"/><text class="txt tiny mid" x="445" y="64">app</text>
+  <rect class="box c1" x="490" y="32" width="80" height="72" rx="6"/><text class="txt tiny mid" x="530" y="64">file server</text>
+  <rect class="box c1" x="580" y="32" width="80" height="72" rx="6"/><text class="txt tiny mid" x="620" y="64">driver</text>
+  <rect class="box c1" x="670" y="32" width="70" height="72" rx="6"/><text class="txt tiny mid" x="705" y="64">net</text>
+  <text class="txt tiny mid muted" x="575" y="122">servers run in user mode, talk by messages</text>
+  <rect class="box c4" x="410" y="134" width="330" height="70" rx="6"/>
+  <text class="txt small mid" x="575" y="160">tiny kernel: IPC · basic scheduling</text>
+  <text class="txt small mid" x="575" y="182">· low-level memory management</text>
+  <rect class="box c3" x="410" y="212" width="330" height="28" rx="6"/><text class="txt small mid" x="575" y="231">hardware</text>
+</svg>
+<figcaption><b>Figure 1.6</b> Monolithic: fast, but one buggy driver can crash everything. Microkernel: reliable and extensible, but every service costs message passing (and extra mode switches).</figcaption>
+</figure>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Structure</th><th>Idea</th><th>+</th><th>−</th><th>Example</th></tr></thead>
+<tbody>
+<tr><td>Simple / monolithic</td><td>All services in one kernel address space</td><td>Fast (procedure calls)</td><td>Hard to maintain; a fault anywhere crashes the kernel</td><td>MS-DOS, traditional UNIX, Linux</td></tr>
+<tr><td>Layered</td><td>Layer i uses only layers below it</td><td>Easy to verify and debug layer by layer</td><td>Hard to define layers; each layer adds overhead</td><td>THE system</td></tr>
+<tr><td>Microkernel</td><td>Minimal kernel; services as user processes</td><td>Reliable, secure, portable, extensible</td><td>Message-passing overhead</td><td>Mach, MINIX 3, QNX, L4</td></tr>
+<tr><td>Modular (LKM)</td><td>Core kernel + loadable modules</td><td>Flexible like a microkernel, fast like a monolith</td><td>Modules still run in kernel mode</td><td>Linux, Solaris</td></tr>
+<tr><td>Hybrid</td><td>Mix of the above</td><td>Pragmatic</td><td>—</td><td>Windows NT, macOS (XNU)</td></tr>
+</tbody></table></div>
+
+<p><strong>Booting</strong>: at power-on the CPU runs firmware (BIOS / UEFI) from ROM, which runs a small <strong>bootstrap loader</strong> (from the boot block / EFI partition);
+it loads the kernel into memory and jumps to it. The kernel initialises devices and memory, starts the first user process (<code>init</code> / <code>systemd</code>, PID 1),
+and from then on waits for interrupts and system calls.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="process-calls">
+<h2>Process system calls: fork, exec, wait, exit</h2>
+
+<div class="grid-2">
+<div class="card c1">
+  <h4><code>pid_t fork(void)</code></h4>
+  <ul>
+    <li>Creates a <strong>child</strong> that is a copy of the caller: same code, copies of data, heap, stack, registers and open file descriptors.</li>
+    <li>Both continue from the instruction <em>after</em> fork.</li>
+    <li>Returns <strong>0 in the child</strong>, the <strong>child's PID (&gt; 0) in the parent</strong>, <strong>−1</strong> in the parent on failure (no child).</li>
+    <li>Parent and child have <strong>separate address spaces</strong>: a later write by one is invisible to the other.</li>
+    <li>Modern kernels use <strong>copy-on-write</strong>: pages are shared read-only until someone writes.</li>
+  </ul>
+</div>
+<div class="card c3">
+  <h4><code>exec</code> family, <code>wait</code>, <code>exit</code></h4>
+  <ul>
+    <li><code>execlp / execv / …</code>: replace the calling process's memory image with a new program. Same PID. <strong>Does not return</strong> on success.</li>
+    <li><code>wait(&amp;status)</code>: block until <em>some</em> child terminates; returns its PID. <code>waitpid(pid, …)</code> waits for a specific one.</li>
+    <li><code>exit(status)</code>: terminate, release resources, leave the status for the parent.</li>
+    <li><code>getpid()</code>, <code>getppid()</code>: own PID and parent's PID.</li>
+  </ul>
+</div>
+</div>
+
+<pre><code>int main() {
+    pid_t pid = fork();
+    if (pid &lt; 0)        { perror("fork"); exit(1); }    /* failure: still one process   */
+    else if (pid == 0)  { execlp("ls", "ls", NULL);        /* child: becomes ls             */
+                          printf("only if exec failed\n"); }
+    else                { wait(NULL);                      /* parent: waits for the child   */
+                          printf("child %d done\n", pid); }
+    return 0;
+}</code></pre>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 170" role="img" aria-label="fork exec wait timeline">
+  <text class="txt small bold" x="10" y="44">parent</text>
+  <line class="ln c1 thick" x1="80" y1="40" x2="300" y2="40"/>
+  <circle class="dotm c1" cx="200" cy="40" r="5"/><text class="txt tiny c1 mid" x="200" y="28">fork()</text>
+  <line class="ln c1 dash" x1="300" y1="40" x2="560" y2="40"/><text class="txt tiny muted mid" x="430" y="30">blocked in wait()</text>
+  <line class="ln c1 thick" x1="560" y1="40" x2="740" y2="40"/><text class="txt tiny c1" x="570" y="30">wait returns child PID</text>
+  <text class="txt small bold" x="10" y="124">child</text>
+  <path class="ln c3" d="M200,45 C200,90 220,120 250,120" fill="none"/>
+  <line class="ln c3 thick" x1="250" y1="120" x2="330" y2="120"/><text class="txt tiny c3 mid" x="290" y="110">exec("ls")</text>
+  <line class="ln c2 thick" x1="330" y1="120" x2="540" y2="120"/><text class="txt tiny c2 mid" x="435" y="110">runs ls (same PID)</text>
+  <circle class="dotm c5" cx="545" cy="120" r="5"/><text class="txt tiny c5" x="552" y="124">exit(0) → zombie until reaped</text>
+  <line class="ln c5" x1="550" y1="115" x2="560" y2="46" marker-end="url(#arr-c5)"/>
+</svg>
+<figcaption><b>Figure 1.7</b> The classic shell pattern: fork, exec in the child, wait in the parent.</figcaption>
+</figure>
+
+<div class="grid-2">
+<div class="callout def">
+  <div class="callout-title">Zombie process</div>
+  <p>A child that has <strong>terminated</strong> but whose parent has not yet called <code>wait</code>. Its memory is freed, but its PCB entry (PID, exit status)
+  stays in the process table so the parent can collect it. Many zombies can exhaust the process table.</p>
+</div>
+<div class="callout def">
+  <div class="callout-title">Orphan process</div>
+  <p>A child whose <strong>parent terminated first</strong>. It is adopted by <code>init</code> (PID 1, or a subreaper), which periodically calls <code>wait</code>,
+  so orphans do not stay zombies forever.</p>
+</div>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="fork-counting">
+<h2>Counting processes created by fork()</h2>
+
+<p>Rule: after a <code>fork()</code> <em>every</em> process that executes it becomes two. So the count doubles at each fork that all current processes execute.</p>
+
+<div class="formula-grid">
+<div class="formula"><div class="f-name">n sequential forks (or a loop of n forks)</div><div class="f-expr">processes = 2ⁿ, children created = 2ⁿ − 1</div><div class="f-where">A statement after the forks runs 2ⁿ times.</div></div>
+<div class="formula"><div class="f-name">printf inside the loop body</div><div class="f-expr">2 + 4 + … + 2ⁿ = 2ⁿ⁺¹ − 2</div><div class="f-where">for (i = 0; i &lt; n; i++) { fork(); printf("x\n"); }</div></div>
+</div>
+
+<div class="fork-sim" data-n="3"></div>
+
+<h3>Forks inside conditions: short-circuit evaluation</h3>
+<p>In <code>A &amp;&amp; B</code>, B is evaluated only if A is true (non-zero); in <code>A || B</code>, B is evaluated only if A is false (zero).
+After <code>fork()</code> the parent sees a non-zero value (true) and the child sees 0 (false), so the two take different paths. Draw the tree.</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 270" role="img" aria-label="fork && fork || fork tree">
+  <text class="txt small mono bold" x="16" y="22">fork() &amp;&amp; fork() || fork();</text>
+  <circle class="box c4" cx="380" cy="58" r="18"/><text class="txt small mid bold" x="380" y="63">P0</text>
+  <line class="ln c1" x1="368" y1="72" x2="220" y2="120"/><line class="ln c3" x1="392" y1="72" x2="560" y2="120"/>
+  <text class="txt tiny c1" x="230" y="96">F1 ≠ 0 (parent): evaluate F2</text><text class="txt tiny c3" x="470" y="96">F1 = 0 (child C1): &amp;&amp; is false → evaluate F3</text>
+  <circle class="box c1" cx="220" cy="134" r="18"/><text class="txt small mid bold" x="220" y="139">P0</text>
+  <circle class="box c3" cx="560" cy="134" r="18"/><text class="txt small mid bold" x="560" y="139">C1</text>
+  <line class="ln c1" x1="210" y1="150" x2="130" y2="200"/><line class="ln c2" x1="230" y1="150" x2="310" y2="200"/>
+  <text class="txt tiny c1" x="40" y="176">F2 ≠ 0: true → stop</text><text class="txt tiny c2" x="262" y="176">F2 = 0 (C2): evaluate F3</text>
+  <circle class="box c1" cx="130" cy="214" r="18"/><text class="txt small mid bold" x="130" y="219">P0</text>
+  <circle class="box c2" cx="310" cy="214" r="18"/><text class="txt small mid bold" x="310" y="219">C2</text>
+  <line class="ln c2 dash" x1="318" y1="230" x2="350" y2="252"/><text class="txt tiny c2" x="356" y="258">C2 forks C3</text>
+  <line class="ln c3 dash" x1="568" y1="150" x2="610" y2="200"/><text class="txt tiny c3" x="616" y="206">C1 forks C4 (F3)</text>
+  <text class="txt small bold c5" x="560" y="250">Total: P0, C1, C2, C3, C4 = 5 processes (4 children)</text>
+</svg>
+<figcaption><b>Figure 1.8</b> <code>fork() &amp;&amp; fork() || fork()</code>: 5 processes. Count by cases, not by 2³.</figcaption>
+</figure>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Code</th><th>Processes in total</th><th>Reason</th></tr></thead>
+<tbody>
+<tr><td><code>fork(); fork(); fork();</code></td><td>8</td><td>2³</td></tr>
+<tr><td><code>for (i = 0; i &lt; n; i++) fork();</code></td><td>2ⁿ</td><td>every process created in iteration i continues the loop from i + 1</td></tr>
+<tr><td><code>fork() &amp;&amp; fork() || fork();</code></td><td>5</td><td>Figure 1.8</td></tr>
+<tr><td><code>fork() || fork();</code></td><td>3</td><td>parent stops after F1; child forks once</td></tr>
+<tr><td><code>fork() &amp;&amp; fork();</code></td><td>3</td><td>parent forks twice; first child stops</td></tr>
+<tr><td><code>if (fork() || fork()) fork();</code></td><td>5</td><td>P0 (true) forks once; C1 evaluates F2: C1 is true → forks once, C2 is false → nothing</td></tr>
+<tr><td><code>for (i = 0; i &lt; n; i++) if (fork() == 0) break;</code></td><td>n + 1</td><td>each child leaves the loop at once; only the original keeps forking</td></tr>
+<tr><td><code>for (i = 0; i &lt; n; i++) if (fork() != 0) break;</code></td><td>n + 1</td><td>a chain: each parent stops, each child continues</td></tr>
+<tr><td><code>if (fork() == 0) fork(); fork();</code></td><td>6</td><td>P0 → C1; C1 forks once more (2 processes in that branch); then all 3 fork once → 6</td></tr>
+</tbody></table></div>
+
+<div class="callout trap">
+  <div class="callout-title">Trap: printf without a newline is copied by fork</div>
+  <p><code>printf("hi"); fork(); fork();</code> with stdout redirected to a file (or without <code>\n</code> on a terminal) prints "hi" <strong>4 times</strong>:
+  the text sits in the user-space stdio buffer, and fork copies the buffer into every child; each process flushes its copy at exit. With
+  <code>printf("hi\n")</code> on a terminal (line-buffered) it prints once, before the forks. GATE questions assume the newline / unbuffered case unless they say otherwise.</p>
+</div>
+
+<div class="callout trap">
+  <div class="callout-title">Trap: same virtual address, different physical memory</div>
+  <p>After fork, parent and child print the same <em>address</em> of a variable (the address space is copied, so virtual addresses are identical), but the
+  <em>values</em> can differ because each has its own physical copy after a write. Questions that print <code>&amp;a</code> in both processes: the addresses are equal.</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="worked">
+<h2>Worked GATE-style problems</h2>
+
+<div class="q nat" data-answer="31">
+  <div class="q-head"><span class="q-num">W1</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>A program executes <code>for (i = 0; i &lt; 5; i++) fork();</code> and nothing else. How many <strong>child</strong> processes are created?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Five forks executed by all processes alive at the time: 2⁵ = 32 processes in total, one of which is the original. Children = 32 − 1 = <span class="ans">31</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="14">
+  <div class="q-head"><span class="q-num">W2</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>How many times is "x" printed?</p>
+<pre><code>for (i = 0; i &lt; 3; i++) {
+    fork();
+    printf("x\n");
+}</code></pre>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Before the print in iteration i (i = 0, 1, 2) there are 2^(i+1) processes: 2, 4, 8. Each prints once per iteration. Total = 2 + 4 + 8 = <span class="ans">14</span> = 2⁴ − 2.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">W3</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>In the program below the parent prints u, v and the child prints x, y. Assume fork succeeds and nothing else changes <code>a</code>.</p>
+<pre><code>int a = 50;
+if (fork() == 0) { a = a + 5;  printf("%d %p\n", a, (void*)&amp;a); }   /* child  : x, y */
+else             { a = a - 5;  printf("%d %p\n", a, (void*)&amp;a); }   /* parent : u, v */</code></pre>
+  <ol class="opts">
+    <li>u = x + 10 and v = y</li>
+    <li>u = x + 10 and v ≠ y</li>
+    <li>u + 10 = x and v = y</li>
+    <li>u + 10 = x and v ≠ y</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Parent: u = 45; child: x = 55, so u + 10 = x. The child's address space is a copy, so <code>&amp;a</code> is the same <em>virtual</em> address in both: v = y
+    (they map to different physical frames after the writes, but the program only sees virtual addresses). Answer <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="5">
+  <div class="q-head"><span class="q-num">W4</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>How many processes exist (including the original) after <code>fork() &amp;&amp; fork() || fork();</code> executes?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <ol class="steps">
+      <li>F1 creates C1. P0 sees true, C1 sees false.</li>
+      <li>P0 evaluates F2 (because of &amp;&amp;), creating C2. P0 sees true → <code>true || …</code> short-circuits. C2 sees false → <code>false || F3</code>, so C2 runs F3, creating C3.</li>
+      <li>C1: <code>false &amp;&amp; F2</code> skips F2, then <code>false || F3</code> runs F3, creating C4.</li>
+    </ol>
+    <p>Processes: P0, C1, C2, C3, C4 = <span class="ans">5</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A,C,D">
+  <div class="q-head"><span class="q-num">W5</span><span class="q-tag msq">MSQ</span><span class="q-marks">1 mark</span></div>
+  <p>Which of the following must be executed in kernel mode?</p>
+  <ol class="opts">
+    <li>Setting the value of the timer</li>
+    <li>Reading the time-of-day clock</li>
+    <li>Disabling interrupts</li>
+    <li>Changing the page-table base register</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div><p>Timer, interrupts and the page-table base all control the CPU or memory protection. Reading the clock is harmless. <span class="ans">A, C, D</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A,C">
+  <div class="q-head"><span class="q-num">W6</span><span class="q-tag msq">MSQ</span><span class="q-marks">1 mark</span></div>
+  <p>PYQ pattern. Which standard C library functions will <strong>always</strong> invoke a system call when executed from a single-threaded process on UNIX/Linux?</p>
+  <ol class="opts"><li>exit</li><li>malloc</li><li>sleep</li><li>strlen</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><code>exit</code> must ask the kernel to destroy the process; <code>sleep</code> must block it. <code>malloc</code> often reuses the existing heap
+  (no syscall), <code>strlen</code> never enters the kernel. <span class="ans">A, C</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W7</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>A user process executes a <code>read()</code> system call on a file whose data is already in the kernel's buffer cache. Which statement is correct?</p>
+  <ol class="opts">
+    <li>A context switch to a kernel process always occurs.</li>
+    <li>The CPU switches from user mode to kernel mode and back; no context switch is needed.</li>
+    <li>The process must move to the waiting state.</li>
+    <li>The read happens in user mode because the data is cached.</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div><p>Every system call traps into kernel mode. The data is ready, so the kernel copies it and returns; the process never blocks and the scheduler need not run. <span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="0.9375">
+  <div class="q-head"><span class="q-num">W8</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Each process in a multiprogrammed system spends 50 % of its time waiting for I/O. With 4 processes in memory, what is the CPU utilisation (as a fraction, up to 4 decimals)?</p>
+  <details class="solution"><summary>Solution</summary><div><p>U = 1 − pⁿ = 1 − 0.5⁴ = 1 − 0.0625 = <span class="ans">0.9375</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="6">
+  <div class="q-head"><span class="q-num">W9</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>How many processes exist at the end (including the original)?</p>
+<pre><code>if (fork() == 0)
+    fork();
+fork();</code></pre>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>F1: P0 and child C1. Only C1 (fork returned 0) executes the inner fork → C1 and C2. Now 3 processes (P0, C1, C2) each execute the last fork → 6.
+    Answer <span class="ans">6</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">W10</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Which of the following does <strong>not</strong> interrupt a running process?</p>
+  <ol class="opts"><li>A device</li><li>The timer</li><li>The scheduler process</li><li>A power failure</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>The scheduler runs only after the kernel has gained control; it is not an interrupt source. <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B,D">
+  <div class="q-head"><span class="q-num">W11</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>Which are true about <code>exec</code> and <code>fork</code>?</p>
+  <ol class="opts">
+    <li>A successful <code>execv</code> returns 0 to the caller.</li>
+    <li>After a successful <code>exec</code>, the process keeps its PID.</li>
+    <li>After <code>fork</code>, the child's open file descriptors are closed.</li>
+    <li>If <code>fork</code> fails, it returns −1 in the calling process and no child exists.</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div><p>(A) exec never returns on success (the old code is gone). (B) true: exec replaces the image, not the process. (C) false: descriptors are inherited (shared file offsets). (D) true. <span class="ans">B, D</span>.</p></div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="practice">
+<h2>Practice set</h2>
+
+<div class="q nat" data-answer="3">
+  <div class="q-head"><span class="q-num">P1</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Number of processes after <code>fork() || fork();</code>?</p>
+  <details class="solution"><summary>Solution</summary><div><p>P0 sees true, stops. C1 sees false, runs the second fork → C1, C2. Total <span class="ans">3</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="5">
+  <div class="q-head"><span class="q-num">P2</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>Number of processes after <code>if (fork() || fork()) fork();</code>?</p>
+  <details class="solution"><summary>Solution</summary><div><p>P0: true → forks once (P0, A). C1: evaluates F2 → C1 true (forks once: C1, B), C2 false (nothing). Total P0, A, C1, B, C2 = <span class="ans">5</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="4">
+  <div class="q-head"><span class="q-num">P3</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p><code>for (i = 0; i &lt; 3; i++) if (fork() == 0) break;</code> How many processes exist in total?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Each child breaks immediately; only the original continues. 3 children + 1 = <span class="ans">4</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="8">
+  <div class="q-head"><span class="q-num">P4</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>How many times is "hello" printed? <code>fork(); fork(); fork(); printf("hello\n");</code></p>
+  <details class="solution"><summary>Solution</summary><div><p>2³ = <span class="ans">8</span> processes, each prints once.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="7">
+  <div class="q-head"><span class="q-num">P5</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>How many times is "*" printed?</p>
+<pre><code>printf("*\n");      /* line-buffered terminal */
+fork();
+printf("*\n");
+fork();
+printf("*\n");</code></pre>
+  <details class="solution"><summary>Solution</summary><div><p>1 process prints line 1, 2 print line 3, 4 print line 5: 1 + 2 + 4 = <span class="ans">7</span>. (With <code>\n</code> on a terminal the buffer is flushed before each fork, so nothing is duplicated.)</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P6</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>A system call is invoked. Which change always happens?</p>
+  <ol class="opts"><li>A context switch</li><li>A switch from user mode to kernel mode</li><li>The process moves to the ready queue</li><li>The TLB is flushed</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>The trap always changes mode. The others happen only in some cases. <span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">P7</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Which instruction should <strong>not</strong> be privileged?</p>
+  <ol class="opts"><li>Set the timer</li><li>Disable interrupts</li><li>Load the base register</li><li>Trap into the kernel (system-call instruction)</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>If the trap instruction were privileged, user programs could never ask the kernel for anything. <span class="ans">D</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P8</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>A page fault is an example of</p>
+  <ol class="opts"><li>a synchronous exception (trap) caused by the running instruction</li><li>an asynchronous hardware interrupt from the disk</li><li>a system call</li><li>a context switch</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>The faulting instruction itself causes it; the instruction is restarted after the page is loaded. <span class="ans">A</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P9</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>A child process has exited but its parent never calls <code>wait()</code> and keeps running. The child is</p>
+  <ol class="opts"><li>an orphan adopted by init</li><li>still running</li><li>a zombie</li><li>swapped out</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Terminated, entry kept for the parent: zombie. <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B,C">
+  <div class="q-head"><span class="q-num">P10</span><span class="q-tag msq">MSQ</span><span class="q-marks">1 mark</span></div>
+  <p>Compared with a monolithic kernel, a microkernel</p>
+  <ol class="opts"><li>is faster because services call each other directly</li><li>runs most services (file system, drivers) as user-mode processes</li><li>is more reliable: a crashed driver need not crash the kernel</li><li>needs no inter-process communication</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Microkernels trade speed for isolation; services communicate by messages (IPC). <span class="ans">B, C</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="0.5904">
+  <div class="q-head"><span class="q-num">P11</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Each process waits for I/O 80 % of the time. CPU utilisation with 4 processes in memory (4 decimals)?</p>
+  <details class="solution"><summary>Solution</summary><div><p>1 − 0.8⁴ = 1 − 0.4096 = <span class="ans">0.5904</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="7">
+  <div class="q-head"><span class="q-num">P12</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>Each process waits for I/O 90 % of the time. Minimum number of processes in memory so that CPU utilisation is at least 50 %?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Need 1 − 0.9ⁿ ≥ 0.5, i.e. 0.9ⁿ ≤ 0.5. 0.9⁶ = 0.531 (no), 0.9⁷ = 0.478 (yes). n = <span class="ans">7</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P13</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>What does <code>fork()</code> return in the child process?</p>
+  <ol class="opts"><li>0</li><li>The child's PID</li><li>The parent's PID</li><li>−1</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">A</span>. The child can get its own PID with getpid() and the parent's with getppid().</p></div></details>
+</div>
+
+<div class="q nat" data-answer="4">
+  <div class="q-head"><span class="q-num">P14</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>With stdout redirected to a file (fully buffered), how many times is "A" written? <code>printf("A"); fork(); fork(); exit(0);</code></p>
+  <details class="solution"><summary>Solution</summary><div><p>"A" stays in the stdio buffer; both forks copy it; each of the 4 processes flushes its copy at exit: <span class="ans">4</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">P15</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Which mechanism lets the OS regain the CPU from a user program stuck in an infinite loop that makes no system calls?</p>
+  <ol class="opts"><li>The mode bit</li><li>Base and limit registers</li><li>Copy-on-write</li><li>The timer interrupt</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">D</span>. Only an asynchronous interrupt can stop code that never traps voluntarily.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P16</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Parameters of a system call cannot be passed</p>
+  <ol class="opts"><li>in registers</li><li>by having the kernel read the caller's local variables by name</li><li>in a memory block whose address is in a register</li><li>on the stack</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>The kernel sees only registers and memory addresses, not source-level names. <span class="ans">B</span>.</p></div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="revision">
+<h2>Traps and quick revision</h2>
+
+<div class="callout trap">
+  <div class="callout-title">Mistakes that cost marks</div>
+  <ul>
+    <li>Counting <em>processes</em> when the question asks for <em>child</em> processes (2ⁿ vs 2ⁿ − 1).</li>
+    <li>Using 2ⁿ for forks inside <code>&amp;&amp;</code> / <code>||</code>: always trace short-circuiting.</li>
+    <li>Thinking a system call always causes a context switch. It always causes a <em>mode</em> switch.</li>
+    <li>Marking "read the clock" or "trap instruction" as privileged.</li>
+    <li>Believing parent and child share variables after fork. They share nothing writable (except shared memory set up explicitly); file descriptors are inherited.</li>
+    <li>Assuming <code>exec</code> creates a new process. It replaces the current image; <code>fork</code> creates processes.</li>
+  </ul>
+</div>
+
+<div class="quick-rev">
+  <h3>Night-before list</h3>
+  <ol>
+    <li>OS = resource manager + extended machine. Kernel runs in kernel mode (mode bit 0).</li>
+    <li>Multiprogramming raises CPU utilisation: U = 1 − pⁿ. Time-sharing adds a timer for response time.</li>
+    <li>Hard real-time: missed deadline = failure; soft: degraded quality.</li>
+    <li>Interrupt = asynchronous (device, timer). Trap / exception = synchronous (syscall, divide by zero, page fault).</li>
+    <li>Interrupt vector = table of ISR addresses. Hardware saves PC + PSW and switches to kernel mode.</li>
+    <li>User → kernel only via trap or interrupt. Kernel → user via privileged return-from-trap.</li>
+    <li>Privileged: I/O, timer, interrupts on/off, base/limit/page-table registers, mode bit, halt, TLB.</li>
+    <li>Not privileged: read clock, trap/syscall instruction, ordinary arithmetic and memory access.</li>
+    <li>Timer guarantees the OS gets the CPU back; base/limit (later paging) guarantee memory protection.</li>
+    <li>Syscall: wrapper puts number + args in registers → trap → dispatch table → handler → return-from-trap.</li>
+    <li>Parameters: registers, memory block pointer, stack.</li>
+    <li>Syscall ⇒ 2 mode switches; context switch only if it blocks or the scheduler preempts.</li>
+    <li>exit, sleep always make a syscall; malloc, printf not always; strlen never.</li>
+    <li>Monolithic: fast, fragile. Microkernel: services in user space, message passing, reliable, slower. Linux = monolithic + modules.</li>
+    <li>fork: 0 in child, child PID in parent, −1 on failure. Copy of address space (copy-on-write).</li>
+    <li>exec replaces the image, keeps PID, does not return on success. wait reaps a child.</li>
+    <li>Zombie = dead child not yet waited for. Orphan = parent died first; adopted by init.</li>
+    <li>n forks → 2ⁿ processes, 2ⁿ − 1 children. printf in a loop of n forks → 2ⁿ⁺¹ − 2 lines.</li>
+    <li><code>fork() &amp;&amp; fork() || fork()</code> → 5; <code>fork() || fork()</code> → 3; break-on-child loop of n → n + 1.</li>
+    <li>Same virtual address of a variable in parent and child; different values after writes.</li>
+  </ol>
+</div>
+</section>
+
+</main>
+
+<aside id="toc" aria-label="On this page"></aside>
+</div>
+
+<script src="assets/os.js"></script>
+</body>
+</html>

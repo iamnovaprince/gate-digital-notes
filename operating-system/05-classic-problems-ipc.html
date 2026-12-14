@@ -1,0 +1,873 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>05 · Classic Problems, Concurrency &amp; IPC — GATE CSE Operating System</title>
+<script>(function(){try{var t=localStorage.getItem('os-theme');if(!t)t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.setAttribute('data-theme',t);}catch(e){}})();</script>
+<link rel="stylesheet" href="assets/os.css">
+</head>
+<body data-page="05">
+<svg class="svg-defs" aria-hidden="true" focusable="false"><defs>
+  <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c1" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c2" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c3" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c4" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c5" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c6" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c6" d="M0,0 L10,5 L0,10 z"/></marker>
+</defs></svg>
+
+<div class="app">
+<nav id="sidebar" aria-label="Chapters"></nav>
+
+<main class="content">
+
+<header class="chapter-hero">
+  <div class="eyebrow">Chapter 05 · Concurrency</div>
+  <h1>Classic Synchronization Problems, Concurrency &amp; IPC</h1>
+  <p class="lede">The textbook problems (bounded buffer, readers–writers, dining philosophers, sleeping barber) are the patterns every
+  real synchronization bug follows, and GATE builds its semaphore questions on them. This chapter gives correct semaphore code for each, shows
+  exactly what breaks when a line is moved, then turns to concurrency notation (precedence graphs, parbegin/parend, fork/join, Bernstein's conditions),
+  counting interleavings and possible outputs, and finally the inter-process communication mechanisms: shared memory, message passing, pipes,
+  message queues, signals, sockets and RPC.</p>
+  <div class="meta-row">
+    <span class="chip c1"><b>Syllabus</b> inter-process communication, concurrency and synchronization</span>
+    <span class="chip c4"><b>GATE weight</b> ≈ 1 question / year (code-based semaphore analysis, possible outputs)</span>
+    <span class="chip c2"><b>Reading</b> ~2.5 h</span>
+  </div>
+</header>
+
+<div class="radar">
+  <div class="radar-title">🎯 Exam radar: how GATE tests this chapter</div>
+  <ul>
+    <li><span class="r-topic">Semaphore code for a classic problem</span><span class="r-bar" style="--v:85%"></span><span class="r-note">Producer–consumer / readers–writers code with one line changed: deadlock? race? starvation? Fill in the missing P/V.</span></li>
+    <li><span class="r-topic">Possible outputs / final values</span><span class="r-bar" style="--v:80%"></span><span class="r-note">Concurrent processes print or update variables: which outputs can occur, how many distinct values.</span></li>
+    <li><span class="r-topic">Dining philosophers &amp; resource counts</span><span class="r-bar" style="--v:50%"></span><span class="r-note">When can it deadlock; which fix works; minimum resources so that deadlock is impossible.</span></li>
+    <li><span class="r-topic">Precedence graphs</span><span class="r-bar" style="--v:40%"></span><span class="r-note">parbegin/parend or fork/join code ↔ graph; Bernstein's conditions; number of valid execution orders.</span></li>
+    <li><span class="r-topic">IPC mechanisms</span><span class="r-bar" style="--v:30%"></span><span class="r-note">Blocking send/receive, buffer capacity, pipes after fork, shared memory vs message passing.</span></li>
+  </ul>
+</div>
+
+<!-- ============================================================ -->
+<section id="bounded-buffer">
+<h2>Bounded buffer (producer–consumer)</h2>
+
+<p>A producer puts items into a buffer of N slots, a consumer takes them out. The producer must wait when the buffer is full, the consumer when it is empty,
+and the buffer indices must not be updated by both at once.</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 210" role="img" aria-label="Circular bounded buffer">
+  <rect class="box c2" x="20" y="70" width="110" height="50" rx="8"/><text class="txt mid bold" x="75" y="100">Producer</text>
+  <rect class="box c3" x="630" y="70" width="110" height="50" rx="8"/><text class="txt mid bold" x="685" y="100">Consumer</text>
+  <rect class="box c1" x="180" y="75" width="50" height="40"/><text class="txt small mid mono" x="205" y="100">x</text>
+  <rect class="box c1" x="230" y="75" width="50" height="40"/><text class="txt small mid mono" x="255" y="100">x</text>
+  <rect class="box c1" x="280" y="75" width="50" height="40"/><text class="txt small mid mono" x="305" y="100">x</text>
+  <rect class="box plain" x="330" y="75" width="50" height="40"/><rect class="box plain" x="380" y="75" width="50" height="40"/>
+  <rect class="box plain" x="430" y="75" width="50" height="40"/><rect class="box plain" x="480" y="75" width="50" height="40"/><rect class="box plain" x="530" y="75" width="50" height="40"/>
+  <line class="ln c2" x1="130" y1="95" x2="178" y2="95" marker-end="url(#arr-c2)"/>
+  <line class="ln c3" x1="582" y1="95" x2="628" y2="95" marker-end="url(#arr-c3)"/>
+  <text class="txt tiny mid c3" x="205" y="140">out (next full slot)</text><text class="txt tiny mid c2" x="355" y="140">in (next free slot)</text>
+  <path class="ln dash" d="M580,120 C580,190 180,190 180,120" fill="none" marker-end="url(#arr)"/>
+  <text class="txt tiny mid muted" x="380" y="196">circular: in = (in + 1) % N, out = (out + 1) % N</text>
+  <text class="txt small mono" x="180" y="40">full = 3   empty = 5   mutex = 1   (N = 8)</text>
+</svg>
+<figcaption><b>Figure 5.1</b> <code>full</code> counts filled slots, <code>empty</code> counts free slots, <code>mutex</code> guards the buffer and indices. Always full + empty = N between operations.</figcaption>
+</figure>
+
+<div class="grid-2">
+<pre><code>semaphore mutex = 1, empty = N, full = 0;
+
+/* producer */
+while (true) {
+    item = produce();
+    wait(empty);          /* a free slot   */
+    wait(mutex);          /* the buffer    */
+    buffer[in] = item; in = (in + 1) % N;
+    signal(mutex);
+    signal(full);         /* one more item */
+}</code></pre>
+<pre><code>/* consumer */
+while (true) {
+    wait(full);           /* an item       */
+    wait(mutex);
+    item = buffer[out]; out = (out + 1) % N;
+    signal(mutex);
+    signal(empty);        /* one more slot */
+    consume(item);
+}</code></pre>
+</div>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Semaphore</th><th>Initial</th><th>Kind</th><th>Meaning</th></tr></thead>
+<tbody>
+<tr><td><code>mutex</code></td><td>1</td><td>binary</td><td>mutual exclusion on the buffer and the in/out indices</td></tr>
+<tr><td><code>empty</code></td><td>N</td><td>counting</td><td>free slots; the producer waits on it</td></tr>
+<tr><td><code>full</code></td><td>0</td><td>counting</td><td>filled slots; the consumer waits on it</td></tr>
+</tbody></table></div>
+
+<div class="callout trap">
+  <div class="callout-title">Trap: the order of the two waits matters, the order of the two signals does not</div>
+  <p>If the producer does <code>wait(mutex); wait(empty);</code> and the buffer is full, it sleeps on <code>empty</code> <em>while holding mutex</em>. The consumer then blocks on
+  <code>wait(mutex)</code> and can never free a slot: <strong>deadlock</strong>. The same happens if the consumer does <code>wait(mutex); wait(full);</code> on an empty buffer.
+  Swapping the two <code>signal</code>s is harmless (at most a slight delay), because signal never blocks.</p>
+</div>
+
+<p>The explorer models a buffer of <strong>one</strong> slot, a producer that produces 7 then 9, and a consumer that records what it gets in <code>got</code> (as digits).
+This version has both waits swapped: some schedules deadlock. Swap each pair back (<code>wait(empty); wait(mutex)</code> and <code>wait(full); wait(mutex)</code>) and every schedule gives 79.</p>
+
+<div class="inter-sim" data-show="got" data-title="Interleaving explorer: producer–consumer with the waits swapped (N = 1)">
+init full=0 empty=1 mutex=1 buf=0 got=0
+P: wait(mutex); wait(empty); buf = 7; signal(mutex); signal(full); wait(mutex); wait(empty); buf = 9; signal(mutex); signal(full)
+C: wait(mutex); wait(full); got = got * 10 + buf; signal(mutex); signal(empty); wait(mutex); wait(full); got = got * 10 + buf; signal(mutex); signal(empty)
+</div>
+
+<div class="callout remember">
+  <div class="callout-title">Without any synchronisation</div>
+  <p>Drop all the semaphores and the consumer can read stale or overwritten data: with the same two-item model the explorer gives got ∈ {0, 7, 9, 77, 79, 99}. Only 79 is correct.</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="readers-writers">
+<h2>Readers–writers</h2>
+
+<p>A shared database: any number of <strong>readers</strong> may read at the same time, but a <strong>writer</strong> needs exclusive access (no other writer, no reader).</p>
+
+<h3>First readers–writers problem (readers' preference)</h3>
+<pre><code>semaphore rw_mutex = 1;   /* exclusive access for writers (and the first/last reader)   */
+semaphore mutex    = 1;   /* protects read_count                                         */
+int read_count = 0;
+
+/* writer */                         /* reader */
+wait(rw_mutex);                      wait(mutex);
+    /* writing */                    read_count++;
+signal(rw_mutex);                    if (read_count == 1) wait(rw_mutex);   /* first reader locks writers out */
+                                     signal(mutex);
+                                         /* reading */
+                                     wait(mutex);
+                                     read_count--;
+                                     if (read_count == 0) signal(rw_mutex); /* last reader lets writers in */
+                                     signal(mutex);</code></pre>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 200" role="img" aria-label="Writer starvation in first readers-writers">
+  <text class="txt small bold" x="16" y="22">Readers keep overlapping, so read_count never drops to 0</text>
+  <rect class="box c1" x="80" y="40" width="200" height="24" rx="4"/><text class="txt tiny mid" x="180" y="56">R1 reading</text>
+  <rect class="box c1" x="200" y="70" width="200" height="24" rx="4"/><text class="txt tiny mid" x="300" y="86">R2 reading</text>
+  <rect class="box c1" x="340" y="100" width="200" height="24" rx="4"/><text class="txt tiny mid" x="440" y="116">R3 reading</text>
+  <rect class="box c1" x="500" y="130" width="220" height="24" rx="4"/><text class="txt tiny mid" x="610" y="146">R4 reading …</text>
+  <rect class="box plain dash" x="150" y="166" width="580" height="24" rx="4"/><text class="txt tiny mid c5" x="440" y="182">W waits on rw_mutex the whole time: writer starvation</text>
+  <line class="ln c5" x1="150" y1="166" x2="150" y2="40"/><text class="txt tiny c5" x="40" y="182">W arrives</text>
+</svg>
+<figcaption><b>Figure 5.2</b> In the first problem no reader waits unless a writer already holds the database; writers can starve.</figcaption>
+</figure>
+
+<ul>
+  <li>The first reader acquires <code>rw_mutex</code> on behalf of all readers; the last one releases it.</li>
+  <li>If a writer is writing and n readers arrive: <strong>one</strong> reader waits on <code>rw_mutex</code>, the other n − 1 wait on <code>mutex</code>.</li>
+  <li><code>mutex</code> is essential: <code>read_count++</code> is a load/add/store. Without it two readers can corrupt the count; the explorer shows read_count ending at −1 or 1 instead of 0 for two readers, which would let a writer in during a read or lock writers out forever.</li>
+</ul>
+
+<h3>Second readers–writers problem (writers' preference)</h3>
+<p>Once a writer is waiting, no <em>new</em> reader may start. Readers can now starve.</p>
+<pre><code>semaphore resource = 1, readTry = 1, rmutex = 1, wmutex = 1;
+int readcount = 0, writecount = 0;
+
+/* reader */                                  /* writer */
+wait(readTry);                                wait(wmutex);
+wait(rmutex);                                 writecount++;
+readcount++;                                  if (writecount == 1) wait(readTry);   /* block new readers */
+if (readcount == 1) wait(resource);           signal(wmutex);
+signal(rmutex);                               wait(resource);
+signal(readTry);                                  /* writing */
+    /* reading */                             signal(resource);
+wait(rmutex);                                 wait(wmutex);
+readcount--;                                  writecount--;
+if (readcount == 0) signal(resource);         if (writecount == 0) signal(readTry);
+signal(rmutex);                               signal(wmutex);</code></pre>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Variant</th><th>Who waits when a writer arrives during reading</th><th>Who can starve</th></tr></thead>
+<tbody>
+<tr><td>First (readers' preference)</td><td>the writer, while any reader is reading or new readers keep arriving</td><td>writers</td></tr>
+<tr><td>Second (writers' preference)</td><td>new readers, until all waiting writers have finished</td><td>readers</td></tr>
+<tr><td>Fair (FIFO queue semaphore in front of both)</td><td>arrivals are served in order</td><td>nobody</td></tr>
+</tbody></table></div>
+<p>Many systems provide <strong>reader–writer locks</strong> (<code>pthread_rwlock_t</code>) directly; they pay off when reads are far more frequent than writes.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="dining">
+<h2>Dining philosophers</h2>
+
+<p>Five philosophers sit at a round table with one chopstick between each pair. A philosopher thinks, gets hungry, picks up the left and the right chopstick (one at a time),
+eats, puts them down. It models allocating several resources among several processes without deadlock and starvation.</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 290" role="img" aria-label="Five philosophers around a table">
+  <circle class="box c4" cx="250" cy="145" r="80"/><text class="txt small mid muted" x="250" y="150">rice bowl</text>
+  <circle class="box c1" cx="250" cy="35" r="24"/><text class="txt small mid bold" x="250" y="40">P0</text>
+  <circle class="box c1" cx="355" cy="111" r="24"/><text class="txt small mid bold" x="355" y="116">P1</text>
+  <circle class="box c1" cx="315" cy="235" r="24"/><text class="txt small mid bold" x="315" y="240">P2</text>
+  <circle class="box c1" cx="185" cy="235" r="24"/><text class="txt small mid bold" x="185" y="240">P3</text>
+  <circle class="box c1" cx="145" cy="111" r="24"/><text class="txt small mid bold" x="145" y="116">P4</text>
+  <line class="ln c3 thick" x1="300" y1="70" x2="285" y2="95"/><text class="txt tiny c3" x="305" y="72">c1</text>
+  <line class="ln c3 thick" x1="330" y1="175" x2="305" y2="170"/><text class="txt tiny c3" x="336" y="178">c2</text>
+  <line class="ln c3 thick" x1="250" y1="250" x2="250" y2="222"/><text class="txt tiny c3" x="256" y="266">c3</text>
+  <line class="ln c3 thick" x1="170" y1="175" x2="195" y2="170"/><text class="txt tiny c3" x="150" y="182">c4</text>
+  <line class="ln c3 thick" x1="200" y1="70" x2="215" y2="95"/><text class="txt tiny c3" x="186" y="72">c0</text>
+  <text class="txt small bold" x="440" y="40">Naive solution</text>
+  <text class="txt tiny mono" x="440" y="64">semaphore chopstick[5] = {1,1,1,1,1};</text>
+  <text class="txt tiny mono" x="440" y="84">wait(chopstick[i]);          /* left  */</text>
+  <text class="txt tiny mono" x="440" y="104">wait(chopstick[(i+1) % 5]);  /* right */</text>
+  <text class="txt tiny mono" x="440" y="124">    eat();</text>
+  <text class="txt tiny mono" x="440" y="144">signal(chopstick[i]);</text>
+  <text class="txt tiny mono" x="440" y="164">signal(chopstick[(i+1) % 5]);</text>
+  <text class="txt small c5" x="440" y="200">All five pick up their left chopstick at</text>
+  <text class="txt small c5" x="440" y="220">once → each waits for its right one,</text>
+  <text class="txt small c5" x="440" y="240">held by its neighbour: circular wait,</text>
+  <text class="txt small c5" x="440" y="260">DEADLOCK.</text>
+</svg>
+<figcaption><b>Figure 5.3</b> Philosopher i uses chopstick i (left) and chopstick (i + 1) mod 5 (right). The naive code guarantees that neighbours never eat together, but can deadlock.</figcaption>
+</figure>
+
+<h3>Three deadlock-free fixes</h3>
+<div class="grid-3">
+  <div class="card c1"><h4>1 · At most n − 1 at the table</h4><p>Add <code>semaphore room = 4;</code> and wrap the meal in <code>wait(room) … signal(room)</code>. With 4 philosophers and 5 chopsticks, by pigeonhole someone gets both. Breaks <em>circular wait</em>.</p></div>
+  <div class="card c2"><h4>2 · Asymmetric order</h4><p>Odd philosophers pick up left then right; even ones right then left (or: one philosopher reverses the order). A global resource ordering: no cycle can form.</p></div>
+  <div class="card c3"><h4>3 · Both or none</h4><p>Pick up the chopsticks only if both are available, inside a critical section (monitor below). Breaks <em>hold and wait</em>.</p></div>
+</div>
+
+<h3>Monitor solution</h3>
+<pre><code>monitor DiningPhilosophers {
+    enum { THINKING, HUNGRY, EATING } state[5];
+    condition self[5];
+
+    void pickup(int i) {
+        state[i] = HUNGRY;
+        test(i);                                   /* try to eat now   */
+        if (state[i] != EATING) self[i].wait();    /* else sleep       */
+    }
+    void putdown(int i) {
+        state[i] = THINKING;
+        test((i + 4) % 5);                         /* left neighbour   */
+        test((i + 1) % 5);                         /* right neighbour  */
+    }
+    void test(int i) {
+        if (state[(i + 4) % 5] != EATING &amp;&amp; state[i] == HUNGRY &amp;&amp; state[(i + 1) % 5] != EATING) {
+            state[i] = EATING;
+            self[i].signal();
+        }
+    }
+    initialization_code() { for (int i = 0; i &lt; 5; i++) state[i] = THINKING; }
+}</code></pre>
+<p>Deadlock-free (a philosopher eats only when both neighbours are not eating, and takes both chopsticks at once), but <strong>starvation is still possible</strong>: two neighbours
+can alternate eating so that the philosopher between them never finds both free.</p>
+
+<div class="callout exam">
+  <div class="callout-title">Counting version (links to Chapter 6)</div>
+  <p>If chopsticks are a <em>pool</em> of identical units and each of n philosophers needs 2, deadlock is impossible iff the number of chopsticks R ≥ n(2 − 1) + 1 = <strong>n + 1</strong>.
+  With 5 chopsticks, at most <strong>4</strong> philosophers may compete. Both facts are the formula R ≥ Σ(mᵢ − 1) + 1.</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="barber">
+<h2>Sleeping barber and cigarette smokers</h2>
+
+<p>A barbershop has one barber, one barber chair and n waiting chairs. With no customers the barber sleeps. An arriving customer wakes the barber, or sits in a free waiting chair,
+or leaves if all chairs are taken.</p>
+<pre><code>#define CHAIRS 5
+semaphore customers = 0;   /* number of waiting customers; barber sleeps on it  */
+semaphore barbers   = 0;   /* barber ready to cut; customer waits on it          */
+semaphore mutex     = 1;   /* protects waiting                                    */
+int waiting = 0;
+
+/* barber */                               /* customer */
+while (true) {                             wait(mutex);
+    wait(customers);    /* sleep if none */ if (waiting &lt; CHAIRS) {
+    wait(mutex);                               waiting++;
+    waiting--;                                 signal(customers);   /* wake barber if needed */
+    signal(barbers);    /* call one in  */     signal(mutex);
+    signal(mutex);                             wait(barbers);       /* wait to be called     */
+    cut_hair();                                get_haircut();
+}                                          } else signal(mutex);    /* shop full: leave      */</code></pre>
+<ul>
+  <li><code>waiting</code> duplicates the value of <code>customers</code> because a program cannot read a semaphore's value.</li>
+  <li>It is a bounded-buffer (producer–consumer) variant where the "buffer" is the waiting room and a full buffer means the customer leaves instead of blocking.</li>
+</ul>
+
+<div class="callout note">
+  <div class="callout-title">Cigarette smokers (Patil)</div>
+  <p>Three smokers each have one of tobacco, paper, matches; an agent puts two different ingredients on the table; the smoker with the third must take them and smoke. With plain semaphores (one per ingredient)
+  smokers can grab one ingredient each and deadlock. Patil used it to argue that semaphores without conditional (multi-semaphore) waits are not convenient enough; the standard fix adds "pusher" threads that
+  record which ingredients are on the table and signal the right smoker.</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="precedence">
+<h2>Precedence graphs, parbegin/parend and fork/join</h2>
+
+<div class="callout def">
+  <div class="callout-title">Precedence graph</div>
+  <p>A directed acyclic graph whose nodes are statements (or processes) and whose edge S<sub>i</sub> → S<sub>j</sub> means S<sub>j</sub> may start only after S<sub>i</sub> has finished.
+  Statements with no path between them may run concurrently.</p>
+</div>
+
+<h3>Bernstein's conditions</h3>
+<p>Let R(S) be the read set and W(S) the write set of a statement. S<sub>1</sub> and S<sub>2</sub> can execute concurrently (with the same result in every order) iff</p>
+<div class="formula"><div class="f-name">Bernstein's conditions</div><div class="f-expr">R(S₁) ∩ W(S₂) = ∅,   W(S₁) ∩ R(S₂) = ∅,   W(S₁) ∩ W(S₂) = ∅</div><div class="f-where">flow (read-after-write), anti (write-after-read) and output (write-after-write) dependences must all be absent.</div></div>
+
+<div class="grid-2">
+<div>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Statement</th><th>R</th><th>W</th></tr></thead>
+<tbody>
+<tr><td>S1: a = x + y</td><td>{x, y}</td><td>{a}</td></tr>
+<tr><td>S2: b = z + 1</td><td>{z}</td><td>{b}</td></tr>
+<tr><td>S3: c = a − b</td><td>{a, b}</td><td>{c}</td></tr>
+<tr><td>S4: w = c + 1</td><td>{c}</td><td>{w}</td></tr>
+</tbody></table></div>
+<p>S1 ‖ S2 ✓. S1, S3: W(S1) ∩ R(S3) = {a} ✗. S2, S3: {b} ✗. S3, S4: {c} ✗. S1 and S4 satisfy the conditions pairwise but S4 still follows S1 through S3.</p>
+</div>
+<figure class="diagram">
+<svg viewBox="0 0 330 230" role="img" aria-label="Precedence graph S1 S2 to S3 to S4">
+  <circle class="box c1" cx="90" cy="40" r="24"/><text class="txt mid bold" x="90" y="45">S1</text>
+  <circle class="box c1" cx="240" cy="40" r="24"/><text class="txt mid bold" x="240" y="45">S2</text>
+  <circle class="box c4" cx="165" cy="120" r="24"/><text class="txt mid bold" x="165" y="125">S3</text>
+  <circle class="box c2" cx="165" cy="198" r="24"/><text class="txt mid bold" x="165" y="203">S4</text>
+  <line class="ln" x1="106" y1="58" x2="148" y2="102" marker-end="url(#arr)"/>
+  <line class="ln" x1="224" y1="58" x2="182" y2="102" marker-end="url(#arr)"/>
+  <line class="ln" x1="165" y1="144" x2="165" y2="172" marker-end="url(#arr)"/>
+</svg>
+<figcaption><b>Figure 5.4</b> begin parbegin S1; S2; parend; S3; S4; end</figcaption>
+</figure>
+</div>
+
+<h3>parbegin / parend (cobegin / coend)</h3>
+<p><code>parbegin S1; S2; …; Sn parend</code> runs the listed statements concurrently and continues only when all have finished. Sequential blocks are written with
+<code>begin … end</code>. Any <strong>series–parallel</strong> graph can be written this way, for example:</p>
+<pre><code>S1;
+parbegin
+    begin S2; S4; end;
+    S3;
+parend;
+S5;               /* graph: S1 → S2 → S4 → S5,  S1 → S3 → S5 */</code></pre>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 210" role="img" aria-label="Graph that needs semaphores">
+  <text class="txt small bold" x="16" y="22">Not expressible with parbegin/parend alone</text>
+  <circle class="box c1" cx="80" cy="70" r="22"/><text class="txt mid bold" x="80" y="75">S1</text>
+  <circle class="box c1" cx="230" cy="70" r="22"/><text class="txt mid bold" x="230" y="75">S2</text>
+  <circle class="box c4" cx="80" cy="170" r="22"/><text class="txt mid bold" x="80" y="175">S3</text>
+  <circle class="box c2" cx="230" cy="170" r="22"/><text class="txt mid bold" x="230" y="175">S4</text>
+  <line class="ln c1" x1="80" y1="92" x2="80" y2="146" marker-end="url(#arr-c1)"/><text class="txt tiny c1" x="86" y="124">a</text>
+  <line class="ln c3" x1="214" y1="86" x2="98" y2="156" marker-end="url(#arr-c3)"/><text class="txt tiny c3" x="150" y="112">b</text>
+  <line class="ln c2" x1="230" y1="92" x2="230" y2="146" marker-end="url(#arr-c2)"/><text class="txt tiny c2" x="236" y="124">c</text>
+  <text class="txt tiny mono" x="330" y="56">semaphore a = 0, b = 0, c = 0;   /* one per edge */</text>
+  <text class="txt tiny mono" x="330" y="80">parbegin</text>
+  <text class="txt tiny mono" x="330" y="100">  begin S1; signal(a); end;</text>
+  <text class="txt tiny mono" x="330" y="120">  begin S2; signal(b); signal(c); end;</text>
+  <text class="txt tiny mono" x="330" y="140">  begin wait(a); wait(b); S3; end;</text>
+  <text class="txt tiny mono" x="330" y="160">  begin wait(c); S4; end;</text>
+  <text class="txt tiny mono" x="330" y="180">parend</text>
+  <text class="txt tiny muted" x="16" y="204">S3 needs S1 and S2, S4 needs only S2: the "N" shape is not series–parallel.</text>
+</svg>
+<figcaption><b>Figure 5.5</b> General recipe: one semaphore per edge, initialised to 0; each node waits on all incoming edges and signals all outgoing edges.</figcaption>
+</figure>
+
+<p>The explorer encodes "Sk runs" as appending digit k to <code>o</code>. It finds exactly the 5 orders allowed by the graph: 1234, 1243, 2134, 2143, 2413.</p>
+
+<div class="inter-sim" data-show="o" data-title="Interleaving explorer: orders allowed by the N-shaped graph">
+init o=0 a=0 b=0 c=0
+A: o = o * 10 + 1; signal(a)
+B: o = o * 10 + 2; signal(b); signal(c)
+C: wait(a); wait(b); o = o * 10 + 3
+D: wait(c); o = o * 10 + 4
+</div>
+
+<h3>fork / join (Conway)</h3>
+<ul>
+  <li><code>fork L</code>: start a new concurrent computation at label L; the current one continues with the next statement.</li>
+  <li><code>join count</code>: executed atomically as <code>count = count − 1; if (count ≠ 0) quit;</code> — every arriving computation but the last terminates; the last continues.</li>
+  <li>Set <code>count</code> to the number of computations that must merge.</li>
+</ul>
+<div class="grid-2">
+<pre><code>/* graph: S1 → S2, S1 → S3; S2, S3 → S4 */
+S1;
+count = 2;
+fork L1;
+S2;
+goto L2;
+L1: S3;
+L2: join count;
+S4;</code></pre>
+<pre><code>/* graph: S1 → S2, S3, S4 → S5 */
+S1;
+count = 3;
+fork L1;
+fork L2;
+S2;  goto L3;
+L1: S3;  goto L3;
+L2: S4;
+L3: join count;
+S5;</code></pre>
+</div>
+<p>fork/join can express <em>any</em> precedence graph (it is more powerful than parbegin/parend), at the cost of unstructured gotos.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="interleavings">
+<h2>Counting interleavings and possible outcomes</h2>
+
+<div class="formula">
+  <div class="f-name">Number of interleavings of k independent processes</div>
+  <div class="f-expr">(n₁ + n₂ + … + n_k)! / (n₁! · n₂! · … · n_k!)</div>
+  <div class="f-where">nᵢ = number of atomic statements of process i; the order inside each process is fixed. Two processes: C(n₁ + n₂, n₁).</div>
+</div>
+
+<div class="tbl-wrap"><table class="tbl center-cols">
+<thead><tr><th>Statement counts</th><th>Interleavings</th></tr></thead>
+<tbody>
+<tr><td>3, 2</td><td>5!/(3!·2!) = 10</td></tr>
+<tr><td>3, 3</td><td>6!/(3!·3!) = 20</td></tr>
+<tr><td>2, 2, 2</td><td>6!/(2!·2!·2!) = 90</td></tr>
+<tr><td>3, 3, 3</td><td>9!/(3!·3!·3!) = 1680</td></tr>
+<tr><td>6, 6</td><td>12!/(6!·6!) = 924</td></tr>
+</tbody></table></div>
+<p>Semaphores and blocking reduce the count, because some orders become impossible.</p>
+
+<h3>Recipe for "which outputs / values are possible"</h3>
+<ol class="steps">
+  <li>Split every statement into its atomic steps (a load/add/store for <code>x = x + 1</code> unless the question says it is atomic).</li>
+  <li>Write the constraints: program order inside each process, plus every wait/signal pair.</li>
+  <li>For a candidate output, try to build a schedule; for an impossible one, find two constraints it contradicts (often a cycle).</li>
+  <li>For max / min values: decide which updates must be lost and schedule the read of the overwriting process before those updates.</li>
+</ol>
+
+<p>Example: x = 5, y = 10. P1: <code>x = x + y</code>; P2: <code>y = y − x</code>, both as load / compute / store. Edit the code below and press Explore.</p>
+<div class="inter-sim" data-show="x,y" data-title="Interleaving explorer: x = x + y ‖ y = y − x">
+init x=5 y=10
+P1: r1 = x; r1 = r1 + y; x = r1
+P2: r2 = y; r2 = r2 - x; y = r2
+</div>
+<p>Results: (x, y) = (15, 5) in 12 schedules (P2 reads x before P1 stores), (15, −5) in 4 (P1 first), (10, 5) in 4 (P2 first). (15, −5) and (10, 5) are the serial results;
+(15, 5) is the overlap. (10, −5) never occurs.</p>
+
+<div class="callout trap">
+  <div class="callout-title">Trap: "sequentially consistent" reasoning</div>
+  <p>x = y = 0; P1: <code>x = 1; r1 = y;</code> P2: <code>y = 1; r2 = x;</code>. Under interleaving semantics (GATE's model) (r1, r2) = (0, 0) is <strong>impossible</strong>: whichever read runs last
+  comes after both writes. (Real CPUs with store buffers can produce it, but that is beyond the syllabus.)</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="ipc">
+<h2>Inter-process communication</h2>
+
+<p>Cooperating processes need to exchange data. Reasons: information sharing, computation speed-up, modularity, convenience. There are two fundamental models.</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 250" role="img" aria-label="Shared memory versus message passing">
+  <text class="txt bold mid" x="190" y="20">Shared memory</text>
+  <rect class="box c1" x="40" y="34" width="300" height="40" rx="6"/><text class="txt small mid" x="190" y="59">process A</text>
+  <rect class="box c3" x="40" y="84" width="300" height="40" rx="6"/><text class="txt small mid bold" x="190" y="109">shared region (mapped into both)</text>
+  <rect class="box c1" x="40" y="134" width="300" height="40" rx="6"/><text class="txt small mid" x="190" y="159">process B</text>
+  <rect class="box c4" x="40" y="184" width="300" height="40" rx="6"/><text class="txt small mid" x="190" y="209">kernel (only to set up the region)</text>
+  <text class="txt bold mid" x="570" y="20">Message passing</text>
+  <rect class="box c1" x="420" y="34" width="300" height="40" rx="6"/><text class="txt small mid" x="570" y="59">process A: send(B, m)</text>
+  <rect class="box c4" x="420" y="110" width="300" height="40" rx="6"/><text class="txt small mid" x="570" y="135">kernel: message queue m₀ m₁ …</text>
+  <rect class="box c1" x="420" y="186" width="300" height="40" rx="6"/><text class="txt small mid" x="570" y="211">process B: receive(A, m)</text>
+  <line class="ln c3" x1="470" y1="74" x2="470" y2="110" marker-end="url(#arr-c3)"/><text class="txt tiny c3" x="478" y="96">copy in (system call)</text>
+  <line class="ln c2" x1="670" y1="150" x2="670" y2="186" marker-end="url(#arr-c2)"/><text class="txt tiny c2" x="560" y="172">copy out (system call)</text>
+</svg>
+<figcaption><b>Figure 5.6</b> Shared memory: after set-up, reads and writes go straight to memory (fast; the processes must synchronise). Message passing: every message goes through the kernel (simpler, works across machines).</figcaption>
+</figure>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th></th><th>Shared memory</th><th>Message passing</th></tr></thead>
+<tbody>
+<tr><td>Speed</td><td>Fast: memory speed after set-up</td><td>Slower: a system call and a copy per message</td></tr>
+<tr><td>Kernel involvement</td><td>Only to create / attach the region</td><td>Every send and receive</td></tr>
+<tr><td>Synchronisation</td><td>Programmer's job (semaphores, mutexes)</td><td>Built in (blocking send / receive)</td></tr>
+<tr><td>Distributed systems</td><td>Hard</td><td>Natural</td></tr>
+<tr><td>Best for</td><td>Large data, same machine</td><td>Small messages, no conflicts to resolve</td></tr>
+<tr><td>APIs</td><td>shmget / shmat, shm_open + mmap</td><td>pipes, message queues, sockets, MPI</td></tr>
+</tbody></table></div>
+
+<h3>Design choices in message passing</h3>
+<div class="grid-2">
+<div class="card c1"><h4>Naming</h4>
+<p><strong>Direct</strong>: <code>send(P, msg)</code>, <code>receive(Q, msg)</code>. A link is created automatically, between exactly two processes, one link per pair. Asymmetric variant: <code>receive(id, msg)</code> accepts from anyone.<br>
+<strong>Indirect</strong>: through <strong>mailboxes</strong> (ports): <code>send(A, msg)</code>, <code>receive(A, msg)</code>. A link exists if processes share a mailbox; one link may join more than two processes; a pair may share several mailboxes.</p></div>
+<div class="card c3"><h4>Synchronisation</h4>
+<ul>
+<li><strong>Blocking send</strong>: sender waits until the message is received (or accepted by the mailbox).</li>
+<li><strong>Non-blocking send</strong>: sender continues at once.</li>
+<li><strong>Blocking receive</strong>: receiver waits until a message is available.</li>
+<li><strong>Non-blocking receive</strong>: returns a message or null.</li>
+<li>Blocking send + blocking receive = <strong>rendezvous</strong>.</li>
+</ul></div>
+</div>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Buffering (link capacity)</th><th>Sender behaviour</th></tr></thead>
+<tbody>
+<tr><td>Zero capacity</td><td>No message can wait; the sender must block until the receiver takes it (rendezvous). "No buffering".</td></tr>
+<tr><td>Bounded capacity n</td><td>Sender continues while fewer than n messages are queued; blocks when the queue is full.</td></tr>
+<tr><td>Unbounded capacity</td><td>Sender never blocks.</td></tr>
+</tbody></table></div>
+
+<h3>Pipes</h3>
+<figure class="diagram">
+<svg viewBox="0 0 760 140" role="img" aria-label="Ordinary pipe between parent and child">
+  <rect class="box c1" x="30" y="40" width="160" height="56" rx="8"/><text class="txt small mid bold" x="110" y="64">parent</text><text class="txt tiny mid mono" x="110" y="84">write(fd[1], …)</text>
+  <rect class="box c3" x="250" y="52" width="260" height="32" rx="16"/><text class="txt small mid" x="380" y="73">pipe: kernel buffer (FIFO bytes)</text>
+  <rect class="box c2" x="570" y="40" width="160" height="56" rx="8"/><text class="txt small mid bold" x="650" y="64">child</text><text class="txt tiny mid mono" x="650" y="84">read(fd[0], …)</text>
+  <line class="ln c1" x1="190" y1="68" x2="250" y2="68" marker-end="url(#arr-c1)"/><text class="txt tiny c1" x="198" y="60">fd[1]</text>
+  <line class="ln c2" x1="510" y1="68" x2="570" y2="68" marker-end="url(#arr-c2)"/><text class="txt tiny c2" x="520" y="60">fd[0]</text>
+  <text class="txt tiny muted" x="30" y="124">One direction only. For two-way communication use two pipes. fd[0] is the read end, fd[1] the write end.</text>
+</svg>
+<figcaption><b>Figure 5.7</b> An ordinary pipe is created before fork, so both processes inherit both ends; each closes the end it does not use.</figcaption>
+</figure>
+
+<pre><code>int fd[2];  char buf[32];
+pipe(fd);                                  /* fd[0] = read end, fd[1] = write end */
+if (fork() == 0) {                         /* child: reader */
+    close(fd[1]);
+    int n = read(fd[0], buf, sizeof buf);  /* blocks until data, returns 0 at EOF */
+    printf("child got %.*s\n", n, buf);
+    close(fd[0]);
+} else {                                   /* parent: writer */
+    close(fd[0]);
+    write(fd[1], "hello", 5);
+    close(fd[1]);                          /* lets the reader see EOF */
+    wait(NULL);
+}</code></pre>
+<ul>
+  <li><code>read</code> on an empty pipe <strong>blocks</strong> while some write end is open; it returns <strong>0 (EOF)</strong> only after all write ends are closed. Forgetting <code>close(fd[1])</code> in the reader makes it wait forever.</li>
+  <li><code>write</code> on a full pipe blocks; writing when no reader exists raises <code>SIGPIPE</code>.</li>
+  <li><strong>Ordinary (anonymous) pipes</strong>: unidirectional, need a parent–child (common ancestor) relationship, vanish when the processes end.
+  <strong>Named pipes (FIFOs)</strong>, <code>mkfifo</code>: have a name in the file system, any processes can use them, persist until deleted.</li>
+</ul>
+
+<h3>Other mechanisms</h3>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Mechanism</th><th>What it is</th><th>Notes</th></tr></thead>
+<tbody>
+<tr><td>Message queue</td><td>Kernel-kept list of typed messages (<code>msgget / msgsnd / msgrcv</code>, POSIX <code>mq_open</code>)</td><td>Message boundaries preserved; receivers can select by type; persists beyond processes</td></tr>
+<tr><td>Signal</td><td>Asynchronous software notification of an event (SIGINT, SIGCHLD, SIGSEGV, SIGKILL)</td><td>Carries no data beyond its number; handlers via <code>signal/sigaction</code>; SIGKILL and SIGSTOP cannot be caught</td></tr>
+<tr><td>Socket</td><td>Communication endpoint = IP address + port</td><td>Works across machines (TCP / UDP); UNIX-domain sockets locally</td></tr>
+<tr><td>RPC</td><td>Call a procedure in another process / machine as if local</td><td>Client and server stubs marshal parameters (XDR for representation); semantics at-most-once / exactly-once; a matchmaker (portmapper) finds the port</td></tr>
+<tr><td>Shared memory</td><td>Region mapped into several address spaces</td><td>Fastest; needs explicit synchronisation</td></tr>
+</tbody></table></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="worked">
+<h2>Worked GATE-style problems</h2>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">W1</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>In the bounded-buffer solution, the producer's code is changed to <code>wait(mutex); wait(empty); add item; signal(mutex); signal(full);</code> and the consumer is unchanged. Then</p>
+  <ol class="opts">
+    <li>the solution is still correct</li>
+    <li>the consumer may read an empty slot</li>
+    <li>deadlock can occur when the buffer is full</li>
+    <li>deadlock can occur when the buffer is empty</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div><p>Buffer full, empty = 0: the producer holds mutex and blocks on empty; the consumer blocks on mutex and can never signal empty. <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="6">
+  <div class="q-head"><span class="q-num">W2</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>A bounded buffer of size 10 uses semaphores empty, full, mutex with the standard initial values. After the producer has inserted 7 items and the consumer has removed 3 (all operations complete), what is the value of <code>empty</code>?</p>
+  <details class="solution"><summary>Solution</summary><div><p>empty = 10 − 7 (producer waits) + 3 (consumer signals) = <span class="ans">6</span>; full = 0 + 7 − 3 = 4; full + empty = 10.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W3</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>In the first readers–writers solution, a writer is writing. Then readers R1, R2, R3 arrive in this order. Where are they blocked?</p>
+  <ol class="opts">
+    <li>All three on rw_mutex</li>
+    <li>R1 on rw_mutex, R2 and R3 on mutex</li>
+    <li>All three on mutex</li>
+    <li>None; readers never block</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div><p>R1 increments read_count to 1 and blocks on rw_mutex <em>while holding mutex</em>; R2 and R3 block on mutex. <span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="6">
+  <div class="q-head"><span class="q-num">W4</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Five philosophers share a common pool of identical chopsticks; each needs any 2 to eat and holds what it has picked up until it eats. Minimum number of chopsticks that guarantees deadlock can never occur?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Worst case: each holds 1 and waits. One extra chopstick lets someone finish: 5 × (2 − 1) + 1 = <span class="ans">6</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A,B,D">
+  <div class="q-head"><span class="q-num">W5</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>Which of the following prevent deadlock in the five-philosopher problem (one chopstick between each pair)?</p>
+  <ol class="opts">
+    <li>Allow at most four philosophers to try to eat at the same time.</li>
+    <li>Philosopher 4 picks up the right chopstick first; all others pick up the left first.</li>
+    <li>Each philosopher picks up the left chopstick, then the right chopstick, using binary semaphores.</li>
+    <li>A philosopher picks up both chopsticks only if both are free, inside a critical section.</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div><p>(A) pigeonhole; (B) breaks the cycle; (D) breaks hold and wait. (C) is the naive solution that deadlocks. <span class="ans">A, B, D</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">W6</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>Which parbegin/parend program matches the graph S1 → S2, S1 → S3, S2 → S4, S3 → S4, S4 → S5?</p>
+  <ol class="opts">
+    <li>parbegin S1; S2; S3; parend; S4; S5</li>
+    <li>S1; S2; parbegin S3; S4; parend; S5</li>
+    <li>S1; parbegin S2; S3; parend; S4; S5</li>
+    <li>S1; parbegin S2; S3; S4; parend; S5</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div><p>S2 and S3 run in parallel after S1; S4 waits for both; S5 follows. <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A,D">
+  <div class="q-head"><span class="q-num">W7</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>S1: <code>a = b + c</code>, S2: <code>d = a * 2</code>, S3: <code>e = c − 1</code>, S4: <code>b = e + 1</code>. Which pairs satisfy Bernstein's conditions (may run concurrently)?</p>
+  <ol class="opts"><li>S1, S3</li><li>S1, S2</li><li>S1, S4</li><li>S2, S3</li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+  <p>R/W: S1 R{b,c} W{a}; S2 R{a} W{d}; S3 R{c} W{e}; S4 R{e} W{b}.</p>
+  <ul><li>S1, S3: R1∩W3 = ∅, W1∩R3 = ∅, W1∩W3 = ∅ ✓.</li><li>S1, S2: W1∩R2 = {a} ✗.</li><li>S1, S4: R1∩W4 = {b} ✗ (anti-dependence).</li><li>S2, S3: all empty ✓.</li></ul>
+  <p><span class="ans">A, D</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="10">
+  <div class="q-head"><span class="q-num">W8</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Process A executes 3 atomic statements and process B executes 2, each in its own program order, with no synchronisation. How many different interleavings are possible?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Choose the 2 positions of B among 5: C(5, 2) = <span class="ans">10</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="90">
+  <div class="q-head"><span class="q-num">W9</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Three processes each have 2 atomic statements. Number of interleavings?</p>
+  <details class="solution"><summary>Solution</summary><div><p>6! / (2!·2!·2!) = 720 / 8 = <span class="ans">90</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="7">
+  <div class="q-head"><span class="q-num">W10</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>x = 10. P1: <code>x = x + 5</code> and P2: <code>x = x − 3</code>, each as load / compute / store; P3: <code>x = 0</code> (a single atomic store). How many distinct final values of x are possible?</p>
+  <details class="solution"><summary>Solution</summary><div>
+  <ol class="steps">
+    <li>P3's store last: x = 0.</li>
+    <li>P3 before both reads: P1, P2 start from 0 → 2 (serial), 5 (P2's update lost) or −3 (P1's lost).</li>
+    <li>Both reads before P3, P3's store overwritten by later stores: from 10 → 12 (serial), 15 or 7 (one update lost).</li>
+    <li>One reads 10 and the other reads 0: whoever stores last wins, giving 15 or −3, or 7 or 5: nothing new.</li>
+  </ol>
+  <p>Set {−3, 0, 2, 5, 7, 12, 15}: <span class="ans">7</span> values (the explorer with this code lists exactly these over 140 schedules).</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">W11</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>x = y = 0. P1: <code>x = 1; y = 1;</code> P2: <code>r1 = y; r2 = x;</code> (all atomic, interleaving semantics). Which (r1, r2) is impossible?</p>
+  <ol class="opts"><li>(0, 0)</li><li>(0, 1)</li><li>(1, 0)</li><li>(1, 1)</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>r1 = 1 means P2's first read came after <code>y = 1</code>, hence after <code>x = 1</code>, so r2 = 1. <span class="ans">C</span>. (All other pairs occur.)</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">W12</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>With a zero-capacity link, a process executing <code>send</code></p>
+  <ol class="opts"><li>never blocks</li><li>blocks only if the queue is full</li><li>loses the message if no receiver is waiting</li><li>blocks until the receiver receives the message</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>No buffer, so the two must meet: rendezvous. <span class="ans">D</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W13</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>A parent creates a pipe, forks, and writes 5 bytes then calls <code>wait()</code>; the child reads in a loop until <code>read</code> returns 0. Neither process closes any descriptor. What happens?</p>
+  <ol class="opts">
+    <li>The child reads 5 bytes and exits; the parent exits.</li>
+    <li>The child reads 5 bytes, then blocks forever; the parent waits forever.</li>
+    <li>The child gets EOF immediately.</li>
+    <li>The parent gets SIGPIPE.</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div><p>Write ends are still open (in the parent and in the child itself), so read never returns 0 and the child blocks; the parent waits for the child. <span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="0">
+  <div class="q-head"><span class="q-num">W14</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>In the fork/join program for S1 → S2, S3 → S4 (count = 2), what is the value of <code>count</code> when S4 starts?</p>
+  <details class="solution"><summary>Solution</summary><div><p>The first arrival at join makes count 1 and quits; the second makes it <span class="ans">0</span> and continues to S4.</p></div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="practice">
+<h2>Practice set</h2>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P1</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Initial values of (mutex, empty, full) for a bounded buffer of size N are</p>
+  <ol class="opts"><li>(1, N, 0)</li><li>(0, N, 0)</li><li>(1, 0, N)</li><li>(1, N, N)</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">A</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">P2</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>In the producer, <code>signal(mutex)</code> and <code>signal(full)</code> are swapped. Effect?</p>
+  <ol class="opts"><li>Deadlock</li><li>Race on the buffer</li><li>Consumer reads empty slots</li><li>Still correct</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Signals never block; the consumer woken early just waits on mutex briefly. <span class="ans">D</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P3</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Which process can starve in the first readers–writers problem?</p>
+  <ol class="opts"><li>Readers</li><li>Writers</li><li>Both</li><li>Neither</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">B</span>. In the second problem readers can starve.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P4</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>In the first readers–writers solution the reader omits <code>wait(mutex)</code>/<code>signal(mutex)</code> around <code>read_count</code> updates. The danger is</p>
+  <ol class="opts"><li>none, read_count is only read</li><li>writer starvation only</li><li>read_count can be corrupted, so a writer may enter while a reader reads, or writers may be locked out forever</li><li>readers can no longer read concurrently</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Two concurrent increments can lose one (load/add/store). <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="4">
+  <div class="q-head"><span class="q-num">P5</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Five chopsticks in a common pool; each philosopher needs 2. Maximum number of philosophers so that deadlock is impossible?</p>
+  <details class="solution"><summary>Solution</summary><div><p>n(2 − 1) + 1 ≤ 5 → n ≤ <span class="ans">4</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P6</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>The monitor solution to dining philosophers is</p>
+  <ol class="opts"><li>deadlock-prone and starvation-free</li><li>deadlock-free but not starvation-free</li><li>both deadlock-free and starvation-free</li><li>neither</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P7</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>In the sleeping-barber solution, the barber sleeps by executing</p>
+  <ol class="opts"><li>wait(customers)</li><li>wait(barbers)</li><li>wait(mutex)</li><li>signal(customers)</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">A</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="20">
+  <div class="q-head"><span class="q-num">P8</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Two processes with 3 atomic statements each: number of interleavings?</p>
+  <details class="solution"><summary>Solution</summary><div><p>C(6, 3) = <span class="ans">20</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="5">
+  <div class="q-head"><span class="q-num">P9</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>Precedence graph: S1 → S3, S2 → S3, S2 → S4 (no other edges). How many valid sequential execution orders of S1…S4 exist?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Topological orders: 1234, 1243, 2134, 2143, 2413 → <span class="ans">5</span> (the explorer in Section "Precedence" lists them).</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P10</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p><code>join count</code> is equivalent to</p>
+  <ol class="opts"><li>count++; if (count == 0) quit;</li><li>count−−; if (count ≠ 0) quit; (atomically)</li><li>wait(count)</li><li>count−−; if (count == 0) quit;</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A,B,C">
+  <div class="q-head"><span class="q-num">P11</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>x = 5, y = 10. P1: <code>x = x + y</code>, P2: <code>y = y − x</code>, each as load / compute / store. Which final (x, y) pairs are possible?</p>
+  <ol class="opts"><li>(15, 5)</li><li>(15, −5)</li><li>(10, 5)</li><li>(10, −5)</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>x = 10 needs P1 to read y = 5, i.e. after P2's store; y = −5 needs P2 to read x = 15, i.e. after P1's store. Each process reads before it stores, so this would be a cycle: impossible. The other three occur (explorer). <span class="ans">A, B, C</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P12</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Which IPC mechanism needs kernel involvement only during set-up?</p>
+  <ol class="opts"><li>Pipes</li><li>Message queues</li><li>Shared memory</li><li>Sockets</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P13</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>In indirect communication</p>
+  <ol class="opts"><li>a link is between exactly two processes</li><li>processes communicate through mailboxes, and a link may be shared by more than two processes</li><li>the sender must name the receiver process</li><li>no buffering is possible</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">P14</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>An ordinary (anonymous) UNIX pipe</p>
+  <ol class="opts"><li>is bidirectional</li><li>can be used between unrelated processes</li><li>persists after both processes terminate</li><li>is unidirectional and normally used between related processes</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Named pipes (FIFOs) remove the relationship requirement and persist. <span class="ans">D</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P15</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Which signal cannot be caught or ignored?</p>
+  <ol class="opts"><li>SIGINT</li><li>SIGCHLD</li><li>SIGKILL</li><li>SIGTERM</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">C</span> (also SIGSTOP).</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P16</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>Semaphores s = 0. A: <code>wait(s); print 1;</code> B: <code>print 2; signal(s); signal(s);</code> C: <code>wait(s); print 3;</code>. Possible outputs?</p>
+  <ol class="opts"><li>{213, 231}</li><li>{123, 213, 231}</li><li>{213}</li><li>{213, 231, 321}</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>"2" must come first (both A and C wait for B's signals); then 1 and 3 in either order. <span class="ans">A</span> (verified with the explorer: 213 and 231 only).</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P17</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Which precedence structure can fork/join express but nested parbegin/parend (without semaphores) cannot?</p>
+  <ol class="opts"><li>S1 → S2 → S3</li><li>S1 → S3, S2 → S3, S2 → S4</li><li>S1 → {S2, S3} → S4</li><li>S1 and S2 fully independent</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>The "N" graph is not series–parallel. <span class="ans">B</span>.</p></div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="revision">
+<h2>Traps and quick revision</h2>
+
+<div class="callout trap">
+  <div class="callout-title">Mistakes that cost marks</div>
+  <ul>
+    <li>Thinking the order of <code>signal(mutex)</code> / <code>signal(full)</code> matters. Only the order of the <em>waits</em> can deadlock.</li>
+    <li>Saying first readers–writers starves readers. It starves <strong>writers</strong>.</li>
+    <li>Believing the monitor dining-philosophers solution is starvation-free.</li>
+    <li>Using 2ⁿ or n! for interleavings: it is the multinomial (Σnᵢ)! / Πnᵢ!.</li>
+    <li>Forgetting that <code>x = x + 1</code> is three steps unless the question calls it atomic.</li>
+    <li>Expecting EOF from a pipe while some write end is still open (including the reader's own copy).</li>
+    <li>Calling zero-capacity buffering "non-blocking": it forces the sender to block (rendezvous).</li>
+  </ul>
+</div>
+
+<div class="quick-rev">
+  <h3>Night-before list</h3>
+  <ol>
+    <li>Bounded buffer: mutex = 1, empty = N, full = 0; full + empty = N.</li>
+    <li>Producer: wait(empty), wait(mutex), add, signal(mutex), signal(full). Consumer mirrors with full / empty.</li>
+    <li>Swapping the two waits → deadlock (full buffer for the producer, empty for the consumer). Swapping signals is harmless.</li>
+    <li>R–W first: read_count + mutex + rw_mutex; first reader locks writers out, last lets them in; writers starve.</li>
+    <li>Writer writing + n readers arrive: 1 waits on rw_mutex, n − 1 on mutex.</li>
+    <li>R–W second: writers' preference; readers starve.</li>
+    <li>Dining philosophers: naive left-then-right deadlocks when all pick up left.</li>
+    <li>Fixes: room = n − 1; asymmetric order; both-or-none (monitor). Monitor version can starve.</li>
+    <li>Pooled resources, each needs 2: n + 1 chopsticks prevent deadlock; with R chopsticks, max R − 1 philosophers.</li>
+    <li>Sleeping barber: customers = 0, barbers = 0, mutex = 1, waiting counter, leave if full.</li>
+    <li>Bernstein: R1∩W2, W1∩R2, W1∩W2 all empty ⇒ concurrent.</li>
+    <li>parbegin/parend expresses series–parallel graphs only; semaphores (one per edge, init 0) or fork/join express any DAG.</li>
+    <li>join count: count−−; if count ≠ 0 quit (atomic). Initialise count = number of incoming branches.</li>
+    <li>Interleavings = (Σnᵢ)! / Πnᵢ!. 3 + 3 → 20; 2 + 2 + 2 → 90.</li>
+    <li>Possible-outputs questions: write ordering constraints, look for contradictions.</li>
+    <li>Shared memory: fast, kernel only at set-up, programmer synchronises. Message passing: kernel per message, easy across machines.</li>
+    <li>Direct naming: one link per pair. Indirect: mailboxes, link may join &gt; 2 processes.</li>
+    <li>Blocking send + blocking receive = rendezvous. Zero capacity ⇒ sender blocks until received.</li>
+    <li>pipe(fd): fd[0] read, fd[1] write; unidirectional; EOF only when all write ends closed; SIGPIPE when no reader.</li>
+    <li>Named pipe (FIFO): file-system name, unrelated processes, persists.</li>
+    <li>Signals: async notification, SIGKILL/SIGSTOP cannot be caught. Sockets = IP + port. RPC uses stubs and marshalling.</li>
+  </ol>
+</div>
+</section>
+
+</main>
+
+<aside id="toc" aria-label="On this page"></aside>
+</div>
+
+<script src="assets/os.js"></script>
+</body>
+</html>

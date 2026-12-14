@@ -1,0 +1,748 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>07 · Memory Management — GATE CSE Operating System</title>
+<script>(function(){try{var t=localStorage.getItem('os-theme');if(!t)t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.setAttribute('data-theme',t);}catch(e){}})();</script>
+<link rel="stylesheet" href="assets/os.css">
+</head>
+<body data-page="07">
+<svg class="svg-defs" aria-hidden="true" focusable="false"><defs>
+  <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c1" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c2" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c3" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c4" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c5" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c6" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c6" d="M0,0 L10,5 L0,10 z"/></marker>
+</defs></svg>
+
+<div class="app">
+<nav id="sidebar" aria-label="Chapters"></nav>
+
+<main class="content">
+
+<header class="chapter-hero">
+  <div class="eyebrow">Chapter 07 · Memory</div>
+  <h1>Memory Management: Allocation, Paging, TLB, Segmentation</h1>
+  <p class="lede">Every process believes it owns a private memory starting at address 0. The OS and the MMU make that true while
+  packing many processes into one physical memory. This chapter covers address binding and the MMU, swapping, contiguous allocation
+  with first / next / best / worst fit and fragmentation, the buddy system, paging with all its arithmetic (page-table size, address
+  split, PTE bits), the TLB and effective access time, multilevel, hashed and inverted page tables, segmentation, and segmentation with
+  paging. It is the most numerical chapter of the subject.</p>
+  <div class="meta-row">
+    <span class="chip c1"><b>Syllabus</b> memory management</span>
+    <span class="chip c4"><b>GATE weight</b> ≈ 2 questions / year (page-table size, multilevel paging, EMAT, fits)</span>
+    <span class="chip c2"><b>Reading</b> ~2.5 h</span>
+  </div>
+</header>
+
+<div class="radar">
+  <div class="radar-title">🎯 Exam radar: how GATE tests this chapter</div>
+  <ul>
+    <li><span class="r-topic">Page-table arithmetic</span><span class="r-bar" style="--v:95%"></span><span class="r-note">Size of the page table, bits in page number / offset / frame number, PTE size, number of entries. Almost every year, usually NAT.</span></li>
+    <li><span class="r-topic">Multilevel paging</span><span class="r-bar" style="--v:75%"></span><span class="r-note">Number of levels so each table fits in a page; address split; size of outer tables; memory accesses per reference.</span></li>
+    <li><span class="r-topic">TLB / EMAT</span><span class="r-bar" style="--v:70%"></span><span class="r-note">Effective memory access time with hit ratio, with 1–4 levels; required hit ratio for a target time.</span></li>
+    <li><span class="r-topic">Placement strategies</span><span class="r-bar" style="--v:50%"></span><span class="r-note">First / best / worst fit on a list of holes; which request fails; internal vs external fragmentation.</span></li>
+    <li><span class="r-topic">Segmentation, inverted tables</span><span class="r-bar" style="--v:35%"></span><span class="r-note">Translate (s, d) with a trap check; inverted table size; paging vs segmentation facts.</span></li>
+  </ul>
+</div>
+
+<!-- ============================================================ -->
+<section id="binding">
+<h2>Address binding, the MMU and swapping</h2>
+
+<p>A program refers to memory by symbolic names; at some point those names must be <strong>bound</strong> to physical addresses. The binding time decides what the OS can do later:</p>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Binding at</th><th>How</th><th>Consequence</th></tr></thead>
+<tbody>
+<tr><td>Compile time</td><td>Compiler emits absolute addresses (MS-DOS .COM)</td><td>Program must load at that exact place; moving it means recompiling</td></tr>
+<tr><td>Load time</td><td>Compiler emits relocatable code; the loader fixes addresses</td><td>Can load anywhere, but cannot move after loading</td></tr>
+<tr><td>Execution time</td><td>Every address is translated by hardware (MMU) on each access</td><td>Process can be moved (swapped, compacted) while running. All modern OSes</td></tr>
+</tbody></table></div>
+
+<div class="callout def">
+  <div class="callout-title">Logical vs physical address</div>
+  <p>The CPU generates <strong>logical (virtual) addresses</strong>; the memory unit sees <strong>physical addresses</strong>. With compile- or load-time binding they are equal;
+  with execution-time binding they differ, and the <strong>memory-management unit (MMU)</strong> maps one to the other. The set of logical addresses is the logical address space.</p>
+</div>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 170" role="img" aria-label="Relocation and limit registers in the MMU">
+  <rect class="box c1" x="20" y="60" width="90" height="44" rx="6"/><text class="txt small mid bold" x="65" y="86">CPU</text>
+  <line class="ln" x1="110" y1="82" x2="190" y2="82" marker-end="url(#arr)"/><text class="txt tiny mid" x="150" y="74">logical 346</text>
+  <rect class="box c4" x="190" y="58" width="120" height="48" rx="6"/><text class="txt small mid" x="250" y="79">346 &lt; limit?</text><text class="txt tiny mid muted" x="250" y="96">limit = 74600</text>
+  <line class="ln c2" x1="310" y1="82" x2="390" y2="82" marker-end="url(#arr-c2)"/><text class="txt tiny c2" x="330" y="74">yes</text>
+  <circle class="box c3" cx="420" cy="82" r="26"/><text class="txt mid bold" x="420" y="88">+</text>
+  <rect class="box c3" x="370" y="10" width="100" height="30" rx="5"/><text class="txt tiny mid" x="420" y="30">relocation 14000</text>
+  <line class="ln c3" x1="420" y1="40" x2="420" y2="56" marker-end="url(#arr-c3)"/>
+  <line class="ln" x1="446" y1="82" x2="560" y2="82" marker-end="url(#arr)"/><text class="txt tiny mid" x="503" y="74">physical 14346</text>
+  <rect class="box c2" x="560" y="50" width="170" height="64" rx="6"/><text class="txt small mid bold" x="645" y="86">memory</text>
+  <line class="ln c5" x1="250" y1="106" x2="250" y2="146" marker-end="url(#arr-c5)"/><text class="txt tiny c5" x="258" y="140">no → trap: addressing error</text>
+</svg>
+<figcaption><b>Figure 7.1</b> Simplest MMU: check against the limit register, add the relocation (base) register. Both are loaded by the dispatcher on a context switch (privileged).</figcaption>
+</figure>
+
+<ul>
+  <li><strong>Dynamic loading</strong>: a routine is loaded only when first called; unused code (error handlers) never occupies memory. Done by the program, no OS support needed.</li>
+  <li><strong>Dynamic linking / shared libraries</strong>: a small <em>stub</em> locates the library routine at run time; one copy of the library in memory serves all processes. Needs OS help, because only the OS can check if the routine is in another process's memory.</li>
+  <li><strong>Overlays</strong> (historical): keep only the needed part of a program in memory, replacing parts manually.</li>
+</ul>
+
+<h3>Swapping</h3>
+<p>A process can be moved temporarily from memory to a <strong>backing store</strong> (fast disk) and brought back later (the medium-term scheduler's job). Swap time is dominated by
+<strong>transfer time</strong>, which is proportional to the amount of memory swapped:</p>
+<div class="formula"><div class="f-name">Swap time</div><div class="f-expr">t<sub>swap</sub> = 2 × (size / transfer rate) [+ latency each way]</div><div class="f-where">Swap out and swap in. 100 MB at 50 MB/s: 2 s each way → 4 s total. That is why the quantum of a swapped process must be long, and why modern systems swap pages, not whole processes.</div></div>
+<p>A process waiting for I/O into its own buffer cannot be swapped (the DMA would write into another process's memory) unless I/O goes only into OS buffers (double buffering).</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="contiguous">
+<h2>Contiguous allocation and fragmentation</h2>
+
+<p>Each process occupies one contiguous block. The OS usually sits in low memory together with the interrupt vector; the relocation and limit registers protect processes from each other.</p>
+
+<div class="grid-2">
+<div class="card c1">
+  <h4>Fixed (static) partitions</h4>
+  <p>Memory is divided into partitions at boot; each holds exactly one process. Degree of multiprogramming = number of partitions. A process smaller than its partition wastes
+  the rest: <strong>internal fragmentation</strong>. A process bigger than every partition can never run.</p>
+</div>
+<div class="card c3">
+  <h4>Variable (dynamic) partitions</h4>
+  <p>Each process gets exactly what it asks for, carved out of a <strong>hole</strong>. When processes leave, holes appear scattered through memory; total free space may be enough
+  for a request that still fails because no single hole is large enough: <strong>external fragmentation</strong>.</p>
+</div>
+</div>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 200" role="img" aria-label="Internal and external fragmentation">
+  <text class="txt small bold" x="20" y="20">Internal fragmentation (fixed partitions)</text>
+  <rect class="box plain" x="20" y="34" width="330" height="40" rx="3"/>
+  <rect class="box c1" x="20" y="34" width="210" height="40"/><text class="txt small mid" x="125" y="59">process 212 KB</text>
+  <rect class="box c5" x="230" y="34" width="120" height="40"/><text class="txt tiny mid" x="290" y="59">wasted 288 KB</text>
+  <text class="txt tiny muted" x="20" y="90">partition of 500 KB; the leftover belongs to the partition and nobody else can use it</text>
+  <text class="txt small bold" x="20" y="124">External fragmentation (variable partitions)</text>
+  <rect class="box c1" x="20" y="138" width="100" height="40"/><text class="txt tiny mid" x="70" y="163">P1</text>
+  <rect class="box plain" x="120" y="138" width="60" height="40"/><text class="txt tiny mid muted" x="150" y="163">60 free</text>
+  <rect class="box c2" x="180" y="138" width="120" height="40"/><text class="txt tiny mid" x="240" y="163">P2</text>
+  <rect class="box plain" x="300" y="138" width="50" height="40"/><text class="txt tiny mid muted" x="325" y="163">50 free</text>
+  <rect class="box c3" x="350" y="138" width="110" height="40"/><text class="txt tiny mid" x="405" y="163">P3</text>
+  <rect class="box plain" x="460" y="138" width="70" height="40"/><text class="txt tiny mid muted" x="495" y="163">70 free</text>
+  <text class="txt small c5" x="545" y="155">request 150 fails,</text>
+  <text class="txt small c5" x="545" y="173">though 180 KB is free</text>
+</svg>
+<figcaption><b>Figure 7.2</b> Internal fragmentation is wasted space <em>inside</em> an allocated block; external fragmentation is free space split into holes too small to use.</figcaption>
+</figure>
+
+<h3>Placement strategies</h3>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Strategy</th><th>Rule</th><th>Notes</th></tr></thead>
+<tbody>
+<tr><td>First fit</td><td>First hole (from the start of memory) that is big enough</td><td>Fast; generally as good as best fit for utilisation</td></tr>
+<tr><td>Next fit</td><td>Like first fit, but the search starts where the previous one ended</td><td>Spreads allocations; usually slightly worse than first fit</td></tr>
+<tr><td>Best fit</td><td>Smallest hole that is big enough (search the whole list unless sorted)</td><td>Leaves the smallest leftover → many tiny useless holes</td></tr>
+<tr><td>Worst fit</td><td>Largest hole</td><td>Leaves big leftovers that stay usable; worst in simulations for speed and utilisation</td></tr>
+</tbody></table></div>
+
+<div class="alloc-sim" data-holes="100 500 200 300 600" data-reqs="212 417 112 426" data-algo="first"></div>
+
+<p>The textbook example above (holes 100, 500, 200, 300, 600 KB; requests 212, 417, 112, 426 KB):</p>
+<div class="tbl-wrap"><table class="tbl center-cols">
+<thead><tr><th>Strategy</th><th>212</th><th>417</th><th>112</th><th>426</th></tr></thead>
+<tbody>
+<tr><td>First fit</td><td>500 (→288)</td><td>600 (→183)</td><td>288 left of 500 (→176)</td><td class="no">waits</td></tr>
+<tr><td>Best fit</td><td>300 (→88)</td><td>500 (→83)</td><td>200 (→88)</td><td class="yes">600</td></tr>
+<tr><td>Worst fit</td><td>600 (→388)</td><td>500 (→83)</td><td>388 left of 600 (→276)</td><td class="no">waits</td></tr>
+</tbody></table></div>
+
+<div class="callout trap">
+  <div class="callout-title">Trap: no strategy is always best</div>
+  <p>Holes 100, 90, 10 and requests 60, 40, 80: <strong>first fit</strong> succeeds (60 and 40 both from the 100 hole, 80 into the 90 hole) but <strong>best fit</strong> fails (60 → 90 leaves 30,
+  40 → 100 leaves 60, nothing fits 80). Holes 90, 40, 10 and requests 20, 80, 10: only <strong>best fit</strong> succeeds. Always simulate; never answer from a slogan.
+  Try both in the widget (Compare all).</p>
+</div>
+
+<h3>Compaction and the 50-percent rule</h3>
+<ul>
+  <li><strong>Compaction</strong> shuffles processes so that all free memory becomes one hole. Possible only with execution-time binding (relocation register) and costly (copying). An alternative cure for external fragmentation is to make the physical address space non-contiguous: paging and segmentation.</li>
+  <li><strong>50-percent rule</strong> (statistical, first fit): with N allocated blocks, about 0.5 N blocks are lost to fragmentation, i.e. <strong>one-third</strong> of memory may be unusable (0.5N / 1.5N).</li>
+</ul>
+
+<h3>Buddy system</h3>
+<p>Memory is managed in power-of-two blocks. A request of size s is rounded up to the next power of two 2ᵏ; a larger free block is split repeatedly into two <strong>buddies</strong>
+until a 2ᵏ block exists. When a block is freed and its buddy is also free they <strong>coalesce</strong> back. Coalescing is fast (the buddy's address differs in one bit), but internal
+fragmentation can approach 50 % (a 33 KB request takes 64 KB). Linux uses it for physical page frames; the slab allocator sits on top for small kernel objects.</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 220" role="img" aria-label="Buddy system splitting 256 KB for a 21 KB request">
+  <rect class="box c4" x="20" y="16" width="720" height="34" rx="3"/><text class="txt small mid" x="380" y="38">256 KB</text>
+  <rect class="box c4" x="20" y="64" width="356" height="34" rx="3"/><text class="txt small mid" x="198" y="86">128 KB (A_L)</text>
+  <rect class="box plain" x="384" y="64" width="356" height="34" rx="3"/><text class="txt small mid muted" x="562" y="86">128 KB (A_R) free</text>
+  <rect class="box c4" x="20" y="112" width="174" height="34" rx="3"/><text class="txt small mid" x="107" y="134">64 KB (B_L)</text>
+  <rect class="box plain" x="202" y="112" width="174" height="34" rx="3"/><text class="txt small mid muted" x="289" y="134">64 KB free</text>
+  <rect class="box c1" x="20" y="160" width="84" height="34" rx="3"/><text class="txt tiny mid" x="62" y="182">32 KB ← 21 KB</text>
+  <rect class="box plain" x="110" y="160" width="84" height="34" rx="3"/><text class="txt tiny mid muted" x="152" y="182">32 KB free</text>
+  <text class="txt small" x="420" y="140">request 21 KB → round up to 32 KB</text>
+  <text class="txt small" x="420" y="162">splits: 256 → 128 → 64 → 32 (3 splits)</text>
+  <text class="txt small c5" x="420" y="184">internal fragmentation 32 − 21 = 11 KB</text>
+  <text class="txt tiny muted" x="420" y="206">free list now: one 128, one 64, one 32</text>
+</svg>
+<figcaption><b>Figure 7.3</b> Buddy allocation of 21 KB from a 256 KB segment.</figcaption>
+</figure>
+</section>
+
+<!-- ============================================================ -->
+<section id="paging">
+<h2>Paging</h2>
+
+<p>Paging removes external fragmentation by letting a process's physical memory be <strong>non-contiguous</strong>. Physical memory is cut into fixed-size <strong>frames</strong>;
+logical memory into <strong>pages</strong> of the same size (a power of two, typically 4 KB). Any page can go into any free frame. A per-process <strong>page table</strong> records
+which frame holds each page.</p>
+
+<div class="formula-grid">
+<div class="formula"><div class="f-name">Address split (page size 2ᵈ, logical address m bits)</div><div class="f-expr">p = high m − d bits, d = low d bits</div><div class="f-where">p = page number = ⌊LA / page size⌋, d = offset = LA mod page size.</div></div>
+<div class="formula"><div class="f-name">Translation</div><div class="f-expr">PA = frame(p) × page size + d</div><div class="f-where">The offset is copied unchanged; only the page number is replaced by the frame number.</div></div>
+</div>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 240" role="img" aria-label="Paging address translation">
+  <rect class="box c1" x="20" y="40" width="70" height="40" rx="5"/><text class="txt small mid bold" x="55" y="65">CPU</text>
+  <rect class="box c4" x="120" y="40" width="70" height="40"/><text class="txt small mid bold" x="155" y="65">p</text>
+  <rect class="box c3" x="190" y="40" width="70" height="40"/><text class="txt small mid bold" x="225" y="65">d</text>
+  <text class="txt tiny mid muted" x="190" y="30">logical address</text>
+  <line class="ln" x1="90" y1="60" x2="120" y2="60" marker-end="url(#arr)"/>
+  <rect class="box plain" x="290" y="100" width="120" height="120" rx="3"/><text class="txt tiny mid muted" x="350" y="234">page table</text>
+  <line class="ln faint" x1="290" y1="130" x2="410" y2="130"/><line class="ln faint" x1="290" y1="160" x2="410" y2="160"/><line class="ln faint" x1="290" y1="190" x2="410" y2="190"/>
+  <rect class="box c2" x="290" y="160" width="120" height="30"/><text class="txt small mid" x="350" y="180">f (valid)</text>
+  <path class="ln c4" d="M155,80 L155,175 L288,175" fill="none" marker-end="url(#arr-c4)"/><text class="txt tiny c4" x="160" y="150">index with p</text>
+  <rect class="box c2" x="470" y="40" width="70" height="40"/><text class="txt small mid bold" x="505" y="65">f</text>
+  <rect class="box c3" x="540" y="40" width="70" height="40"/><text class="txt small mid bold" x="575" y="65">d</text>
+  <text class="txt tiny mid muted" x="540" y="30">physical address</text>
+  <path class="ln c2" d="M410,175 L450,175 L450,95 L505,95 L505,82" fill="none" marker-end="url(#arr-c2)"/>
+  <path class="ln c3" d="M225,40 L225,18 L575,18 L575,38" fill="none" marker-end="url(#arr-c3)"/><text class="txt tiny c3" x="380" y="14">offset copied</text>
+  <rect class="box plain" x="650" y="30" width="90" height="190" rx="3"/><text class="txt tiny mid muted" x="695" y="234">physical memory</text>
+  <rect class="box c2" x="650" y="110" width="90" height="34"/><text class="txt tiny mid" x="695" y="131">frame f</text>
+  <line class="ln" x1="610" y1="60" x2="648" y2="120" marker-end="url(#arr)"/>
+</svg>
+<figcaption><b>Figure 7.4</b> Paging hardware. The page-table base register (PTBR) points at the current process's table; switching processes only reloads the PTBR.</figcaption>
+</figure>
+
+<h3>Page-table entry (PTE) fields</h3>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Field</th><th>Purpose</th></tr></thead>
+<tbody>
+<tr><td>Frame number</td><td>log₂(number of frames) bits = PA bits − offset bits</td></tr>
+<tr><td>Valid / present bit</td><td>Page is in memory and legal (invalid → trap: illegal address or page fault, Chapter 08)</td></tr>
+<tr><td>Protection bits</td><td>Read / write / execute permission; a write to a read-only page traps</td></tr>
+<tr><td>Dirty (modified) bit</td><td>Page written since loaded: must be written back before reuse</td></tr>
+<tr><td>Referenced (accessed) bit</td><td>Set on every access; used by LRU approximations</td></tr>
+<tr><td>Cache-disable bit</td><td>For memory-mapped device registers</td></tr>
+</tbody></table></div>
+
+<div class="formula-grid">
+<div class="formula"><div class="f-name">Number of pages / entries</div><div class="f-expr">2<sup>LA bits</sup> / page size</div><div class="f-where">One PTE per page of the logical address space (single-level table).</div></div>
+<div class="formula"><div class="f-name">Number of frames</div><div class="f-expr">2<sup>PA bits</sup> / page size</div><div class="f-where">Frame-number bits = PA bits − offset bits.</div></div>
+<div class="formula"><div class="f-name">Page-table size</div><div class="f-expr">#pages × PTE size</div><div class="f-where">If the PTE size is not given: frame bits + control bits, rounded up to whole bytes (or kept in bits if the question says so).</div></div>
+<div class="formula"><div class="f-name">Internal fragmentation</div><div class="f-expr">page size − (process size mod page size)</div><div class="f-where">Only in the last page; average half a page per process (or segment).</div></div>
+</div>
+
+<div class="addr-calc" data-va="32" data-pa="30" data-page="4K" data-pte="4" data-addr="0x12345678"></div>
+
+<h3>Worked translation</h3>
+<p>Page size 1 KB, page table: page 0 → frame 5, 1 → 6, 2 → 1, 3 → 7. Logical address 3085: p = ⌊3085 / 1024⌋ = 3, d = 3085 − 3072 = 13. Frame 7 →
+PA = 7 × 1024 + 13 = <strong>7181</strong>. In binary the low 10 bits (the offset) are copied and the high bits 11 (page 3) become 111 (frame 7).</p>
+
+<h3>Optimal page size</h3>
+<div class="formula"><div class="f-name">Overhead per process = page-table cost + internal fragmentation</div><div class="f-expr">overhead(p) = s·e / p + p / 2 &nbsp;⇒&nbsp; p* = √(2·s·e)</div><div class="f-where">s = average process size, e = PTE size. s = 1 MB, e = 8 B: p* = √(2 · 2²⁰ · 2³) = √2²⁴ = 2¹² = 4 KB.</div></div>
+<p>Larger pages: smaller tables, fewer TLB misses, more efficient disk I/O, but more internal fragmentation and worse locality resolution. Smaller pages: the opposite.</p>
+
+<h3>Shared pages and protection</h3>
+<p><strong>Reentrant</strong> (pure, non-self-modifying) code such as an editor or the C library can be shared: the page tables of many processes map the same frames, each process
+keeping private data pages. 40 users of a 150 KB editor with 50 KB private data need 150 + 40 × 50 = 2150 KB instead of 40 × 200 = 8000 KB.
+A <strong>page-table length register</strong> (PTLR) can mark the end of the valid portion of a table.</p>
+
+<div class="callout note">
+  <div class="callout-title">Frame table</div>
+  <p>The OS also keeps a single system-wide <strong>frame table</strong>: for every physical frame, whether it is free and, if not, which process and page use it. It is used to allocate frames and is the basis of the inverted page table below.</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="tlb">
+<h2>Translation look-aside buffer (TLB) and EMAT</h2>
+
+<p>With the page table in memory every load or store needs two memory accesses (one for the PTE, one for the data). The <strong>TLB</strong> is a small, fast, fully associative
+cache of recent (page → frame) translations, searched in parallel. Hit: frame in a few nanoseconds; miss: walk the page table, then insert the entry (replacing one, LRU or random).
+Some entries can be <strong>wired down</strong> (kernel). Entries may carry an <strong>ASID</strong> (address-space identifier) so the TLB need not be flushed on every context switch.</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 250" role="img" aria-label="Paging with a TLB">
+  <rect class="box c1" x="20" y="30" width="70" height="40" rx="5"/><text class="txt small mid bold" x="55" y="55">CPU</text>
+  <rect class="box c4" x="110" y="30" width="56" height="40"/><text class="txt small mid bold" x="138" y="55">p</text>
+  <rect class="box c3" x="166" y="30" width="56" height="40"/><text class="txt small mid bold" x="194" y="55">d</text>
+  <line class="ln" x1="90" y1="50" x2="110" y2="50" marker-end="url(#arr)"/>
+  <rect class="box c6" x="280" y="20" width="170" height="100" rx="6"/><text class="txt small mid bold" x="365" y="40">TLB</text>
+  <text class="txt tiny mid mono" x="365" y="62">page | frame</text><text class="txt tiny mid mono" x="365" y="80">  7  |  12</text><text class="txt tiny mid mono" x="365" y="98">  3  |   4</text>
+  <line class="ln c4" x1="166" y1="50" x2="278" y2="50" marker-end="url(#arr-c4)"/><text class="txt tiny c4" x="190" y="90">search all entries</text>
+  <line class="ln c2" x1="450" y1="60" x2="560" y2="60" marker-end="url(#arr-c2)"/><text class="txt tiny c2" x="470" y="52">TLB hit: f</text>
+  <rect class="box c2" x="560" y="40" width="56" height="40"/><text class="txt small mid bold" x="588" y="65">f</text>
+  <rect class="box c3" x="616" y="40" width="56" height="40"/><text class="txt small mid bold" x="644" y="65">d</text>
+  <line class="ln c5" x1="365" y1="120" x2="365" y2="160" marker-end="url(#arr-c5)"/><text class="txt tiny c5" x="372" y="146">TLB miss</text>
+  <rect class="box plain" x="300" y="160" width="130" height="70" rx="4"/><text class="txt small mid" x="365" y="190">page table</text><text class="txt tiny mid muted" x="365" y="208">(in memory: +1 access per level)</text>
+  <path class="ln c5" d="M430,195 L588,195 L588,82" fill="none" marker-end="url(#arr-c5)"/><text class="txt tiny c5" x="470" y="188">frame f, also inserted into TLB</text>
+  <line class="ln" x1="672" y1="60" x2="720" y2="60" marker-end="url(#arr)"/><text class="txt tiny" x="690" y="90">memory</text>
+</svg>
+<figcaption><b>Figure 7.5</b> A TLB hit costs t + m; a miss costs t + (k + 1)m for k levels of page table (serial lookup).</figcaption>
+</figure>
+
+<div class="formula-grid">
+<div class="formula"><div class="f-name">EMAT, no TLB, k-level paging</div><div class="f-expr">(k + 1) · m</div><div class="f-where">k accesses to walk the tables + 1 for the data.</div></div>
+<div class="formula"><div class="f-name">EMAT with TLB (serial lookup, GATE default)</div><div class="f-expr">h(t + m) + (1 − h)(t + (k + 1)m)</div><div class="f-where">= t + m + (1 − h)·k·m. If the question says the TLB is searched in parallel with memory or "TLB time negligible on a miss", drop t on the miss path.</div></div>
+</div>
+
+<div class="emat-calc" data-m="100" data-t="20" data-h="0.8" data-levels="1"></div>
+
+<div class="tbl-wrap"><table class="tbl center-cols">
+<thead><tr><th>m</th><th>t</th><th>h</th><th>k</th><th>EMAT</th></tr></thead>
+<tbody>
+<tr><td>100</td><td>20</td><td>0.80</td><td>1</td><td>0.8 × 120 + 0.2 × 220 = 140 ns</td></tr>
+<tr><td>100</td><td>20</td><td>0.98</td><td>1</td><td>0.98 × 120 + 0.02 × 220 = 122 ns</td></tr>
+<tr><td>100</td><td>10</td><td>0.90</td><td>2</td><td>0.9 × 110 + 0.1 × 310 = 130 ns</td></tr>
+<tr><td>100</td><td>—</td><td>—</td><td>3</td><td>no TLB: 4 × 100 = 400 ns</td></tr>
+</tbody></table></div>
+
+<div class="callout trap">
+  <div class="callout-title">Trap: which convention?</div>
+  <p>Read the wording. "TLB access time 20 ns, memory 100 ns, hit ratio 80 %" → serial convention, 140 ns. Some keys use h(t + m) + (1 − h)(2m + t) even for a single
+  level (same thing). If a question gives a <em>combined</em> "time to search TLB and access memory on a hit", do not add t again. With a page-fault rate, add the fault term afterwards (Chapter 08).</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="multilevel">
+<h2>Hierarchical (multilevel) paging</h2>
+
+<p>A 32-bit space with 4 KB pages has 2²⁰ pages: a 4 MB page table <em>per process</em>, mostly empty, and it must be contiguous. Fix: <strong>page the page table</strong>.
+The page number is split again; the outer table points to pages of inner tables, and inner tables are allocated only for regions in use.</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 250" role="img" aria-label="Two-level paging">
+  <rect class="box c4" x="20" y="24" width="90" height="36"/><text class="txt small mid" x="65" y="47">p1 (10)</text>
+  <rect class="box c1" x="110" y="24" width="90" height="36"/><text class="txt small mid" x="155" y="47">p2 (10)</text>
+  <rect class="box c3" x="200" y="24" width="110" height="36"/><text class="txt small mid" x="255" y="47">d (12)</text>
+  <text class="txt tiny muted" x="20" y="16">32-bit logical address, 4 KB pages, 4 B PTEs</text>
+  <rect class="box plain" x="30" y="100" width="110" height="130" rx="3"/><text class="txt tiny mid muted" x="85" y="244">outer table (1024 PTEs = 1 page)</text>
+  <rect class="box c4" x="30" y="150" width="110" height="24"/><text class="txt tiny mid" x="85" y="166">→ inner page</text>
+  <path class="ln c4" d="M65,60 L65,148" fill="none" marker-end="url(#arr-c4)"/>
+  <rect class="box plain" x="260" y="100" width="110" height="130" rx="3"/><text class="txt tiny mid muted" x="315" y="244">inner table (1 page)</text>
+  <rect class="box c1" x="260" y="190" width="110" height="24"/><text class="txt tiny mid" x="315" y="206">frame f</text>
+  <path class="ln c4" d="M140,162 L258,120" fill="none" marker-end="url(#arr-c4)"/>
+  <path class="ln c1" d="M155,60 L155,80 L230,80 L230,200 L258,200" fill="none" marker-end="url(#arr-c1)"/>
+  <rect class="box plain" x="500" y="100" width="110" height="130" rx="3"/><text class="txt tiny mid muted" x="555" y="244">data page (frame f)</text>
+  <rect class="box c3" x="500" y="160" width="110" height="24"/><text class="txt tiny mid" x="555" y="176">byte at offset d</text>
+  <path class="ln c1" d="M370,202 L498,120" fill="none" marker-end="url(#arr-c1)"/>
+  <path class="ln c3" d="M255,60 L255,70 L470,70 L470,172 L498,172" fill="none" marker-end="url(#arr-c3)"/>
+  <text class="txt small" x="630" y="130">3 memory</text><text class="txt small" x="630" y="150">accesses</text><text class="txt small" x="630" y="170">without TLB</text>
+</svg>
+<figcaption><b>Figure 7.6</b> Two-level (forward-mapped) paging: 10 | 10 | 12 for a 32-bit address. Each table is exactly one 4 KB page.</figcaption>
+</figure>
+
+<div class="formula"><div class="f-name">Number of levels so that every table fits in one page</div><div class="f-expr">levels = ⌈(LA bits − offset bits) / log₂(page size / PTE size)⌉</div><div class="f-where">Each inner level resolves log₂(PTEs per page) bits; the outermost level gets whatever is left over (and may be smaller than one page).</div></div>
+
+<div class="tbl-wrap"><table class="tbl center-cols">
+<thead><tr><th>LA bits</th><th>Page</th><th>PTE</th><th>PTEs per page</th><th>Page-number bits</th><th>Levels</th><th>Split</th></tr></thead>
+<tbody>
+<tr><td>32</td><td>4 KB</td><td>4 B</td><td>2¹⁰</td><td>20</td><td>2</td><td>10 | 10 | 12</td></tr>
+<tr><td>32</td><td>8 KB</td><td>4 B</td><td>2¹¹</td><td>19</td><td>2</td><td>8 | 11 | 13 (outer table 2⁸ × 4 B = 1 KB)</td></tr>
+<tr><td>46</td><td>8 KB</td><td>4 B</td><td>2¹¹</td><td>33</td><td>3</td><td>11 | 11 | 11 | 13</td></tr>
+<tr><td>48</td><td>4 KB</td><td>8 B</td><td>2⁹</td><td>36</td><td>4</td><td>9 | 9 | 9 | 9 | 12 (x86-64)</td></tr>
+<tr><td>64</td><td>4 KB</td><td>8 B</td><td>2⁹</td><td>52</td><td>6</td><td>7 | 9 | 9 | 9 | 9 | 9 | 12</td></tr>
+</tbody></table></div>
+
+<div class="callout exam">
+  <div class="callout-title">Why 64-bit spaces do not use forward-mapped tables everywhere</div>
+  <p>Six levels mean seven memory accesses on a TLB miss. That is why 64-bit systems use only 48 (or 57) virtual-address bits, large pages, or the
+  hashed and inverted designs below.</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="hashed-inverted">
+<h2>Hashed and inverted page tables</h2>
+
+<div class="grid-2">
+<div class="card c1">
+  <h4>Hashed page table</h4>
+  <p>Hash the virtual page number into a table whose buckets hold chains of (page, frame, next) entries. Good for sparse address spaces wider than 32 bits.
+  <strong>Clustered</strong> variants store translations for several consecutive pages per entry.</p>
+</div>
+<div class="card c3">
+  <h4>Inverted page table</h4>
+  <p>One table for the whole system with <strong>one entry per physical frame</strong>: ⟨process-id, page number⟩. To translate, search for the pair; the
+  <em>index</em> of the matching entry is the frame number. Memory for tables is proportional to physical memory, not to the number of processes × virtual space.</p>
+</div>
+</div>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 210" role="img" aria-label="Inverted page table lookup">
+  <rect class="box c6" x="20" y="30" width="60" height="36"/><text class="txt small mid" x="50" y="53">pid</text>
+  <rect class="box c4" x="80" y="30" width="60" height="36"/><text class="txt small mid" x="110" y="53">p</text>
+  <rect class="box c3" x="140" y="30" width="60" height="36"/><text class="txt small mid" x="170" y="53">d</text>
+  <rect class="box plain" x="280" y="20" width="200" height="170" rx="3"/>
+  <text class="txt tiny mid mono" x="380" y="40">index | pid | page</text>
+  <text class="txt tiny mid mono" x="380" y="66">0 | 7 | 12</text>
+  <text class="txt tiny mid mono" x="380" y="92">1 | 3 | 5</text>
+  <rect class="box c2" x="280" y="102" width="200" height="26"/><text class="txt tiny mid mono" x="380" y="120">i | pid | p ← match</text>
+  <text class="txt tiny mid mono" x="380" y="150">… one row per frame …</text>
+  <path class="ln c4" d="M110,66 L110,115 L278,115" fill="none" marker-end="url(#arr-c4)"/><text class="txt tiny c4" x="116" y="100">search (hash + chain)</text>
+  <rect class="box c2" x="560" y="30" width="60" height="36"/><text class="txt small mid" x="590" y="53">i</text>
+  <rect class="box c3" x="620" y="30" width="60" height="36"/><text class="txt small mid" x="650" y="53">d</text>
+  <path class="ln c2" d="M480,115 L590,115 L590,68" fill="none" marker-end="url(#arr-c2)"/><text class="txt tiny c2" x="500" y="108">frame = index i</text>
+  <text class="txt tiny muted" x="20" y="200">Size = number of frames × entry size. Lookup is a search, so a hash table and the TLB are used in front of it; shared pages are awkward (one entry per frame).</text>
+</svg>
+<figcaption><b>Figure 7.7</b> Inverted page table (used by PowerPC, IA-64).</figcaption>
+</figure>
+
+<p><strong>Example.</strong> Physical memory 1 GB (30-bit PA), 4 KB frames → 2¹⁸ entries. With 8-byte entries the inverted table is 2¹⁸ × 8 = <strong>2 MB</strong> for the whole system,
+while each process with a 32-bit space and a flat table would need 4 MB.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="segmentation">
+<h2>Segmentation</h2>
+
+<p>Programmers think of a program as a set of variable-sized pieces: main code, functions, global data, heap, stack, symbol table. <strong>Segmentation</strong> exposes this view: a
+logical address is a pair <strong>⟨segment number s, offset d⟩</strong>. The <strong>segment table</strong> holds, for each segment, a <em>base</em> (start in physical memory) and a
+<em>limit</em> (length). The segment-table base and length registers (STBR, STLR) locate the table.</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 210" role="img" aria-label="Segmentation translation with limit check">
+  <rect class="box c4" x="20" y="30" width="60" height="36"/><text class="txt small mid" x="50" y="53">s</text>
+  <rect class="box c3" x="80" y="30" width="60" height="36"/><text class="txt small mid" x="110" y="53">d</text>
+  <rect class="box plain" x="200" y="20" width="170" height="110" rx="3"/><text class="txt tiny mid mono" x="285" y="38">limit | base</text>
+  <rect class="box c4" x="200" y="64" width="170" height="26"/><text class="txt tiny mid mono" x="285" y="82">limit(s) | base(s)</text>
+  <path class="ln c4" d="M50,66 L50,77 L198,77" fill="none" marker-end="url(#arr-c4)"/>
+  <rect class="box c5" x="420" y="56" width="110" height="42" rx="5"/><text class="txt small mid" x="475" y="82">d &lt; limit ?</text>
+  <path class="ln c3" d="M110,66 L110,150 L475,150 L475,100" fill="none" marker-end="url(#arr-c3)"/>
+  <line class="ln" x1="370" y1="77" x2="418" y2="77" marker-end="url(#arr)"/>
+  <circle class="box c2" cx="600" cy="77" r="22"/><text class="txt mid bold" x="600" y="83">+</text>
+  <line class="ln c2" x1="530" y1="77" x2="576" y2="77" marker-end="url(#arr-c2)"/><text class="txt tiny c2" x="538" y="70">yes</text>
+  <line class="ln" x1="622" y1="77" x2="730" y2="77" marker-end="url(#arr)"/><text class="txt tiny" x="640" y="70">base + d</text>
+  <line class="ln c5" x1="475" y1="56" x2="475" y2="20" marker-end="url(#arr-c5)"/><text class="txt tiny c5" x="482" y="28">no → trap (segmentation fault)</text>
+  <text class="txt tiny muted" x="20" y="190">Also trap if s ≥ STLR. Each segment can carry its own protection (code read/execute, data read/write) and can be shared as a unit.</text>
+</svg>
+<figcaption><b>Figure 7.8</b> Segmentation hardware: compare the offset with the limit, then add the base.</figcaption>
+</figure>
+
+<div class="grid-2">
+<div class="tbl-wrap"><table class="tbl center-cols">
+<thead><tr><th>Segment</th><th>Base</th><th>Limit</th></tr></thead>
+<tbody>
+<tr><td>0</td><td>219</td><td>600</td></tr><tr><td>1</td><td>2300</td><td>14</td></tr><tr><td>2</td><td>90</td><td>100</td></tr><tr><td>3</td><td>1327</td><td>580</td></tr><tr><td>4</td><td>1952</td><td>96</td></tr>
+</tbody></table></div>
+<div class="tbl-wrap"><table class="tbl center-cols">
+<thead><tr><th>Logical (s, d)</th><th>Check</th><th>Physical</th></tr></thead>
+<tbody>
+<tr><td>(0, 430)</td><td>430 &lt; 600</td><td>219 + 430 = 649</td></tr>
+<tr><td>(1, 10)</td><td>10 &lt; 14</td><td>2310</td></tr>
+<tr><td>(2, 500)</td><td>500 ≥ 100</td><td class="no">trap</td></tr>
+<tr><td>(3, 400)</td><td>400 &lt; 580</td><td>1727</td></tr>
+<tr><td>(4, 112)</td><td>112 ≥ 96</td><td class="no">trap</td></tr>
+</tbody></table></div>
+</div>
+
+<div class="callout trap">
+  <div class="callout-title">Trap: the boundary case</div>
+  <p>Legal offsets are 0 … limit − 1. An offset <strong>equal to</strong> the limit traps. Segments are variable-sized, so segmentation suffers <strong>external</strong> fragmentation
+  (and needs first / best fit for segments), but not internal fragmentation.</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="seg-paging">
+<h2>Segmentation with paging, and the comparison</h2>
+
+<p>Combine both: the logical address is ⟨s, p, d⟩. The segment table entry points to a <em>page table for that segment</em> (and holds its length); the page number p
+indexes it. Segments keep their logical meaning and protection, pages remove external fragmentation. Intel IA-32 does this: a segment selector produces a
+32-bit <em>linear</em> address, which two-level paging (10 | 10 | 12) maps to physical memory; x86-64 keeps segmentation almost flat and uses 4-level paging.</p>
+
+<div class="addr-split"><span class="pc3" style="flex:4">s: 4 bits</span><span class="pc0" style="flex:16">p: 16 bits (page within segment)</span><span class="pc2" style="flex:12">d: 12 bits</span></div>
+<p class="small muted">Example: 32-bit address, 16 segments, 4 KB pages. Each segment can have up to 2¹⁶ pages, i.e. a page table of 2¹⁶ entries (256 KB with 4-byte PTEs), allocated only as large as the segment needs.</p>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th></th><th>Paging</th><th>Segmentation</th></tr></thead>
+<tbody>
+<tr><td>Unit</td><td>Fixed-size page (hardware decides)</td><td>Variable-size segment (programmer / compiler view)</td></tr>
+<tr><td>Address</td><td>One-dimensional; split into (p, d) by hardware</td><td>Two-dimensional (s, d) given by the program</td></tr>
+<tr><td>Fragmentation</td><td>Internal only (last page)</td><td>External only</td></tr>
+<tr><td>Table entry</td><td>Frame number</td><td>Base + limit</td></tr>
+<tr><td>Protection / sharing</td><td>Per page, unaware of program structure</td><td>Per logical unit: natural for code / data sharing</td></tr>
+<tr><td>Visible to programmer?</td><td>No</td><td>Yes</td></tr>
+<tr><td>Allocation</td><td>Any free frame (easy)</td><td>Needs a hole of the right size (fit strategies, compaction)</td></tr>
+<tr><td>Separate code and data spaces?</td><td>No</td><td>Yes</td></tr>
+</tbody></table></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="worked">
+<h2>Worked GATE-style problems</h2>
+
+<div class="q nat" data-answer="4">
+  <div class="q-head"><span class="q-num">W1</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>PYQ pattern. Byte-addressable memory, 32-bit logical addresses, 4 KB pages, 4-byte page-table entries. Size of the (single-level) page table in megabytes?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Pages = 2³² / 2¹² = 2²⁰. Size = 2²⁰ × 4 B = 2²² B = <span class="ans">4</span> MB.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="3">
+  <div class="q-head"><span class="q-num">W2</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>A 46-bit virtual address space, 8 KB pages, 4-byte PTEs. Multilevel paging is used so that every page table fits in one page. Number of levels?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Offset 13 bits → page number 33 bits. PTEs per page = 8 KB / 4 B = 2¹¹ → 11 bits per level. ⌈33 / 11⌉ = <span class="ans">3</span> (11 | 11 | 11 | 13).</p></div></details>
+</div>
+
+<div class="q nat" data-answer="1024">
+  <div class="q-head"><span class="q-num">W3</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>32-bit virtual addresses, 8 KB pages, 4-byte PTEs, two-level paging where each inner table occupies exactly one page. Size of the outer page table in bytes?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Offset 13, page number 19. Inner level: 8 KB / 4 B = 2¹¹ entries → 11 bits. Outer: 19 − 11 = 8 bits → 2⁸ entries × 4 B = <span class="ans">1024</span> bytes.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="140">
+  <div class="q-head"><span class="q-num">W4</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Memory access 100 ns, TLB lookup 20 ns, TLB hit ratio 80 %, single-level paging. Effective memory access time (ns)?</p>
+  <details class="solution"><summary>Solution</summary><div><p>0.8 × (20 + 100) + 0.2 × (20 + 100 + 100) = 96 + 44 = <span class="ans">140</span> ns.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="130">
+  <div class="q-head"><span class="q-num">W5</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>Two-level paging. Memory access 100 ns, TLB 10 ns, TLB hit ratio 90 %. EMAT (ns)?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Hit: 10 + 100 = 110. Miss: 10 + 2 × 100 (two table levels) + 100 = 310. 0.9 × 110 + 0.1 × 310 = 99 + 31 = <span class="ans">130</span> ns.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="0.9">
+  <div class="q-head"><span class="q-num">W6</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>Single-level paging, memory 100 ns, TLB 20 ns (serial). Minimum TLB hit ratio for EMAT ≤ 130 ns?</p>
+  <details class="solution"><summary>Solution</summary><div><p>EMAT = h · 120 + (1 − h) · 220 = 220 − 100h ≤ 130 → h ≥ <span class="ans">0.9</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="2">
+  <div class="q-head"><span class="q-num">W7</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Physical memory 1 GB, page size 4 KB, inverted page table with 8-byte entries. Size of the inverted table in MB?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Frames = 2³⁰ / 2¹² = 2¹⁸. 2¹⁸ × 8 = 2²¹ B = <span class="ans">2</span> MB, independent of the number of processes.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">W8</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>Segment table (base, limit): S0 (219, 600), S1 (2300, 14), S2 (90, 100), S3 (1327, 580), S4 (1952, 96). Which logical address causes a trap?</p>
+  <ol class="opts"><li>(0, 430)</li><li>(1, 10)</li><li>(4, 112)</li><li>(3, 400)</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>112 ≥ 96 = limit of S4. The others map to 649, 2310, 1727. <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="962">
+  <div class="q-head"><span class="q-num">W9</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Page size 2048 B; a process of 72,766 B. Internal fragmentation in bytes?</p>
+  <details class="solution"><summary>Solution</summary><div><p>72,766 = 35 × 2048 + 1086, so 36 pages; last page wastes 2048 − 1086 = <span class="ans">962</span> bytes.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="4096">
+  <div class="q-head"><span class="q-num">W10</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>Average process size 1 MB, PTE size 8 B. Page size (bytes) that minimises page-table space plus internal fragmentation?</p>
+  <details class="solution"><summary>Solution</summary><div><p>p = √(2se) = √(2 × 2²⁰ × 2³) = √2²⁴ = 2¹² = <span class="ans">4096</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">W11</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>PYQ pattern. Six partitions of 200, 400, 600, 500, 300, 250 KB (in this order) and processes of 357, 210, 468, 491 KB (in this order) using <strong>best fit</strong>, variable partitioning. Which partitions are never allotted to any process?</p>
+  <ol class="opts"><li>200 KB and 300 KB</li><li>200 KB and 250 KB</li><li>250 KB and 300 KB</li><li>300 KB and 400 KB</li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>357 → 400 (smallest ≥ 357). 210 → 250. 468 → 500. 491 → 600 (the 500 has only 32 left). Untouched: 200 and 300. <span class="ans">A</span>. (First fit would leave 491 waiting.)</p></div></details>
+</div>
+
+<div class="q nat" data-answer="4">
+  <div class="q-head"><span class="q-num">W12</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>A 100 MB process is swapped out and a 100 MB process swapped in; transfer rate 50 MB/s, latency ignored. Total swap time in seconds?</p>
+  <details class="solution"><summary>Solution</summary><div><p>100 / 50 = 2 s each way; total <span class="ans">4</span> s.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="11">
+  <div class="q-head"><span class="q-num">W13</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Buddy system with a 256 KB segment. A 21 KB request arrives. Internal fragmentation (KB)?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Round up to 32 KB (256 → 128 → 64 → 32). Waste 32 − 21 = <span class="ans">11</span> KB.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="3.5">
+  <div class="q-head"><span class="q-num">W14</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>32-bit virtual address, 4 KB pages, 36-bit physical address. Each PTE has the frame number plus a valid bit, a dirty bit and 2 protection bits, packed with no padding. Page-table size in MB?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Frame bits = 36 − 12 = 24; PTE = 24 + 4 = 28 bits. Entries 2²⁰. Size = 2²⁰ × 28 bits = 2²⁰ × 3.5 B = <span class="ans">3.5</span> MB. (If PTEs were rounded to 4 bytes it would be 4 MB; read the question.)</p></div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="practice">
+<h2>Practice set</h2>
+
+<div class="q nat" data-answer="7181">
+  <div class="q-head"><span class="q-num">P1</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Page size 1 KB; page 3 is in frame 7. Physical address of logical address 3085?</p>
+  <details class="solution"><summary>Solution</summary><div><p>p = 3, d = 13 → 7 × 1024 + 13 = <span class="ans">7181</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="18">
+  <div class="q-head"><span class="q-num">P2</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Physical memory 1 GB, page size 4 KB. Number of bits in a frame number?</p>
+  <details class="solution"><summary>Solution</summary><div><p>30 − 12 = <span class="ans">18</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="4">
+  <div class="q-head"><span class="q-num">P3</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>48-bit virtual addresses, 4 KB pages, 8-byte PTEs; every table fits in one page. Levels?</p>
+  <details class="solution"><summary>Solution</summary><div><p>36 page-number bits, 9 bits per level: <span class="ans">4</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="400">
+  <div class="q-head"><span class="q-num">P4</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Three-level paging, no TLB, memory access 100 ns. Time for one data reference (ns)?</p>
+  <details class="solution"><summary>Solution</summary><div><p>(3 + 1) × 100 = <span class="ans">400</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="122">
+  <div class="q-head"><span class="q-num">P5</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Single level, m = 100 ns, TLB 20 ns, hit ratio 98 %. EMAT (ns)?</p>
+  <details class="solution"><summary>Solution</summary><div><p>0.98 × 120 + 0.02 × 220 = 117.6 + 4.4 = <span class="ans">122</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="32">
+  <div class="q-head"><span class="q-num">P6</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Logical addresses are 16 bits, page size 4 KB, PTE 2 bytes. Size of the page table in bytes?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Pages = 2¹⁶ / 2¹² = 16; 16 × 2 B = <span class="ans">32</span> bytes. Small address spaces give tiny tables; the 4 MB tables appear only with 32-bit spaces.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P7</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Paging eliminates</p>
+  <ol class="opts"><li>internal fragmentation</li><li>external fragmentation</li><li>both</li><li>neither</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Any free frame fits any page; the last page may be partly empty (internal). <span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P8</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>The size of an inverted page table is proportional to</p>
+  <ol class="opts"><li>the virtual address space of each process</li><li>the number of processes</li><li>physical memory size</li><li>the TLB size</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>One entry per frame. <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A,D">
+  <div class="q-head"><span class="q-num">P9</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>Which statements about segmentation are true?</p>
+  <ol class="opts"><li>It suffers from external fragmentation</li><li>Offsets equal to the limit are legal</li><li>It is invisible to the programmer</li><li>Each segment can have its own protection bits</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>(B) legal offsets are 0 … limit − 1. (C) segmentation reflects the programmer's view. <span class="ans">A, D</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">P10</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>Holes (in order) 100, 90, 10 KB; requests 60, 40, 80 KB. Which strategy satisfies all three?</p>
+  <ol class="opts"><li>Best fit only</li><li>Worst fit only</li><li>Best and worst fit</li><li>First fit (and next fit)</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>First fit: 60 and 40 from the 100 hole, 80 into 90. Best: 60 → 90, 40 → 100, 80 fails. Worst: 60 → 100, 40 → 90, 80 fails. <span class="ans">D</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="426">
+  <div class="q-head"><span class="q-num">P11</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>Holes 100, 500, 200, 300, 600 KB; requests 212, 417, 112, 426 KB in order with <strong>first fit</strong>. Size of the request that cannot be satisfied?</p>
+  <details class="solution"><summary>Solution</summary><div><p>212 → 500 (288 left), 417 → 600 (183), 112 → 288 (176). Holes now 100, 176, 200, 300, 183: none ≥ 426. <span class="ans">426</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="559">
+  <div class="q-head"><span class="q-num">P12</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>Fixed partitions 100, 500, 200, 300, 600 KB (one job per partition), jobs 212, 417, 112 KB with first fit. Total internal fragmentation (KB)?</p>
+  <details class="solution"><summary>Solution</summary><div><p>212 → 500 (288), 417 → 600 (183), 112 → 200 (88). 288 + 183 + 88 = <span class="ans">559</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P13</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Compaction is possible only if</p>
+  <ol class="opts"><li>binding is done at compile time</li><li>relocation is dynamic (execution-time binding)</li><li>paging is used</li><li>the buddy system is used</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Moving a process requires changing only its relocation register. <span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="0.33,0.34">
+  <div class="q-head"><span class="q-num">P14</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>By the 50-percent rule, what fraction of memory may be unusable due to fragmentation? (2 decimals)</p>
+  <details class="solution"><summary>Solution</summary><div><p>N used, 0.5N lost: 0.5 / 1.5 = <span class="ans">0.33</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P15</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Why do TLB entries often carry an ASID?</p>
+  <ol class="opts"><li>To speed up page faults</li><li>To store the dirty bit</li><li>So the TLB need not be flushed on every context switch</li><li>To enable segmentation</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Entries of different processes can coexist. <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="2150">
+  <div class="q-head"><span class="q-num">P16</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>40 users run a 150 KB reentrant editor; each needs 50 KB of private data. Memory (KB) with shared code pages?</p>
+  <details class="solution"><summary>Solution</summary><div><p>150 + 40 × 50 = <span class="ans">2150</span> KB (vs 8000 KB without sharing).</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P17</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>In multilevel paging, increasing the number of levels</p>
+  <ol class="opts"><li>reduces memory for page tables of sparse address spaces but increases TLB-miss cost</li><li>reduces TLB-miss cost</li><li>removes internal fragmentation</li><li>has no effect on memory accesses</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Unused regions need no inner tables, but a miss walks one more level. <span class="ans">A</span>.</p></div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="revision">
+<h2>Traps and quick revision</h2>
+
+<div class="callout trap">
+  <div class="callout-title">Mistakes that cost marks</div>
+  <ul>
+    <li>Using the physical address width to count <em>pages</em> (pages come from the logical space; frames from the physical one).</li>
+    <li>Forgetting that the page-table size question may want bits, bytes or "rounded to whole bytes".</li>
+    <li>Mixing KB = 1000 and KB = 1024: memory arithmetic uses powers of two.</li>
+    <li>EMAT: forgetting the TLB time on a miss (serial) or adding it when the question says parallel; using k instead of k + 1 accesses on a miss.</li>
+    <li>Allowing offset = limit in segmentation; it traps.</li>
+    <li>In first fit, forgetting that the leftover of a split hole stays in place and can serve the next request.</li>
+    <li>Saying best fit "minimises fragmentation": it leaves the smallest, often unusable, slivers.</li>
+    <li>Multilevel: giving every level the same width when the outermost gets the leftover bits.</li>
+  </ul>
+</div>
+
+<div class="quick-rev">
+  <h3>Night-before list</h3>
+  <ol>
+    <li>Binding: compile (absolute), load (relocatable), execution (MMU; allows moving). Logical ≠ physical only for execution-time binding.</li>
+    <li>MMU basic form: limit check, then add relocation register.</li>
+    <li>Dynamic loading: program-level. Dynamic linking: stubs + shared libraries, needs OS.</li>
+    <li>Swap time = 2 × size / rate; cannot swap a process with pending I/O into its buffers.</li>
+    <li>Fixed partitions → internal fragmentation. Variable partitions → external fragmentation.</li>
+    <li>First fit (fast), next fit, best fit (tiny slivers), worst fit (big leftovers). Always simulate.</li>
+    <li>Compaction needs dynamic relocation. 50 % rule: one-third of memory may be lost.</li>
+    <li>Buddy: round up to 2ᵏ, split, coalesce buddies; up to ~50 % internal fragmentation.</li>
+    <li>Pages = 2^LA / page size; frames = 2^PA / page size; PT size = pages × PTE size.</li>
+    <li>PA = frame × page size + offset; offset bits = log₂(page size).</li>
+    <li>PTE: frame number, valid, protection, dirty, referenced, cache-disable.</li>
+    <li>Internal fragmentation in paging: last page only, ~½ page average. Optimal page √(2se).</li>
+    <li>TLB: associative cache of translations; ASIDs avoid flushing; hit t + m, miss t + (k + 1)m.</li>
+    <li>No TLB, k levels: (k + 1)m per reference.</li>
+    <li>Levels = ⌈page-number bits / log₂(page size / PTE size)⌉; outermost level gets the remainder.</li>
+    <li>32-bit, 4 KB, 4 B → 10 | 10 | 12. 48-bit, 4 KB, 8 B → 9 | 9 | 9 | 9 | 12.</li>
+    <li>Hashed page tables for sparse large spaces; inverted table = one entry per frame, size ∝ physical memory, search via hash.</li>
+    <li>Segmentation: (s, d), base + limit, trap if d ≥ limit; external fragmentation, natural sharing / protection.</li>
+    <li>Segmentation with paging: (s, p, d); each segment has its own page table (IA-32: segments → linear → 2-level paging).</li>
+    <li>Shared reentrant code: one copy of code frames, private data per process.</li>
+  </ol>
+</div>
+</section>
+
+</main>
+
+<aside id="toc" aria-label="On this page"></aside>
+</div>
+
+<script src="assets/os.js"></script>
+</body>
+</html>

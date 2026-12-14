@@ -1,0 +1,847 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>06 · Deadlock — GATE CSE Operating System</title>
+<script>(function(){try{var t=localStorage.getItem('os-theme');if(!t)t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.setAttribute('data-theme',t);}catch(e){}})();</script>
+<link rel="stylesheet" href="assets/os.css">
+</head>
+<body data-page="06">
+<svg class="svg-defs" aria-hidden="true" focusable="false"><defs>
+  <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c1" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c2" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c3" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c4" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c5" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c6" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c6" d="M0,0 L10,5 L0,10 z"/></marker>
+</defs></svg>
+
+<div class="app">
+<nav id="sidebar" aria-label="Chapters"></nav>
+
+<main class="content">
+
+<header class="chapter-hero">
+  <div class="eyebrow">Chapter 06 · Concurrency</div>
+  <h1>Deadlock: Conditions, Graphs, Banker's Algorithm, Detection</h1>
+  <p class="lede">A set of processes is deadlocked when each one waits for something only another member of the set can provide,
+  so none of them ever moves again. This chapter covers the system model, the four Coffman conditions, resource-allocation and
+  wait-for graphs, the four ways an OS can respond (prevent, avoid, detect and recover, ignore), the Banker's safety and
+  resource-request algorithms with a live simulator, the detection algorithm, recovery, and the resource-counting formulas behind
+  the "minimum number of resources" questions.</p>
+  <div class="meta-row">
+    <span class="chip c1"><b>Syllabus</b> deadlock</span>
+    <span class="chip c4"><b>GATE weight</b> ≈ 1–2 questions / year (Banker's safety, resource counting, RAG reasoning)</span>
+    <span class="chip c2"><b>Reading</b> ~2 h</span>
+  </div>
+</header>
+
+<div class="radar">
+  <div class="radar-title">🎯 Exam radar: how GATE tests this chapter</div>
+  <ul>
+    <li><span class="r-topic">Banker's algorithm</span><span class="r-bar" style="--v:90%"></span><span class="r-note">"Is the state safe?", "which request can be granted?", "which sequence is safe?", "minimum Available so the state is safe". Need = Max − Allocation, then the safety loop.</span></li>
+    <li><span class="r-topic">Resource counting</span><span class="r-bar" style="--v:85%"></span><span class="r-note">"n processes each need at most k units: minimum units for no deadlock / largest k / largest n." Formula Σ(mᵢ − 1) + 1.</span></li>
+    <li><span class="r-topic">Conditions &amp; prevention</span><span class="r-bar" style="--v:60%"></span><span class="r-note">Which condition a given protocol breaks (ordering → circular wait, request-all → hold and wait).</span></li>
+    <li><span class="r-topic">RAG / wait-for graph</span><span class="r-bar" style="--v:50%"></span><span class="r-note">Cycle with single vs multiple instances; reduce the graph to decide.</span></li>
+    <li><span class="r-topic">Detection &amp; recovery</span><span class="r-bar" style="--v:30%"></span><span class="r-note">Detection algorithm with a Request matrix; which processes are deadlocked; victim selection.</span></li>
+  </ul>
+</div>
+
+<!-- ============================================================ -->
+<section id="system-model">
+<h2>System model and definition</h2>
+
+<p>A system has a finite number of <strong>resource types</strong> R₁, …, R<sub>m</sub> (CPU cycles, memory space, printers, files, locks, semaphores), and type Rᵢ has
+Wᵢ identical <strong>instances</strong>. Any instance of a type satisfies a request for that type. A process uses a resource in three steps:</p>
+<ol class="steps">
+  <li><b>Request</b>: if the resource is not free, the requester waits (system calls such as <code>open</code>, <code>malloc</code>, <code>wait(S)</code>, <code>lock()</code>).</li>
+  <li><b>Use</b>: operate on it (print, read the file, run the critical section).</li>
+  <li><b>Release</b>: give it back (<code>close</code>, <code>free</code>, <code>signal(S)</code>, <code>unlock()</code>).</li>
+</ol>
+
+<div class="callout def">
+  <div class="callout-title">Deadlock</div>
+  <p>A set of processes is <strong>deadlocked</strong> when every process in the set is waiting for an event (usually the release of a resource) that can be caused
+  <strong>only by another process in the same set</strong>. Nobody in the set can run, release, or be woken; without outside intervention they wait forever.</p>
+</div>
+
+<pre><code>/* two threads, two mutexes, opposite order */
+Thread T1:                      Thread T2:
+    lock(A);                        lock(B);
+    lock(B);   /* waits for T2 */   lock(A);   /* waits for T1 */
+    ... critical work ...           ... critical work ...
+    unlock(B); unlock(A);           unlock(A); unlock(B);</code></pre>
+<p>If T1 takes A and T2 takes B before either takes its second lock, each waits for the other forever. The bug is timing-dependent: most runs work, which is
+what makes deadlocks hard to test. Fix: <strong>every thread acquires locks in the same global order</strong> (A before B).</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 220" role="img" aria-label="Gridlock at a four-way intersection">
+  <rect class="box plain" x="300" y="20" width="160" height="180" rx="4"/>
+  <rect class="box plain" x="200" y="70" width="360" height="80" rx="4"/>
+  <rect class="box c1" x="315" y="78" width="60" height="30" rx="5"/><text class="txt tiny mid" x="345" y="97">car 1 →</text>
+  <rect class="box c2" x="390" y="78" width="30" height="60" rx="5"/><text class="txt tiny mid" x="405" y="112">↓2</text>
+  <rect class="box c3" x="385" y="112" width="60" height="30" rx="5"/><text class="txt tiny mid" x="415" y="131">← 3</text>
+  <rect class="box c4" x="340" y="82" width="30" height="60" rx="5"/><text class="txt tiny mid" x="355" y="128">4↑</text>
+  <text class="txt small" x="20" y="60">Each car holds the square it is on</text>
+  <text class="txt small" x="20" y="82">and waits for the square in front,</text>
+  <text class="txt small" x="20" y="104">which the next car holds:</text>
+  <text class="txt small bold c5" x="20" y="130">1 → 2 → 3 → 4 → 1</text>
+  <text class="txt small" x="580" y="60">mutual exclusion: one car per square</text>
+  <text class="txt small" x="580" y="82">hold and wait: keep own square</text>
+  <text class="txt small" x="580" y="104">no preemption: cannot lift a car</text>
+  <text class="txt small" x="580" y="126">circular wait: the ring</text>
+</svg>
+<figcaption><b>Figure 6.1</b> Gridlock is a deadlock: all four Coffman conditions hold at once.</figcaption>
+</figure>
+</section>
+
+<!-- ============================================================ -->
+<section id="conditions">
+<h2>The four necessary conditions (Coffman)</h2>
+
+<p>A deadlock can arise only if <strong>all four</strong> of the following hold simultaneously. Break any one and deadlock becomes impossible: that is the whole idea of prevention.</p>
+
+<div class="grid-2">
+  <div class="card c1"><h4>1. Mutual exclusion</h4><p>At least one resource is non-sharable: only one process at a time can use an instance (a printer, a mutex). Read-only files are sharable and never deadlock.</p></div>
+  <div class="card c3"><h4>2. Hold and wait</h4><p>A process holds at least one resource while waiting to acquire additional resources held by others.</p></div>
+  <div class="card c4"><h4>3. No preemption</h4><p>A resource can be released only voluntarily by its holder after it has finished with it; the OS cannot forcibly take it away.</p></div>
+  <div class="card c5"><h4>4. Circular wait</h4><p>There is a chain P₀ → P₁ → … → Pₙ → P₀ where each Pᵢ waits for a resource held by Pᵢ₊₁. (Circular wait implies hold and wait, so the four are not independent.)</p></div>
+</div>
+
+<div class="callout exam">
+  <div class="callout-title">Necessary vs sufficient</div>
+  <p>The four conditions are <strong>necessary</strong>. They are also <strong>sufficient when every resource type has a single instance</strong>: then a circular wait is a deadlock.
+  With multiple instances, a cycle of waiting can exist while some process outside the cycle releases an instance and breaks it (Figure 6.3, left).</p>
+</div>
+
+<div class="callout trap">
+  <div class="callout-title">Trap: "preemption" vs "no preemption"</div>
+  <p>The condition is <strong>no preemption</strong>. An option list that says "preemption" is the condition's negation, i.e. a way to <em>prevent</em> deadlock, not a condition for it.</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="rag">
+<h2>Resource-allocation graph (RAG) and wait-for graph</h2>
+
+<p>A RAG has two kinds of vertices: processes (circles) and resource types (rectangles, one dot per instance). Two kinds of edges:</p>
+<ul>
+  <li><strong>Request edge</strong> Pᵢ → Rⱼ: Pᵢ has requested an instance of Rⱼ and is waiting.</li>
+  <li><strong>Assignment edge</strong> Rⱼ → Pᵢ (drawn from a dot): an instance of Rⱼ is held by Pᵢ.</li>
+</ul>
+<p>When a request is granted, the request edge flips into an assignment edge; on release the assignment edge disappears.</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 270" role="img" aria-label="Single-instance RAG with a cycle">
+  <text class="txt small bold" x="20" y="24">Single instance per type: cycle ⇔ deadlock</text>
+  <circle class="box c1" cx="170" cy="140" r="24"/><text class="txt mid bold" x="170" y="145">P1</text>
+  <circle class="box c1" cx="530" cy="140" r="24"/><text class="txt mid bold" x="530" y="145">P2</text>
+  <rect class="box c4" x="315" y="40" width="70" height="40" rx="4"/><circle class="dotm" cx="350" cy="60" r="5"/><text class="txt small mid bold" x="350" y="34">R1</text>
+  <rect class="box c4" x="315" y="200" width="70" height="40" rx="4"/><circle class="dotm" cx="350" cy="220" r="5"/><text class="txt small mid bold" x="350" y="258">R2</text>
+  <line class="ln c2" x1="346" y1="64" x2="190" y2="126" marker-end="url(#arr-c2)"/><text class="txt tiny c2" x="200" y="88">R1 → P1 (held)</text>
+  <line class="ln c5" x1="190" y1="155" x2="315" y2="212" marker-end="url(#arr-c5)"/><text class="txt tiny c5" x="170" y="205">P1 → R2 (requests)</text>
+  <line class="ln c2" x1="354" y1="224" x2="510" y2="155" marker-end="url(#arr-c2)"/><text class="txt tiny c2" x="440" y="210">R2 → P2 (held)</text>
+  <line class="ln c5" x1="510" y1="125" x2="385" y2="66" marker-end="url(#arr-c5)"/><text class="txt tiny c5" x="450" y="80">P2 → R1 (requests)</text>
+  <text class="txt small" x="600" y="110">Cycle:</text>
+  <text class="txt small mono" x="600" y="132">P1→R2→P2→R1→P1</text>
+  <text class="txt small c5 bold" x="600" y="160">deadlock</text>
+</svg>
+<figcaption><b>Figure 6.2</b> The two-lock bug from the code above as a RAG. Every resource has one instance, so the cycle is a deadlock.</figcaption>
+</figure>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 290" role="img" aria-label="Multi-instance RAGs: cycle without deadlock and cycle with deadlock">
+  <text class="txt small bold" x="20" y="18">(a) Cycle, but no deadlock</text>
+  <circle class="box c1" cx="50" cy="150" r="20"/><text class="txt small mid bold" x="50" y="155">P1</text>
+  <circle class="box c1" cx="300" cy="150" r="20"/><text class="txt small mid bold" x="300" y="155">P3</text>
+  <circle class="box c2" cx="330" cy="55" r="20"/><text class="txt small mid bold" x="330" y="60">P2</text>
+  <circle class="box c2" cx="330" cy="240" r="20"/><text class="txt small mid bold" x="330" y="245">P4</text>
+  <rect class="box c4" x="130" y="40" width="90" height="40" rx="4"/><circle class="dotm" cx="155" cy="60" r="5"/><circle class="dotm" cx="195" cy="60" r="5"/><text class="txt tiny mid bold" x="175" y="34">R1</text>
+  <rect class="box c4" x="130" y="210" width="90" height="40" rx="4"/><circle class="dotm" cx="155" cy="230" r="5"/><circle class="dotm" cx="195" cy="230" r="5"/><text class="txt tiny mid bold" x="175" y="266">R2</text>
+  <line class="ln c5" x1="62" y1="134" x2="135" y2="80" marker-end="url(#arr-c5)"/>
+  <line class="ln c2" x1="155" y1="64" x2="283" y2="139" marker-end="url(#arr-c2)"/>
+  <line class="ln c2" x1="199" y1="58" x2="309" y2="55" marker-end="url(#arr-c2)"/>
+  <line class="ln c5" x1="288" y1="166" x2="214" y2="210" marker-end="url(#arr-c5)"/>
+  <line class="ln c2" x1="152" y1="226" x2="62" y2="166" marker-end="url(#arr-c2)"/>
+  <line class="ln c2" x1="199" y1="232" x2="309" y2="239" marker-end="url(#arr-c2)"/>
+  <text class="txt tiny muted" x="20" y="284">P2 and P4 are not waiting; when one finishes, an instance frees and the cycle breaks.</text>
+  <line class="ln faint" x1="380" y1="10" x2="380" y2="270"/>
+  <text class="txt small bold" x="400" y="18">(b) Cycles and deadlock</text>
+  <circle class="box c1" cx="430" cy="150" r="20"/><text class="txt small mid bold" x="430" y="155">P1</text>
+  <circle class="box c1" cx="570" cy="150" r="20"/><text class="txt small mid bold" x="570" y="155">P2</text>
+  <circle class="box c1" cx="710" cy="150" r="20"/><text class="txt small mid bold" x="710" y="155">P3</text>
+  <rect class="box c4" x="470" y="40" width="60" height="36" rx="4"/><circle class="dotm" cx="500" cy="58" r="5"/><text class="txt tiny mid bold" x="500" y="34">R1</text>
+  <rect class="box c4" x="610" y="40" width="60" height="36" rx="4"/><circle class="dotm" cx="640" cy="58" r="5"/><text class="txt tiny mid bold" x="640" y="34">R3</text>
+  <rect class="box c4" x="510" y="210" width="120" height="36" rx="4"/><circle class="dotm" cx="540" cy="228" r="5"/><circle class="dotm" cx="600" cy="228" r="5"/><text class="txt tiny mid bold" x="570" y="264">R2</text>
+  <line class="ln c5" x1="442" y1="134" x2="478" y2="76" marker-end="url(#arr-c5)"/>
+  <line class="ln c2" x1="500" y1="62" x2="557" y2="135" marker-end="url(#arr-c2)"/>
+  <line class="ln c5" x1="582" y1="134" x2="618" y2="76" marker-end="url(#arr-c5)"/>
+  <line class="ln c2" x1="640" y1="62" x2="697" y2="135" marker-end="url(#arr-c2)"/>
+  <line class="ln c5" x1="698" y1="165" x2="630" y2="214" marker-end="url(#arr-c5)"/>
+  <line class="ln c2" x1="536" y1="224" x2="444" y2="164" marker-end="url(#arr-c2)"/>
+  <line class="ln c2" x1="598" y1="224" x2="576" y2="170" marker-end="url(#arr-c2)"/>
+  <text class="txt tiny muted" x="400" y="284">P1→R1→P2→R3→P3→R2→P1 and P2→R3→P3→R2→P2: every process waits; no one can free anything.</text>
+</svg>
+<figcaption><b>Figure 6.3</b> With several instances a cycle is necessary but not sufficient. In (a) P2 and P4 can finish; in (b) both instances of R2 are held by waiting processes.</figcaption>
+</figure>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Graph</th><th>No cycle</th><th>Cycle</th></tr></thead>
+<tbody>
+<tr><td>Every resource type has one instance</td><td>No deadlock</td><td><strong>Deadlock</strong> (cycle ⇔ deadlock)</td></tr>
+<tr><td>Some type has several instances</td><td>No deadlock</td><td>Deadlock <em>possible</em>: reduce the graph to decide</td></tr>
+</tbody></table></div>
+
+<h3>Graph reduction (deciding a multi-instance RAG)</h3>
+<ol class="steps">
+  <li>Find a process whose every request can be satisfied by currently free instances (or that requests nothing).</li>
+  <li>Pretend it finishes: erase its request and assignment edges, returning its instances to the free pool.</li>
+  <li>Repeat. If all processes can be erased the graph is <strong>completely reducible</strong>: no deadlock. The processes left over are deadlocked.</li>
+</ol>
+<p>This is exactly the detection algorithm of the section below, done on a picture.</p>
+
+<h3>Wait-for graph (single-instance resources)</h3>
+<p>Remove the resource nodes and collapse edges: Pᵢ → Pⱼ iff Pᵢ waits for a resource held by Pⱼ. For single-instance resources a deadlock exists iff the wait-for graph
+has a cycle; cycle detection costs O(n²) for n processes (O(n + e) with DFS).</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 210" role="img" aria-label="RAG and its wait-for graph">
+  <text class="txt small bold" x="20" y="20">RAG (single instances)</text>
+  <circle class="box c1" cx="60" cy="110" r="18"/><text class="txt tiny mid bold" x="60" y="114">P1</text>
+  <circle class="box c1" cx="200" cy="110" r="18"/><text class="txt tiny mid bold" x="200" y="114">P2</text>
+  <circle class="box c1" cx="340" cy="110" r="18"/><text class="txt tiny mid bold" x="340" y="114">P3</text>
+  <circle class="box c2" cx="340" cy="190" r="18"/><text class="txt tiny mid bold" x="340" y="194">P4</text>
+  <rect class="box c4" x="110" y="40" width="44" height="28" rx="3"/><circle class="dotm" cx="132" cy="54" r="4"/><text class="txt tiny" x="158" y="50">R1</text>
+  <rect class="box c4" x="250" y="40" width="44" height="28" rx="3"/><circle class="dotm" cx="272" cy="54" r="4"/><text class="txt tiny" x="298" y="50">R2</text>
+  <rect class="box c4" x="180" y="164" width="44" height="28" rx="3"/><circle class="dotm" cx="202" cy="178" r="4"/><text class="txt tiny" x="186" y="206">R3</text>
+  <line class="ln c5" x1="72" y1="96" x2="112" y2="66" marker-end="url(#arr-c5)"/>
+  <line class="ln c2" x1="135" y1="58" x2="186" y2="97" marker-end="url(#arr-c2)"/>
+  <line class="ln c5" x1="212" y1="96" x2="252" y2="66" marker-end="url(#arr-c5)"/>
+  <line class="ln c2" x1="275" y1="58" x2="326" y2="97" marker-end="url(#arr-c2)"/>
+  <line class="ln c5" x1="324" y1="120" x2="224" y2="170" marker-end="url(#arr-c5)"/>
+  <line class="ln c2" x1="198" y1="174" x2="74" y2="122" marker-end="url(#arr-c2)"/>
+  <line class="ln c5" x1="332" y1="174" x2="282" y2="70" marker-end="url(#arr-c5)"/>
+  <text class="txt tiny c5" x="300" y="150">P4 → R2</text>
+  <line class="ln thick" x1="400" y1="110" x2="450" y2="110" marker-end="url(#arr)"/>
+  <text class="txt small bold" x="480" y="20">Wait-for graph</text>
+  <circle class="box c1" cx="520" cy="110" r="18"/><text class="txt tiny mid bold" x="520" y="114">P1</text>
+  <circle class="box c1" cx="620" cy="60" r="18"/><text class="txt tiny mid bold" x="620" y="64">P2</text>
+  <circle class="box c1" cx="720" cy="110" r="18"/><text class="txt tiny mid bold" x="720" y="114">P3</text>
+  <circle class="box c2" cx="720" cy="190" r="18"/><text class="txt tiny mid bold" x="720" y="194">P4</text>
+  <line class="ln c5" x1="535" y1="100" x2="604" y2="68" marker-end="url(#arr-c5)"/>
+  <line class="ln c5" x1="636" y1="68" x2="704" y2="100" marker-end="url(#arr-c5)"/>
+  <line class="ln c5" x1="702" y1="112" x2="540" y2="112" marker-end="url(#arr-c5)"/>
+  <line class="ln c3" x1="720" y1="172" x2="720" y2="130" marker-end="url(#arr-c3)"/>
+  <text class="txt tiny muted" x="480" y="200">P1→P2→P3→P1 is a cycle: P1, P2, P3 deadlocked.</text>
+  <text class="txt tiny muted" x="480" y="186">P4 waits on P3, so it is stuck too (not in the cycle).</text>
+</svg>
+<figcaption><b>Figure 6.4</b> Collapsing a single-instance RAG to its wait-for graph. P4 requests R2, which P3 holds, so P4 → P3: it waits on the cycle without being part of it.</figcaption>
+</figure>
+
+<div class="callout trap">
+  <div class="callout-title">Trap: processes waiting on a deadlocked set</div>
+  <p>P4 above is not on any cycle but will never run either. Whether it "is deadlocked" depends on the definition; the detection algorithm (below) reports
+  every process that cannot finish, so it reports P4 too. Read the question: "processes involved in the cycle" vs "processes that can never complete".</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="handling">
+<h2>Four ways to handle deadlock</h2>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Strategy</th><th>Idea</th><th>Cost</th><th>Used by</th></tr></thead>
+<tbody>
+<tr><td><strong>Prevention</strong></td><td>Design rules so that one of the four conditions can never hold</td><td>Low utilisation, restrictive</td><td>Lock ordering in kernels, databases</td></tr>
+<tr><td><strong>Avoidance</strong></td><td>Know each process's maximum need in advance; grant a request only if the system stays in a <em>safe</em> state</td><td>Needs max claims; O(m·n²) per request</td><td>Banker's algorithm (mostly textbook)</td></tr>
+<tr><td><strong>Detection + recovery</strong></td><td>Let deadlocks happen, run a detection algorithm periodically, then abort or preempt</td><td>Detection overhead + lost work</td><td>Databases (abort a transaction)</td></tr>
+<tr><td><strong>Ignore (ostrich)</strong></td><td>Assume deadlocks are rare; reboot or kill by hand</td><td>Occasional hang</td><td>UNIX, Linux, Windows for user resources</td></tr>
+</tbody></table></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="prevention">
+<h2>Deadlock prevention</h2>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Condition attacked</th><th>Technique</th><th>Drawback</th></tr></thead>
+<tbody>
+<tr><td>Mutual exclusion</td><td>Make resources sharable (read-only files, spooling a printer through a daemon)</td><td>Impossible for inherently non-sharable resources (mutex locks, tape drives); cannot be relied on in general</td></tr>
+<tr><td>Hold and wait</td><td>(a) Request <em>all</em> resources before starting; or (b) request only when holding none (release everything, then request again)</td><td>Low resource utilisation (held but unused); <strong>starvation</strong> of processes needing many popular resources; max needs must be known</td></tr>
+<tr><td>No preemption</td><td>If a holder requests something unavailable, it loses (is preempted of) everything it holds and restarts later; or take resources from waiting processes</td><td>Works only for resources whose state can be saved and restored (CPU registers, memory pages); not printers or locks</td></tr>
+<tr><td>Circular wait</td><td>Number all resource types F(Rᵢ); a process requests only in <strong>increasing order</strong> (to get a lower-numbered one it must first release higher ones)</td><td>Ordering must suit every program; programmer discipline; resources may be requested earlier than needed</td></tr>
+</tbody></table></div>
+
+<div class="callout thm">
+  <div class="callout-title">Why ordering prevents circular wait</div>
+  <p>Suppose a cycle P₀ → P₁ → … → Pₙ → P₀ existed, with Pᵢ waiting for Rᵢ held by Pᵢ₊₁. Pᵢ₊₁ holds Rᵢ and requests Rᵢ₊₁, so F(Rᵢ) &lt; F(Rᵢ₊₁) for every i.
+  Around the cycle this gives F(R₀) &lt; F(R₁) &lt; … &lt; F(Rₙ) &lt; F(R₀), a contradiction.</p>
+</div>
+
+<div class="callout tip">
+  <div class="callout-title">Dining philosophers as a prevention case study</div>
+  <p>Five philosophers each pick up the left then the right chopstick: if all pick up the left at once, circular wait. Fixes map to conditions:
+  allow at most four at the table (breaks circular wait by counting), pick up both chopsticks atomically (breaks hold and wait), odd philosophers pick left first and even
+  ones right first (asymmetric ordering, breaks circular wait). Chapter 05 has the code.</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="avoidance">
+<h2>Deadlock avoidance: safe states</h2>
+
+<div class="callout def">
+  <div class="callout-title">Safe state and safe sequence</div>
+  <p>A state is <strong>safe</strong> if there is an ordering ⟨P₁, P₂, …, Pₙ⟩ of all processes (a <strong>safe sequence</strong>) such that each Pᵢ's remaining need
+  can be met by the currently available resources plus the resources held by all Pⱼ with j &lt; i. Then even if every process suddenly asks for its maximum,
+  the OS can run them one by one in that order. A state with no safe sequence is <strong>unsafe</strong>.</p>
+</div>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 220" role="img" aria-label="Safe, unsafe and deadlock regions">
+  <rect class="box plain" x="20" y="20" width="720" height="180" rx="14"/>
+  <text class="txt small bold" x="36" y="44">All possible states</text>
+  <ellipse class="box c2" cx="200" cy="120" rx="150" ry="62"/><text class="txt mid bold c2" x="200" y="118">SAFE</text>
+  <text class="txt tiny mid" x="200" y="138">a safe sequence exists</text>
+  <ellipse class="box c3" cx="540" cy="120" rx="185" ry="70"/><text class="txt bold c3" x="380" y="104">UNSAFE</text>
+  <text class="txt tiny" x="380" y="122">no safe sequence; deadlock possible</text>
+  <text class="txt tiny" x="380" y="136">but not certain</text>
+  <ellipse class="box c5" cx="620" cy="122" rx="85" ry="44"/><text class="txt small mid bold c5" x="620" y="126">DEADLOCK</text>
+  <line class="ln dash" x1="300" y1="80" x2="440" y2="80" marker-end="url(#arr)"/><text class="txt tiny muted" x="300" y="72">avoidance refuses moves that cross here</text>
+</svg>
+<figcaption><b>Figure 6.5</b> Deadlock ⊂ unsafe. Safe ⇒ no deadlock. Unsafe ⇏ deadlock: processes may release resources before asking for their maximum.</figcaption>
+</figure>
+
+<div class="callout trap">
+  <div class="callout-title">Trap: "unsafe state means deadlock"</div>
+  <p>False. Unsafe only means the OS can no longer <em>guarantee</em> completion if everyone claims its maximum. Avoidance algorithms keep the system in safe states,
+  which is a stronger (more conservative) requirement than "no deadlock".</p>
+</div>
+
+<h3>Single-instance resources: RAG with claim edges</h3>
+<p>Add a <strong>claim edge</strong> Pᵢ ⇢ Rⱼ (dashed): Pᵢ may request Rⱼ in the future; all claims are declared in advance. When Pᵢ requests Rⱼ the claim becomes a request
+edge, and the request is granted only if turning it into an assignment edge Rⱼ → Pᵢ creates <strong>no cycle</strong> (claim edges included). Cycle check: O(n²).</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 230" role="img" aria-label="Claim edges before and after an unsafe grant">
+  <text class="txt small bold" x="20" y="20">(a) P2 requests R2: R2 is free</text>
+  <circle class="box c1" cx="70" cy="120" r="20"/><text class="txt small mid bold" x="70" y="125">P1</text>
+  <circle class="box c1" cx="290" cy="120" r="20"/><text class="txt small mid bold" x="290" y="125">P2</text>
+  <rect class="box c4" x="150" y="40" width="60" height="34" rx="4"/><circle class="dotm" cx="180" cy="57" r="5"/><text class="txt tiny" x="214" y="52">R1</text>
+  <rect class="box c4" x="150" y="170" width="60" height="34" rx="4"/><circle class="dotm" cx="180" cy="187" r="5"/><text class="txt tiny" x="214" y="200">R2</text>
+  <line class="ln c2" x1="176" y1="60" x2="86" y2="108" marker-end="url(#arr-c2)"/>
+  <line class="ln c5" x1="274" y1="108" x2="210" y2="70" marker-end="url(#arr-c5)"/>
+  <line class="ln c3 dash" x1="86" y1="133" x2="152" y2="176" marker-end="url(#arr-c3)"/>
+  <line class="ln c3 dash" x1="274" y1="133" x2="210" y2="178" marker-end="url(#arr-c3)"/>
+  <text class="txt tiny muted" x="20" y="224">R1 held by P1; P2 waits for R1; dashed = claims on R2.</text>
+  <line class="ln faint" x1="380" y1="10" x2="380" y2="220"/>
+  <text class="txt small bold" x="400" y="20">(b) If R2 were assigned to P2</text>
+  <circle class="box c1" cx="450" cy="120" r="20"/><text class="txt small mid bold" x="450" y="125">P1</text>
+  <circle class="box c1" cx="670" cy="120" r="20"/><text class="txt small mid bold" x="670" y="125">P2</text>
+  <rect class="box c4" x="530" y="40" width="60" height="34" rx="4"/><circle class="dotm" cx="560" cy="57" r="5"/><text class="txt tiny" x="594" y="52">R1</text>
+  <rect class="box c4" x="530" y="170" width="60" height="34" rx="4"/><circle class="dotm" cx="560" cy="187" r="5"/><text class="txt tiny" x="594" y="200">R2</text>
+  <line class="ln c2" x1="556" y1="60" x2="466" y2="108" marker-end="url(#arr-c2)"/>
+  <line class="ln c5" x1="654" y1="108" x2="590" y2="70" marker-end="url(#arr-c5)"/>
+  <line class="ln c3 dash" x1="466" y1="133" x2="532" y2="176" marker-end="url(#arr-c3)"/>
+  <line class="ln c2" x1="564" y1="190" x2="652" y2="132" marker-end="url(#arr-c2)"/>
+  <text class="txt tiny c5" x="400" y="224">Cycle P1 ⇢ R2 → P2 → R1 → P1 through a claim edge: unsafe, so P2 must wait.</text>
+</svg>
+<figcaption><b>Figure 6.6</b> Resource-allocation-graph algorithm. A grant that would close a cycle (counting claim edges) leads to an unsafe state and is refused even though R2 is free.</figcaption>
+</figure>
+</section>
+
+<!-- ============================================================ -->
+<section id="bankers">
+<h2>Banker's algorithm (multiple instances)</h2>
+
+<p>Each process declares its <strong>maximum</strong> claim in advance. With n processes and m resource types the OS keeps:</p>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Structure</th><th>Size</th><th>Meaning</th></tr></thead>
+<tbody>
+<tr><td>Available</td><td>m</td><td>free instances of each type</td></tr>
+<tr><td>Max</td><td>n × m</td><td>maximum demand of each process</td></tr>
+<tr><td>Allocation</td><td>n × m</td><td>instances currently held</td></tr>
+<tr><td>Need</td><td>n × m</td><td><strong>Need = Max − Allocation</strong>: what each may still ask for</td></tr>
+</tbody></table></div>
+
+<div class="grid-2">
+<div class="card c2">
+  <h4>Safety algorithm</h4>
+  <ol>
+    <li>Work = Available; Finish[i] = false for all i.</li>
+    <li>Find i with Finish[i] = false and Needᵢ ≤ Work (component-wise). If none, go to 4.</li>
+    <li>Work = Work + Allocationᵢ; Finish[i] = true; go to 2.</li>
+    <li>Safe iff Finish[i] = true for all i.</li>
+  </ol>
+  <p class="small muted">Worst case O(m·n²).</p>
+</div>
+<div class="card c3">
+  <h4>Resource-request algorithm (Pᵢ asks Requestᵢ)</h4>
+  <ol>
+    <li>If Requestᵢ &gt; Needᵢ: error (claim exceeded).</li>
+    <li>If Requestᵢ &gt; Available: Pᵢ waits (resources not there).</li>
+    <li>Pretend to grant: Available −= Requestᵢ; Allocationᵢ += Requestᵢ; Needᵢ −= Requestᵢ.</li>
+    <li>Run the safety algorithm. Safe → grant. Unsafe → roll back; Pᵢ waits.</li>
+  </ol>
+</div>
+</div>
+
+<h3>Worked example (the textbook state)</h3>
+<p>Five processes, types A, B, C with 10, 5, 7 instances. Allocation and Max are given; Available = (3, 3, 2).</p>
+<div class="tbl-wrap"><table class="tbl center-cols">
+<thead><tr><th>Process</th><th>Allocation A B C</th><th>Max A B C</th><th>Need A B C</th></tr></thead>
+<tbody>
+<tr><td>P0</td><td>0 1 0</td><td>7 5 3</td><td>7 4 3</td></tr>
+<tr><td>P1</td><td>2 0 0</td><td>3 2 2</td><td>1 2 2</td></tr>
+<tr><td>P2</td><td>3 0 2</td><td>9 0 2</td><td>6 0 0</td></tr>
+<tr><td>P3</td><td>2 1 1</td><td>2 2 2</td><td>0 1 1</td></tr>
+<tr><td>P4</td><td>0 0 2</td><td>4 3 3</td><td>4 3 1</td></tr>
+</tbody></table></div>
+
+<ol class="steps">
+  <li>Work = (3,3,2). P0 needs (7,4,3): no. P1 needs (1,2,2) ≤ (3,3,2): yes → Work = (3,3,2) + (2,0,0) = (5,3,2).</li>
+  <li>P0 (7,4,3): no. P2 (6,0,0): no (A). P3 (0,1,1): yes → Work = (7,4,3).</li>
+  <li>P0 (7,4,3) ≤ (7,4,3): yes → (7,5,3). P2 (6,0,0): yes → (10,5,5). P4 (4,3,1): yes → (10,5,7) = total. Safe.</li>
+</ol>
+<p>Safe sequence (lowest index first each pass): <strong>⟨P1, P3, P0, P2, P4⟩</strong>. Other safe sequences exist, e.g. ⟨P1, P3, P4, P2, P0⟩ and ⟨P3, P1, P4, P2, P0⟩;
+a question may accept any of them, so check each option rather than comparing with one memorised order.</p>
+
+<div class="banker-sim" data-title="Banker's simulator (edit the matrices, add or change the request line)">
+// Available A B C
+avail 3 3 2
+P0 alloc 0 1 0 max 7 5 3
+P1 alloc 2 0 0 max 3 2 2
+P2 alloc 3 0 2 max 9 0 2
+P3 alloc 2 1 1 max 2 2 2
+P4 alloc 0 0 2 max 4 3 3
+request P1 1 0 2
+</div>
+
+<h3>Three requests against that state</h3>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Request</th><th>Check</th><th>Outcome</th></tr></thead>
+<tbody>
+<tr><td>P1 asks (1, 0, 2)</td><td>≤ Need (1,2,2), ≤ Available (3,3,2). New Available (2,3,0); P1 Need (0,2,0). Safety: P1, P3, P0, P2, P4 all finish.</td><td class="yes">Grant</td></tr>
+<tr><td>then P4 asks (3, 3, 0)</td><td>Available is now (2,3,0); A: 3 &gt; 2</td><td class="no">Wait (not available)</td></tr>
+<tr><td>then P0 asks (0, 2, 0)</td><td>≤ Need, ≤ Available. Pretend: Available (2,1,0). P0 Need (7,2,3), P1 (0,2,0), P2 (6,0,0), P3 (0,1,1), P4 (4,3,1): none ≤ (2,1,0)</td><td class="no">Wait (unsafe)</td></tr>
+</tbody></table></div>
+<p>Paste <code>request P0 0 2 0</code> into the simulator after changing P1's allocation to <code>3 0 2</code> and Available to <code>2 3 0</code> to watch the third row.</p>
+
+<div class="callout exam">
+  <div class="callout-title">GATE shortcuts</div>
+  <ul>
+    <li>Total instances of each type = Available + Σ Allocation. Questions sometimes give Total and ask you to compute Available first.</li>
+    <li>For a single resource type, sort processes by Need and greedily run the smallest need that fits: if that fails, nothing else can succeed.</li>
+    <li>A request larger than Need is an <em>error</em>, not a wait. A request larger than Available is a wait <em>without</em> running the safety check.</li>
+  </ul>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="detection">
+<h2>Deadlock detection</h2>
+
+<p>When the OS neither prevents nor avoids deadlock it must <strong>detect</strong> it. Single-instance types: look for a cycle in the wait-for graph. Multiple instances: a
+Banker-like algorithm that uses the <strong>current Request</strong> matrix instead of Need (it asks "can everybody finish given what they are asking for <em>now</em>?",
+optimistically assuming a finishing process asks for nothing more).</p>
+
+<ol class="steps">
+  <li>Work = Available. Finish[i] = true if Allocationᵢ = 0 (it holds nothing, so it cannot be part of a deadlock), else false.</li>
+  <li>Find i with Finish[i] = false and Requestᵢ ≤ Work. If none, go to 4.</li>
+  <li>Work += Allocationᵢ; Finish[i] = true; go to 2.</li>
+  <li>Every Pᵢ with Finish[i] = false is deadlocked. Cost O(m·n²).</li>
+</ol>
+
+<div class="banker-sim" data-mode="detect" data-title="Detection simulator (change P2's request to 0 0 1 to create a deadlock)">
+avail 0 0 0
+P0 alloc 0 1 0 req 0 0 0
+P1 alloc 2 0 0 req 2 0 2
+P2 alloc 3 0 3 req 0 0 0
+P3 alloc 2 1 1 req 1 0 0
+P4 alloc 0 0 2 req 0 0 2
+</div>
+
+<p>As given: P0 and P2 request nothing, finish and return (3,1,3); then P1 (2,0,2), P3 and P4 can all finish: no deadlock. If P2 additionally requests one C,
+only P0 can finish (Work becomes (0,1,0)) and <strong>P1, P2, P3, P4 are deadlocked</strong>.</p>
+
+<h3>When to run it</h3>
+<ul>
+  <li>Every request that cannot be granted immediately: finds the deadlock at once and even the process that "closed" the cycle, but costs a lot.</li>
+  <li>Periodically (say once an hour) or when CPU utilisation drops below a threshold (deadlocked processes leave the CPU idle): cheap, but the graph may contain many cycles and the culprit is unclear.</li>
+</ul>
+</section>
+
+<!-- ============================================================ -->
+<section id="recovery">
+<h2>Recovery from deadlock</h2>
+
+<div class="grid-2">
+<div class="card c5">
+  <h4>Process termination</h4>
+  <ul>
+    <li><strong>Abort all</strong> deadlocked processes: certain and simple, but all their work is lost.</li>
+    <li><strong>Abort one at a time</strong> until the cycle disappears: rerun detection after each abort (overhead).</li>
+    <li>Victim choice: priority, how long it has run / how close to completion, resources held, resources still needed, how many processes must die, interactive vs batch.</li>
+    <li>Aborting a process in the middle of updating a file can leave it inconsistent.</li>
+  </ul>
+</div>
+<div class="card c4">
+  <h4>Resource preemption</h4>
+  <ul>
+    <li><strong>Select a victim</strong> to minimise cost.</li>
+    <li><strong>Rollback</strong>: return the victim to a safe earlier state (total rollback = restart; partial needs checkpoints).</li>
+    <li><strong>Starvation</strong>: the same process may always be picked; include the number of rollbacks in the cost factor.</li>
+  </ul>
+</div>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="counting">
+<h2>Resource-counting formulas</h2>
+
+<p>One resource type with R identical units; n processes; process i needs at most mᵢ units (and releases only after it gets all of them). The worst case is every
+process holding one unit less than its maximum and asking for one more:</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 200" role="img" aria-label="Worst case: each process holds one less than its maximum">
+  <text class="txt small bold" x="20" y="22">3 processes, each needs at most 4 units</text>
+  <g>
+    <rect class="box c1" x="40" y="40" width="36" height="30"/><rect class="box c1" x="78" y="40" width="36" height="30"/><rect class="box c1" x="116" y="40" width="36" height="30"/><rect class="box plain dash" x="154" y="40" width="36" height="30"/>
+    <text class="txt small" x="200" y="60">P1 holds 3, wants 1 more</text>
+    <rect class="box c2" x="40" y="80" width="36" height="30"/><rect class="box c2" x="78" y="80" width="36" height="30"/><rect class="box c2" x="116" y="80" width="36" height="30"/><rect class="box plain dash" x="154" y="80" width="36" height="30"/>
+    <text class="txt small" x="200" y="100">P2 holds 3, wants 1 more</text>
+    <rect class="box c3" x="40" y="120" width="36" height="30"/><rect class="box c3" x="78" y="120" width="36" height="30"/><rect class="box c3" x="116" y="120" width="36" height="30"/><rect class="box plain dash" x="154" y="120" width="36" height="30"/>
+    <text class="txt small" x="200" y="140">P3 holds 3, wants 1 more</text>
+  </g>
+  <text class="txt small c5 bold" x="40" y="178">R = 9 = 3 × (4 − 1): every unit is held, everyone waits → deadlock possible</text>
+  <rect class="box c6" x="460" y="80" width="36" height="30"/><text class="txt small" x="505" y="100">one extra unit (R = 10):</text>
+  <text class="txt small" x="505" y="120">some process completes, releases 4,</text>
+  <text class="txt small" x="505" y="140">and the rest follow → never deadlock</text>
+</svg>
+<figcaption><b>Figure 6.7</b> The pigeonhole argument behind R ≥ Σ(mᵢ − 1) + 1.</figcaption>
+</figure>
+
+<div class="formula-grid">
+<div class="formula"><div class="f-name">Minimum units so deadlock is impossible</div><div class="f-expr">R<sub>min</sub> = Σ (mᵢ − 1) + 1</div><div class="f-where">Equal maxima k: R<sub>min</sub> = n(k − 1) + 1. Deadlock is possible iff R ≤ Σ(mᵢ − 1).</div></div>
+<div class="formula"><div class="f-name">Largest number of processes for R units, each needing k</div><div class="f-expr">n<sub>max</sub> = ⌊(R − 1) / (k − 1)⌋</div><div class="f-where">From n(k − 1) + 1 ≤ R.</div></div>
+<div class="formula"><div class="f-name">Largest per-process maximum k for n processes and R units</div><div class="f-expr">k<sub>max</sub> = ⌊(R − 1) / n⌋ + 1</div><div class="f-where">From n(k − 1) ≤ R − 1.</div></div>
+<div class="formula"><div class="f-name">Most units with which deadlock is still possible</div><div class="f-expr">R = Σ (mᵢ − 1)</div><div class="f-where">"Maximum R for which a deadlock can occur."</div></div>
+</div>
+
+<div class="tbl-wrap"><table class="tbl center-cols">
+<thead><tr><th>Question</th><th>Working</th><th>Answer</th></tr></thead>
+<tbody>
+<tr><td>3 processes, each needs 2 units: min R</td><td>3 × 1 + 1</td><td>4</td></tr>
+<tr><td>3 processes, max 3, 4, 6: min R</td><td>2 + 3 + 5 + 1</td><td>11</td></tr>
+<tr><td>R = 6, each needs 2: max n</td><td>⌊5 / 1⌋</td><td>5</td></tr>
+<tr><td>R = 13, each needs 3: max n</td><td>⌊12 / 2⌋</td><td>6</td></tr>
+<tr><td>3 processes, R = 4: largest k that always avoids deadlock</td><td>⌊3 / 3⌋ + 1</td><td>2</td></tr>
+<tr><td>4 processes each need 3: largest R with deadlock possible</td><td>4 × 2</td><td>8</td></tr>
+</tbody></table></div>
+
+<div class="callout trap">
+  <div class="callout-title">Trap: these formulas assume one resource type</div>
+  <p>With several resource types, or when processes may release early, use Banker's / graph reasoning instead. Also check whether the question asks for the value at
+  which deadlock is <em>possible</em> (Σ(mᵢ − 1)) or <em>impossible</em> (one more).</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="related">
+<h2>Starvation, livelock and the ostrich</h2>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th></th><th>Deadlock</th><th>Livelock</th><th>Starvation</th></tr></thead>
+<tbody>
+<tr><td>Are the processes running?</td><td>No: all blocked</td><td>Yes: they keep changing state</td><td>Others run; the victim does not</td></tr>
+<tr><td>Progress</td><td>None for the set</td><td>None (busy but useless)</td><td>The system progresses; one process waits indefinitely</td></tr>
+<tr><td>Example</td><td>Two-lock bug</td><td>Two processes repeatedly <code>trylock</code>, fail, back off and retry in lock-step; two people stepping aside in a corridor</td><td>Low-priority process under priority scheduling; writer under readers-priority locks; repeated rollback victim</td></tr>
+<tr><td>Cure</td><td>Prevent / avoid / detect</td><td>Random back-off</td><td>Aging, fair queues, rollback counters</td></tr>
+</tbody></table></div>
+
+<p>Deadlock implies starvation of the processes involved, but starvation does not imply deadlock. The <strong>ostrich algorithm</strong> (ignore the problem) is what general-purpose
+OSes do for application-level resources: the cost of prevention or avoidance on every request outweighs rare manual recovery.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="worked">
+<h2>Worked GATE-style problems</h2>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">W1</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Which of the following is <strong>not</strong> one of the necessary conditions for deadlock?</p>
+  <ol class="opts"><li>Mutual exclusion</li><li>Hold and wait</li><li>Circular wait</li><li>Preemption</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>The condition is <em>no</em> preemption; allowing preemption is a prevention technique. <span class="ans">D</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="7">
+  <div class="q-head"><span class="q-num">W2</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Three processes share identical units of a resource; each needs at most 3 units to finish. Minimum number of units that guarantees no deadlock?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Worst case: each holds 2, total 6, all waiting. One more unit lets someone finish: 3 × (3 − 1) + 1 = <span class="ans">7</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="2">
+  <div class="q-head"><span class="q-num">W3</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>PYQ pattern. Three processes share 4 instances of the same resource type. Each process can request at most K instances. The largest K that always avoids deadlock is ____.</p>
+  <details class="solution"><summary>Solution</summary><div><p>Need 3(K − 1) + 1 ≤ 4 → K − 1 ≤ 1 → K ≤ 2. Check K = 3: the holdings 2, 1, 1 use all 4 units and every process still wants more, so deadlock is possible.
+ With K = 2 at most one unit each is held while waiting (3 units), leaving one free. Answer <span class="ans">2</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="11">
+  <div class="q-head"><span class="q-num">W4</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>Processes P1, P2, P3 need at most 3, 4 and 6 units of a resource respectively. Minimum number of units for which deadlock can never occur?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Σ(mᵢ − 1) + 1 = 2 + 3 + 5 + 1 = <span class="ans">11</span>. With 10 units the holdings 2, 3, 5 leave nothing free and all wait.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A,C">
+  <div class="q-head"><span class="q-num">W5</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>For the textbook Banker's state above (Available = (3,3,2)), which are safe sequences?</p>
+  <ol class="opts"><li>P1, P3, P4, P2, P0</li><li>P0, P1, P2, P3, P4</li><li>P3, P1, P4, P2, P0</li><li>P1, P2, P3, P4, P0</li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>(A) (3,3,2) →P1→ (5,3,2) →P3 (0,1,1)→ (7,4,3) →P4 (4,3,1)→ (7,4,5) →P2 (6,0,0)→ (10,4,7) →P0 (7,4,3)→ (10,5,7): safe.
+    (B) P0 needs (7,4,3) &gt; (3,3,2): fails at once. (C) →P3→ (5,4,3) →P1→ (7,4,3) →P4→ (7,4,5) →P2→ (10,4,7) →P0: safe.
+    (D) after P1 Work = (5,3,2), P2 needs 6 A: fails. <span class="ans">A, C</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">W6</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>PYQ pattern. Three resource types X, Y, Z; Available = (3, 2, 2).</p>
+  <div class="tbl-wrap"><table class="tbl center-cols"><thead><tr><th></th><th>Allocation X Y Z</th><th>Max X Y Z</th></tr></thead>
+  <tbody><tr><td>P0</td><td>0 0 1</td><td>8 4 3</td></tr><tr><td>P1</td><td>3 2 0</td><td>6 2 0</td></tr><tr><td>P2</td><td>2 1 1</td><td>3 3 3</td></tr></tbody></table></div>
+  <p>REQ1: P0 requests (0, 0, 2). REQ2: P1 requests (2, 0, 0). Each is considered on its own against this state. Which is true?</p>
+  <ol class="opts"><li>Only REQ1 can be permitted</li><li>Both can be permitted</li><li>Only REQ2 can be permitted</li><li>Neither can be permitted</li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Need: P0 (8,4,2), P1 (3,0,0), P2 (1,2,2). The current state is safe (P1, P2, P0).</p>
+    <p><b>REQ1</b>: Available → (3,2,0), P0 Need → (8,4,0). P1 (3,0,0) fits → Work (6,4,0). P2 needs Z = 2 &gt; 0; P0 needs X = 8 &gt; 6. Unsafe → deny.</p>
+    <p><b>REQ2</b>: Available → (1,2,2), P1 Allocation (5,2,0), Need (1,0,0). P1 → (6,4,2); P2 (1,2,2) → (8,5,3); P0 (8,4,2) → done. Safe → grant. <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W7</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>Types A, B, C; Available = (0, 1, 1). Allocation / Max: P0 (1,0,0)/(3,2,2), P1 (6,1,2)/(6,1,3), P2 (2,1,1)/(3,1,4), P3 (0,0,2)/(4,2,2). P2 requests (0, 0, 1). The OS should</p>
+  <ol class="opts"><li>grant it, since the request is within Need and Available</li><li>make P2 wait, since the resulting state is unsafe</li><li>report an error, since the request exceeds Need</li><li>grant it, since the current state is safe</li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Need: P0 (2,2,2), P1 (0,0,1), P2 (1,0,3), P3 (4,2,0). Current state safe: P1 → (6,2,3), P0 → (7,2,3), P2 → (9,3,4), P3 → (9,3,6).</p>
+    <p>Pretend to grant: Available (0,1,0), P2 Need (1,0,2). P1 needs C = 1 &gt; 0, P0 needs (2,2,2), P2 needs A, P3 needs A: nobody fits → unsafe. P2 waits. <span class="ans">B</span>.
+    A legal request with free resources can still be refused: that is the essence of avoidance.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="2">
+  <div class="q-head"><span class="q-num">W8</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>One resource type. P0 holds 2 (max 7), P1 holds 3 (max 5), P2 holds 1 (max 4). Smallest number of free units x for which the state is safe?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Needs: 5, 2, 3. x = 1: nobody's need ≤ 1 → unsafe. x = 2: P1 (2) runs → 2 + 3 = 5 free; P0 (5) runs → 7; P2 (3) runs. Safe. Answer <span class="ans">2</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">W9</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>Detection algorithm. Available = (0,0,0). Allocation / Request: P0 (0,1,0)/(0,0,0), P1 (2,0,0)/(2,0,2), P2 (3,0,3)/(0,0,1), P3 (2,1,1)/(1,0,0), P4 (0,0,2)/(0,0,2). Which processes are deadlocked?</p>
+  <ol class="opts"><li>None</li><li>P1 and P2 only</li><li>P1, P2 and P4 only</li><li>P1, P2, P3 and P4</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Only P0's request (0,0,0) fits; Work becomes (0,1,0). Every other request needs A or C, which nobody can supply. <span class="ans">D</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W10</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>A resource-allocation graph contains a cycle, and one resource type on the cycle has two instances. Then the system</p>
+  <ol class="opts"><li>is definitely deadlocked</li><li>may or may not be deadlocked</li><li>is definitely not deadlocked</li><li>is in a safe state</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>A cycle is necessary but not sufficient with multiple instances (Figure 6.3). <span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A,C">
+  <div class="q-head"><span class="q-num">W11</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>Which pairings of protocol → condition broken are correct?</p>
+  <ol class="opts">
+    <li>Number the resource types and request only in increasing order → circular wait</li>
+    <li>Spooling all printer output → hold and wait</li>
+    <li>A process requests all its resources before it begins → hold and wait</li>
+    <li>Banker's algorithm → mutual exclusion</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div><p>(B) spooling makes the printer effectively sharable: mutual exclusion. (D) Banker's is avoidance; it breaks no condition, it steers around unsafe states. <span class="ans">A, C</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="6">
+  <div class="q-head"><span class="q-num">W12</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>A system has 13 identical tape drives. Every process needs at most 3 drives. Largest number of processes for which the system is deadlock-free?</p>
+  <details class="solution"><summary>Solution</summary><div><p>n(3 − 1) + 1 ≤ 13 → n ≤ 6. With 7 processes holding 2 each (14 &gt; 13) not all can hold 2, but 6 holding 2 = 12 leaves 1 free → someone finishes. Answer <span class="ans">6</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">W13</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Thread T1 does <code>lock(A); lock(B);</code> and thread T2 does <code>lock(B); lock(A);</code>. Which change removes the possibility of deadlock?</p>
+  <ol class="opts"><li>Make both locks recursive</li><li>Give T1 higher priority</li><li>Make T2 also acquire A before B</li><li>Add a <code>sleep(1)</code> between the two locks in T2</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>A global lock order breaks circular wait. Priorities and sleeps only change timing. <span class="ans">C</span>.</p></div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="practice">
+<h2>Practice set</h2>
+
+<div class="q nat" data-answer="4">
+  <div class="q-head"><span class="q-num">P1</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Three processes each need at most 2 units. Minimum units so that deadlock never occurs?</p>
+  <details class="solution"><summary>Solution</summary><div><p>3 × 1 + 1 = <span class="ans">4</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="5">
+  <div class="q-head"><span class="q-num">P2</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>6 identical resources; each process may request at most 2. Maximum number of processes so that deadlock cannot occur?</p>
+  <details class="solution"><summary>Solution</summary><div><p>n + 1 ≤ 6 → n ≤ <span class="ans">5</span>. With 6 processes each holding one, all wait.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="8">
+  <div class="q-head"><span class="q-num">P3</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Four processes each need at most 3 units. Largest number of units for which a deadlock is still possible?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Each holds 2: 4 × 2 = <span class="ans">8</span>. With 9, someone completes.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P4</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Which statement is true?</p>
+  <ol class="opts"><li>Every unsafe state is a deadlock state</li><li>Every deadlock state is unsafe</li><li>A safe state may be deadlocked</li><li>Safe and unsafe are complements of deadlock</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Deadlock ⊂ unsafe; safe ∩ deadlock = ∅. <span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="3">
+  <div class="q-head"><span class="q-num">P5</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>12 tape drives. P0 holds 5 (max 10), P1 holds 2 (max 4), P2 holds 2 (max 9). How many drives are free?</p>
+  <details class="solution"><summary>Solution</summary><div><p>12 − (5 + 2 + 2) = <span class="ans">3</span>. (The state is safe: P1, P0, P2.)</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P6</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>In the state of P5, P2 requests one more drive and it is granted. The system is now</p>
+  <ol class="opts"><li>safe, with sequence P1, P0, P2</li><li>deadlocked</li><li>unsafe</li><li>safe, with sequence P1, P2, P0</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Free = 2; Needs: P0 5, P1 2, P2 6. P1 finishes → 4 free; P0 needs 5, P2 needs 6: stuck. Unsafe (but nobody is blocked yet, so not deadlocked). <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="1">
+  <div class="q-head"><span class="q-num">P7</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>One resource type. Allocation / Max: P0 1/6, P1 4/5, P2 5/8, P3 2/4. Minimum number of free units for the state to be safe?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Needs 5, 1, 3, 2. With 1 free: P1 → 5; P0 (5) → 6; P2 (3) → 11; P3 → 13. With 0 nothing runs. <span class="ans">1</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="10">
+  <div class="q-head"><span class="q-num">P8</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>In the textbook Banker's state, what is P2's need for resource type A plus P0's need for type B? (P2: Alloc (3,0,2), Max (9,0,2); P0: Alloc (0,1,0), Max (7,5,3).)</p>
+  <details class="solution"><summary>Solution</summary><div><p>P2, type A: 9 − 3 = 6. P0, type B: 5 − 1 = 4. Sum <span class="ans">10</span>. Compute Need = Max − Allocation entry by entry and re-read which process and type are asked.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P9</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Time complexity of the Banker's safety algorithm for n processes and m resource types:</p>
+  <ol class="opts"><li>O(m · n²)</li><li>O(m · n)</li><li>O(n log n)</li><li>O(m² · n)</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Up to n passes, each scanning n processes and comparing m-vectors. <span class="ans">A</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">P10</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Requiring each process to request all its resources at the start prevents deadlock by denying</p>
+  <ol class="opts"><li>mutual exclusion</li><li>no preemption</li><li>circular wait</li><li>hold and wait</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>A process never holds some while waiting for more. <span class="ans">D</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B,D">
+  <div class="q-head"><span class="q-num">P11</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>Which statements about deadlock detection are true?</p>
+  <ol class="opts">
+    <li>It uses each process's maximum claim</li>
+    <li>For single-instance resources a cycle in the wait-for graph means deadlock</li>
+    <li>It prevents deadlock from occurring</li>
+    <li>A process holding no resources is marked finished at the start</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div><p>Detection uses current Requests, not Max (A false) and only finds deadlocks after the fact (C false). <span class="ans">B, D</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P12</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Two processes keep releasing and re-acquiring locks in response to each other, running all the time but never completing. This is</p>
+  <ol class="opts"><li>deadlock</li><li>starvation by priority</li><li>livelock</li><li>thrashing</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Active but no progress: <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P13</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Resource preemption as a recovery method can cause starvation because</p>
+  <ol class="opts"><li>the same process may be chosen as the victim again and again</li><li>preempted resources are lost</li><li>rollback is impossible</li><li>detection runs too often</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Fix by counting rollbacks in the cost. <span class="ans">A</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P14</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Process P requests (1, 2, 0) while its Need is (1, 1, 3) and Available is (4, 4, 4). Under Banker's, the OS</p>
+  <ol class="opts"><li>grants it</li><li>makes P wait</li><li>raises an error: the request exceeds the declared maximum</li><li>runs detection</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>B: 2 &gt; 1 = Need. Exceeding the claim is an error, regardless of Available. <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P15</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Resources are numbered and processes must request in increasing order. P holds R5 and now needs R3. P must</p>
+  <ol class="opts"><li>request R3 directly</li><li>release R5 (and anything numbered above 3) first, then request R3 and R5 in order</li><li>wait until R3 is free while holding R5</li><li>abort</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Requesting a lower number while holding a higher one would violate the ordering. <span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A,B,D">
+  <div class="q-head"><span class="q-num">P16</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>Which are valid criteria for choosing a victim process during deadlock recovery?</p>
+  <ol class="opts"><li>Priority of the process</li><li>How much computation it has done and how much remains</li><li>Its PID being the largest</li><li>Number of resources it holds and still needs</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>PID is arbitrary and says nothing about cost. <span class="ans">A, B, D</span>.</p></div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="revision">
+<h2>Traps and quick revision</h2>
+
+<div class="callout trap">
+  <div class="callout-title">Mistakes that cost marks</div>
+  <ul>
+    <li>Writing "preemption" for the condition "no preemption".</li>
+    <li>Treating a RAG cycle as deadlock when some resource has several instances.</li>
+    <li>Calling an unsafe state a deadlock.</li>
+    <li>Using Max instead of Need in the safety loop, or Need instead of Request in detection.</li>
+    <li>Forgetting to add the finishing process's <em>Allocation</em> (not its Need or Max) to Work.</li>
+    <li>Comparing a sequence with the one you found instead of checking each option: many safe sequences may exist.</li>
+    <li>Off-by-one in counting: Σ(mᵢ − 1) is the largest R with deadlock possible; add 1 for "guaranteed free".</li>
+    <li>Granting a request that is ≤ Available without the safety check (avoidance) or refusing one that exceeds Need as a "wait" (it is an error).</li>
+  </ul>
+</div>
+
+<div class="quick-rev">
+  <h3>Night-before list</h3>
+  <ol>
+    <li>Deadlock: every process in a set waits for an event only another member can cause.</li>
+    <li>Four necessary conditions: mutual exclusion, hold and wait, no preemption, circular wait.</li>
+    <li>Single-instance resources: the four conditions are sufficient; cycle ⇔ deadlock.</li>
+    <li>Multi-instance: cycle necessary, not sufficient; reduce the graph.</li>
+    <li>Wait-for graph: drop resource nodes; cycle detection O(n²).</li>
+    <li>Strategies: prevention, avoidance, detection + recovery, ignore (ostrich).</li>
+    <li>Prevent hold-and-wait: request everything up front, or only when holding nothing → low utilisation, starvation.</li>
+    <li>Prevent no-preemption: preempt holders; only for saveable state (CPU, memory).</li>
+    <li>Prevent circular wait: total order on resource types, increasing requests.</li>
+    <li>Safe state ⇒ no deadlock. Deadlock ⊂ unsafe. Unsafe ⇏ deadlock.</li>
+    <li>Claim edges (single instance): grant only if no cycle appears.</li>
+    <li>Need = Max − Allocation. Total = Available + Σ Allocation.</li>
+    <li>Safety: Work = Available; pick Needᵢ ≤ Work; Work += Allocationᵢ; repeat. O(m·n²).</li>
+    <li>Request: &gt; Need → error; &gt; Available → wait; else pretend, check safety, grant or roll back.</li>
+    <li>Detection: same loop with Request; processes holding nothing start finished; leftovers are deadlocked.</li>
+    <li>Run detection on every failed request (precise, costly) or periodically / on low CPU use.</li>
+    <li>Recovery: abort all or one at a time; preempt with victim selection, rollback, starvation guard.</li>
+    <li>Min units for no deadlock: Σ(mᵢ − 1) + 1; equal k: n(k − 1) + 1.</li>
+    <li>Max processes: ⌊(R − 1)/(k − 1)⌋. Max k: ⌊(R − 1)/n⌋ + 1.</li>
+    <li>Livelock: busy, no progress. Starvation: others progress, one waits forever. Deadlock: all blocked.</li>
+  </ol>
+</div>
+</section>
+
+</main>
+
+<aside id="toc" aria-label="On this page"></aside>
+</div>
+
+<script src="assets/os.js"></script>
+</body>
+</html>
