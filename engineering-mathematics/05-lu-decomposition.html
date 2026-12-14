@@ -1,0 +1,537 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>05 · LU Decomposition — GATE CSE Engineering Mathematics</title>
+<script>(function(){try{var t=localStorage.getItem('em-theme');if(!t)t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.setAttribute('data-theme',t);}catch(e){}})();</script>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+<link rel="stylesheet" href="assets/em.css">
+</head>
+<body data-page="05">
+<svg class="svg-defs" aria-hidden="true" focusable="false"><defs>
+  <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c1" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c2" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c3" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c4" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c5" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c6" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c6" d="M0,0 L10,5 L0,10 z"/></marker>
+</defs></svg>
+
+<div class="app">
+<nav id="sidebar" aria-label="Chapters"></nav>
+
+<main class="content">
+
+<header class="chapter-hero">
+  <div class="eyebrow">Chapter 05 · Linear Algebra</div>
+  <h1>LU Decomposition</h1>
+  <p class="lede">Gaussian elimination, written as a factorisation \(A = LU\). This chapter shows where \(L\) and \(U\) come from, gives the Doolittle and Crout entry formulas
+  (the ones GATE asks you to apply), the \(LDU\) form, when an LU factorisation exists, pivoting (\(PA = LU\)), solving systems by forward and back substitution,
+  Cholesky for symmetric positive-definite matrices, and the operation counts.</p>
+  <div class="meta-row">
+    <span class="chip c1"><b>Syllabus</b> Linear Algebra: LU decomposition</span>
+    <span class="chip c4"><b>GATE weight</b> about 1 question every 2–3 years</span>
+    <span class="chip c2"><b>Reading</b> ~2 h</span>
+  </div>
+</header>
+
+<div class="radar">
+  <div class="radar-title">🎯 Exam radar: how GATE tests this chapter</div>
+  <ul>
+    <li><span class="r-topic">Find an entry of L or U</span><span class="r-bar" style="--v:90%"></span><span class="r-note">"In the Doolittle (or Crout) LU of this 3×3 matrix, \(u_{33}\) / \(l_{32}\) is ___".</span></li>
+    <li><span class="r-topic">Solve \(Ax = b\) using given L, U</span><span class="r-bar" style="--v:65%"></span><span class="r-note">Forward substitution \(Ly = b\), then back substitution \(Ux = y\); find one component.</span></li>
+    <li><span class="r-topic">Existence and pivoting</span><span class="r-bar" style="--v:45%"></span><span class="r-note">Which matrices have an LU factorisation without row exchanges; \(PA = LU\).</span></li>
+    <li><span class="r-topic">Cholesky and LDU</span><span class="r-bar" style="--v:35%"></span><span class="r-note">\(A = LL^T\) for a symmetric positive-definite matrix; relation between forms.</span></li>
+    <li><span class="r-topic">Operation counts</span><span class="r-bar" style="--v:30%"></span><span class="r-note">\(O(n^3)\) to factor, \(O(n^2)\) per right-hand side.</span></li>
+  </ul>
+</div>
+
+<!-- ============================================================ -->
+<section id="idea">
+<h2>The idea: factor once, solve many times</h2>
+<p>Write a square matrix as a product of a <strong>lower triangular</strong> \(L\) and an <strong>upper triangular</strong> \(U\). Then \(Ax = b\) becomes two triangular systems, each solvable by simple substitution:</p>
+<div class="formula">\[ A = LU \quad\Longrightarrow\quad Ax = b \iff L\underbrace{(Ux)}_{y} = b: \qquad \text{solve } Ly = b \text{ (forward)}, \ \text{then } Ux = y \text{ (back)}. \]</div>
+
+<figure class="diagram">
+<svg viewBox="0 0 700 250" role="img" aria-label="A equals L times U, and the solve pipeline">
+  <rect class="area c1" x="40" y="20" width="100" height="100"/><rect class="box c1" x="40" y="20" width="100" height="100" style="fill:none"/>
+  <text class="txt big bold mid" x="90" y="76">A</text>
+  <text class="txt big mid" x="165" y="76">=</text>
+  <rect class="box plain" x="190" y="20" width="100" height="100" style="fill:none"/>
+  <polygon class="area c4" points="190,20 190,120 290,120"/>
+  <line class="ln c4 dash" x1="190" y1="20" x2="290" y2="120"/>
+  <text class="txt big bold mid c4" x="218" y="100">L</text>
+  <text class="txt big mid" x="315" y="76">×</text>
+  <rect class="box plain" x="340" y="20" width="100" height="100" style="fill:none"/>
+  <polygon class="area c2" points="340,20 440,20 440,120"/>
+  <text class="txt big bold mid c2" x="412" y="56">U</text>
+  <text class="txt small c4" x="470" y="40">L: lower triangular; Doolittle puts</text>
+  <text class="txt small c4" x="470" y="57">1s on its diagonal (dashed) and the</text>
+  <text class="txt small c4" x="470" y="74">elimination multipliers below it.</text>
+  <text class="txt small c2" x="470" y="100">U: upper triangular, the echelon</text>
+  <text class="txt small c2" x="470" y="117">form; its diagonal holds the pivots.</text>
+
+  <rect class="box c1" x="20" y="165" width="70" height="44" rx="8"/><text class="txt bold mid" x="55" y="192">A</text>
+  <line class="ln" x1="90" y1="187" x2="130" y2="187" marker-end="url(#arr)"/>
+  <rect class="box c3" x="132" y="160" width="150" height="54" rx="8"/><text class="txt small bold mid" x="207" y="183">factor once</text><text class="txt small mid" x="207" y="201">≈ 2n³/3 flops</text>
+  <line class="ln" x1="282" y1="187" x2="315" y2="187" marker-end="url(#arr)"/>
+  <rect class="box c4" x="317" y="160" width="115" height="54" rx="8"/><text class="txt small bold mid" x="374" y="183">Ly = b</text><text class="txt small mid" x="374" y="201">forward · ≈ n²</text>
+  <line class="ln" x1="432" y1="187" x2="465" y2="187" marker-end="url(#arr)"/>
+  <rect class="box c2" x="467" y="160" width="115" height="54" rx="8"/><text class="txt small bold mid" x="524" y="183">Ux = y</text><text class="txt small mid" x="524" y="201">back · ≈ n²</text>
+  <line class="ln" x1="582" y1="187" x2="615" y2="187" marker-end="url(#arr)"/>
+  <rect class="box c5" x="617" y="165" width="70" height="44" rx="8"/><text class="txt bold mid" x="652" y="192">x</text>
+  <path class="ln c3 dash" d="M 650 214 C 650 245, 380 245, 380 216" fill="none" marker-end="url(#arr-c3)"/>
+  <text class="txt small mid c3" x="515" y="244">new b? reuse L and U</text>
+</svg>
+<figcaption><b>Figure 5.1</b> The factorisation is the expensive step; each new right-hand side costs only two triangular solves.</figcaption>
+</figure>
+</section>
+
+<!-- ============================================================ -->
+<section id="from-elimination">
+<h2>Where L and U come from: elimination with bookkeeping</h2>
+<p>Reduce \(A\) to upper triangular form using only "subtract \(l_{ij}\) times row \(j\) from row \(i\)" (\(i \gt j\)). The result is \(U\). The multipliers \(l_{ij}\), copied into a unit lower triangular matrix, form \(L\).</p>
+<figure class="diagram">
+<svg viewBox="0 0 700 265" role="img" aria-label="Gaussian elimination stores its multipliers in L"><path class="ln" d="M26,40 h-6 v86 h6" fill="none"/><path class="ln" d="M128,40 h6 v86 h-6" fill="none"/><text class="txt mono mid" x="43" y="62">2</text><text class="txt mono mid" x="77" y="62">1</text><text class="txt mono mid" x="111" y="62">1</text><text class="txt mono mid" x="43" y="88">4</text><text class="txt mono mid" x="77" y="88">3</text><text class="txt mono mid" x="111" y="88">3</text><text class="txt mono mid" x="43" y="114">8</text><text class="txt mono mid" x="77" y="114">7</text><text class="txt mono mid" x="111" y="114">9</text><text class="txt small bold mid" x="77" y="32">A</text><line class="ln c5" x1="140" y1="80" x2="228" y2="80" marker-end="url(#arr-c5)"/><text class="txt small mid c5" x="184" y="70">R₂ − 2R₁</text><text class="txt small mid c5" x="184" y="100">R₃ − 4R₁</text><rect class="area c5" x="241" y="70" width="34" height="26" rx="4"/><rect class="area c5" x="241" y="96" width="34" height="26" rx="4"/><path class="ln" d="M241,40 h-6 v86 h6" fill="none"/><path class="ln" d="M343,40 h6 v86 h-6" fill="none"/><text class="txt mono mid" x="258" y="62">2</text><text class="txt mono mid" x="292" y="62">1</text><text class="txt mono mid" x="326" y="62">1</text><text class="txt mono mid" x="258" y="88">0</text><text class="txt mono mid" x="292" y="88">1</text><text class="txt mono mid" x="326" y="88">1</text><text class="txt mono mid" x="258" y="114">0</text><text class="txt mono mid" x="292" y="114">3</text><text class="txt mono mid" x="326" y="114">5</text><text class="txt small bold mid" x="292" y="32">after step 1</text><line class="ln c5" x1="355" y1="80" x2="443" y2="80" marker-end="url(#arr-c5)"/><text class="txt small mid c5" x="399" y="70">R₃ − 3R₂</text><rect class="area c5" x="490" y="96" width="34" height="26" rx="4"/><path class="ln" d="M456,40 h-6 v86 h6" fill="none"/><path class="ln" d="M558,40 h6 v86 h-6" fill="none"/><text class="txt mono mid" x="473" y="62">2</text><text class="txt mono mid" x="507" y="62">1</text><text class="txt mono mid" x="541" y="62">1</text><text class="txt mono mid" x="473" y="88">0</text><text class="txt mono mid" x="507" y="88">1</text><text class="txt mono mid" x="541" y="88">1</text><text class="txt mono mid" x="473" y="114">0</text><text class="txt mono mid" x="507" y="114">0</text><text class="txt mono mid" x="541" y="114">2</text><text class="txt small bold mid" x="507" y="32">U (echelon form)</text><text class="txt small muted" x="580" y="70">pivots 2, 1, 2</text><text class="txt small muted" x="580" y="88">det A = 2·1·2 = 4</text><rect class="area c4" x="241" y="200" width="34" height="26" rx="4"/><rect class="area c4" x="241" y="226" width="34" height="26" rx="4"/><path class="ln" d="M241,170 h-6 v86 h6" fill="none"/><path class="ln" d="M343,170 h6 v86 h-6" fill="none"/><text class="txt mono mid" x="258" y="192">1</text><text class="txt mono mid" x="292" y="192">0</text><text class="txt mono mid" x="326" y="192">0</text><text class="txt mono mid" x="258" y="218">2</text><text class="txt mono mid" x="292" y="218">1</text><text class="txt mono mid" x="326" y="218">0</text><text class="txt mono mid" x="258" y="244">4</text><text class="txt mono mid" x="292" y="244">·</text><text class="txt mono mid" x="326" y="244">1</text><text class="txt small bold mid" x="292" y="162">L so far</text><rect class="area c4" x="456" y="200" width="34" height="26" rx="4"/><rect class="area c4" x="456" y="226" width="34" height="26" rx="4"/><rect class="area c4" x="490" y="226" width="34" height="26" rx="4"/><path class="ln" d="M456,170 h-6 v86 h6" fill="none"/><path class="ln" d="M558,170 h6 v86 h-6" fill="none"/><text class="txt mono mid" x="473" y="192">1</text><text class="txt mono mid" x="507" y="192">0</text><text class="txt mono mid" x="541" y="192">0</text><text class="txt mono mid" x="473" y="218">2</text><text class="txt mono mid" x="507" y="218">1</text><text class="txt mono mid" x="541" y="218">0</text><text class="txt mono mid" x="473" y="244">4</text><text class="txt mono mid" x="507" y="244">3</text><text class="txt mono mid" x="541" y="244">1</text><text class="txt small bold mid" x="507" y="162">L (multipliers)</text><line class="ln c4 dash" x1="290" y1="128" x2="290" y2="155" marker-end="url(#arr-c4)"/><line class="ln c4 dash" x1="505" y1="128" x2="505" y2="155" marker-end="url(#arr-c4)"/><line class="ln c4" x1="355" y1="210" x2="443" y2="210" marker-end="url(#arr-c4)"/><text class="txt small c4" x="20" y="190">Each multiplier lᵢⱼ used in</text><text class="txt small c4" x="20" y="207">Rᵢ − lᵢⱼRⱼ is written into</text><text class="txt small c4" x="20" y="224">position (i, j) of L,</text><text class="txt small c4" x="20" y="241">with the same sign.</text></svg>
+<figcaption><b>Figure 5.2</b> Eliminating \(A = \begin{bmatrix}2&1&1\\4&3&3\\8&7&9\end{bmatrix}\). The multipliers 2, 4, 3 go straight into \(L\) with no sign change and no extra arithmetic.</figcaption>
+</figure>
+
+<div class="callout proof"><div class="callout-title">Why the multipliers appear unchanged</div>
+<p>Each step is a left-multiplication by an elementary matrix: \(E_{32}E_{31}E_{21}A = U\), where \(E_{ij}\) is \(I\) with \(-l_{ij}\) in position \((i, j)\). So \(A = E_{21}^{-1}E_{31}^{-1}E_{32}^{-1}U\).
+Each inverse just flips the sign back (\(+l_{ij}\)), and in this order the product of the inverses places every \(l_{ij}\) in its own position without interaction:
+\[ E_{21}^{-1}E_{31}^{-1}E_{32}^{-1} = \begin{bmatrix}1&0&0\\l_{21}&1&0\\l_{31}&l_{32}&1\end{bmatrix} = L. \]
+Check: \(LU = \begin{bmatrix}1&0&0\\2&1&0\\4&3&1\end{bmatrix}\begin{bmatrix}2&1&1\\0&1&1\\0&0&2\end{bmatrix} = \begin{bmatrix}2&1&1\\4&3&3\\8&7&9\end{bmatrix}\) ✓.</p></div>
+
+<div class="callout tip"><div class="callout-title">Free by-product: the determinant</div>
+<p>\(\det A = \det L \cdot \det U = 1 \cdot (u_{11}u_{22}\cdots u_{nn})\): the product of the pivots. Here \(2 \cdot 1 \cdot 2 = 4\).</p></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="doolittle">
+<h2>Doolittle's method (\(l_{ii} = 1\)): the entry formulas</h2>
+<p>Instead of doing row operations, equate entries of \(A = LU\) directly. With \(l_{ii} = 1\), entry \((i, j)\) of \(LU\) is \(\sum_k l_{ik}u_{kj}\), which gives:</p>
+<div class="formula-grid">
+<div class="formula">\[ u_{ij} = a_{ij} - \sum_{k=1}^{i-1} l_{ik}u_{kj} \quad (j \ge i) \]</div>
+<div class="formula">\[ l_{ji} = \frac{1}{u_{ii}}\Big(a_{ji} - \sum_{k=1}^{i-1} l_{jk}u_{ki}\Big) \quad (j \gt i) \]</div>
+</div>
+<figure class="diagram">
+<svg viewBox="0 0 700 235" role="img" aria-label="Order in which Doolittle computes the entries of L and U"><rect class="box c2" x="30" y="30" width="42" height="42" rx="4"/><text class="txt small bold mid" x="51" y="48">u₁₁</text><text class="txt tiny mid muted" x="51" y="63">step 1</text><rect class="box c2" x="76" y="30" width="42" height="42" rx="4"/><text class="txt small bold mid" x="97" y="48">u₁₂</text><text class="txt tiny mid muted" x="97" y="63">step 2</text><rect class="box c2" x="122" y="30" width="42" height="42" rx="4"/><text class="txt small bold mid" x="143" y="48">u₁₃</text><text class="txt tiny mid muted" x="143" y="63">step 3</text><rect class="box c2" x="168" y="30" width="42" height="42" rx="4"/><text class="txt small bold mid" x="189" y="48">u₁₄</text><text class="txt tiny mid muted" x="189" y="63">step 4</text><rect class="box c4" x="30" y="76" width="42" height="42" rx="4"/><text class="txt small bold mid" x="51" y="94">l₂₁</text><text class="txt tiny mid muted" x="51" y="109">step 5</text><rect class="box c2" x="76" y="76" width="42" height="42" rx="4"/><text class="txt small bold mid" x="97" y="94">u₂₂</text><text class="txt tiny mid muted" x="97" y="109">step 8</text><rect class="box c2" x="122" y="76" width="42" height="42" rx="4"/><text class="txt small bold mid" x="143" y="94">u₂₃</text><text class="txt tiny mid muted" x="143" y="109">step 9</text><rect class="box c2" x="168" y="76" width="42" height="42" rx="4"/><text class="txt small bold mid" x="189" y="94">u₂₄</text><text class="txt tiny mid muted" x="189" y="109">step 10</text><rect class="box c4" x="30" y="122" width="42" height="42" rx="4"/><text class="txt small bold mid" x="51" y="140">l₃₁</text><text class="txt tiny mid muted" x="51" y="155">step 6</text><rect class="box c4" x="76" y="122" width="42" height="42" rx="4"/><text class="txt small bold mid" x="97" y="140">l₃₂</text><text class="txt tiny mid muted" x="97" y="155">step 11</text><rect class="box c2" x="122" y="122" width="42" height="42" rx="4"/><text class="txt small bold mid" x="143" y="140">u₃₃</text><text class="txt tiny mid muted" x="143" y="155">step 13</text><rect class="box c2" x="168" y="122" width="42" height="42" rx="4"/><text class="txt small bold mid" x="189" y="140">u₃₄</text><text class="txt tiny mid muted" x="189" y="155">step 14</text><rect class="box c4" x="30" y="168" width="42" height="42" rx="4"/><text class="txt small bold mid" x="51" y="186">l₄₁</text><text class="txt tiny mid muted" x="51" y="201">step 7</text><rect class="box c4" x="76" y="168" width="42" height="42" rx="4"/><text class="txt small bold mid" x="97" y="186">l₄₂</text><text class="txt tiny mid muted" x="97" y="201">step 12</text><rect class="box c4" x="122" y="168" width="42" height="42" rx="4"/><text class="txt small bold mid" x="143" y="186">l₄₃</text><text class="txt tiny mid muted" x="143" y="201">step 15</text><rect class="box c2" x="168" y="168" width="42" height="42" rx="4"/><text class="txt small bold mid" x="189" y="186">u₄₄</text><text class="txt tiny mid muted" x="189" y="201">step 16</text><text class="txt small mid" x="122" y="232">Doolittle: lᵢᵢ = 1 (not stored)</text><text class="txt small c2" x="260" y="46">Row i of U first:</text><text class="txt small mono " x="260" y="72">uᵢⱼ = aᵢⱼ − Σₖ₌₁ⁱ⁻¹ lᵢₖ uₖⱼ   (j ≥ i)</text><text class="txt small c4" x="260" y="98">then column i of L:</text><text class="txt small mono " x="260" y="124">lⱼᵢ = (aⱼᵢ − Σₖ₌₁ⁱ⁻¹ lⱼₖ uₖᵢ) / uᵢᵢ   (j > i)</text><text class="txt small muted" x="260" y="150">Every entry needs only entries computed earlier:</text><text class="txt small muted" x="260" y="176">the row of L to its left and the column of U above.</text><text class="txt small c5" x="260" y="202">uᵢᵢ = 0 at some step ⇒ Doolittle without pivoting fails.</text></svg>
+<figcaption><b>Figure 5.3</b> Doolittle fills row 1 of \(U\), then column 1 of \(L\), then row 2 of \(U\), column 2 of \(L\), and so on. In particular the first row of \(U\) is the first row of \(A\), and the first column of \(L\) is the first column of \(A\) divided by \(a_{11}\).</figcaption>
+</figure>
+
+<div class="callout exam"><div class="callout-title">2×2 formulas to memorise</div>
+<p>\[ \begin{bmatrix}a&b\\c&d\end{bmatrix} = \begin{bmatrix}1&0\\ \tfrac ca&1\end{bmatrix}\begin{bmatrix}a&b\\0&d - \tfrac{bc}{a}\end{bmatrix} \qquad (a \ne 0). \]
+Note \(u_{22} = d - bc/a = \det A / a\). In general \(u_{kk} = D_k / D_{k-1}\), the ratio of consecutive leading principal minors.</p></div>
+
+<div class="callout exam"><div class="callout-title">Worked 3×3 by formulas: \(A = \begin{bmatrix}2&1&1\\4&3&3\\8&7&9\end{bmatrix}\)</div>
+<p>Row 1 of \(U\): \(u_{11} = 2,\ u_{12} = 1,\ u_{13} = 1\).
+<br>Column 1 of \(L\): \(l_{21} = 4/2 = 2,\ l_{31} = 8/2 = 4\).
+<br>Row 2 of \(U\): \(u_{22} = 3 - 2\cdot1 = 1,\ u_{23} = 3 - 2\cdot1 = 1\).
+<br>Column 2 of \(L\): \(l_{32} = (7 - 4\cdot1)/1 = 3\).
+<br>Row 3 of \(U\): \(u_{33} = 9 - 4\cdot1 - 3\cdot1 = 2\). Same \(L\) and \(U\) as elimination gave. Check with the minors: \(D_1 = 2, D_2 = 2, D_3 = 4\), so \(u_{22} = 2/2 = 1\), \(u_{33} = 4/2 = 2\) ✓.</p></div>
+
+<div class="lu-lab" data-m="2,1,1;4,3,3;8,7,9" data-method="doolittle" data-title="LU lab: every entry with its formula. Switch the method to Crout, Cholesky or PA = LU, or edit A"></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="crout">
+<h2>Crout's method (\(u_{ii} = 1\))</h2>
+<p>Put the 1s on the diagonal of \(U\) instead. Now the first <em>column</em> of \(L\) equals the first column of \(A\), and the pivots sit on the diagonal of \(L\):</p>
+<div class="formula-grid">
+<div class="formula">\[ l_{ij} = a_{ij} - \sum_{k=1}^{j-1} l_{ik}u_{kj} \quad (i \ge j) \]</div>
+<div class="formula">\[ u_{ji} = \frac{1}{l_{jj}}\Big(a_{ji} - \sum_{k=1}^{j-1} l_{jk}u_{ki}\Big) \quad (i \gt j) \]</div>
+</div>
+<p>Order: column 1 of \(L\), row 1 of \(U\), column 2 of \(L\), row 2 of \(U\), … (the mirror image of Doolittle).</p>
+<div class="grid-2">
+<div class="callout exam" style="margin:0"><div class="callout-title">2×2 Crout</div>
+<p>\[ \begin{bmatrix}a&b\\c&d\end{bmatrix} = \begin{bmatrix}a&0\\c&d - \tfrac{bc}{a}\end{bmatrix}\begin{bmatrix}1&\tfrac ba\\0&1\end{bmatrix}. \]</p></div>
+<div class="callout exam" style="margin:0"><div class="callout-title">3×3 Crout of the same \(A\)</div>
+<p>\(L = \begin{bmatrix}2&0&0\\4&1&0\\8&3&2\end{bmatrix}\), \(U = \begin{bmatrix}1&\tfrac12&\tfrac12\\0&1&1\\0&0&1\end{bmatrix}\). The diagonal of \(L\) (2, 1, 2) is the Doolittle \(U\)'s diagonal.</p></div>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="ldu">
+<h2>The LDU form and how the variants relate</h2>
+<p>Pull the pivots out of \(U\): \(U = DU'\) with \(D = \diag(u_{11}, \dots, u_{nn})\) and \(U'\) unit upper triangular. Then</p>
+<div class="formula">\[ A = L\,D\,U' \qquad (L \text{ unit lower},\ D \text{ diagonal},\ U' \text{ unit upper}). \]</div>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Form</th><th>Grouping of \(LDU'\)</th><th>Diagonal of 1s in</th><th>Pivots appear in</th></tr></thead>
+<tbody>
+<tr><td>Doolittle</td><td>\(L\cdot(DU')\)</td><td>\(L\)</td><td>diagonal of \(U\)</td></tr>
+<tr><td>Crout</td><td>\((LD)\cdot U'\)</td><td>\(U\)</td><td>diagonal of \(L\)</td></tr>
+<tr><td>Cholesky (\(A\) SPD)</td><td>\((L\sqrt D)(\sqrt D L^T)\)</td><td>neither</td><td>\(l_{ii} = \sqrt{\text{pivot}}\)</td></tr>
+</tbody></table></div>
+<ul>
+<li>For invertible \(A\) with an LU factorisation, \(LDU'\) is <strong>unique</strong>, hence so are the Doolittle and Crout factors. Without the normalisation (1s on one diagonal), \(LU\) is not unique: \(LU = (LS)(S^{-1}U)\) for any invertible diagonal \(S\).</li>
+<li>If \(A\) is symmetric, \(U' = L^T\): \(A = LDL^T\).</li>
+<li>For the running example: \(D = \diag(2, 1, 2)\), \(U' = \begin{bmatrix}1&\tfrac12&\tfrac12\\0&1&1\\0&0&1\end{bmatrix}\).</li>
+</ul>
+</section>
+
+<!-- ============================================================ -->
+<section id="existence">
+<h2>When does an LU factorisation exist?</h2>
+<div class="callout thm"><div class="callout-title">Theorem</div>
+<p>Let \(D_k\) be the \(k\)-th leading principal minor of \(A\) (the determinant of its top-left \(k \times k\) block).
+<br>• If \(D_1, D_2, \dots, D_{n-1}\) are all non-zero, \(A\) has a unique Doolittle (and a unique Crout) factorisation, with pivots \(u_{kk} = D_k/D_{k-1}\) (\(D_0 = 1\)).
+<br>• For <strong>invertible</strong> \(A\): an LU factorisation without row exchanges exists \(\iff\) every leading principal minor is non-zero.
+<br>• With row exchanges, every square matrix has a factorisation \(PA = LU\).</p></div>
+
+<div class="grid-2">
+<div class="callout trap" style="margin:0"><div class="callout-title">The standard counter-example</div>
+<p>\(A = \begin{bmatrix}0&1\\1&0\end{bmatrix}\) is invertible, but \(u_{11} = a_{11} = 0\) and then \(l_{21}u_{11} = a_{21} = 1\) is impossible. No LU exists. Swapping the rows gives \(PA = I = I \cdot I\).</p></div>
+<div class="callout note" style="margin:0"><div class="callout-title">Singular matrices are subtler</div>
+<p>\(\begin{bmatrix}1&1\\1&1\end{bmatrix} = \begin{bmatrix}1&0\\1&1\end{bmatrix}\begin{bmatrix}1&1\\0&0\end{bmatrix}\) works (\(u_{22} = 0\)). \(\begin{bmatrix}0&1\\0&1\end{bmatrix}\) has \(D_1 = 0\) yet \(= I \cdot A\); its LU is not unique (\(l_{21}\) can be anything).</p></div>
+</div>
+
+<p>Classes that always factor without pivoting: symmetric positive-definite matrices (all \(D_k \gt 0\)), strictly diagonally dominant matrices, and triangular matrices with non-zero diagonal.</p>
+
+<div class="drill" data-options="Yes|No" data-title="Drill: does A = LU exist without row exchanges?">
+  <div class="drill-item" data-a="No" data-why="\(D_1 = 0\) and \(A\) is invertible.">\(\begin{bmatrix}0&1\\1&0\end{bmatrix}\)</div>
+  <div class="drill-item" data-a="Yes" data-why="\(D_1 = 1\), \(D_2 = -2\): both non-zero.">\(\begin{bmatrix}1&2\\3&4\end{bmatrix}\)</div>
+  <div class="drill-item" data-a="No" data-why="\(D_2 = 1\cdot4 - 2\cdot2 = 0\) while \(\det A = -1 \ne 0\).">\(\begin{bmatrix}1&2&3\\2&4&7\\3&7&9\end{bmatrix}\)</div>
+  <div class="drill-item" data-a="Yes" data-why="Symmetric positive definite: \(D_1 = 2\), \(D_2 = 3\).">\(\begin{bmatrix}2&1\\1&2\end{bmatrix}\)</div>
+  <div class="drill-item" data-a="Yes" data-why="Strictly diagonally dominant rows (4 &gt; 2, 5 &gt; 3, 6 &gt; 3).">\(\begin{bmatrix}4&1&1\\1&5&2\\1&2&6\end{bmatrix}\)</div>
+  <div class="drill-item" data-a="No" data-why="\(u_{11} = 0\) but \(l_{21}u_{11}\) must equal 1.">\(\begin{bmatrix}0&0\\1&1\end{bmatrix}\)</div>
+  <div class="drill-item" data-a="Yes" data-why="\(D_1 = 1 \ne 0\); the factorisation ends with \(u_{22} = 0\).">\(\begin{bmatrix}1&1\\1&1\end{bmatrix}\)</div>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="pivoting">
+<h2>Pivoting: \(PA = LU\)</h2>
+<p><strong>Partial pivoting</strong>: at step \(k\), swap into the pivot position the row (at or below \(k\)) whose entry in column \(k\) is largest in absolute value. Record the swaps in a permutation matrix \(P\). Then \(PA = LU\) and every \(|l_{ij}| \le 1\).</p>
+<div class="callout exam"><div class="callout-title">Worked: \(A = \begin{bmatrix}1&2&3\\2&4&7\\3&7&9\end{bmatrix}\) (here \(D_2 = 0\), so pivoting is necessary)</div>
+<p>Column 1: largest is 3, so swap \(R_1 \leftrightarrow R_3\). Multipliers \(l_{21} = \tfrac23\), \(l_{31} = \tfrac13\):
+rows become \((3, 7, 9)\), \((0, -\tfrac23, 1)\), \((0, -\tfrac13, 0)\).
+Column 2: \(|-\tfrac23| \gt |-\tfrac13|\), no swap; \(l_{32} = \tfrac12\), last row \((0, 0, -\tfrac12)\).
+\[ P = \begin{bmatrix}0&0&1\\0&1&0\\1&0&0\end{bmatrix},\quad L = \begin{bmatrix}1&0&0\\\tfrac23&1&0\\\tfrac13&\tfrac12&1\end{bmatrix},\quad U = \begin{bmatrix}3&7&9\\0&-\tfrac23&1\\0&0&-\tfrac12\end{bmatrix}. \]
+\(\det A = (\det P)^{-1}\prod u_{ii} = (-1)\cdot\big(3\cdot(-\tfrac23)\cdot(-\tfrac12)\big) = -1\).
+To solve \(Ax = b\): \(LUx = Pb\), i.e. \(Ly = Pb\), then \(Ux = y\). For \(b = (6, 13, 19)\): \(Pb = (19, 13, 6)\), \(y = (19, \tfrac13, -\tfrac12)\), \(x = (1, 1, 1)\).</p></div>
+
+<div class="callout note"><div class="callout-title">Why pivot even when the pivot is non-zero</div>
+<p>With \(A = \begin{bmatrix}0.0001&1\\1&1\end{bmatrix}\), \(b = (1, 2)\), the true solution is \(x \approx (1.0001, 0.9999)\). Without pivoting, \(l_{21} = 10000\) and \(u_{22} = 1 - 10000\).
+In 3-significant-digit arithmetic \(u_{22}\) rounds to \(-10000\) and \(y_2 = 2 - 10000\) to \(-10000\), giving \(x_2 = 1\) and then \(x_1 = (1 - 1)/0.0001 = 0\): badly wrong.
+After swapping the rows, \(l_{21} = 0.0001\) and the same arithmetic gives \(x \approx (1, 1)\). Large multipliers amplify rounding errors; partial pivoting keeps them \(\le 1\).</p></div>
+
+<div class="lu-lab" data-m="1,2,3;2,4,7;3,7,9" data-b="6,13,19" data-method="pivot" data-title="PA = LU lab: Doolittle fails on this matrix (zero pivot); partial pivoting succeeds. Switch the method to see the failure message"></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="solving">
+<h2>Solving \(Ax = b\): forward and back substitution</h2>
+<div class="formula-grid">
+<div class="formula">\[ \text{Forward } (Ly = b):\quad y_i = \frac{1}{l_{ii}}\Big(b_i - \sum_{k \lt i} l_{ik}y_k\Big),\ i = 1, \dots, n \]</div>
+<div class="formula">\[ \text{Back } (Ux = y):\quad x_i = \frac{1}{u_{ii}}\Big(y_i - \sum_{k \gt i} u_{ik}x_k\Big),\ i = n, \dots, 1 \]</div>
+</div>
+
+<figure class="diagram">
+<svg viewBox="0 0 700 210" role="img" aria-label="Forward substitution runs top to bottom, back substitution bottom to top">
+  <rect class="box plain" x="40" y="20" width="150" height="150" style="fill:none"/>
+  <polygon class="area c4" points="40,20 40,170 190,170"/>
+  <text class="txt bold mid c4" x="80" y="150">L</text>
+  <text class="txt mono" x="200" y="40">y₁ = b₁</text>
+  <text class="txt mono" x="200" y="80">y₂ = b₂ − l₂₁y₁</text>
+  <text class="txt mono" x="200" y="120">y₃ = b₃ − l₃₁y₁ − l₃₂y₂</text>
+  <text class="txt mono" x="200" y="160">…</text>
+  <line class="ln c4 thick" x1="25" y1="25" x2="25" y2="165" marker-end="url(#arr-c4)"/>
+  <text class="txt small bold mid c4" x="190" y="196">forward: first unknown first</text>
+
+  <rect class="box plain" x="400" y="20" width="150" height="150" style="fill:none"/>
+  <polygon class="area c2" points="400,20 550,20 550,170"/>
+  <text class="txt bold mid c2" x="515" y="50">U</text>
+  <text class="txt mono" x="560" y="160">xₙ = yₙ/uₙₙ</text>
+  <text class="txt mono" x="560" y="120">xₙ₋₁ = …</text>
+  <text class="txt mono" x="560" y="80">⋮</text>
+  <text class="txt mono" x="560" y="40">x₁ last</text>
+  <line class="ln c2 thick" x1="385" y1="165" x2="385" y2="25" marker-end="url(#arr-c2)"/>
+  <text class="txt small bold mid c2" x="525" y="196">back: last unknown first</text>
+</svg>
+<figcaption><b>Figure 5.4</b> A triangular system is solved one unknown at a time: each new unknown needs only those already found. About \(n^2\) operations each way.</figcaption>
+</figure>
+
+<div class="callout exam"><div class="callout-title">Worked: \(A = \begin{bmatrix}2&1&1\\4&3&3\\8&7&9\end{bmatrix}\), \(b = (4, 10, 24)\)</div>
+<p>Forward with \(L = \begin{bmatrix}1&0&0\\2&1&0\\4&3&1\end{bmatrix}\): \(y_1 = 4\), \(y_2 = 10 - 2\cdot4 = 2\), \(y_3 = 24 - 4\cdot4 - 3\cdot2 = 2\).
+<br>Back with \(U = \begin{bmatrix}2&1&1\\0&1&1\\0&0&2\end{bmatrix}\): \(x_3 = 2/2 = 1\), \(x_2 = 2 - 1 = 1\), \(x_1 = (4 - 1 - 1)/2 = 1\). So \(x = (1, 1, 1)\).</p></div>
+
+<div class="lu-lab" data-m="2,1,1;4,3,3;8,7,9" data-b="4,10,24" data-method="doolittle" data-title="Solve lab: factor, then forward and back substitution with every step shown. Change b to reuse the same L and U"></div>
+
+<div class="grid-2">
+<div class="card c4"><h4>Several right-hand sides</h4>
+<p>Factor once (\(\approx \tfrac23n^3\)), then each \(b\) costs \(\approx 2n^2\). For \(k\) right-hand sides: \(\tfrac23n^3 + 2kn^2\) instead of \(k \cdot \tfrac23n^3\).</p></div>
+<div class="card c2"><h4>Inverse and determinant via LU</h4>
+<p>\(A^{-1}\): solve \(Ax_j = e_j\) for \(j = 1, \dots, n\); the \(x_j\) are its columns. \(\det A = \prod u_{ii}\) (Doolittle) or \(\prod l_{ii}\) (Crout), times \(\pm 1\) for row swaps.</p></div>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="cholesky">
+<h2>Cholesky: \(A = LL^T\) for symmetric positive-definite \(A\)</h2>
+<p>If \(A\) is symmetric positive definite (SPD), \(A = LDL^T\) with all pivots \(\gt 0\), and absorbing \(\sqrt D\) gives \(A = \tilde L\tilde L^T\) with positive diagonal. Entry formulas (column by column):</p>
+<div class="formula-grid">
+<div class="formula">\[ l_{jj} = \sqrt{a_{jj} - \sum_{k \lt j} l_{jk}^2} \]</div>
+<div class="formula">\[ l_{ij} = \frac{1}{l_{jj}}\Big(a_{ij} - \sum_{k \lt j} l_{ik}l_{jk}\Big)\quad (i \gt j) \]</div>
+</div>
+<div class="callout exam"><div class="callout-title">Worked: \(A = \begin{bmatrix}4&2&2\\2&10&7\\2&7&21\end{bmatrix}\)</div>
+<p>\(l_{11} = \sqrt4 = 2\), \(l_{21} = 2/2 = 1\), \(l_{31} = 2/2 = 1\).
+<br>\(l_{22} = \sqrt{10 - 1^2} = 3\), \(l_{32} = (7 - 1\cdot1)/3 = 2\).
+<br>\(l_{33} = \sqrt{21 - 1^2 - 2^2} = 4\).
+\[ L = \begin{bmatrix}2&0&0\\1&3&0\\1&2&4\end{bmatrix},\qquad \det A = (2\cdot3\cdot4)^2 = 576. \]</p></div>
+<ul>
+<li>About \(\tfrac13n^3\) flops: half of LU, because symmetry halves the work. No pivoting is needed for SPD matrices.</li>
+<li>Unique (with \(l_{jj} \gt 0\)).</li>
+<li><strong>Failure is a test</strong>: if a radicand is \(\le 0\), \(A\) is not positive definite. For \(\begin{bmatrix}1&2\\2&1\end{bmatrix}\): \(l_{11} = 1\), \(l_{21} = 2\), \(l_{22} = \sqrt{1 - 4}\): fails, so the matrix is not PD (eigenvalues 3, −1).</li>
+</ul>
+<div class="lu-lab" data-m="4,2,2;2,10,7;2,7,21" data-method="cholesky" data-title="Cholesky lab: try a non-positive-definite matrix such as 1,2;2,1 and watch it fail"></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="cost">
+<h2>Operation counts</h2>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Task</th><th>Flops (leading term)</th><th>Order</th></tr></thead>
+<tbody>
+<tr><td>LU factorisation (Gaussian elimination)</td><td>\(\tfrac23n^3\) (\(\approx \tfrac13n^3\) multiplications)</td><td>\(O(n^3)\)</td></tr>
+<tr><td>Forward + back substitution, per right-hand side</td><td>\(2n^2\) (\(\approx n^2\) each)</td><td>\(O(n^2)\)</td></tr>
+<tr><td>Cholesky</td><td>\(\tfrac13n^3\)</td><td>\(O(n^3)\)</td></tr>
+<tr><td>Inverse (LU + \(n\) solves)</td><td>\(2n^3\)</td><td>\(O(n^3)\)</td></tr>
+<tr><td>Determinant via LU</td><td>\(\tfrac23n^3\)</td><td>\(O(n^3)\)</td></tr>
+<tr><td>Determinant by cofactor expansion</td><td>\(\approx n!\) products</td><td>factorial</td></tr>
+<tr><td>Tridiagonal system (Thomas algorithm)</td><td>\(\approx 8n\)</td><td>\(O(n)\)</td></tr>
+</tbody></table></div>
+
+<div class="plot" data-x="0,12" data-y="0,8" data-title="Cost in units of n³ for k right-hand sides: factor once and reuse, versus eliminating afresh for every b. Move the slider n">
+slider N = 20 | 5..100 | step=1 | label=n
+f(x) = 2/3 + 2*x/N | c2 | label=LU once, then k solves
+g(x) = x*(2/3 + 2/N) | c5 | label=elimination for every b
+show g(10)/f(10) | label=speed-up at k = 10
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="structure">
+<h2>Structure is preserved: banded and tridiagonal matrices</h2>
+<p>If \(A\) has zeros below its lower bandwidth or above its upper bandwidth, so do \(L\) and \(U\) (no "fill-in" outside the band). For a tridiagonal \(A\), \(L\) has one sub-diagonal and \(U\) one super-diagonal, and the factor-and-solve costs only \(O(n)\): this is the <strong>Thomas algorithm</strong>.</p>
+<div class="callout exam"><div class="callout-title">Worked: the \(4 \times 4\) matrix with 2 on the diagonal and −1 beside it</div>
+<p>\[ L = \begin{bmatrix}1&&&\\-\tfrac12&1&&\\&-\tfrac23&1&\\&&-\tfrac34&1\end{bmatrix},\qquad U = \begin{bmatrix}2&-1&&\\&\tfrac32&-1&\\&&\tfrac43&-1\\&&&\tfrac54\end{bmatrix}. \]
+The pivots are \(u_{kk} = \tfrac{k+1}{k}\), so \(\det A = 2\cdot\tfrac32\cdot\tfrac43\cdot\tfrac54 = 5\) (telescoping), matching \(D_n = n + 1\) from Chapter 02.</p></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="worked">
+<h2>Worked GATE-style problems</h2>
+
+<div class="q nat" data-answer="3">
+  <div class="q-head"><span class="q-num">W1</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span><span class="q-tag">PYQ pattern</span></div>
+  <p>In the Doolittle factorisation \(A = LU\) (\(L\) unit lower triangular) of \(A = \begin{bmatrix}1&2&4\\3&8&14\\2&6&13\end{bmatrix}\), the entry \(u_{33}\) is ____.</p>
+  <details class="solution"><summary>Solution</summary><div><p>Row 1 of \(U\): \(1, 2, 4\). \(l_{21} = 3\), \(l_{31} = 2\). \(u_{22} = 8 - 6 = 2\), \(u_{23} = 14 - 12 = 2\). \(l_{32} = (6 - 2\cdot2)/2 = 1\).
+  \(u_{33} = 13 - 2\cdot4 - 1\cdot2 = 3\). Shortcut: \(D_3/D_2 = \det A/2 = 6/2 = 3\). <span class="ans">3</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">W2</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span><span class="q-tag">GATE-style</span></div>
+  <p>The Crout factorisation (\(U\) unit upper triangular) of \(\begin{bmatrix}2&4\\3&8\end{bmatrix}\) is</p>
+  <ol class="opts">
+    <li>\(L = \begin{bmatrix}2&0\\3&2\end{bmatrix}\), \(U = \begin{bmatrix}1&2\\0&1\end{bmatrix}\)</li>
+    <li>\(L = \begin{bmatrix}1&0\\1.5&1\end{bmatrix}\), \(U = \begin{bmatrix}2&4\\0&2\end{bmatrix}\)</li>
+    <li>\(L = \begin{bmatrix}2&0\\3&1\end{bmatrix}\), \(U = \begin{bmatrix}1&2\\0&2\end{bmatrix}\)</li>
+    <li>\(L = \begin{bmatrix}1&0\\3&2\end{bmatrix}\), \(U = \begin{bmatrix}2&4\\0&1\end{bmatrix}\)</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div><p>Crout: \(l_{11} = 2\), \(l_{21} = 3\), \(u_{12} = 4/2 = 2\), \(l_{22} = 8 - 3\cdot2 = 2\). (B) is the Doolittle factorisation: right product, wrong normalisation. <span class="ans">(A)</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="-1">
+  <div class="q-head"><span class="q-num">W3</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span><span class="q-tag">PYQ pattern</span></div>
+  <p>\(A = LU\) with \(L = \begin{bmatrix}1&0&0\\2&1&0\\-1&3&1\end{bmatrix}\) and \(U = \begin{bmatrix}2&1&-1\\0&1&2\\0&0&-3\end{bmatrix}\). For \(b = (-1, 1, 4)\), the component \(x_2\) of the solution of \(Ax = b\) is ____.</p>
+  <details class="solution"><summary>Solution</summary><div><p>Forward: \(y_1 = -1\), \(y_2 = 1 - 2(-1) = 3\), \(y_3 = 4 + (-1) - 3\cdot3 = -6\).
+  Back: \(x_3 = -6/-3 = 2\), \(x_2 = 3 - 2\cdot2 = -1\), \(x_1 = (-1 - (-1) + 2)/2 = 1\). <span class="ans">−1</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W4</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span><span class="q-tag">GATE-style</span></div>
+  <p>Which matrix has <strong>no</strong> LU factorisation without row interchanges?</p>
+  <ol class="opts"><li>\(\begin{bmatrix}1&2\\3&4\end{bmatrix}\)</li><li>\(\begin{bmatrix}0&2\\3&4\end{bmatrix}\)</li><li>\(\begin{bmatrix}2&1\\1&2\end{bmatrix}\)</li><li>\(\begin{bmatrix}4&1\\1&4\end{bmatrix}\)</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>(B) is invertible with \(D_1 = 0\): \(u_{11} = 0\) but \(l_{21}u_{11}\) must be 3. <span class="ans">(B)</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="-1.5">
+  <div class="q-head"><span class="q-num">W5</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span><span class="q-tag">GATE-style</span></div>
+  <p>In the Doolittle factorisation of \(\begin{bmatrix}4&3\\6&3\end{bmatrix}\), \(u_{22}\) is ____.</p>
+  <details class="solution"><summary>Solution</summary><div><p>\(u_{22} = d - bc/a = 3 - 3\cdot6/4 = -1.5\) \((= \det A/a = -6/4)\). <span class="ans">−1.5</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="-240">
+  <div class="q-head"><span class="q-num">W6</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span><span class="q-tag">GATE-style</span></div>
+  <p>A \(3 \times 3\) matrix has the Doolittle factorisation \(A = LU\) with \(u_{11} = 2\), \(u_{22} = -3\), \(u_{33} = 5\). The value of \(\det(2A)\) is ____.</p>
+  <details class="solution"><summary>Solution</summary><div><p>\(\det A = \prod u_{ii} = -30\) (\(\det L = 1\)). \(\det(2A) = 2^3(-30) = -240\). <span class="ans">−240</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="3">
+  <div class="q-head"><span class="q-num">W7</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span><span class="q-tag">GATE-style</span></div>
+  <p>In the Cholesky factorisation \(A = LL^T\) of \(A = \begin{bmatrix}9&3&3\\3&5&1\\3&1&10\end{bmatrix}\), \(l_{33}\) is ____.</p>
+  <details class="solution"><summary>Solution</summary><div><p>\(l_{11} = 3\), \(l_{21} = l_{31} = 1\), \(l_{22} = \sqrt{5 - 1} = 2\), \(l_{32} = (1 - 1\cdot1)/2 = 0\), \(l_{33} = \sqrt{10 - 1 - 0} = 3\). <span class="ans">3</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">W8</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span><span class="q-tag">GATE-style</span></div>
+  <p>Using LU decomposition, the cost of solving \(Ax = b_1, \dots, Ax = b_k\) for an \(n \times n\) matrix \(A\) is</p>
+  <ol class="opts"><li>\(O(n^3 + kn^2)\)</li><li>\(O(kn^3)\)</li><li>\(O(n^2 + k)\)</li><li>\(O(kn^2)\) only</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>One factorisation \(O(n^3)\), then two triangular solves \(O(n^2)\) per right-hand side. <span class="ans">(A)</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">W9</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span><span class="q-tag">GATE-style</span></div>
+  <p>\(A\) is symmetric and \(A = LU\) is its Doolittle factorisation. With \(D = \diag(u_{11}, \dots, u_{nn})\),</p>
+  <ol class="opts"><li>\(U = L^T\)</li><li>\(U = L^{-1}\)</li><li>\(U = DL^T\)</li><li>\(U = L^TD^{-1}\)</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>\(A = LDU'\) and symmetry with uniqueness give \(U' = L^T\). So \(U = DU' = DL^T\), i.e. \(A = LDL^T\). <span class="ans">(C)</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="4">
+  <div class="q-head"><span class="q-num">W10</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span><span class="q-tag">GATE-style</span></div>
+  <p>The leading principal minors of a \(3 \times 3\) matrix are \(D_1 = 2\), \(D_2 = 6\), \(D_3 = 24\). In its Doolittle factorisation, \(u_{33}\) is ____.</p>
+  <details class="solution"><summary>Solution</summary><div><p>\(u_{kk} = D_k/D_{k-1}\): \(u_{33} = 24/6 = 4\) (and \(u_{11} = 2\), \(u_{22} = 3\)). <span class="ans">4</span></p></div></details>
+</div>
+
+<div class="q mcq msq" data-answer="A,C,D">
+  <div class="q-head"><span class="q-num">W11</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span><span class="q-tag">GATE-style</span></div>
+  <p>Which statements are true?</p>
+  <ol class="opts"><li>every invertible matrix has a factorisation \(PA = LU\)</li><li>every invertible matrix has a factorisation \(A = LU\)</li><li>if invertible \(A = LU\) with \(L\) unit lower triangular, \(L\) and \(U\) are unique</li><li>in a Doolittle factorisation, \(\det A = \prod u_{ii}\)</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>(B) fails for \(\begin{bmatrix}0&1\\1&0\end{bmatrix}\). (A), (C), (D) are standard. <span class="ans">A, C, D</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="-6">
+  <div class="q-head"><span class="q-num">W12</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span><span class="q-tag">GATE-style</span></div>
+  <p>Partial pivoting on a \(3 \times 3\) matrix \(A\) used exactly one row interchange and produced \(PA = LU\) with \(u_{11}u_{22}u_{33} = 6\). \(\det A\) is ____.</p>
+  <details class="solution"><summary>Solution</summary><div><p>\(\det P \cdot \det A = \det U\); one swap gives \(\det P = -1\), so \(\det A = -6\). <span class="ans">−6</span></p></div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="practice">
+<h2>Practice set</h2>
+
+<div class="q nat" data-answer="1"><div class="q-head"><span class="q-num">P1</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Doolittle LU of \(\begin{bmatrix}2&3\\4&7\end{bmatrix}\): \(u_{22}\) is ____.</p>
+  <details class="solution"><summary>Solution</summary><div><p>\(7 - 3\cdot4/2 = 1\). <span class="ans">1</span></p></div></details></div>
+
+<div class="q nat" data-answer="2"><div class="q-head"><span class="q-num">P2</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Doolittle LU of \(\begin{bmatrix}2&3\\4&7\end{bmatrix}\): \(l_{21}\) is ____.</p>
+  <details class="solution"><summary>Solution</summary><div><p>\(4/2 = 2\). <span class="ans">2</span></p></div></details></div>
+
+<div class="q mcq" data-answer="B"><div class="q-head"><span class="q-num">P3</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>In Crout's method the 1s are on the diagonal of</p>
+  <ol class="opts"><li>\(L\)</li><li>\(U\)</li><li>both</li><li>neither</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Crout: unit upper triangular \(U\). Doolittle: unit lower triangular \(L\). <span class="ans">(B)</span></p></div></details></div>
+
+<div class="q nat" data-answer="1"><div class="q-head"><span class="q-num">P4</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Doolittle LU of \(\begin{bmatrix}1&1&1\\1&2&2\\1&2&3\end{bmatrix}\): \(u_{33}\) is ____.</p>
+  <details class="solution"><summary>Solution</summary><div><p>\(L\) is all 1s on and below the diagonal, \(U\) all 1s on and above it, so \(u_{33} = 1\) (\(\det A = 1\)). <span class="ans">1</span></p></div></details></div>
+
+<div class="q nat" data-answer="2"><div class="q-head"><span class="q-num">P5</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Cholesky factor of \(\begin{bmatrix}4&2\\2&5\end{bmatrix}\): \(l_{22}\) is ____.</p>
+  <details class="solution"><summary>Solution</summary><div><p>\(l_{11} = 2\), \(l_{21} = 1\), \(l_{22} = \sqrt{5 - 1} = 2\). <span class="ans">2</span></p></div></details></div>
+
+<div class="q mcq" data-answer="B"><div class="q-head"><span class="q-num">P6</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>For which matrix does the Cholesky factorisation fail?</p>
+  <ol class="opts"><li>\(\begin{bmatrix}2&1\\1&2\end{bmatrix}\)</li><li>\(\begin{bmatrix}1&2\\2&1\end{bmatrix}\)</li><li>\(\begin{bmatrix}3&1\\1&3\end{bmatrix}\)</li><li>\(\begin{bmatrix}5&2\\2&5\end{bmatrix}\)</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>\(\begin{bmatrix}a&b\\b&a\end{bmatrix}\) has eigenvalues \(a \pm b\); (B) has \(-1\), not PD (\(l_{22} = \sqrt{-3}\)). <span class="ans">(B)</span></p></div></details></div>
+
+<div class="q nat" data-answer="2"><div class="q-head"><span class="q-num">P7</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>\(L = \begin{bmatrix}1&0\\3&1\end{bmatrix}\), \(U = \begin{bmatrix}2&1\\0&4\end{bmatrix}\), \(b = (5, 19)\). In the solution of \(LUx = b\), \(x_1\) is ____.</p>
+  <details class="solution"><summary>Solution</summary><div><p>\(y = (5, 19 - 15) = (5, 4)\); \(x_2 = 1\), \(x_1 = (5 - 1)/2 = 2\). <span class="ans">2</span></p></div></details></div>
+
+<div class="q mcq" data-answer="B"><div class="q-head"><span class="q-num">P8</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Forward substitution for an \(n \times n\) lower triangular system takes</p>
+  <ol class="opts"><li>\(O(n)\)</li><li>\(O(n^2)\)</li><li>\(O(n^3)\)</li><li>\(O(n\log n)\)</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Row \(i\) needs \(i - 1\) multiply-adds: \(\sum i \approx n^2/2\). <span class="ans">(B)</span></p></div></details></div>
+
+<div class="q nat" data-answer="4"><div class="q-head"><span class="q-num">P9</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>The leading principal minors of a matrix are \(D_1 = 3\), \(D_2 = 6\), \(D_3 = 12\). In its Doolittle factorisation, \(u_{22} + u_{33}\) is ____.</p>
+  <details class="solution"><summary>Solution</summary><div><p>\(u_{22} = 6/3 = 2\), \(u_{33} = 12/6 = 2\). <span class="ans">4</span></p></div></details></div>
+
+<div class="q mcq msq" data-answer="A,B"><div class="q-head"><span class="q-num">P10</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>Which classes of matrices always have an LU factorisation without row interchanges?</p>
+  <ol class="opts"><li>symmetric positive definite</li><li>strictly diagonally dominant</li><li>all invertible matrices</li><li>permutation matrices</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>(C) and (D) fail for \(\begin{bmatrix}0&1\\1&0\end{bmatrix}\). <span class="ans">A, B</span></p></div></details></div>
+
+<div class="q nat" data-answer="2"><div class="q-head"><span class="q-num">P11</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>Crout LU of \(\begin{bmatrix}1&2&4\\3&8&14\\2&6&13\end{bmatrix}\): \(l_{32}\) is ____.</p>
+  <details class="solution"><summary>Solution</summary><div><p>Column 1 of \(L\): \(1, 3, 2\); \(u_{12} = 2\), \(u_{13} = 4\). Column 2: \(l_{22} = 8 - 3\cdot2 = 2\), \(l_{32} = 6 - 2\cdot2 = 2\). <span class="ans">2</span></p></div></details></div>
+
+<div class="q mcq" data-answer="C"><div class="q-head"><span class="q-num">P12</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Partial pivoting guarantees that the multipliers satisfy</p>
+  <ol class="opts"><li>\(l_{ij} \gt 0\)</li><li>\(l_{ij} = 1\)</li><li>\(|l_{ij}| \le 1\)</li><li>\(|l_{ij}| \ge 1\)</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>The pivot is the largest entry in its column (from the pivot row down), so each multiplier has absolute value at most 1. <span class="ans">(C)</span></p></div></details></div>
+
+<div class="q nat" data-answer="6"><div class="q-head"><span class="q-num">P13</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>The \(5 \times 5\) tridiagonal matrix with 2 on the diagonal and −1 beside it has LU pivots \(u_{kk} = \tfrac{k+1}{k}\). Its determinant is ____.</p>
+  <details class="solution"><summary>Solution</summary><div><p>\(\tfrac21\cdot\tfrac32\cdot\tfrac43\cdot\tfrac54\cdot\tfrac65 = 6\). <span class="ans">6</span></p></div></details></div>
+
+<div class="q nat" data-answer="11"><div class="q-head"><span class="q-num">P14</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>\(A = LU\) with \(L = \begin{bmatrix}1&0&0\\2&1&0\\3&4&1\end{bmatrix}\), \(U = \begin{bmatrix}1&1&1\\0&2&2\\0&0&3\end{bmatrix}\). The entry \(a_{32}\) is ____.</p>
+  <details class="solution"><summary>Solution</summary><div><p>Row 3 of \(L\) times column 2 of \(U\): \(3\cdot1 + 4\cdot2 + 1\cdot0 = 11\). <span class="ans">11</span></p></div></details></div>
+
+<div class="q mcq" data-answer="A"><div class="q-head"><span class="q-num">P15</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>For an invertible \(A\) that has an LU factorisation, which is unique?</p>
+  <ol class="opts"><li>\(A = LDU'\) with \(L\), \(U'\) unit triangular and \(D\) diagonal</li><li>\(A = LU\) with no condition on the diagonals</li><li>\(A = LL^T\) for every such \(A\)</li><li>none of these</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Without a normalisation, \(LU = (LS)(S^{-1}U)\) for any invertible diagonal \(S\). \(LL^T\) needs \(A\) to be SPD. <span class="ans">(A)</span></p></div></details></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="traps">
+<h2>Traps that cost marks</h2>
+<div class="grid-2">
+<div class="callout trap" style="margin:0"><div class="callout-title">Which normalisation?</div><ul>
+<li>Doolittle: 1s on \(L\)'s diagonal, pivots on \(U\)'s. Crout: the reverse. Read the question twice.</li>
+<li>Doolittle: first row of \(U\) = first row of \(A\). Crout: first column of \(L\) = first column of \(A\).</li></ul></div>
+<div class="callout trap" style="margin:0"><div class="callout-title">Signs and order</div><ul>
+<li>\(L\) stores the multiplier \(l_{ij}\) from \(R_i - l_{ij}R_j\) with a plus sign.</li>
+<li>Forward substitution starts at the top, back substitution at the bottom.</li>
+<li>With pivoting, solve \(Ly = Pb\), not \(Ly = b\).</li></ul></div>
+<div class="callout trap" style="margin:0"><div class="callout-title">Existence</div><ul>
+<li>Invertible is not enough for \(A = LU\): every leading principal minor must be non-zero.</li>
+<li>\(\det A \ne 0\) and a zero leading minor means "pivoting needed", not "singular".</li></ul></div>
+<div class="callout trap" style="margin:0"><div class="callout-title">Cholesky</div><ul>
+<li>Needs symmetric <em>and</em> positive definite; a negative radicand proves "not PD".</li>
+<li>\(\det A = (\prod l_{ii})^2\), not \(\prod l_{ii}\).</li></ul></div>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="revision" class="no-num">
+<h2>Quick revision</h2>
+<div class="quick-rev"><ol>
+<li>\(A = LU\): \(L\) lower, \(U\) upper triangular. Solve \(Ly = b\) forward, then \(Ux = y\) backward.</li>
+<li>\(U\) is the echelon form from elimination; \(L\) holds the multipliers \(l_{ij}\) (unchanged sign) below a unit diagonal.</li>
+<li>Doolittle (\(l_{ii} = 1\)): \(u_{ij} = a_{ij} - \sum_{k \lt i} l_{ik}u_{kj}\); \(l_{ji} = (a_{ji} - \sum_{k \lt i} l_{jk}u_{ki})/u_{ii}\).</li>
+<li>Order: row 1 of \(U\) = row 1 of \(A\); column 1 of \(L\) = column 1 of \(A\) / \(a_{11}\); then alternate.</li>
+<li>Crout (\(u_{ii} = 1\)): column 1 of \(L\) = column 1 of \(A\); pivots on \(L\)'s diagonal.</li>
+<li>2×2 Doolittle: \(l_{21} = c/a\), \(u_{22} = d - bc/a\). Crout: \(l_{22} = d - bc/a\), \(u_{12} = b/a\).</li>
+<li>Pivots \(u_{kk} = D_k/D_{k-1}\) (ratios of leading principal minors).</li>
+<li>\(A = LDU'\) is unique for invertible \(A\); Doolittle \(= L(DU')\), Crout \(= (LD)U'\); symmetric \(A = LDL^T\).</li>
+<li>Invertible \(A\) has \(A = LU\) (no swaps) iff all leading principal minors are non-zero. \(\begin{bmatrix}0&1\\1&0\end{bmatrix}\) has none.</li>
+<li>Always: \(PA = LU\). Partial pivoting keeps \(|l_{ij}| \le 1\) and controls rounding errors.</li>
+<li>\(\det A = \pm\prod u_{ii}\) (sign \((-1)^{\text{swaps}}\)).</li>
+<li>Cholesky \(A = LL^T\) for SPD \(A\): \(l_{jj} = \sqrt{a_{jj} - \sum l_{jk}^2}\); failure means not PD; cost \(\tfrac13n^3\).</li>
+<li>Costs: factor \(\tfrac23n^3\); each solve \(2n^2\); inverse \(2n^3\); tridiagonal \(O(n)\).</li>
+<li>\(k\) right-hand sides: \(O(n^3 + kn^2)\).</li>
+<li>Banded \(A\) gives banded \(L\) and \(U\) (no fill-in outside the band).</li>
+<li>Inverse via LU: solve \(Ax_j = e_j\) for each column.</li>
+</ol></div>
+</section>
+
+<p class="footer-note">Engineering Mathematics · GATE CSE deep notes · Chapter 05 · LU Decomposition</p>
+</main>
+
+<aside id="toc" aria-label="On this page"></aside>
+</div>
+
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
+<script defer src="assets/em-core.js"></script>
+<script defer src="assets/em.js"></script>
+</body>
+</html>
