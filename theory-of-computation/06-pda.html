@@ -1,0 +1,831 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>06 · Push-Down Automata — GATE CSE Theory of Computation</title>
+<script>(function(){try{var t=localStorage.getItem('toc-theme');if(!t)t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.setAttribute('data-theme',t);}catch(e){}})();</script>
+<link rel="stylesheet" href="assets/toc.css">
+</head>
+<body data-page="06">
+<svg class="svg-defs" aria-hidden="true" focusable="false"><defs>
+  <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c1" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c2" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c3" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c4" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c5" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c6" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c6" d="M0,0 L10,5 L0,10 z"/></marker>
+</defs></svg>
+
+<div class="app">
+<nav id="sidebar" aria-label="Chapters"></nav>
+
+<main class="content">
+
+<header class="chapter-hero">
+  <div class="eyebrow">Chapter 06 · Context-Free Languages</div>
+  <h1>Push-Down Automata</h1>
+  <p class="lede">A push-down automaton (PDA) is a finite automaton with one unbounded stack. That one stack is exactly enough to
+  recognise the context-free languages. This chapter covers the formal definition, instantaneous descriptions, the two
+  acceptance modes and the conversions between them, designs for every standard language (each with a live simulator that
+  searches for an accepting computation), deterministic PDAs and DCFLs, CFG ⇄ PDA conversion, and what happens when you add a second
+  stack, a queue or counters.</p>
+  <div class="meta-row">
+    <span class="chip c1"><b>Syllabus</b> push-down automata</span>
+    <span class="chip c4"><b>GATE weight</b> ≈ 0–1 question / year, plus DCFL facts inside identification questions</span>
+    <span class="chip c2"><b>Reading</b> ~1.5 h</span>
+  </div>
+</header>
+
+<div class="radar">
+  <div class="radar-title">🎯 Exam radar: how GATE tests this chapter</div>
+  <ul>
+    <li><span class="r-topic">Language of a given PDA</span><span class="r-bar" style="--v:75%"></span><span class="r-note">A PDA is drawn or tabulated; pick the language. Count pushes vs pops per symbol.</span></li>
+    <li><span class="r-topic">DCFL vs CFL</span><span class="r-bar" style="--v:80%"></span><span class="r-note">"Which language is accepted by a DPDA / needs non-determinism?" wcwᴿ vs wwᴿ is the classic pair.</span></li>
+    <li><span class="r-topic">Acceptance modes</span><span class="r-bar" style="--v:45%"></span><span class="r-note">Final state ≡ empty stack for NPDA, not for DPDA (prefix property).</span></li>
+    <li><span class="r-topic">Power of variants</span><span class="r-bar" style="--v:45%"></span><span class="r-note">2-stack PDA = TM, PDA + queue = TM, 2-counter = TM, 1-counter &lt; PDA.</span></li>
+    <li><span class="r-topic">CFG ⇄ PDA</span><span class="r-bar" style="--v:30%"></span><span class="r-note">Single-state PDA from a grammar; number of [pXq] variables in the reverse construction.</span></li>
+  </ul>
+</div>
+
+<!-- ============================================================ -->
+<section id="model">
+<h2>The model: a finite automaton with a stack</h2>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 290" role="img" aria-label="PDA model: input tape, finite control, stack">
+  <text class="txt small muted" x="40" y="22">input tape (read-only, left to right, one symbol or ε per move)</text>
+  <g>
+    <rect class="box" x="40" y="32" width="46" height="40"/><text class="txt mid mono bold" x="63" y="58">a</text>
+    <rect class="box" x="86" y="32" width="46" height="40"/><text class="txt mid mono bold" x="109" y="58">a</text>
+    <rect class="box c3" x="132" y="32" width="46" height="40"/><text class="txt mid mono bold c3" x="155" y="58">b</text>
+    <rect class="box" x="178" y="32" width="46" height="40"/><text class="txt mid mono bold" x="201" y="58">b</text>
+    <rect class="box" x="224" y="32" width="46" height="40"/><text class="txt mid mono muted" x="247" y="58">⊔</text>
+  </g>
+  <line class="ln c3 thick" x1="155" y1="140" x2="155" y2="76" marker-end="url(#arr-c3)"/>
+  <text class="txt small c3" x="164" y="110">read head (never moves left)</text>
+  <rect class="box c1" x="70" y="140" width="220" height="90" rx="12"/>
+  <text class="txt bold c1 mid" x="180" y="168">Finite control</text>
+  <text class="txt small mid" x="180" y="190">current state q ∈ Q</text>
+  <text class="txt small mid muted" x="180" y="210">δ(q, a, X) → (p, γ)</text>
+  <!-- stack -->
+  <rect class="box c4" x="520" y="60" width="70" height="36"/><text class="txt mid mono bold c4" x="555" y="84">a</text>
+  <rect class="box c4" x="520" y="96" width="70" height="36"/><text class="txt mid mono bold c4" x="555" y="120">a</text>
+  <rect class="box c4" x="520" y="132" width="70" height="36"/><text class="txt mid mono bold c4" x="555" y="156">a</text>
+  <rect class="box c4" x="520" y="168" width="70" height="36"/><text class="txt mid mono bold c4" x="555" y="192">Z</text>
+  <line class="ln thick" x1="505" y1="210" x2="605" y2="210"/>
+  <text class="txt small muted mid" x="555" y="228">bottom marker Z₀</text>
+  <text class="txt small c4" x="605" y="82">← top: the only symbol</text>
+  <text class="txt small c4" x="619" y="98">the machine can see</text>
+  <path class="ln c4" d="M292,170 C380,170 420,78 512,78" marker-end="url(#arr-c4)"/>
+  <text class="txt small c4" x="350" y="120">pop X, push γ</text>
+  <text class="txt small muted" x="40" y="265">Each move: look at (state, next input symbol or ε, top of stack) → new state, replace the top symbol by a string γ (γ = ε pops).</text>
+  <text class="txt small muted" x="40" y="283">Memory = states (finite) + stack (unbounded, but last-in-first-out).</text>
+</svg>
+<figcaption><b>Figure 6.1</b> The PDA model. Remove the stack and you have an ε-NFA; give it a second stack and it becomes as powerful as a Turing machine.</figcaption>
+</figure>
+
+<div class="callout def">
+  <div class="callout-title">PDA P = (Q, Σ, Γ, δ, q₀, Z₀, F)</div>
+  <ul>
+    <li><strong>Q</strong> states, <strong>Σ</strong> input alphabet, <strong>Γ</strong> stack alphabet, <strong>q₀</strong> start state,
+    <strong>Z₀ ∈ Γ</strong> initial stack symbol (the stack starts holding just Z₀), <strong>F ⊆ Q</strong> final states.</li>
+    <li><strong>δ : Q × (Σ ∪ {ε}) × Γ → finite subsets of Q × Γ*</strong>. A PDA is non-deterministic by default.</li>
+    <li>(p, γ) ∈ δ(q, a, X) means: in state q, reading a (or nothing if a = ε) with X on top, the machine may go to p and
+    <strong>replace X by γ</strong>. The <strong>leftmost symbol of γ becomes the new top</strong>.</li>
+  </ul>
+</div>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Diagram label</th><th>Meaning</th><th>Stack effect (top on the left)</th></tr></thead>
+<tbody>
+<tr><td class="mono">a, X / YX</td><td>read a, top X: push Y on top of X</td><td class="mono">X… → YX…</td></tr>
+<tr><td class="mono">a, X / ε</td><td>read a, pop X</td><td class="mono">X… → …</td></tr>
+<tr><td class="mono">a, X / X</td><td>read a, leave the stack unchanged</td><td class="mono">X… → X…</td></tr>
+<tr><td class="mono">a, X / Y</td><td>read a, replace X by Y</td><td class="mono">X… → Y…</td></tr>
+<tr><td class="mono">ε, X / γ</td><td>change state / stack without reading input</td><td>any of the above</td></tr>
+<tr><td class="mono">a, X / YYX</td><td>push two Y's (count each a twice)</td><td class="mono">X… → YYX…</td></tr>
+</tbody></table></div>
+
+<div class="callout note">
+  <div class="callout-title">Notation differences between books</div>
+  <p>HMU and GATE write <span class="mono">a, X / γ</span>. Some books (Sipser) write <span class="mono">a, X → γ</span> and allow "X = ε" meaning "do not look at the stack". Some write "push(a)" in words. In every
+  convention the PDA <em>must</em> pop the top symbol it reads (it can push it back). A move needs a top symbol, so a PDA with an empty stack is stuck.</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="ids">
+<h2>Instantaneous descriptions and ⊢</h2>
+
+<div class="callout def">
+  <div class="callout-title">Instantaneous description (ID)</div>
+  <p>An ID is a triple <strong>(q, w, γ)</strong>: current state, <em>unread</em> input, stack contents (top on the left).
+  (q, aw, Xβ) ⊢ (p, w, αβ) if (p, α) ∈ δ(q, a, X) (a may be ε). ⊢* is zero or more moves.</p>
+</div>
+
+<p>Running the aⁿbⁿ PDA of Figure 6.3 on <code>aabb</code>:</p>
+<div class="w-out id-chain">(q₀, aabb, Z) ⊢ (q₀, abb, aZ) ⊢ (q₀, bb, aaZ) ⊢ (q₁, b, aZ) ⊢ (q₁, ε, Z) ⊢ (q₂, ε, Z)  → accept (q₂ ∈ F, input used up)</div>
+<p>On <code>aab</code> the run ends at (q₁, ε, aZ): input is used up but no move can reach q₂ (top is a, not Z), so it rejects. On <code>abb</code> the run reaches (q₂, b, Z)
+with input left and no move from q₂: stuck, reject.</p>
+
+<div class="callout remember">
+  <div class="callout-title">Useful property</div>
+  <p>If (q, x, α) ⊢* (p, y, β) then (q, xw, αγ) ⊢* (p, yw, βγ): extra input the machine never reads and extra stack it never touches do not change a computation.
+  This is the lemma behind the PDA → CFG construction.</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="acceptance">
+<h2>Two ways to accept</h2>
+
+<div class="grid-2">
+  <div class="card c1">
+    <h4>By final state: L(P)</h4>
+    <p>L(P) = {w | (q₀, w, Z₀) ⊢* (q, ε, γ) for some q ∈ F and any γ}. The stack may still hold anything.</p>
+  </div>
+  <div class="card c4">
+    <h4>By empty stack: N(P)</h4>
+    <p>N(P) = {w | (q₀, w, Z₀) ⊢* (q, ε, ε) for any q}. F is ignored (often written as the 6-tuple without F).</p>
+  </div>
+</div>
+
+<div class="callout thm">
+  <div class="callout-title">Theorem: for non-deterministic PDAs the two modes are equivalent</div>
+  <p>L is L(P₁) for some PDA P₁ ⇔ L is N(P₂) for some PDA P₂ ⇔ L is context-free. Both conversions add a new bottom marker X₀ so that the
+  simulated machine can never accidentally empty the stack.</p>
+</div>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 330" role="img" aria-label="Conversions between acceptance modes">
+  <text class="txt bold c4" x="20" y="22">Empty stack → final state (N(P) = L(P'))</text>
+  <circle class="box c4" cx="70" cy="90" r="22"/><text class="txt mid bold" x="70" y="95">p₀</text>
+  <line class="ln" x1="20" y1="90" x2="46" y2="90" marker-end="url(#arr)"/>
+  <rect class="box dash" x="170" y="45" width="240" height="90" rx="12"/>
+  <text class="txt mid small bold" x="290" y="75">original P (start q₀)</text>
+  <text class="txt mid small muted" x="290" y="95">runs on top of X₀</text>
+  <circle class="box" cx="200" cy="112" r="14"/><text class="txt mid small" x="200" y="116">q₀</text>
+  <circle class="box" cx="380" cy="112" r="14"/><text class="txt mid small" x="380" y="116">q</text>
+  <line class="ln" x1="92" y1="94" x2="186" y2="110" marker-end="url(#arr)"/>
+  <text class="txt small mono" x="96" y="132">ε, X₀ / Z₀X₀</text>
+  <circle class="box c2" cx="560" cy="90" r="22"/><circle class="box c2" cx="560" cy="90" r="17"/><text class="txt mid bold" x="560" y="95">p_f</text>
+  <line class="ln" x1="394" y1="108" x2="536" y2="94" marker-end="url(#arr)"/>
+  <text class="txt small mono" x="420" y="128">ε, X₀ / ε (from every q)</text>
+  <text class="txt small muted" x="600" y="80">X₀ visible ⇒ P has</text>
+  <text class="txt small muted" x="600" y="96">emptied its own stack</text>
+
+  <text class="txt bold c1" x="20" y="190">Final state → empty stack (L(P) = N(P''))</text>
+  <circle class="box c1" cx="70" cy="260" r="22"/><text class="txt mid bold" x="70" y="265">p₀</text>
+  <line class="ln" x1="20" y1="260" x2="46" y2="260" marker-end="url(#arr)"/>
+  <rect class="box dash" x="170" y="215" width="240" height="90" rx="12"/>
+  <text class="txt mid small bold" x="290" y="245">original P</text>
+  <text class="txt mid small muted" x="290" y="265">final states f ∈ F</text>
+  <circle class="box" cx="200" cy="282" r="14"/><text class="txt mid small" x="200" y="286">q₀</text>
+  <circle class="box c2" cx="380" cy="282" r="14"/><text class="txt mid small" x="380" y="286">f</text>
+  <line class="ln" x1="92" y1="264" x2="186" y2="280" marker-end="url(#arr)"/>
+  <text class="txt small mono" x="96" y="302">ε, X₀ / Z₀X₀</text>
+  <circle class="box c5" cx="560" cy="260" r="22"/><text class="txt mid bold" x="560" y="265">p_e</text>
+  <line class="ln" x1="394" y1="278" x2="536" y2="264" marker-end="url(#arr)"/>
+  <text class="txt small mono" x="420" y="298">ε, any / ε (from every f ∈ F)</text>
+  <path class="ln" d="M545,242 C530,200 590,200 575,242" marker-end="url(#arr)"/>
+  <text class="txt small mono" x="600" y="222">ε, any / ε</text>
+  <text class="txt small muted" x="600" y="238">(drain, incl. X₀)</text>
+</svg>
+<figcaption><b>Figure 6.2</b> The two conversions. X₀ protects against P emptying its stack by accident (top) or being stuck with an empty stack before reaching a final state (bottom).</figcaption>
+</figure>
+
+<div class="callout trap">
+  <div class="callout-title">Trap: not true for deterministic PDAs</div>
+  <p>For DPDAs, acceptance by final state is <strong>strictly more powerful</strong> than acceptance by empty stack. Once a DPDA empties its stack it can make no further move,
+  so if w is accepted by empty stack, no longer string wx can be. Hence N(DPDA) languages have the <strong>prefix property</strong> (no string of L is a proper prefix of another).
+  a* is regular (even a DCFL) but N(P) = a* for no DPDA P, because a is a prefix of aa. Details in the DPDA section.</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="designs">
+<h2>PDA designs for the standard languages</h2>
+
+<p>Design rule: the <strong>stack stores the part of the input that must be matched later</strong>, the states remember which phase the machine is in.
+Every design below has a diagram and a simulator; the simulator searches all non-deterministic choices (breadth-first) and shows one accepting sequence of IDs.</p>
+
+<h3>aⁿbⁿ (push a's, pop one per b)</h3>
+<figure class="diagram">
+<div class="fa" data-kind="pda">
+q0 90,130 start
+q1 300,130
+q2 500,130 accept
+q0 -> q0 : a, Z / aZ ;; a, a / aa
+q0 -> q1 : b, a / ε
+q1 -> q1 : b, a / ε
+q1 -> q2 : ε, Z / Z
+</div>
+<figcaption><b>Figure 6.3</b> PDA for {aⁿbⁿ | n ≥ 1}, acceptance by final state. It is deterministic. Adding the move ε, Z / Z from q₀ to q₂ would accept ε too, but then q₀ has both an ε-move and an a-move on top Z: no longer a DPDA (use q₀ ∈ F instead).</figcaption>
+</figure>
+<div class="pda-sim">
+name PDA for aⁿbⁿ (n ≥ 1), final state
+start q0
+accept q2
+stack Z
+input aaabbb
+tests ab,aabb,aaabbb,aab,abb,ba,ε
+q0 a Z -> q0 aZ
+q0 a a -> q0 aa
+q0 b a -> q1 ε
+q1 b a -> q1 ε
+q1 ε Z -> q2 Z
+</div>
+
+<h3>aⁿb²ⁿ (push two per a)</h3>
+<figure class="diagram">
+<div class="fa" data-kind="pda">
+q0 90,130 start
+q1 300,130
+q2 500,130 accept
+q0 -> q0 : a, Z / aaZ ;; a, a / aaa
+q0 -> q1 : b, a / ε
+q1 -> q1 : b, a / ε
+q1 -> q2 : ε, Z / Z
+</div>
+<figcaption><b>Figure 6.4</b> {aⁿb²ⁿ | n ≥ 1}. For a²ⁿbⁿ do the opposite: push one symbol per two a's (alternate between two states) or pop one symbol per two b's.</figcaption>
+</figure>
+<div class="pda-sim">
+name PDA for aⁿb²ⁿ (n ≥ 1)
+start q0
+accept q2
+stack Z
+input aabbbb
+tests abb,aabbbb,ab,aabbb,abbb
+q0 a Z -> q0 aaZ
+q0 a a -> q0 aaa
+q0 b a -> q1 ε
+q1 b a -> q1 ε
+q1 ε Z -> q2 Z
+</div>
+
+<h3>wcwᴿ: the centre is marked, so it is deterministic</h3>
+<figure class="diagram">
+<div class="fa" data-kind="pda">
+q0 90,130 start
+q1 320,130
+q2 520,130 accept
+q0 -> q0 : a, X / aX ;; b, X / bX
+q0 -> q1 : c, X / X
+q1 -> q1 : a, a / ε ;; b, b / ε
+q1 -> q2 : ε, Z / Z
+</div>
+<figcaption><b>Figure 6.5</b> {wcwᴿ | w ∈ {a, b}*}. X stands for any stack symbol (Z, a or b), so each "X" label is three real moves. The c tells the machine exactly when to switch from pushing to popping.</figcaption>
+</figure>
+<div class="pda-sim">
+name DPDA for wcwᴿ
+start q0
+accept q2
+stack Z
+input abbcbba
+tests c,abcba,abbcbba,abcab,ab
+q0 a Z -> q0 aZ
+q0 b Z -> q0 bZ
+q0 a a -> q0 aa
+q0 a b -> q0 ab
+q0 b a -> q0 ba
+q0 b b -> q0 bb
+q0 c Z -> q1 Z
+q0 c a -> q1 a
+q0 c b -> q1 b
+q1 a a -> q1 ε
+q1 b b -> q1 ε
+q1 ε Z -> q2 Z
+</div>
+
+<h3>wwᴿ: the centre must be guessed (non-deterministic)</h3>
+<figure class="diagram">
+<div class="fa" data-kind="pda">
+q0 90,130 start
+q1 320,130
+q2 520,130 accept
+q0 -> q0 : a, X / aX ;; b, X / bX
+q0 -> q1 : ε, X / X
+q1 -> q1 : a, a / ε ;; b, b / ε
+q1 -> q2 : ε, Z / Z
+</div>
+<figcaption><b>Figure 6.6</b> {wwᴿ | w ∈ {a, b}*} (even palindromes). The only change from Figure 6.5: the c-move became an ε-move, taken at a guessed midpoint. At every position the machine may either keep pushing or switch. The simulator below uses the empty-stack variant (its last move pops Z instead of going to q₂).</figcaption>
+</figure>
+<div class="pda-sim">
+name NPDA for wwᴿ (even palindromes), empty stack
+start q0
+accept empty
+stack Z
+input abaaba
+tests ε,abba,aa,abaaba,ab,aba,abab
+q0 a Z -> q0 aZ
+q0 b Z -> q0 bZ
+q0 a a -> q0 aa
+q0 a b -> q0 ab
+q0 b a -> q0 ba
+q0 b b -> q0 bb
+q0 ε Z -> q1 Z
+q0 ε a -> q1 a
+q0 ε b -> q1 b
+q1 a a -> q1 ε
+q1 b b -> q1 ε
+q1 ε Z -> q1 ε
+</div>
+<p class="split-note">All palindromes (odd ones too, {w | w = wᴿ}): add the moves "a, X / X" and "b, X / X" from q₀ to q₁, which skip a middle symbol.</p>
+
+<h3>Equal number of a's and b's (in any order)</h3>
+<figure class="diagram">
+<div class="fa" data-kind="pda">
+q0 200,150 start
+q0 -> q0 : a, Z / aZ ;; a, a / aa ;; a, b / ε
+q0 -> q0 : b, Z / bZ ;; b, b / bb ;; b, a / ε @bottom
+q0 -> q0 : ε, Z / ε @right
+</div>
+<figcaption><b>Figure 6.7</b> One state suffices. The stack holds the surplus: a run of a's (more a's so far) or of b's. A symbol of the other kind cancels one. When only Z is left the counts are equal and the machine may pop Z (accept by empty stack).</figcaption>
+</figure>
+<div class="pda-sim">
+name Equal number of a's and b's, empty stack
+start q0
+accept empty
+stack Z
+input abba
+tests ε,ab,ba,abba,baab,aabbba,aab,bbb
+q0 a Z -> q0 aZ
+q0 b Z -> q0 bZ
+q0 a a -> q0 aa
+q0 b b -> q0 bb
+q0 a b -> q0 ε
+q0 b a -> q0 ε
+q0 ε Z -> q0 ε
+</div>
+<p class="split-note">This exact machine is not a DPDA (q₀ with top Z has both an ε-move and input moves), yet the language is a DCFL: give it an end-marker or accept by final state with a state that means "stack shows Z".</p>
+
+<h3>aᵐbⁿ with m ≤ n (deterministic)</h3>
+<figure class="diagram">
+<div class="fa" data-kind="pda">
+q0 90,90 start accept
+qa 280,90
+q1 470,90
+q2 470,270 accept
+q0 -> qa : a, Z / aZ
+qa -> qa : a, a / aa
+qa -> q1 : b, a / ε
+q1 -> q1 : b, a / ε
+q1 -> q2 : ε, Z / Z
+q0 -> q2 : b, Z / Z
+q2 -> q2 : b, Z / Z @bottom
+</div>
+<figcaption><b>Figure 6.8</b> {aᵐbⁿ | 0 ≤ m ≤ n}. Pop one a per b; when Z reappears move to q₂, which accepts and absorbs any extra b's. Every (state, top) pair has at most one applicable move, so this is a DPDA. For m ≥ n swap roles: accept as soon as input ends with a's still on the stack (final state, not empty stack).</figcaption>
+</figure>
+<div class="pda-sim">
+name DPDA for aᵐbⁿ with m ≤ n
+start q0
+accept q0 q2
+stack Z
+input aabbb
+tests ε,b,ab,abb,aabbb,aab,a,ba
+q0 a Z -> qa aZ
+q0 b Z -> q2 Z
+qa a a -> qa aa
+qa b a -> q1 ε
+q1 b a -> q1 ε
+q1 ε Z -> q2 Z
+q2 b Z -> q2 Z
+</div>
+
+<h3>aⁱbʲcᵏ with i = j or j = k (guess which condition)</h3>
+<figure class="diagram">
+<div class="fa" data-kind="pda">
+q0 70,180 start
+p0 230,80
+p1 400,80
+p2 570,80 accept
+r0 230,290
+r1 400,290
+r2 570,290
+r3 730,290 accept
+q0 -> p0 : ε, Z / Z
+q0 -> r0 : ε, Z / Z
+p0 -> p0 : a, Z / aZ ;; a, a / aa
+p0 -> p1 : b, a / ε
+p1 -> p1 : b, a / ε
+p1 -> p2 : ε, Z / Z
+p0 -> p2 : ε, Z / Z ~-34
+p2 -> p2 : c, Z / Z
+r0 -> r0 : a, Z / Z
+r0 -> r1 : ε, Z / Z
+r1 -> r1 : b, Z / bZ ;; b, b / bb
+r1 -> r2 : c, b / ε
+r2 -> r2 : c, b / ε
+r2 -> r3 : ε, Z / Z
+r1 -> r3 : ε, Z / Z ~-40
+</div>
+<figcaption><b>Figure 6.9</b> Upper branch checks i = j and ignores c's; lower branch skips a's and checks j = k. The guess at q₀ is essential: this language is <b>inherently ambiguous</b> and not a DCFL (strings aⁿbⁿcⁿ satisfy both conditions).</figcaption>
+</figure>
+<div class="pda-sim">
+name NPDA for aⁱbʲcᵏ with i = j or j = k
+start q0
+accept p2 r3
+stack Z
+input abbcc
+tests ε,abc,abcc,aabbc,abbcc,c,aabbbc,abcb
+q0 ε Z -> p0 Z
+q0 ε Z -> r0 Z
+p0 a Z -> p0 aZ
+p0 a a -> p0 aa
+p0 b a -> p1 ε
+p1 b a -> p1 ε
+p1 ε Z -> p2 Z
+p0 ε Z -> p2 Z
+p2 c Z -> p2 Z
+r0 a Z -> r0 Z
+r0 ε Z -> r1 Z
+r1 b Z -> r1 bZ
+r1 b b -> r1 bb
+r1 c b -> r2 ε
+r2 c b -> r2 ε
+r2 ε Z -> r3 Z
+r1 ε Z -> r3 Z
+</div>
+
+<h3>Balanced parentheses</h3>
+<figure class="diagram">
+<div class="fa" data-kind="pda">
+q0 200,150 start
+q0 -> q0 : (, Z / (Z ;; (, ( / (( ;; ), ( / ε
+q0 -> q0 : ε, Z / ε @bottom
+</div>
+<figcaption><b>Figure 6.10</b> Push on "(", pop on ")". A ")" with no "(" on top has no move (reject). Accept when Z is popped at the end. This is the Dyck language; with an end-marker it is a DCFL and it is the heart of every programming-language parser.</figcaption>
+</figure>
+<div class="pda-sim">
+name Balanced parentheses, empty stack
+start q0
+accept empty
+stack Z
+input (()(()))
+tests (),(()),()(()),)(,((),())
+q0 ( Z -> q0 (Z
+q0 ( ( -> q0 ((
+q0 ) ( -> q0 ε
+q0 ε Z -> q0 ε
+</div>
+
+<div class="tbl-wrap"><table class="tbl dense">
+<thead><tr><th>Language</th><th>Stack strategy</th><th>Deterministic?</th></tr></thead>
+<tbody>
+<tr><td>aⁿbⁿ, aⁿb²ⁿ, aⁿbⁿ⁺¹, aⁿbᵐcᵐ</td><td>push on one block, pop on the next</td><td class="yes">DPDA</td></tr>
+<tr><td>aᵐbⁿ, m ≤ n / m ≥ n / m ≠ n</td><td>pop per b; decide by what is left when input ends</td><td class="yes">DPDA (final state)</td></tr>
+<tr><td>aⁿbᵐcᵐdⁿ (nested)</td><td>push a's, push b's, pop b's with c's, pop a's with d's</td><td class="yes">DPDA</td></tr>
+<tr><td>wcwᴿ</td><td>push until c, then pop-match</td><td class="yes">DPDA</td></tr>
+<tr><td>wwᴿ, all palindromes</td><td>guess the middle</td><td class="no">needs NPDA</td></tr>
+<tr><td>#a = #b, balanced brackets</td><td>surplus on the stack</td><td class="yes">DCFL</td></tr>
+<tr><td>aⁱbʲcᵏ, i = j or j = k</td><td>guess which comparison</td><td class="no">needs NPDA</td></tr>
+<tr><td>{aⁿbⁿ} ∪ {aⁿb²ⁿ}</td><td>guess 1 or 2 pops per b</td><td class="no">needs NPDA</td></tr>
+<tr><td>aⁿbⁿcⁿ, ww, aⁿbᵐcⁿdᵐ (crossed)</td><td>one stack cannot do it</td><td>not a CFL at all</td></tr>
+</tbody></table></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="dpda">
+<h2>Deterministic PDAs and DCFLs</h2>
+
+<div class="callout def">
+  <div class="callout-title">DPDA: at most one choice in every situation</div>
+  <p>A PDA is <strong>deterministic</strong> if for every q ∈ Q, X ∈ Γ:</p>
+  <ol>
+    <li>|δ(q, a, X)| ≤ 1 for every a ∈ Σ ∪ {ε} (never two moves on the same input), and</li>
+    <li>if δ(q, ε, X) ≠ ∅ then δ(q, a, X) = ∅ for every a ∈ Σ (an ε-move excludes input moves for that state and top).</li>
+  </ol>
+  <p>ε-moves are allowed in a DPDA, unlike in a DFA. A language accepted by a DPDA <strong>by final state</strong> is a <strong>deterministic context-free language (DCFL)</strong>.</p>
+</div>
+
+<h3>Final state vs empty stack for DPDAs</h3>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Class</th><th>Characterisation</th><th>Example in / out</th></tr></thead>
+<tbody>
+<tr><td>L(DPDA) (final state)</td><td>exactly the DCFLs</td><td>a*, aⁿbⁿ, wcwᴿ ∈; wwᴿ ∉</td></tr>
+<tr><td>N(DPDA) (empty stack)</td><td>DCFLs with the <strong>prefix property</strong></td><td>aⁿbⁿ (n ≥ 1), wcwᴿ ∈; a*, (a+b)* ∉</td></tr>
+<tr><td>Regular vs N(DPDA)</td><td>incomparable</td><td>a* regular, not N(DPDA); aⁿbⁿ is N(DPDA), not regular</td></tr>
+</tbody></table></div>
+<p>Every DCFL L becomes prefix-free after adding an end-marker: L$ is in N(DPDA). That is why parsers append $ to the input.</p>
+
+<h3>The hierarchy below CFL</h3>
+<figure class="diagram">
+<svg viewBox="0 0 740 260" role="img" aria-label="REG within DCFL within CFL">
+  <rect class="box c1" x="10" y="10" width="720" height="240" rx="16"/>
+  <text class="txt bold c1" x="26" y="34">CFL = L(NPDA) = N(NPDA)</text>
+  <text class="txt small muted" x="26" y="52">wwᴿ, palindromes, {aⁿbⁿ} ∪ {aⁿb²ⁿ}, {aⁱbʲcᵏ | i = j or j = k}, complement of {ww}</text>
+  <rect class="box c6" x="40" y="66" width="660" height="168" rx="14"/>
+  <text class="txt bold c6" x="56" y="90">DCFL = L(DPDA)</text>
+  <text class="txt small muted" x="56" y="108">aⁿbⁿ, wcwᴿ, balanced brackets, #a = #b, aᵐbⁿ (m ≤ n), LR(1) programming languages</text>
+  <rect class="box c6 dash" x="380" y="120" width="300" height="100" rx="12"/>
+  <text class="txt bold small c6" x="396" y="142">N(DPDA): DCFL with prefix property</text>
+  <text class="txt small muted" x="396" y="160">aⁿbⁿ (n ≥ 1), wcwᴿ, L$ for any DCFL L</text>
+  <rect class="box c2" x="70" y="120" width="380" height="100" rx="12"/>
+  <text class="txt bold c2" x="86" y="144">REG = L(DFA)</text>
+  <text class="txt small muted" x="86" y="162">a*, (a+b)*abb: in REG but not in N(DPDA)</text>
+  <text class="txt small muted" x="86" y="180">a (only finite prefix-free ones overlap)</text>
+</svg>
+<figcaption><b>Figure 6.11</b> REG ⊊ DCFL ⊊ CFL. N(DPDA) is a proper subclass of DCFL that cuts across REG.</figcaption>
+</figure>
+
+<div class="grid-2">
+  <div class="card c6">
+    <h4>DCFL facts GATE uses</h4>
+    <ul>
+      <li>REG ⊊ DCFL ⊊ CFL (aⁿbⁿ separates the first, wwᴿ the second).</li>
+      <li>DCFLs are <strong>closed under complement</strong> (swap finals after making the DPDA always read its whole input), ∩ with a regular set, inverse homomorphism.</li>
+      <li>DCFLs are <strong>not closed</strong> under ∪, ∩, concatenation, star, reversal, homomorphism.</li>
+      <li>Every DCFL has an <strong>unambiguous grammar</strong> (an LR(1) grammar). So inherently ambiguous CFLs are never DCFLs.</li>
+      <li>Membership of a DCFL is decidable in <strong>linear time</strong> (CYK for general CFLs is cubic).</li>
+      <li>Equivalence of two DPDAs is decidable (Sénizergues 1997); for NPDAs it is undecidable.</li>
+    </ul>
+  </div>
+  <div class="card c5">
+    <h4>Not DCFL (but CFL): how to see it</h4>
+    <ul>
+      <li><strong>wwᴿ</strong>: on reading the prefix, the machine cannot know whether it is at the middle. Unambiguous grammar (S → aSa | bSb | ε) yet not deterministic: <em>unambiguous ≠ deterministic</em>.</li>
+      <li><strong>{aⁿbⁿ} ∪ {aⁿb²ⁿ}</strong>: after aⁿbⁿ a DPDA must accept and also be able to continue to aⁿb²ⁿ; one can show the complement would then lead to a CFL for aⁿbⁿcⁿ.</li>
+      <li><strong>Complement trick</strong>: if L̄ is not a CFL then L is not a DCFL (DCFLs are closed under complement). Complement of {ww} is a CFL but {ww} is not, so co-{ww} is a CFL that is not a DCFL.</li>
+      <li><strong>Inherently ambiguous</strong> ⇒ not DCFL.</li>
+    </ul>
+  </div>
+</div>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Property</th><th>NPDA</th><th>DPDA</th></tr></thead>
+<tbody>
+<tr><td>Languages (final state)</td><td>all CFLs</td><td>DCFLs only</td></tr>
+<tr><td>Final state ≡ empty stack?</td><td class="yes">yes</td><td class="no">no (empty stack weaker)</td></tr>
+<tr><td>Equivalent grammar</td><td>any CFG</td><td>LR(k) grammars, always unambiguous</td></tr>
+<tr><td>Closed under complement</td><td class="no">no</td><td class="yes">yes</td></tr>
+<tr><td>Closed under union / intersection</td><td>∪ yes, ∩ no</td><td class="no">neither</td></tr>
+<tr><td>Membership time</td><td>O(n³) (CYK)</td><td>O(n)</td></tr>
+<tr><td>Equivalence problem</td><td class="no">undecidable</td><td class="yes">decidable</td></tr>
+<tr><td>Can be converted to the other?</td><td>NPDA → DPDA impossible in general</td><td>DPDA is a special NPDA</td></tr>
+</tbody></table></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="cfg-to-pda">
+<h2>CFG → PDA: one state, expand and match</h2>
+
+<p>Given G = (V, T, P, S), build a PDA with a <strong>single state q</strong> that accepts by empty stack and simulates a <strong>leftmost derivation</strong> on its stack:</p>
+<ol class="steps">
+  <li>Start with S on the stack (Z₀ = S).</li>
+  <li><strong>Expand</strong>: for every production A → α, add δ(q, ε, A) ∋ (q, α). (Replace a variable on top by a right-hand side, guessing which.)</li>
+  <li><strong>Match</strong>: for every terminal a, add δ(q, a, a) = {(q, ε)}. (A terminal on top must equal the next input symbol.)</li>
+  <li>The stack always holds the unmatched tail of the current left-sentential form. Empty stack with all input read = a complete leftmost derivation.</li>
+</ol>
+
+<p>Example: G with S → aB | bA, A → a | aS | bAA, B → b | bS | aBB (strings with equally many a's and b's, length ≥ 1).</p>
+<div class="w-out id-chain">Derivation S ⇒ aB ⇒ abS ⇒ abaB ⇒ abab
+PDA:  (q, abab, S) ⊢ (q, abab, aB) ⊢ (q, bab, B) ⊢ (q, bab, bS) ⊢ (q, ab, S) ⊢ (q, ab, aB) ⊢ (q, b, B) ⊢ (q, b, b) ⊢ (q, ε, ε)</div>
+
+<div class="pda-sim">
+name PDA built from S → aB | bA, A → a | aS | bAA, B → b | bS | aBB
+start q
+accept empty
+stack S
+input abab
+tests ab,ba,aabb,abab,bbaa,a,aab,ε
+q ε S -> q aB
+q ε S -> q bA
+q ε A -> q a
+q ε A -> q aS
+q ε A -> q bAA
+q ε B -> q b
+q ε B -> q bS
+q ε B -> q aBB
+q a a -> q ε
+q b b -> q ε
+</div>
+
+<div class="callout tip">
+  <div class="callout-title">Counting moves of the constructed PDA</div>
+  <p>It has |P| expand moves + |T| match moves, one state, |Γ| = |V| + |T|. For a string of length n with a leftmost derivation of k steps it makes exactly
+  k + n moves (k expansions, n matches). If the grammar is in <strong>GNF</strong> (A → aα), expand and match merge into one move δ(q, a, A) ∋ (q, α), so the PDA
+  has no ε-moves and uses exactly n moves.</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="pda-to-cfg">
+<h2>PDA → CFG: the [pXq] construction</h2>
+
+<p>Given a PDA P accepting by empty stack, make a variable <strong>[pXq]</strong> for every p, q ∈ Q and X ∈ Γ. Its meaning:</p>
+<div class="formula">
+  <div class="f-name">Meaning of a triple variable</div>
+  <div class="f-expr">[pXq] ⇒* w &nbsp;⇔&nbsp; (p, w, X) ⊢* (q, ε, ε)</div>
+  <div class="f-where">"Starting in p with X on top, P can read w, end in q, and the net effect is that X has been popped (nothing below it touched)."</div>
+</div>
+<ul>
+  <li><strong>Start</strong>: S → [q₀Z₀q] for every q ∈ Q.</li>
+  <li>For each move (r, Y₁Y₂…Yₖ) ∈ δ(p, a, X) (a ∈ Σ ∪ {ε}) and every choice of states r₁, …, rₖ:
+    [pXrₖ] → a [rY₁r₁][r₁Y₂r₂]…[rₖ₋₁Yₖrₖ]. A pop move (k = 0) gives [pXr] → a.</li>
+  <li><strong>Size</strong>: |Q|²·|Γ| triple variables (+1 for S); a move pushing k symbols yields |Q|ᵏ productions.</li>
+</ul>
+<div class="callout exam">
+  <div class="callout-title">Why it matters</div>
+  <p>This completes the equivalence CFG ⇔ PDA. GATE-style counting: a PDA with 3 states and 2 stack symbols gives 3 × 2 × 3 = 18 variables of the form [pXq].</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="variants">
+<h2>Variants: less memory, more memory</h2>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Machine</th><th>Power</th><th>Why / example</th></tr></thead>
+<tbody>
+<tr><td>PDA whose stack height is bounded by a constant</td><td><span class="cls cls-reg">REG</span></td><td>stack contents can be folded into the finite state</td></tr>
+<tr><td>One-counter automaton (stack alphabet {Z₀, A})</td><td>between REG and CFL</td><td>accepts aⁿbⁿ but not wwᴿ (a counter cannot remember the symbols)</td></tr>
+<tr><td>NPDA (one stack)</td><td><span class="cls cls-cfl">CFL</span></td><td>this chapter</td></tr>
+<tr><td>DPDA</td><td><span class="cls cls-dcfl">DCFL</span></td><td>⊊ CFL</td></tr>
+<tr><td>PDA with two stacks</td><td><span class="cls cls-re">= TM</span></td><td>the two stacks hold the tape left and right of the head</td></tr>
+<tr><td>PDA with a queue instead of a stack (queue automaton)</td><td><span class="cls cls-re">= TM</span></td><td>rotate the queue to reach any cell</td></tr>
+<tr><td>Two-counter machine</td><td><span class="cls cls-re">= TM</span></td><td>Minsky: two counters simulate two stacks (via Gödel numbering)</td></tr>
+<tr><td>k stacks, k ≥ 2; k counters, k ≥ 2</td><td>= TM</td><td>no gain beyond two</td></tr>
+<tr><td>PDA reading input both ways (2-way PDA)</td><td>⊋ CFL</td><td>can accept aⁿbⁿcⁿ (still decidable)</td></tr>
+</tbody></table></div>
+
+<div class="callout remember">
+  <div class="callout-title">The one-line summary</div>
+  <p>Finite control alone = REG. + one stack = CFL. + a second stack (or a queue, or two counters) = everything a Turing machine can do. There is nothing in between for "number of stacks".</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="worked">
+<h2>Worked GATE-style problems</h2>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W1</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Consider the PDA (final state q₂, initial stack symbol Z):</p>
+  <figure class="diagram">
+  <div class="fa" data-kind="pda">
+q0 90,130 start
+q1 300,130
+q2 500,130 accept
+q0 -> q0 : a, Z / aaZ ;; a, a / aaa
+q0 -> q1 : b, a / ε
+q1 -> q1 : b, a / ε
+q1 -> q2 : ε, Z / Z
+  </div>
+  </figure>
+  <p>The language accepted is</p>
+  <ol class="opts"><li>{aⁿbⁿ | n ≥ 1}</li><li>{aⁿb²ⁿ | n ≥ 1}</li><li>{a²ⁿbⁿ | n ≥ 1}</li><li>{aⁿbⁿ⁺¹ | n ≥ 1}</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Each a pushes two a's (aZ → aaZ, a → aaa); each b pops one; acceptance needs Z on top, i.e. every pushed symbol popped: #b = 2·#a. <span class="ans">(B)</span>. Trace on abb: (q₀, abb, Z) ⊢ (q₀, bb, aaZ) ⊢ (q₁, b, aZ) ⊢ (q₁, ε, Z) ⊢ (q₂, ε, Z).</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">W2</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Which language is context-free but cannot be accepted by any deterministic PDA?</p>
+  <ol class="opts"><li>{wcwᴿ | w ∈ {a, b}*}</li><li>{aⁿbⁿ | n ≥ 0}</li><li>{wwᴿ | w ∈ {a, b}*}</li><li>{aᵐbⁿ | m ≠ n}</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Without a centre marker the machine must guess the middle: <span class="ans">wwᴿ</span>. (A), (B), (D) are DCFLs; for (D) pop one a per b and accept by final state unless the a's and b's ran out together (exactly Z on top with all input read).</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A,C">
+  <div class="q-head"><span class="q-num">W3</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>Which statements are true?</p>
+  <ol class="opts">
+    <li>For non-deterministic PDAs, acceptance by final state and by empty stack define the same class of languages.</li>
+    <li>For deterministic PDAs, acceptance by final state and by empty stack define the same class of languages.</li>
+    <li>Every DCFL is generated by some unambiguous CFG.</li>
+    <li>Every language generated by an unambiguous CFG is a DCFL.</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div><p>(A) true (conversions with X₀). (B) false: N(DPDA) needs the prefix property (a* is a DCFL, not N(DPDA)). (C) true (LR(1) grammars). (D) false: S → aSa | bSb | ε is unambiguous but wwᴿ is not a DCFL. <span class="ans">A, C</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="7">
+  <div class="q-head"><span class="q-num">W4</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>How many moves does the PDA of Figure 6.3 make when it accepts <code>aaabbb</code>?</p>
+  <details class="solution"><summary>Solution</summary><div><p>3 push moves (one per a), 3 pop moves (one per b), then the ε-move to q₂: <span class="ans">7</span> moves (8 IDs including the initial one).</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">W5</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>L₁ and L₂ are DCFLs. Which of these is necessarily a DCFL?</p>
+  <ol class="opts"><li>Σ* − L₁</li><li>L₁ ∪ L₂</li><li>L₁L₂</li><li>L₁*</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>DCFLs are closed under complement only (of these). Counter-example for ∪: {aⁱbʲcᵏ | i = j} ∪ {aⁱbʲcᵏ | j = k} is not a DCFL. <span class="ans">(A)</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="18">
+  <div class="q-head"><span class="q-num">W6</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>A PDA has 3 states and stack alphabet {Z, A}. In the standard PDA → CFG construction, how many variables of the form [pXq] are created?</p>
+  <details class="solution"><summary>Solution</summary><div><p>|Q|·|Γ|·|Q| = 3 · 2 · 3 = <span class="ans">18</span> (plus the start symbol S).</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">W7</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>A finite automaton equipped with two stacks is equivalent in power to</p>
+  <ol class="opts"><li>a DFA</li><li>a DPDA</li><li>an NPDA</li><li>a Turing machine</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Left stack = tape to the left of the head, right stack = head cell and beyond. <span class="ans">(D)</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W8</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>L = {aⁿbⁿ | n ≥ 1} ∪ {aⁿb²ⁿ | n ≥ 1}. Then L is</p>
+  <ol class="opts"><li>regular</li><li>context-free but not deterministic context-free</li><li>deterministic context-free</li><li>not context-free</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>CFLs are closed under union, so L is a CFL (guess one or two pops per b). A DPDA reading aⁿbⁿ must accept yet keep going for aⁿb²ⁿ without knowing n any more; the standard proof shows determinism would yield a CFL for aⁿbⁿcⁿ. <span class="ans">(B)</span></p></div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="practice">
+<h2>Practice set</h2>
+
+<div class="q mcq" data-answer="C"><div class="q-head"><span class="q-num">P1</span><span class="q-tag">MCQ</span></div>
+<p>In the move (p, γ) ∈ δ(q, a, X) with γ = YX, the PDA</p>
+<ol class="opts"><li>pops X and Y</li><li>replaces X by Y</li><li>pushes Y on top of X</li><li>pushes X on top of Y</li></ol>
+<details class="solution"><summary>Solution</summary><div><p>X is replaced by YX; the leftmost symbol Y is the new top. <span class="ans">(C)</span></p></div></details></div>
+
+<div class="q mcq" data-answer="B"><div class="q-head"><span class="q-num">P2</span><span class="q-tag">MCQ</span></div>
+<p>Which language is <em>not</em> N(P) for any DPDA P?</p>
+<ol class="opts"><li>{aⁿbⁿ | n ≥ 1}</li><li>a*</li><li>{wcwᴿ}</li><li>{a}</li></ol>
+<details class="solution"><summary>Solution</summary><div><p>a* lacks the prefix property (a is a prefix of aa). <span class="ans">(B)</span></p></div></details></div>
+
+<div class="q mcq" data-answer="D"><div class="q-head"><span class="q-num">P3</span><span class="q-tag">MCQ</span></div>
+<p>Which condition makes a PDA non-deterministic?</p>
+<ol class="opts"><li>δ(q, ε, X) ≠ ∅ for some q, X</li><li>The PDA has two final states</li><li>δ(q, a, X) = ∅ for some q, a, X</li><li>Both δ(q, ε, X) and δ(q, a, X) are non-empty for the same q, X</li></ol>
+<details class="solution"><summary>Solution</summary><div><p>ε-moves alone are allowed; the conflict between an ε-move and an input move on the same (q, X) is not. <span class="ans">(D)</span></p></div></details></div>
+
+<div class="q nat" data-answer="1"><div class="q-head"><span class="q-num">P4</span><span class="q-tag nat">NAT</span></div>
+<p>Minimum number of states needed by a PDA (accepting by empty stack) for any context-free language, using the standard CFG → PDA construction?</p>
+<details class="solution"><summary>Solution</summary><div><p>The construction uses a single state: <span class="ans">1</span>. The stack does all the work.</p></div></details></div>
+
+<div class="q mcq" data-answer="A"><div class="q-head"><span class="q-num">P5</span><span class="q-tag">MCQ</span></div>
+<p>{aⁿbᵐcᵐdⁿ | n, m ≥ 1} is</p>
+<ol class="opts"><li>a DCFL</li><li>a CFL but not a DCFL</li><li>not a CFL</li><li>regular</li></ol>
+<details class="solution"><summary>Solution</summary><div><p>Nested (not crossed) dependencies: push a's, push b's, pop b's with c's, pop a's with d's, deterministically. <span class="ans">(A)</span></p></div></details></div>
+
+<div class="q mcq" data-answer="C"><div class="q-head"><span class="q-num">P6</span><span class="q-tag">MCQ</span></div>
+<p>{aⁿbᵐcⁿdᵐ | n, m ≥ 1} is</p>
+<ol class="opts"><li>a DCFL</li><li>a CFL but not a DCFL</li><li>not a CFL</li><li>regular</li></ol>
+<details class="solution"><summary>Solution</summary><div><p>Crossed dependencies: when the c's arrive the a-count is buried under the b's. Not a CFL (CFL pumping lemma, Chapter 07). <span class="ans">(C)</span></p></div></details></div>
+
+<div class="q mcq" data-answer="A,B,D"><div class="q-head"><span class="q-num">P7</span><span class="q-tag msq">MSQ</span></div>
+<p>Which machines are equivalent in power to a Turing machine?</p>
+<ol class="opts"><li>A PDA with two stacks</li><li>A finite automaton with a FIFO queue</li><li>A one-counter automaton</li><li>A finite automaton with two counters</li></ol>
+<details class="solution"><summary>Solution</summary><div><p>(A), (B), (D). A single counter is weaker than a PDA. <span class="ans">A, B, D</span></p></div></details></div>
+
+<div class="q nat" data-answer="9"><div class="q-head"><span class="q-num">P8</span><span class="q-tag nat">NAT</span></div>
+<p>The single-state PDA built from S → aSb | ab accepts aaabbb. How many moves does it make? (Each expand and each match is one move.)</p>
+<details class="solution"><summary>Solution</summary><div><p>Leftmost derivation S ⇒ aSb ⇒ aaSbb ⇒ aaabbb: 3 expansions + 6 matches = <span class="ans">9</span>.</p></div></details></div>
+
+<div class="q mcq" data-answer="B"><div class="q-head"><span class="q-num">P9</span><span class="q-tag">MCQ</span></div>
+<p>Which statement about the PDA of Figure 6.7 (single state, equal a's and b's) is true?</p>
+<ol class="opts"><li>It is a DPDA</li><li>It is non-deterministic, though its language is a DCFL</li><li>Its language is not context-free</li><li>It accepts by final state</li></ol>
+<details class="solution"><summary>Solution</summary><div><p>With Z on top it has both ε, Z / ε and a, Z / aZ: a determinism violation. The language itself is a DCFL. <span class="ans">(B)</span></p></div></details></div>
+
+<div class="q mcq" data-answer="D"><div class="q-head"><span class="q-num">P10</span><span class="q-tag">MCQ</span></div>
+<p>Which is true for the class of DCFLs?</p>
+<ol class="opts"><li>Closed under union</li><li>Closed under reversal</li><li>Closed under concatenation</li><li>Closed under intersection with a regular language</li></ol>
+<details class="solution"><summary>Solution</summary><div><p>Product of the DPDA with a DFA stays deterministic. <span class="ans">(D)</span></p></div></details></div>
+
+<div class="q mcq" data-answer="C"><div class="q-head"><span class="q-num">P11</span><span class="q-tag">MCQ</span></div>
+<p>In the ID (q, w, γ) of a PDA, w denotes</p>
+<ol class="opts"><li>the whole input</li><li>the input already read</li><li>the input not yet read</li><li>the stack contents</li></ol>
+<details class="solution"><summary>Solution</summary><div><p>The unread suffix. <span class="ans">(C)</span></p></div></details></div>
+
+<div class="q mcq" data-answer="A"><div class="q-head"><span class="q-num">P12</span><span class="q-tag">MCQ</span></div>
+<p>An inherently ambiguous context-free language</p>
+<ol class="opts"><li>is never a DCFL</li><li>is always a DCFL</li><li>is always regular</li><li>has no PDA</li></ol>
+<details class="solution"><summary>Solution</summary><div><p>Every DCFL has an unambiguous (LR) grammar. <span class="ans">(A)</span></p></div></details></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="revision" class="no-num">
+<h2>Quick revision</h2>
+<div class="quick-rev">
+  <ol>
+    <li>PDA = (Q, Σ, Γ, δ, q₀, Z₀, F); δ: Q × (Σ ∪ {ε}) × Γ → finite subsets of Q × Γ*.</li>
+    <li>Label a, X / γ: read a, pop X, push γ; leftmost of γ is the new top; γ = ε pops.</li>
+    <li>ID (q, unread input, stack); ⊢ one move.</li>
+    <li>NPDA: final state ≡ empty stack ≡ CFL (new bottom marker X₀ in both conversions).</li>
+    <li>DPDA: final state ⊋ empty stack; N(DPDA) = DCFLs with prefix property; a* ∉ N(DPDA).</li>
+    <li>Determinism: ≤ 1 move per (q, a, X); an ε-move on (q, X) forbids input moves on (q, X).</li>
+    <li>REG ⊊ DCFL ⊊ CFL: aⁿbⁿ and wwᴿ separate them.</li>
+    <li>wcwᴿ DCFL; wwᴿ and palindromes CFL only; {aⁿbⁿ} ∪ {aⁿb²ⁿ} CFL only.</li>
+    <li>DCFL: closed under complement, ∩ regular, inverse hom; not ∪, ∩, ·, *, reversal, hom.</li>
+    <li>Every DCFL has an unambiguous grammar; unambiguous ≠ deterministic (wwᴿ).</li>
+    <li>Inherently ambiguous ⇒ not DCFL.</li>
+    <li>CFG → PDA: one state; expand A → α on ε; match a with a. GNF grammar ⇒ no ε-moves, n moves.</li>
+    <li>PDA → CFG: variables [pXq], |Q|²|Γ| of them.</li>
+    <li>Bounded stack = FA; one counter &lt; PDA; two stacks = queue = two counters = TM.</li>
+    <li>DPDA membership O(n); CFL membership O(n³) by CYK.</li>
+    <li>DPDA equivalence decidable; NPDA (CFG) equivalence undecidable.</li>
+  </ol>
+</div>
+</section>
+
+<p class="footer-note">Theory of Computation · GATE CSE deep notes · Chapter 06</p>
+</main>
+
+<aside id="toc" aria-label="On this page"></aside>
+</div>
+
+<script src="assets/toc.js"></script>
+</body>
+</html>

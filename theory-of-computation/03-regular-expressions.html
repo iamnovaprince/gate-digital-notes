@@ -1,0 +1,778 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>03 · Regular Expressions &amp; Regular Grammars — GATE CSE Theory of Computation</title>
+<script>(function(){try{var t=localStorage.getItem('toc-theme');if(!t)t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.setAttribute('data-theme',t);}catch(e){}})();</script>
+<link rel="stylesheet" href="assets/toc.css">
+</head>
+<body data-page="03">
+<svg class="svg-defs" aria-hidden="true" focusable="false"><defs>
+  <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c1" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c2" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c3" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c4" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c5" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c6" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c6" d="M0,0 L10,5 L0,10 z"/></marker>
+</defs></svg>
+
+<div class="app">
+<nav id="sidebar" aria-label="Chapters"></nav>
+
+<main class="content">
+
+<header class="chapter-hero">
+  <div class="eyebrow">Chapter 03 · Regular Languages</div>
+  <h1>Regular Expressions &amp; Regular Grammars</h1>
+  <p class="lede">A regular expression describes a regular language with three operations: union, concatenation and star.
+  This chapter covers the syntax and precedence, a catalogue of the expressions GATE keeps reusing, the algebraic identities
+  (and the look-alikes that are <em>not</em> identities), converting automata to expressions with Arden's theorem and by state
+  elimination, converting expressions to ε-NFAs (Thompson), right- and left-linear grammars, and the counting questions built on them.
+  The RE labs let you test any two expressions for equivalence on every short string.</p>
+  <div class="meta-row">
+    <span class="chip c1"><b>Syllabus</b> regular expressions</span>
+    <span class="chip c4"><b>GATE weight</b> ≈ 1 question / year (often merged with FA)</span>
+    <span class="chip c2"><b>Reading</b> ~1.5 h</span>
+  </div>
+</header>
+
+<div class="radar">
+  <div class="radar-title">🎯 Exam radar: how GATE tests this chapter</div>
+  <ul>
+    <li><span class="r-topic">RE ⇄ description / DFA</span><span class="r-bar" style="--v:90%"></span><span class="r-note">"Which RE denotes the language of this DFA / this description?" Kill wrong options with one short string each.</span></li>
+    <li><span class="r-topic">Equivalence of REs</span><span class="r-bar" style="--v:75%"></span><span class="r-note">"Which pairs denote the same language?" (a+b)* vs (a*b*)*, (ab)*a vs a(ba)*, … MSQ.</span></li>
+    <li><span class="r-topic">Counting strings in L(R)</span><span class="r-bar" style="--v:45%"></span><span class="r-note">Number of length-n strings, shortest string not in L, number of strings with no "aa" (Fibonacci).</span></li>
+    <li><span class="r-topic">FA → RE (Arden / elimination)</span><span class="r-bar" style="--v:40%"></span><span class="r-note">Solve the equations or eliminate states; usually checked through the options.</span></li>
+    <li><span class="r-topic">Regular grammars</span><span class="r-bar" style="--v:30%"></span><span class="r-note">Language of a right/left-linear grammar; grammar for a DFA; mixed linear rules are not regular.</span></li>
+  </ul>
+</div>
+
+<!-- ============================================================ -->
+<section id="definition">
+<h2>Definition, precedence and meaning</h2>
+
+<div class="callout def">
+  <div class="callout-title">Regular expressions over Σ (inductive definition)</div>
+  <ul>
+    <li><strong>Basis</strong>: ∅ is an RE with L(∅) = ∅; ε is an RE with L(ε) = {ε}; each a ∈ Σ is an RE with L(a) = {a}.</li>
+    <li><strong>Union</strong>: if R, S are REs, so is R + S (also written R | S or R ∪ S): L(R + S) = L(R) ∪ L(S).</li>
+    <li><strong>Concatenation</strong>: RS, with L(RS) = L(R)L(S).</li>
+    <li><strong>Kleene star</strong>: R*, with L(R*) = L(R)*. Shorthand R⁺ = RR*, Rᵏ = R…R (k times).</li>
+    <li>Parentheses group. Nothing else is an RE: no intersection, no complement, no counting like aⁿbⁿ.</li>
+  </ul>
+</div>
+
+<div class="grid-2">
+  <div class="card c1">
+    <h4>Precedence (highest first)</h4>
+    <ol>
+      <li><strong>*</strong> (and ⁺): binds to the single symbol or parenthesised group just before it</li>
+      <li><strong>concatenation</strong></li>
+      <li><strong>+</strong> (union)</li>
+    </ol>
+    <p>So <code>a + bc*</code> = a + (b(c*)), <em>not</em> (a + b)c* or a + (bc)*. And <code>ab*</code> = a(b*), not (ab)*.</p>
+  </div>
+  <div class="card c2">
+    <h4>Kleene's theorem</h4>
+    <p>A language is regular ⇔ some DFA accepts it ⇔ some NFA/ε-NFA accepts it ⇔ some RE denotes it ⇔ some right-linear (or left-linear) grammar generates it.
+    The conversions are the cycle RE → ε-NFA (Thompson, section 5) → DFA (Chapter 02) → RE (Arden / elimination, sections 3–4).</p>
+  </div>
+</div>
+
+<div class="callout trap">
+  <div class="callout-title">Trap: ∅ vs ε inside an RE</div>
+  <p>∅ is the annihilator of concatenation (R∅ = ∅) and the identity of union (R + ∅ = R). ε is the identity of concatenation (Rε = R).
+  ∅* = ε and ε* = ε. So <code>a∅b*</code> denotes ∅, while <code>aεb*</code> = ab*.</p>
+</div>
+
+<h3>Catalogue of standard REs (Σ = {a, b})</h3>
+<p>Every entry below was checked against its description on all strings of length ≤ 10. Learn the <em>shapes</em>: most GATE options are small perturbations of these.</p>
+<div class="tbl-wrap"><table class="tbl dense">
+<thead><tr><th>#</th><th>Language</th><th>Regular expression</th><th>Idea</th></tr></thead>
+<tbody>
+<tr><td>1</td><td>all strings</td><td class="mono">(a+b)*</td><td>= (a*b*)* = a*(ba*)* = (a*b)*a*</td></tr>
+<tr><td>2</td><td>even number of a's</td><td class="mono">b*(ab*ab*)*</td><td>= (b + ab*a)*: pairs of a's with b's anywhere</td></tr>
+<tr><td>3</td><td>odd number of a's</td><td class="mono">b*ab*(ab*ab*)*</td><td>one a, then pairs</td></tr>
+<tr><td>4</td><td>number of a's ≡ 0 (mod 3)</td><td class="mono">b*(ab*ab*ab*)*</td><td>triples of a's</td></tr>
+<tr><td>5</td><td>exactly two a's</td><td class="mono">b*ab*ab*</td><td>fix the a's, b* in every gap</td></tr>
+<tr><td>6</td><td>at least two a's</td><td class="mono">(a+b)*a(a+b)*a(a+b)*</td><td>two marked a's anywhere</td></tr>
+<tr><td>7</td><td>at most one b</td><td class="mono">a*(ε+b)a*</td><td>optional single b</td></tr>
+<tr><td>8</td><td>no two consecutive a's (no "aa")</td><td class="mono">(b+ab)*(ε+a)</td><td>every a except a final one is followed by b; = (ε+a)(b+ba)*</td></tr>
+<tr><td>9</td><td>every a immediately followed by b</td><td class="mono">(b+ab)*</td><td>blocks "b" and "ab"</td></tr>
+<tr><td>10</td><td>does not contain "ab"</td><td class="mono">b*a*</td><td>once an a appears no b can follow</td></tr>
+<tr><td>11</td><td>contains "aba"</td><td class="mono">(a+b)*aba(a+b)*</td><td>substring anywhere</td></tr>
+<tr><td>12</td><td>ends with "ab"</td><td class="mono">(a+b)*ab</td><td></td></tr>
+<tr><td>13</td><td>second symbol from the right is a</td><td class="mono">(a+b)*a(a+b)</td><td>k-th from right: (a+b)*a(a+b)<sup>k−1</sup></td></tr>
+<tr><td>14</td><td>starts with a and ends with b</td><td class="mono">a(a+b)*b</td><td>length ≥ 2 automatically</td></tr>
+<tr><td>15</td><td>starts and ends with different symbols</td><td class="mono">a(a+b)*b + b(a+b)*a</td><td></td></tr>
+<tr><td>16</td><td>starts and ends with the same symbol (|w| ≥ 1)</td><td class="mono">a + b + a(a+b)*a + b(a+b)*b</td><td>do not forget the single-symbol strings</td></tr>
+<tr><td>17</td><td>even length</td><td class="mono">((a+b)(a+b))*</td><td>= (aa+ab+ba+bb)*</td></tr>
+<tr><td>18</td><td>length ≡ 0 (mod 3)</td><td class="mono">((a+b)(a+b)(a+b))*</td><td>length ≡ r: (a+b)<sup>r</sup>((a+b)³)*</td></tr>
+<tr><td>19</td><td>length at most 2</td><td class="mono">(ε+a+b)(ε+a+b)</td><td>= ε + a + b + (a+b)(a+b)</td></tr>
+<tr><td>20</td><td>even a's and even b's</td><td class="mono">(aa+bb+(ab+ba)(aa+bb)*(ab+ba))*</td><td>from the 4-state product DFA by elimination</td></tr>
+<tr><td>21</td><td>binary multiples of 3 (Σ = {0,1})</td><td class="mono">(0+1(01*0)*1)*</td><td>derived by state elimination in section 4</td></tr>
+</tbody></table></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="identities">
+<h2>Algebraic identities and traps</h2>
+
+<p>Write R ≡ S when L(R) = L(S). Two REs are equivalent iff their minimal DFAs are identical (up to renaming), which is decidable;
+in the exam, prove with identities or disprove with one string.</p>
+
+<div class="grid-2">
+<div class="tbl-wrap"><table class="tbl dense">
+<thead><tr><th>Identity (always true)</th><th>Comment</th></tr></thead>
+<tbody>
+<tr><td class="mono">∅ + R ≡ R</td><td>∅ is the identity of +</td></tr>
+<tr><td class="mono">∅R ≡ R∅ ≡ ∅</td><td>∅ annihilates concatenation</td></tr>
+<tr><td class="mono">εR ≡ Rε ≡ R</td><td>ε is the identity of ·</td></tr>
+<tr><td class="mono">∅* ≡ ε, &nbsp;ε* ≡ ε</td><td></td></tr>
+<tr><td class="mono">R + R ≡ R</td><td>idempotent</td></tr>
+<tr><td class="mono">R + S ≡ S + R</td><td>+ commutes, · does not</td></tr>
+<tr><td class="mono">R(S + T) ≡ RS + RT</td><td>both distributive laws hold</td></tr>
+<tr><td class="mono">(R*)* ≡ R*, &nbsp;R*R* ≡ R*</td><td></td></tr>
+<tr><td class="mono">RR* ≡ R*R ≡ R⁺</td><td></td></tr>
+<tr><td class="mono">ε + RR* ≡ ε + R*R ≡ R*</td><td>"unrolling" the star</td></tr>
+<tr><td class="mono">(ε + R)* ≡ R*, &nbsp;(ε + R)R* ≡ R*</td><td></td></tr>
+<tr><td class="mono">(PQ)*P ≡ P(QP)*</td><td>shifting: (ab)*a ≡ a(ba)*</td></tr>
+<tr><td class="mono">(R + S)* ≡ (R*S*)* ≡ (R* + S*)*</td><td></td></tr>
+<tr><td class="mono">(R + S)* ≡ R*(SR*)* ≡ (R*S)*R*</td><td>"denesting": (a+b)* ≡ a*(ba*)*</td></tr>
+</tbody></table></div>
+<div class="tbl-wrap"><table class="tbl dense">
+<thead><tr><th>Looks true, is false</th><th>Counter-example</th></tr></thead>
+<tbody>
+<tr><td class="mono">(a+b)* ≡ a* + b*</td><td><code>ab</code> only on the left</td></tr>
+<tr><td class="mono">(ab)* ≡ a*b*</td><td><code>a</code> only on the right</td></tr>
+<tr><td class="mono">a*b* ≡ b*a*</td><td><code>ab</code> only on the left</td></tr>
+<tr><td class="mono">(ab)*a ≡ a(ab)*</td><td><code>aab</code> only on the right (correct shift is a(ba)*)</td></tr>
+<tr><td class="mono">(a+b)*ab ≡ a*b*ab</td><td><code>baab</code> only on the left</td></tr>
+<tr><td class="mono">(a+b)*a(a+b)* ≡ (a+b)*a</td><td><code>ab</code>: "contains a" vs "ends with a"</td></tr>
+<tr><td class="mono">(RS)* ≡ R*S*</td><td>R = a, S = b: <code>a</code></td></tr>
+<tr><td class="mono">(R + S)* ≡ R* + S*</td><td><code>ab</code></td></tr>
+<tr><td class="mono">R(S ∩ …)</td><td>REs have no ∩ or complement operator (the class is closed under them, but you must rebuild the RE)</td></tr>
+<tr><td class="mono">R* ≡ R⁺</td><td>false iff ε ∉ L(R)</td></tr>
+</tbody></table></div>
+</div>
+
+<div class="callout tip">
+  <div class="callout-title">Exam method for "which RE is correct"</div>
+  <ol>
+    <li>List the shortest strings of the target language: ε? each single symbol? the two-symbol strings?</li>
+    <li>For each option find one short string it gets wrong (accepts but should not, or misses). ε, single symbols, and strings that "start the wrong way" (like <code>ba</code>) kill most options.</li>
+    <li>For the survivor, check the defining property on a long string by structure, not by enumeration.</li>
+  </ol>
+</div>
+
+<div class="re-lab" data-title="RE lab 1: same language, different looks" data-r1="(a+b)*" data-r2="(a*b*)*" data-sigma="ab" data-n="8"></div>
+<div class="re-lab" data-title="RE lab 2: the shifting identity" data-r1="(ab)*a" data-r2="a(ba)*" data-sigma="ab" data-n="8"></div>
+<div class="re-lab" data-title="RE lab 3: a non-equivalence (find the shortest difference)" data-r1="(a+b)*ab" data-r2="a*b*ab" data-sigma="ab" data-n="8"></div>
+<div class="re-lab" data-title="RE lab 4: two correct REs for 'no aa'" data-r1="(b+ab)*(ε+a)" data-r2="(ε+a)(b+ba)*" data-sigma="ab" data-n="9"></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="arden">
+<h2>FA → RE with Arden's theorem</h2>
+
+<div class="callout thm">
+  <div class="callout-title">Arden's theorem</div>
+  <p>Let P and Q be REs with <strong>ε ∉ L(P)</strong>. Then the equation <strong>R = Q + RP</strong> has the unique solution <strong>R = QP*</strong>.
+  (Symmetrically, R = Q + PR has the unique solution R = P*Q.)</p>
+</div>
+<div class="callout proof">
+  <div class="callout-title">Proof idea</div>
+  <p><em>QP* is a solution</em>: Q + QP*P = Q(ε + P*P) = QP*. <em>It is the only one</em>: unroll R = Q + RP k times to get
+  R = Q(ε + P + … + Pᵏ) + RP<sup>k+1</sup>. A string w ∈ R of length n: take k = n; every string of RP<sup>n+1</sup> has length ≥ n + 1 because each P contributes
+  at least one symbol (that is where ε ∉ P is used), so w ∈ Q(ε + … + Pⁿ) ⊆ QP*. If ε ∈ P, then R = (Q + anything)P* also solves it: no uniqueness.</p>
+</div>
+
+<h3>Method</h3>
+<ol class="steps">
+  <li>One variable per state. Write each state as the sum of its <strong>incoming</strong> edges: qⱼ = Σ qᵢ a for every edge qᵢ —a→ qⱼ; add <strong>+ ε</strong> to the start state's equation.</li>
+  <li>Substitute equations into each other; whenever a variable appears in the form R = Q + RP, replace it by QP*.</li>
+  <li>The answer is the sum of the expressions for the final states.</li>
+</ol>
+
+<h3>Warm-up: even number of a's</h3>
+<div class="grid-2">
+<figure class="diagram">
+<div class="fa" data-sim data-tests="ε,aa,aba,a,baab">
+q0 90,90 start accept
+q1 290,90
+q0 -> q1 : a
+q1 -> q0 : a
+q0 -> q0 : b
+q1 -> q1 : b
+</div>
+<figcaption><b>Figure 3.1</b> Even number of a's.</figcaption>
+</figure>
+<div class="card">
+  <p>q₀ = ε + q₀b + q₁a<br>q₁ = q₀a + q₁b &nbsp;→ Arden: q₁ = q₀ab*</p>
+  <p>q₀ = ε + q₀b + q₀ab*a = ε + q₀(b + ab*a) &nbsp;→ q₀ = ε(b + ab*a)* </p>
+  <p>Final state q₀: <strong>L = (b + ab*a)*</strong> (≡ b*(ab*ab*)*).</p>
+</div>
+</div>
+
+<h3>Full worked example: strings ending in ab</h3>
+<figure class="diagram">
+<div class="fa" data-sim data-tests="ab,aab,abab,ba,abb">
+q0 80,100 start
+q1 240,100
+q2 400,100 accept
+q0 -> q0 : b
+q0 -> q1 : a
+q1 -> q1 : a
+q1 -> q2 : b
+q2 -> q1 : a
+q2 -> q0 : b ~58
+</div>
+<figcaption><b>Figure 3.2</b> The DFA of Chapter 02 (Figure 2.3) for (a+b)*ab.</figcaption>
+</figure>
+<ol class="steps">
+  <li>Equations (incoming edges): q₀ = ε + q₀b + q₂b, &nbsp;q₁ = q₀a + q₁a + q₂a, &nbsp;q₂ = q₁b.</li>
+  <li>Substitute q₂ = q₁b into q₁: q₁ = q₀a + q₁a + q₁ba = q₀a + q₁(a + ba). Arden (ε ∉ a + ba): <strong>q₁ = q₀a(a + ba)*</strong>.</li>
+  <li>Substitute into q₀: q₀ = ε + q₀b + q₁bb = ε + q₀(b + a(a + ba)*bb). Arden: <strong>q₀ = (b + a(a + ba)*bb)*</strong>.</li>
+  <li>Final state q₂ = q₁b = <strong>(b + a(a + ba)*bb)* a(a + ba)* b</strong>.</li>
+  <li>This is a correct but ugly RE for (a+b)*ab. Different elimination orders give different-looking but equivalent answers; GATE options are usually the tidy form, so recognise the language rather than match symbols.</li>
+</ol>
+<div class="re-lab" data-title="Check: the Arden answer equals (a+b)*ab" data-r1="(b+a(a+ba)*bb)*a(a+ba)*b" data-r2="(a+b)*ab" data-sigma="ab" data-n="9"></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="elimination">
+<h2>FA → RE by state elimination</h2>
+
+<p>Work with a <strong>generalised NFA</strong> (GNFA) whose edges carry REs.</p>
+<ol class="steps">
+  <li>Add a new start state S with S —ε→ q₀, and a new single final state F with qf —ε→ F for each old final qf. (Then S has no incoming edges and F no outgoing ones.)</li>
+  <li>Merge parallel edges p —R₁→ q, p —R₂→ q into p —R₁+R₂→ q.</li>
+  <li>Eliminate an inner state k: for every pair of edges p —R₁→ k and k —R₃→ q, with loop R₂ on k, add p —<strong>R₁R₂*R₃</strong>→ q (merged by + with any existing p → q edge).</li>
+  <li>Repeat until only S —R→ F remains. R is the answer.</li>
+</ol>
+
+<h3>Worked example: binary multiples of 3</h3>
+<figure class="diagram">
+<div class="fa" data-sim data-tests="0,11,110,1001,10,111">
+q0 90,110 start accept
+q1 270,110
+q2 450,110
+q0 -> q0 : 0
+q0 -> q1 : 1
+q1 -> q0 : 1
+q1 -> q2 : 0
+q2 -> q1 : 0
+q2 -> q2 : 1
+</div>
+<figcaption><b>Figure 3.3</b> Remainder DFA (qᵢ = value mod 3). Before elimination.</figcaption>
+</figure>
+
+<figure class="diagram">
+<div class="fa">
+S 60,110 start
+q0 210,110
+q1 400,110
+F 210,240 accept
+S -> q0 : ε
+q0 -> F : ε
+q0 -> q0 : 0
+q0 -> q1 : 1
+q1 -> q0 : 1
+q1 -> q1 : 01*0
+</div>
+<figcaption><b>Figure 3.4</b> GNFA after adding S, F and eliminating q₂: the path q₁ —0→ q₂ (loop 1) —0→ q₁ becomes the loop 0·1*·0 on q₁.</figcaption>
+</figure>
+
+<figure class="diagram">
+<div class="fa">
+S 60,110 start
+q0 230,110
+F 400,110 accept
+S -> q0 : ε
+q0 -> F : ε
+q0 -> q0 : 0+1(01*0)*1
+</div>
+<figcaption><b>Figure 3.5</b> After eliminating q₁: q₀ —1→ q₁ (loop 01*0) —1→ q₀ becomes the extra loop 1(01*0)*1 on q₀.
+Eliminating q₀ leaves S —ε(0+1(01*0)*1)*ε→ F.</figcaption>
+</figure>
+
+<div class="formula">
+  <div class="f-name">Result</div>
+  <div class="f-expr">L = (0 + 1(01*0)*1)*</div>
+  <div class="f-where">Accepts ε (value 0). For "non-empty multiples of 3" intersect with Σ⁺, i.e. use (0 + 1(01*0)*1)⁺.</div>
+</div>
+<div class="re-lab" data-title="Check the elimination result on binary strings" data-r1="(0+1(01*0)*1)*" data-r2="" data-sigma="01" data-n="7"></div>
+
+<div class="callout remember">
+  <div class="callout-title">Order changes the look, not the language</div>
+  <p>Eliminating q₁ first in Figure 3.3 gives a different but equivalent RE. A useful rule: eliminate states with few incoming × outgoing edges first; each elimination adds (in-degree × out-degree) edges.</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="thompson">
+<h2>RE → ε-NFA: Thompson's construction</h2>
+
+<p>Build the automaton bottom-up following the RE's parse tree. Every piece has <strong>one start state with no incoming edges and one final state with no outgoing edges</strong>,
+which is what lets the pieces be glued with ε-moves.</p>
+
+<div class="grid-2">
+<figure class="diagram">
+<div class="fa" data-sim data-tests="a,ε,aa">
+i 80,80 start
+f 240,80 accept
+i -> f : a
+</div>
+<figcaption><b>Figure 3.6</b> Symbol a (ε and ∅ are similar: an ε-edge, or no edge).</figcaption>
+</figure>
+<figure class="diagram">
+<div class="fa" data-sim data-tests="ab,a,b,abb">
+s1 60,100 start
+s2 190,100
+s3 320,100
+s4 450,100 accept
+s1 -> s2 : a
+s2 -> s3 : ε
+s3 -> s4 : b
+</div>
+<figcaption><b>Figure 3.7</b> Concatenation ab: final of N(a) —ε→ start of N(b).</figcaption>
+</figure>
+</div>
+
+<div class="grid-2">
+<figure class="diagram">
+<div class="fa" data-sim data-tests="a,b,ab,ε">
+i 60,140 start
+s1 190,70
+s2 330,70
+s3 190,210
+s4 330,210
+f 460,140 accept
+i -> s1 : ε
+i -> s3 : ε
+s1 -> s2 : a
+s3 -> s4 : b
+s2 -> f : ε
+s4 -> f : ε
+</div>
+<figcaption><b>Figure 3.8</b> Union a + b: new start branches by ε, both finals merge by ε into a new final.</figcaption>
+</figure>
+<figure class="diagram">
+<div class="fa" data-sim data-tests="ε,a,aaa,b">
+i 60,110 start
+s1 190,110
+s2 320,110
+f 450,110 accept
+i -> s1 : ε
+s1 -> s2 : a
+s2 -> f : ε
+s2 -> s1 : ε ~30
+i -> f : ε ~75
+</div>
+<figcaption><b>Figure 3.9</b> Star a*: ε back-edge for "again", ε bypass for "zero times".</figcaption>
+</figure>
+</div>
+
+<div class="callout exam">
+  <div class="callout-title">Counting Thompson states</div>
+  <p>Each symbol occurrence adds 2 states, each + adds 2, each * adds 2, concatenation adds 0 (in the version that merges states) or nothing new beyond its ε-edge (as above).
+  So the ε-NFA has at most 2 × (number of symbols and operators) states: linear in |R|. Converting it to a DFA may still be exponential.</p>
+</div>
+
+<h3>Direct (hand-made) NFAs are smaller</h3>
+<p>In the exam, build the NFA by reading the RE: a starred prefix is a loop, a fixed suffix is a chain.</p>
+<figure class="diagram">
+<div class="fa" data-sim data-tests="abb,aabb,babb,ab,abba" data-list="4">
+p0 80,100 start
+p1 220,100
+p2 360,100
+p3 500,100 accept
+p0 -> p0 : a,b
+p0 -> p1 : a
+p1 -> p2 : b
+p2 -> p3 : b
+</div>
+<figcaption><b>Figure 3.10</b> NFA for (a+b)*abb: 4 states, versus about 18 for the Thompson construction. (Its minimal DFA also has 4 states.)</figcaption>
+</figure>
+<div class="nfa2dfa" data-title="Determinise the (a+b)*abb NFA">
+p0 80,100 start
+p1 220,100
+p2 360,100
+p3 500,100 accept
+p0 -> p0 : a,b
+p0 -> p1 : a
+p1 -> p2 : b
+p2 -> p3 : b
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="grammars">
+<h2>Regular grammars</h2>
+
+<div class="callout def">
+  <div class="callout-title">Right-linear and left-linear grammars</div>
+  <ul>
+    <li><strong>Right-linear</strong>: every production is A → xB or A → x, with x ∈ T* (at most one variable, at the right end).</li>
+    <li><strong>Left-linear</strong>: every production is A → Bx or A → x.</li>
+    <li>A <strong>regular grammar</strong> is one that is entirely right-linear or entirely left-linear. Both kinds generate exactly the regular languages.</li>
+    <li>Strict form (used for Type 3): A → aB | a | ε with a single terminal a ∈ Σ.</li>
+  </ul>
+</div>
+
+<h3>FA → right-linear grammar</h3>
+<p>One variable per state; for each edge A —a→ B add <strong>A → aB</strong>; for each final state A add <strong>A → ε</strong>; the start state is the start symbol.
+A derivation is literally a run of the automaton.</p>
+<div class="grid-2">
+<figure class="diagram">
+<div class="fa" data-sim data-tests="ab,bab,aab,ba">
+S 80,100 start
+A 240,100
+B 400,100 accept
+S -> S : b
+S -> A : a
+A -> A : a
+A -> B : b
+B -> A : a
+B -> S : b ~58
+</div>
+<figcaption><b>Figure 3.11</b> DFA for (a+b)*ab with states renamed S, A, B.</figcaption>
+</figure>
+<div class="card">
+  <h4>Grammar</h4>
+  <p class="mono">S → bS | aA<br>A → aA | bB<br>B → aA | bS | ε</p>
+  <p>Derivation of aab: S ⇒ aA ⇒ aaA ⇒ aabB ⇒ aab, the run S → A → A → B.</p>
+</div>
+</div>
+
+<h3>Right-linear grammar → FA</h3>
+<p>Variable = state. A → aB gives edge A —a→ B. A → a gives an edge from A to a new final state F. A → ε makes A final.
+(A rule A → abB with a longer string is split through fresh intermediate states.)</p>
+<div class="grid-2">
+<div class="card">
+  <h4>Grammar</h4>
+  <p class="mono">S → aS | bA<br>A → aA | b</p>
+  <p>L = a*ba*b: any a's, a b, any a's, a final b.</p>
+</div>
+<figure class="diagram">
+<div class="fa" data-sim data-tests="bb,abab,ab,bbb,aabaab">
+S 80,100 start
+A 240,100
+F 400,100 accept
+S -> S : a
+S -> A : b
+A -> A : a
+A -> F : b
+</div>
+<figcaption><b>Figure 3.12</b> NFA (here even a partial DFA) built from the grammar.</figcaption>
+</figure>
+</div>
+
+<h3>Left-linear grammars</h3>
+<p>A left-linear grammar builds the string from the right end backwards. Two ways to get an automaton:</p>
+<ol class="steps">
+  <li><strong>Via reversal</strong>: reverse every right-hand side (A → Ba becomes A → aB). The result is right-linear and generates Lᴿ. Build the FA for Lᴿ, then reverse it (flip edges, swap start and final). Regular languages are closed under reversal, so L is regular.</li>
+  <li><strong>Directly</strong>: create a new start state q; rule A → a gives q —a→ A; rule A → Ba gives B —a→ A; the start symbol S is the final state.</li>
+</ol>
+<div class="grid-2">
+<div class="card">
+  <h4>Example</h4>
+  <p class="mono">S → Sa | Ab<br>A → b</p>
+  <p>S ⇒ Ab ⇒ bb; S ⇒ Sa ⇒ Aba ⇒ bba; … L = <strong>bba*</strong>. Reversed rules S → aS | bA, A → b generate a*bb = Lᴿ. ✓</p>
+</div>
+<figure class="diagram">
+<div class="fa" data-sim data-tests="bb,bba,bbaa,b,abb">
+q 80,100 start
+A 230,100
+S 380,100 accept
+q -> A : b
+A -> S : b
+S -> S : a
+</div>
+<figcaption><b>Figure 3.13</b> Direct construction for the left-linear grammar: S is final.</figcaption>
+</figure>
+</div>
+
+<div class="callout trap">
+  <div class="callout-title">Trap: mixing left- and right-linear rules</div>
+  <p>Each rule may be linear, but if the grammar mixes the two kinds it can be non-regular. Example:
+  <span class="mono">S → aA, &nbsp;A → Sb | b</span>. S ⇒ aA ⇒ ab; S ⇒ aA ⇒ aSb ⇒ aaAb ⇒ aabb; … L = {aⁿbⁿ | n ≥ 1}, which is <strong>not regular</strong>
+  (Chapter 04). Such a grammar is called <em>linear</em>; linear grammars generate the linear languages, a class strictly between REG and CFL.</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="counting">
+<h2>Counting strings in L(R)</h2>
+
+<div class="tbl-wrap"><table class="tbl dense">
+<thead><tr><th>Language</th><th>Strings of length n</th><th>Reason</th></tr></thead>
+<tbody>
+<tr><td>(a+b)*</td><td class="mono">2ⁿ</td><td>every string</td></tr>
+<tr><td>k-th symbol from right (or left) fixed, n ≥ k</td><td class="mono">2ⁿ⁻¹</td><td>one position fixed</td></tr>
+<tr><td>exactly k a's</td><td class="mono">C(n, k)</td><td>choose the positions</td></tr>
+<tr><td>even number of a's (n ≥ 1)</td><td class="mono">2ⁿ⁻¹</td><td>first n−1 symbols free, last fixes the parity</td></tr>
+<tr><td>no "aa"</td><td class="mono">F(n+2)</td><td>f(n) = f(n−1) + f(n−2), f(0)=1, f(1)=2: 1, 2, 3, 5, 8, 13, 21, …</td></tr>
+<tr><td>does not contain "ab" (b*a*)</td><td class="mono">n + 1</td><td>choose where the b's end</td></tr>
+<tr><td>contains "ab"</td><td class="mono">2ⁿ − (n + 1)</td><td>complement of the previous line</td></tr>
+<tr><td>((a+b)(a+b))*</td><td class="mono">2ⁿ if n even, else 0</td><td></td></tr>
+</tbody></table></div>
+
+<div class="grid-2">
+  <div class="card c3">
+    <h4>Shortest string not in L(R)</h4>
+    <ul>
+      <li>a*b*: <code>ba</code></li>
+      <li>(a + ba)*: <code>b</code></li>
+      <li>(b + ab)*(ε + a): <code>aa</code></li>
+      <li>(a+b)*a(a+b)*: <code>ε</code> (it requires an a)</li>
+      <li>(aa + b)*: <code>a</code></li>
+    </ul>
+  </div>
+  <div class="card c6">
+    <h4>Is L(R) finite?</h4>
+    <p>L(R) is infinite iff R contains a star over a sub-expression whose language has a non-empty string, and that starred part is not "killed" by ∅ (for example (a)*∅ = ∅). ∅* and ε* contribute only ε.</p>
+  </div>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="complement-intersection">
+<h2>Complement, intersection and subsequence conditions</h2>
+
+<p>RE syntax has no complement or intersection operator, but regular languages are closed under both (Chapter 04). To write an RE for
+L̄ or L₁ ∩ L₂: build the DFA (complete it, swap finals; or take the product), then convert back with Arden or elimination. For small cases, reason directly:</p>
+
+<div class="tbl-wrap"><table class="tbl dense">
+<thead><tr><th>Target</th><th>RE</th><th>How</th></tr></thead>
+<tbody>
+<tr><td>does <em>not</em> end with ab</td><td class="mono">ε + a + b + (a+b)*(aa + ba + bb)</td><td>short strings, or the last two symbols are anything but ab</td></tr>
+<tr><td>odd number of a's</td><td class="mono">(b + ab*a)*ab*</td><td>complement of "even a's": an even prefix, one more a, then b's</td></tr>
+<tr><td>no "ab" (complement of "contains ab")</td><td class="mono">b*a*</td><td>once an a appears, no b may follow</td></tr>
+<tr><td>no "bb"</td><td class="mono">(a + ba)*(ε + b)</td><td>mirror of the "no aa" expression</td></tr>
+<tr><td>at least one b</td><td class="mono">a*b(a+b)*</td><td>fix the <em>first</em> b: every string is written uniquely (unambiguous RE)</td></tr>
+<tr><td>a appears somewhere before a b (subsequence ab)</td><td class="mono">(a+b)*a(a+b)*b(a+b)*</td><td>a subsequence condition: the two symbols need not be adjacent</td></tr>
+<tr><td>odd a's <em>and</em> ends with a</td><td class="mono">b*(ab*ab*)*a</td><td>even prefix followed by the final a</td></tr>
+</tbody></table></div>
+
+<div class="callout tip">
+  <div class="callout-title">Unambiguous REs make counting easy</div>
+  <p>a*b(a+b)* splits every string with a b at its first b, so each string is produced in exactly one way. Then the number of length-n strings is a simple sum:
+  Σ<sub>i=0</sub><sup>n−1</sup> 2<sup>n−1−i</sup> = 2ⁿ − 1, as expected (all strings except aⁿ).</p>
+</div>
+
+<div class="drill" data-title="Drill: which language does the RE denote?" data-options="even a's|no aa|every a followed by b|at least one a|ends with a">
+  <div class="drill-item" data-a="even a's" data-why="(b + ab*a)*: each block is a single b or a pair of a's with b's between them.">(b + ab*a)*</div>
+  <div class="drill-item" data-a="no aa" data-why="Every a except possibly a final one is followed by b.">(b + ab)*(ε + a)</div>
+  <div class="drill-item" data-a="every a followed by b" data-why="Blocks b and ab only: no final lone a, so ε, b, ab, abb … but not a.">(b + ab)*</div>
+  <div class="drill-item" data-a="at least one a" data-why="One marked a with anything around it.">(a+b)*a(a+b)*</div>
+  <div class="drill-item" data-a="ends with a" data-why="Anything, then a final a.">(a+b)*a</div>
+  <div class="drill-item" data-a="even a's" data-why="b's, then a-pairs each followed by b's.">b*(ab*ab*)*</div>
+  <div class="drill-item" data-a="no aa" data-why="Mirror form: optional leading a, then blocks b and ba.">(ε + a)(b + ba)*</div>
+  <div class="drill-item" data-a="at least one a" data-why="Split at the first a: b's, the a, then anything.">b*a(a+b)*</div>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="worked">
+<h2>Worked GATE-style problems</h2>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">W1</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Which RE denotes the language of the DFA in Figure 3.1 (even number of a's over {a, b})?</p>
+  <ol class="opts">
+    <li>(b + ab*a)*</li>
+    <li>(ab*a)*b*</li>
+    <li>(b*ab*a)*</li>
+    <li>a*(ba*b)*</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>(B) misses <code>baa</code> (it cannot put a b before the first a-pair and then more a's). (C) misses <code>b</code> (every block ends in a). (D) accepts <code>a</code>. <span class="ans">(A)</span> is the Arden result.</p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="A,B,D">
+  <div class="q-head"><span class="q-num">W2</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>Which pairs denote the same language?</p>
+  <ol class="opts">
+    <li>(a+b)* and (a*b*)*</li>
+    <li>(ab)*a and a(ba)*</li>
+    <li>(a+b)*ab and a*b*ab</li>
+    <li>a*(ba*)* and (a+b)*</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>(A) both are Σ*. (B) the shifting identity (PQ)*P = P(QP)*. (D) the denesting identity. (C) differs on <code>baab</code>. Answer <span class="ans">A, B, D</span>.</p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W3</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Which RE denotes all strings over {a, b} that do not contain two consecutive a's?</p>
+  <ol class="opts">
+    <li>(b + ab)*</li>
+    <li>(b + ab)*(ε + a)</li>
+    <li>(a + b)*b(a + b)*</li>
+    <li>(b*ab*)*</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>(A) misses <code>a</code> (a final a is allowed). (C) misses ε and accepts <code>aab</code>. (D) accepts <code>aa</code>. <span class="ans">(B)</span>.</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="32">
+  <div class="q-head"><span class="q-num">W4</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>How many strings of length 6 belong to L((a+b)*a(a+b)(a+b))?</p>
+  <details class="solution"><summary>Solution</summary><div><p>The language is "3rd symbol from the right is a". One of the 6 positions is fixed: 2⁵ = <span class="ans">32</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="13">
+  <div class="q-head"><span class="q-num">W5</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>How many strings of length 5 over {a, b} contain no two consecutive a's?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>f(n) = f(n−1) (append b to any good string) + f(n−2) (append ba). f(0)=1, f(1)=2, f(2)=3, f(3)=5, f(4)=8, f(5)=<span class="ans">13</span>.</p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">W6</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>The equation R = Q + RP, where ε ∉ L(P), has the unique solution</p>
+  <ol class="opts"><li>R = P*Q</li><li>R = Q*P</li><li>R = QP*</li><li>R = (Q + P)*</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>R is "Q followed by any number of P's": <span class="ans">QP*</span>. P*Q is the solution of R = Q + PR.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">W7</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>Grammar G: S → aA, A → Sb | b. Which statement is true?</p>
+  <ol class="opts">
+    <li>G is right-linear, so L(G) is regular.</li>
+    <li>L(G) = (ab)⁺</li>
+    <li>L(G) = a⁺b⁺</li>
+    <li>L(G) = {aⁿbⁿ | n ≥ 1}, which is not regular.</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>S → aA is right-linear but A → Sb is left-linear: G mixes them. S ⇒ aA ⇒ aSb ⇒ aaAb ⇒ aabb …, every a is matched by a b at the far end: <span class="ans">(D)</span>.</p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W8</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>Eliminating states from the remainder DFA for binary numbers mod 3 (Figure 3.3, accepting remainder 0) yields</p>
+  <ol class="opts">
+    <li>(0 + 11 + 10*1)*</li>
+    <li>(0 + 1(01*0)*1)*</li>
+    <li>(0 + 1)*(11 + 0)</li>
+    <li>(01*0 + 1)*</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Section 4: <span class="ans">(B)</span>. (A) accepts <code>101</code> (= 5) via 10*1. (C) accepts <code>10</code> (= 2) and rejects ε. (D) accepts <code>1</code>.</p>
+  </div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="practice">
+<h2>Practice set</h2>
+
+<div class="q nat" data-answer="11"><div class="q-head"><span class="q-num">P1</span><span class="q-tag nat">NAT</span></div>
+<p>How many strings of length 4 over {a, b} contain <code>ab</code> as a substring?</p>
+<details class="solution"><summary>Solution</summary><div><p>Strings without ab are b*a*: n + 1 = 5. 16 − 5 = <span class="ans">11</span>.</p></div></details></div>
+
+<div class="q nat" data-answer="10"><div class="q-head"><span class="q-num">P2</span><span class="q-tag nat">NAT</span></div>
+<p>How many strings of length 5 belong to L(b*ab*ab*)?</p>
+<details class="solution"><summary>Solution</summary><div><p>Exactly two a's: C(5, 2) = <span class="ans">10</span>.</p></div></details></div>
+
+<div class="q mcq" data-answer="C"><div class="q-head"><span class="q-num">P3</span><span class="q-tag">MCQ</span></div>
+<p>The shortest string over {a, b} not in L(a*b*) is</p>
+<ol class="opts"><li>ε</li><li>ab</li><li>ba</li><li>aba</li></ol>
+<details class="solution"><summary>Solution</summary><div><p>All strings of length ≤ 1 and aa, ab, bb are in a*b*; <span class="ans">ba</span> is not.</p></div></details></div>
+
+<div class="q mcq" data-answer="A"><div class="q-head"><span class="q-num">P4</span><span class="q-tag">MCQ</span></div>
+<p>(a+b)*a(a+b)* denotes</p>
+<ol class="opts"><li>strings with at least one a</li><li>strings ending in a</li><li>strings with exactly one a</li><li>all strings</li></ol>
+<details class="solution"><summary>Solution</summary><div><p>An a with anything around it: <span class="ans">at least one a</span>. It is not (a+b)*a: ab is in it.</p></div></details></div>
+
+<div class="q mcq" data-answer="B"><div class="q-head"><span class="q-num">P5</span><span class="q-tag">MCQ</span></div>
+<p>Which RE is equivalent to (a+b)*?</p>
+<ol class="opts"><li>a* + b*</li><li>(a*b)*a*</li><li>(ab)*</li><li>a*b*</li></ol>
+<details class="solution"><summary>Solution</summary><div><p>Denesting: (R + S)* = (R*S)*R*. <span class="ans">(B)</span>.</p></div></details></div>
+
+<div class="q mcq" data-answer="A,C,D"><div class="q-head"><span class="q-num">P6</span><span class="q-tag msq">MSQ</span></div>
+<p>Which identities hold for all REs R, S?</p>
+<ol class="opts"><li>R*R* = R*</li><li>(R + S)* = R* + S*</li><li>(RS)*R = R(SR)*</li><li>(R*)* = R*</li></ol>
+<details class="solution"><summary>Solution</summary><div><p>(B) fails for R = a, S = b on ab. Answer <span class="ans">A, C, D</span>.</p></div></details></div>
+
+<div class="q nat" data-answer="8"><div class="q-head"><span class="q-num">P7</span><span class="q-tag nat">NAT</span></div>
+<p>How many strings of length 4 over {a, b} have an even number of a's?</p>
+<details class="solution"><summary>Solution</summary><div><p>2ⁿ⁻¹ = <span class="ans">8</span> (C(4,0) + C(4,2) + C(4,4) = 1 + 6 + 1).</p></div></details></div>
+
+<div class="q mcq" data-answer="D"><div class="q-head"><span class="q-num">P8</span><span class="q-tag">MCQ</span></div>
+<p>RE for strings over {a, b} that start and end with different symbols:</p>
+<ol class="opts"><li>a(a+b)*a + b(a+b)*b</li><li>(a+b)*(ab + ba)</li><li>(ab + ba)(a+b)*</li><li>a(a+b)*b + b(a+b)*a</li></ol>
+<details class="solution"><summary>Solution</summary><div><p>(A) is "same symbols". (B) accepts <code>bab</code> (starts and ends with b). (C) accepts <code>aba</code>. <span class="ans">(D)</span>.</p></div></details></div>
+
+<div class="q mcq" data-answer="A"><div class="q-head"><span class="q-num">P9</span><span class="q-tag">MCQ</span></div>
+<p>Solving X = a + Xb by Arden's theorem gives</p>
+<ol class="opts"><li>ab*</li><li>b*a</li><li>(a + b)*</li><li>a*b</li></ol>
+<details class="solution"><summary>Solution</summary><div><p>Q = a, P = b, ε ∉ b: X = QP* = <span class="ans">ab*</span>.</p></div></details></div>
+
+<div class="q mcq" data-answer="C"><div class="q-head"><span class="q-num">P10</span><span class="q-tag">MCQ</span></div>
+<p>The left-linear grammar S → Sa | Ab, A → b generates</p>
+<ol class="opts"><li>a*bb</li><li>ba*b</li><li>bba*</li><li>(ab)*b</li></ol>
+<details class="solution"><summary>Solution</summary><div><p>Build from the right: S ⇒ Sa ⇒ Saa ⇒ Abaa ⇒ bbaa. <span class="ans">bba*</span>. (a*bb is its reversal.)</p></div></details></div>
+
+<div class="q nat" data-answer="21"><div class="q-head"><span class="q-num">P11</span><span class="q-tag nat">NAT</span></div>
+<p>How many strings of length 6 over {a, b} have no two consecutive a's?</p>
+<details class="solution"><summary>Solution</summary><div><p>Continue the Fibonacci sequence 1, 2, 3, 5, 8, 13, <span class="ans">21</span>.</p></div></details></div>
+
+<div class="q mcq" data-answer="B"><div class="q-head"><span class="q-num">P12</span><span class="q-tag">MCQ</span></div>
+<p>Which RE denotes the strings over {a, b} in which every a is immediately followed by b?</p>
+<ol class="opts"><li>(ab)*</li><li>(b + ab)*</li><li>b*(ab)*</li><li>(a + b)*ab</li></ol>
+<details class="solution"><summary>Solution</summary><div><p>(A) misses <code>b</code>; (C) misses <code>abb</code> (its b's must all come first); (D) misses ε. <span class="ans">(B)</span>.</p></div></details></div>
+
+<div class="q mcq" data-answer="B"><div class="q-head"><span class="q-num">P13</span><span class="q-tag">MCQ</span></div>
+<p>L(∅*) is</p>
+<ol class="opts"><li>∅</li><li>{ε}</li><li>Σ*</li><li>undefined</li></ol>
+<details class="solution"><summary>Solution</summary><div><p>Zero repetitions always gives ε: <span class="ans">{ε}</span>.</p></div></details></div>
+
+<div class="q mcq" data-answer="A"><div class="q-head"><span class="q-num">P14</span><span class="q-tag">MCQ</span></div>
+<p>An RE R has n occurrences of symbols and operators in total. Thompson's construction gives an ε-NFA with</p>
+<ol class="opts"><li>O(n) states</li><li>O(n²) states</li><li>O(2ⁿ) states</li><li>exactly n states</li></ol>
+<details class="solution"><summary>Solution</summary><div><p>At most 2 new states per symbol or operator: <span class="ans">O(n)</span>. The blow-up only comes when determinising.</p></div></details></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="revision" class="no-num">
+<h2>Quick revision</h2>
+<div class="quick-rev">
+  <ol>
+    <li>RE operators: + (union), concatenation, * (star). Precedence * &gt; · &gt; +.</li>
+    <li>∅ + R = R, ∅R = ∅, εR = R, ∅* = ε* = ε.</li>
+    <li>(R*)* = R*, R*R* = R*, RR* = R⁺, ε + RR* = R*, (ε + R)* = R*.</li>
+    <li>(PQ)*P = P(QP)*; (R + S)* = (R*S*)* = R*(SR*)* = (R*S)*R*.</li>
+    <li>Not identities: (R+S)* ≠ R* + S*, (RS)* ≠ R*S*, a*b* ≠ b*a*, (ab)*a ≠ a(ab)*.</li>
+    <li>No "aa": (b + ab)*(ε + a). Every a followed by b: (b + ab)*. Even a's: (b + ab*a)*.</li>
+    <li>k-th from right is a: (a+b)*a(a+b)<sup>k−1</sup>. Binary multiples of 3: (0 + 1(01*0)*1)*.</li>
+    <li>Arden: R = Q + RP, ε ∉ P ⇒ R = QP* (and R = Q + PR ⇒ P*Q).</li>
+    <li>Arden method: equations over incoming edges, + ε for the start state, answer = sum over finals.</li>
+    <li>State elimination: p → k → q with loop L on k becomes p —R₁L*R₃→ q.</li>
+    <li>Thompson: one start, one final per piece; O(|R|) states.</li>
+    <li>Right-linear: A → aB | a | ε ↔ FA edges; A → ε ⇔ A final.</li>
+    <li>Left-linear: reverse the rules, build the FA for Lᴿ, reverse it; or new start q with A → a ⇒ q —a→ A.</li>
+    <li>Mixed left + right linear rules can generate aⁿbⁿ: not regular.</li>
+    <li>Length-n counts: no "aa" → Fibonacci; exactly k a's → C(n,k); even a's → 2ⁿ⁻¹.</li>
+    <li>To pick the right RE: test ε, single symbols, "ba"-type strings, then structure.</li>
+  </ol>
+</div>
+</section>
+
+<p class="footer-note">Theory of Computation · GATE CSE deep notes · Chapter 03</p>
+</main>
+
+<aside id="toc" aria-label="On this page"></aside>
+</div>
+
+<script src="assets/toc.js"></script>
+</body>
+</html>

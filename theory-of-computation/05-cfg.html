@@ -1,0 +1,833 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>05 · Context-Free Grammars — GATE CSE Theory of Computation</title>
+<script>(function(){try{var t=localStorage.getItem('toc-theme');if(!t)t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.setAttribute('data-theme',t);}catch(e){}})();</script>
+<link rel="stylesheet" href="assets/toc.css">
+</head>
+<body data-page="05">
+<svg class="svg-defs" aria-hidden="true" focusable="false"><defs>
+  <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c1" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c2" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c3" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c4" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c5" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c6" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c6" d="M0,0 L10,5 L0,10 z"/></marker>
+</defs></svg>
+
+<div class="app">
+<nav id="sidebar" aria-label="Chapters"></nav>
+
+<main class="content">
+
+<header class="chapter-hero">
+  <div class="eyebrow">Chapter 05 · Context-Free Languages</div>
+  <h1>Context-Free Grammars</h1>
+  <p class="lede">A context-free grammar rewrites one variable at a time, regardless of its neighbours. That single restriction
+  gives the class of languages that need one stack: nested and mirrored structure such as aⁿbⁿ, palindromes and balanced brackets.
+  This chapter covers derivations and parse trees, a catalogue of grammar designs, ambiguity, simplification, Chomsky and Greibach
+  normal forms with their counting facts, and the CYK membership algorithm, with a live derivation finder and CYK tables.</p>
+  <div class="meta-row">
+    <span class="chip c1"><b>Syllabus</b> context-free grammars</span>
+    <span class="chip c4"><b>GATE weight</b> ≈ 1 question / year (language of a grammar, ambiguity, CNF counts)</span>
+    <span class="chip c2"><b>Reading</b> ~1 h 45 min</span>
+  </div>
+</header>
+
+<div class="radar">
+  <div class="radar-title">🎯 Exam radar: how GATE tests this chapter</div>
+  <ul>
+    <li><span class="r-topic">Language of a grammar</span><span class="r-bar" style="--v:85%"></span><span class="r-note">"Which language does S → aSbb | ε generate?" Derive small strings, spot the invariant.</span></li>
+    <li><span class="r-topic">Ambiguity</span><span class="r-bar" style="--v:70%"></span><span class="r-note">Which grammar is ambiguous; number of parse trees for a string; inherently ambiguous languages.</span></li>
+    <li><span class="r-topic">CNF / GNF counting</span><span class="r-bar" style="--v:55%"></span><span class="r-note">Steps to derive a length-n string (2n − 1 in CNF, n in GNF); parse-tree height and node counts.</span></li>
+    <li><span class="r-topic">Writing a grammar</span><span class="r-bar" style="--v:45%"></span><span class="r-note">Pick the grammar for aⁱbʲcᵏ with i = j + k, equal a's and b's, m ≠ n …</span></li>
+    <li><span class="r-topic">Simplification / CYK</span><span class="r-bar" style="--v:30%"></span><span class="r-note">Useless symbols, nullable variables, contents of a CYK cell.</span></li>
+  </ul>
+</div>
+
+<!-- ============================================================ -->
+<section id="cfg">
+<h2>Definition, derivations and sentential forms</h2>
+
+<div class="callout def">
+  <div class="callout-title">Context-free grammar G = (V, T, P, S)</div>
+  <ul>
+    <li><strong>V</strong>: finite set of variables (non-terminals); <strong>T</strong>: finite set of terminals, V ∩ T = ∅;</li>
+    <li><strong>P</strong>: finite set of productions <strong>A → α</strong> with A ∈ V and α ∈ (V ∪ T)* (a single variable on the left);</li>
+    <li><strong>S ∈ V</strong>: start symbol.</li>
+  </ul>
+  <p>One derivation step: if A → α ∈ P then βAγ ⇒ βαγ. ⇒* is zero or more steps.
+  A <strong>sentential form</strong> is any α ∈ (V ∪ T)* with S ⇒* α; a <strong>sentence</strong> is a sentential form with only terminals.
+  <strong>L(G) = {w ∈ T* | S ⇒* w}</strong>. A language is <strong>context-free (CFL)</strong> iff some CFG generates it.</p>
+</div>
+
+<p>"Context-free" means the rule A → α may be applied wherever A appears; the symbols around A (its context) do not matter.
+Compare context-sensitive rules αAβ → αγβ (Chapter 08).</p>
+
+<h3>Leftmost and rightmost derivations</h3>
+<p>A <strong>leftmost derivation</strong> (⇒<sub>lm</sub>) always rewrites the leftmost variable; a <strong>rightmost</strong> one (⇒<sub>rm</sub>, also called
+canonical) always the rightmost. Every parse tree corresponds to exactly one leftmost and exactly one rightmost derivation,
+so they differ only in the <em>order</em> of steps, not in the tree.</p>
+
+<p>Grammar: <code>S → aAS | a</code>, <code>A → SbA | SS | ba</code>. String: <code>aabbaa</code>.</p>
+<div class="grid-2">
+  <div class="card c1">
+    <h4>Leftmost</h4>
+    <p class="mono">S ⇒ a<u>A</u>S<br>⇒ a<u>S</u>bAS &nbsp;(A → SbA)<br>⇒ aab<u>A</u>S &nbsp;(S → a)<br>⇒ aabba<u>S</u> &nbsp;(A → ba)<br>⇒ aabbaa &nbsp;(S → a)</p>
+  </div>
+  <div class="card c4">
+    <h4>Rightmost</h4>
+    <p class="mono">S ⇒ aA<u>S</u><br>⇒ a<u>A</u>a &nbsp;(S → a)<br>⇒ aSb<u>A</u>a &nbsp;(A → SbA)<br>⇒ a<u>S</u>bbaa &nbsp;(A → ba)<br>⇒ aabbaa &nbsp;(S → a)</p>
+  </div>
+</div>
+
+<h3>Parse trees and yield</h3>
+<p>A <strong>parse tree</strong> (derivation tree) has the start symbol at the root, a variable A with children X₁…Xₖ wherever A → X₁…Xₖ is used,
+terminals (or ε) at the leaves. Its <strong>yield</strong> is the leaves read left to right. w ∈ L(G) ⇔ some parse tree with root S yields w.</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 520 300" role="img" aria-label="Parse tree of aabbaa">
+  <g>
+    <line class="ln" x1="260" y1="38" x2="120" y2="88"/><line class="ln" x1="260" y1="38" x2="260" y2="88"/><line class="ln" x1="260" y1="38" x2="420" y2="88"/>
+    <line class="ln" x1="260" y1="108" x2="170" y2="158"/><line class="ln" x1="260" y1="108" x2="260" y2="158"/><line class="ln" x1="260" y1="108" x2="350" y2="158"/>
+    <line class="ln" x1="420" y1="108" x2="420" y2="248"/>
+    <line class="ln" x1="170" y1="178" x2="170" y2="248"/>
+    <line class="ln" x1="350" y1="178" x2="310" y2="248"/><line class="ln" x1="350" y1="178" x2="380" y2="248"/>
+  </g>
+  <circle class="box c1" cx="260" cy="28" r="16"/><text class="txt mid bold" x="260" y="33">S</text>
+  <text class="txt mid bold mono c2" x="120" y="102">a</text>
+  <circle class="box c4" cx="260" cy="98" r="16"/><text class="txt mid bold" x="260" y="103">A</text>
+  <circle class="box c1" cx="420" cy="98" r="16"/><text class="txt mid bold" x="420" y="103">S</text>
+  <circle class="box c1" cx="170" cy="168" r="16"/><text class="txt mid bold" x="170" y="173">S</text>
+  <text class="txt mid bold mono c2" x="260" y="174">b</text>
+  <circle class="box c4" cx="350" cy="168" r="16"/><text class="txt mid bold" x="350" y="173">A</text>
+  <text class="txt mid bold mono c2" x="170" y="262">a</text>
+  <text class="txt mid bold mono c2" x="310" y="262">b</text>
+  <text class="txt mid bold mono c2" x="380" y="262">a</text>
+  <text class="txt mid bold mono c2" x="420" y="262">a</text>
+  <line class="ln dash faint" x1="20" y1="280" x2="500" y2="280"/>
+  <text class="txt small muted" x="20" y="296">yield (leaves left → right): a · a · b · b · a · a = aabbaa</text>
+</svg>
+<figcaption><b>Figure 5.1</b> The single parse tree behind both derivations above. Leftmost = visit the tree in pre-order expanding left children first; rightmost = right children first.</figcaption>
+</figure>
+
+<div class="widget" id="deriv">
+  <div class="widget-head">Derivation finder: leftmost / rightmost derivations and parse-tree count</div>
+  <div class="widget-body">
+    <div class="w-split">
+      <div>
+        <div class="w-note">Variables: single capital letters. Terminals: any other single character. Write ε for the empty string. First rule's head is the start symbol.</div>
+        <textarea id="dv-g" spellcheck="false">E -> E+E | E*E | (E) | i</textarea>
+      </div>
+      <div>
+        <div class="w-row">
+          <label class="w-field">String<input type="text" id="dv-w" value="i+i*i" style="width:140px"></label>
+          <label class="w-field">Order<select id="dv-m"><option value="L">leftmost</option><option value="R">rightmost</option></select></label>
+          <button class="btn" type="button" id="dv-go">Derive</button>
+        </div>
+        <div class="choice-row" id="dv-presets"></div>
+        <div class="w-note">The count is the number of distinct leftmost derivations = number of parse trees (capped at 50). More than 1 ⇒ the grammar is ambiguous.</div>
+      </div>
+    </div>
+    <div class="w-out" id="dv-out"></div>
+  </div>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="design">
+<h2>Designing grammars: the catalogue</h2>
+
+<p>Design rule: <strong>a CFG builds matched pairs from the outside in</strong>. A rule like S → aSb adds one a on the left and one b on the
+right at the same time, so the counts stay tied. Independent blocks are concatenated (S → XY); alternatives become separate rules (S → X | Y).
+Every grammar below was checked by enumerating all strings up to length 8–9.</p>
+
+<div class="tbl-wrap"><table class="tbl dense">
+<thead><tr><th>#</th><th>Language</th><th>Grammar</th><th>Idea</th></tr></thead>
+<tbody>
+<tr><td>1</td><td class="lang">{aⁿbⁿ | n ≥ 0}</td><td class="mono">S → aSb | ε</td><td>one a and one b per step</td></tr>
+<tr><td>2</td><td class="lang">{aⁿbⁿ | n ≥ 1}</td><td class="mono">S → aSb | ab</td><td>base case ab instead of ε</td></tr>
+<tr><td>3</td><td class="lang">{aⁿb²ⁿ | n ≥ 0}</td><td class="mono">S → aSbb | ε</td><td>two b's per a</td></tr>
+<tr><td>4</td><td class="lang">{aᵐbⁿ | m ≤ n}</td><td class="mono">S → aSb | B,&nbsp; B → bB | ε</td><td>matched core + extra b's</td></tr>
+<tr><td>5</td><td class="lang">{aᵐbⁿ | m ≥ n}</td><td class="mono">S → aS | aSb | ε</td><td>extra a's may be added freely</td></tr>
+<tr><td>6</td><td class="lang">{aᵐbⁿ | m ≠ n}</td><td class="mono">S → aSb | A | B,&nbsp; A → aA | a,&nbsp; B → bB | b</td><td>core + at least one extra on one side</td></tr>
+<tr><td>7</td><td class="lang">{aⁿbᵐ | n ≤ m ≤ 2n}</td><td class="mono">S → aSb | aSbb | ε</td><td>each a pairs with one or two b's</td></tr>
+<tr><td>8</td><td>even palindromes <span class="lang">{wwᴿ}</span></td><td class="mono">S → aSa | bSb | ε</td><td>mirror pairs</td></tr>
+<tr><td>9</td><td>odd palindromes <span class="lang">{wawᴿ, wbwᴿ}</span></td><td class="mono">S → aSa | bSb | a | b</td><td>a middle symbol</td></tr>
+<tr><td>10</td><td>all palindromes</td><td class="mono">S → aSa | bSb | a | b | ε</td><td>8 ∪ 9</td></tr>
+<tr><td>11</td><td>odd length, middle symbol a</td><td class="mono">S → aSa | aSb | bSa | bSb | a</td><td>pairs need not match, only lengths</td></tr>
+<tr><td>12</td><td class="lang">{w | |w|ₐ = |w|_b}</td><td class="mono">S → aSbS | bSaS | ε</td><td>split at the first return to balance</td></tr>
+<tr><td>13</td><td>balanced parentheses (a = "(", b = ")")</td><td class="mono">S → aSbS | ε</td><td>unambiguous; S → SS | aSb | ε is ambiguous</td></tr>
+<tr><td>14</td><td class="lang">{aⁱbʲcᵏ | i = j or j = k}</td><td class="mono">S → XC | AY,&nbsp; X → aXb | ε,&nbsp; C → cC | ε,&nbsp; A → aA | ε,&nbsp; Y → bYc | ε</td><td>union of two shapes (inherently ambiguous)</td></tr>
+<tr><td>15</td><td class="lang">{aⁱbʲcᵏ | j = i + k}</td><td class="mono">S → XY,&nbsp; X → aXb | ε,&nbsp; Y → bYc | ε</td><td>aⁱbⁱ · bᵏcᵏ</td></tr>
+<tr><td>16</td><td class="lang">{aⁱbʲcᵏ | i = j + k}</td><td class="mono">S → aSc | X,&nbsp; X → aXb | ε</td><td>aᵏ(aʲbʲ)cᵏ: outer pairs first</td></tr>
+<tr><td>17</td><td class="lang">{aⁿbᵐcⁿ⁺ᵐ}</td><td class="mono">S → aSc | X,&nbsp; X → bXc | ε</td><td>aⁿ(bᵐcᵐ)cⁿ</td></tr>
+<tr><td>18</td><td class="lang">{aⁿbᵐcᵐdⁿ}</td><td class="mono">S → aSd | X,&nbsp; X → bXc | ε</td><td>nested (not crossed) pairs</td></tr>
+<tr><td>19</td><td>complement of <span class="lang">{ww}</span> over {a, b}</td><td class="mono">S → O | AB | BA,&nbsp; O → C | CCO,<br>A → CAC | a,&nbsp; B → CBC | b,&nbsp; C → a | b</td><td>odd length, or two halves differing at some position (see below)</td></tr>
+<tr><td>20</td><td>Σ* (regular, right-linear)</td><td class="mono">S → aS | bS | ε</td><td>regular grammars are CFGs</td></tr>
+</tbody></table></div>
+
+<div class="callout tip">
+  <div class="callout-title">Why the complement of ww is context-free (row 19)</div>
+  <p>A string s of even length 2n is <em>not</em> of the form ww iff its halves differ somewhere: s<sub>i</sub> ≠ s<sub>n+i</sub> for some i.
+  Cut s after position 2i − 1. The left block s<sub>1</sub>…s<sub>2i−1</sub> has odd length with s<sub>i</sub> exactly in its middle; the right block
+  s<sub>2i</sub>…s<sub>2n</sub> has odd length 2n − 2i + 1 with s<sub>n+i</sub> exactly in its middle. So s = (odd block, middle a)(odd block, middle b) or the
+  same with a and b swapped. A → CAC | a generates "odd length, a in the middle", B likewise with b, and AB | BA covers both orders.
+  Adding all odd-length strings (O) gives exactly the complement of {ww}. So <strong>{ww} is not a CFL but its complement is</strong>:
+  CFLs are not closed under complement.</p>
+</div>
+
+<div class="callout trap">
+  <div class="callout-title">Crossed vs nested dependencies</div>
+  <p>A CFG (one stack) can match pairs that are <strong>nested</strong> — aⁿbᵐcᵐdⁿ (a with d outside, b with c inside) — but not pairs that
+  <strong>cross</strong> — aⁿbᵐcⁿdᵐ — and not three-way equality aⁿbⁿcⁿ. Those are proved non-context-free with the CFL pumping lemma (Chapter 07).</p>
+</div>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 345" role="img" aria-label="Nested versus independent grammar shapes">
+  <text class="txt small bold c1" x="20" y="20">Nested: S → aSb | ε on aaabbb</text>
+  <line class="ln" x1="190" y1="64" x2="110" y2="92"/>
+  <line class="ln" x1="190" y1="64" x2="190" y2="86"/>
+  <line class="ln" x1="190" y1="64" x2="270" y2="92"/>
+  <line class="ln" x1="190" y1="114" x2="130" y2="142"/>
+  <line class="ln" x1="190" y1="114" x2="190" y2="136"/>
+  <line class="ln" x1="190" y1="114" x2="250" y2="142"/>
+  <line class="ln" x1="190" y1="164" x2="150" y2="192"/>
+  <line class="ln" x1="190" y1="164" x2="190" y2="186"/>
+  <line class="ln" x1="190" y1="164" x2="230" y2="192"/>
+  <line class="ln" x1="190" y1="214" x2="190" y2="232"/>
+  <circle class="box c1" cx="190" cy="50" r="14"/><text class="txt mid bold" x="190" y="55">S</text>
+  <circle class="box c1" cx="190" cy="100" r="14"/><text class="txt mid bold" x="190" y="105">S</text>
+  <circle class="box c1" cx="190" cy="150" r="14"/><text class="txt mid bold" x="190" y="155">S</text>
+  <circle class="box c1" cx="190" cy="200" r="14"/><text class="txt mid bold" x="190" y="205">S</text>
+  <text class="txt mid bold mono c2" x="110" y="105">a</text>
+  <text class="txt mid bold mono c2" x="270" y="105">b</text>
+  <text class="txt mid bold mono c2" x="130" y="155">a</text>
+  <text class="txt mid bold mono c2" x="250" y="155">b</text>
+  <text class="txt mid bold mono c2" x="150" y="205">a</text>
+  <text class="txt mid bold mono c2" x="230" y="205">b</text>
+  <text class="txt mid bold mono c2" x="190" y="245">ε</text>
+  <line class="ln dash faint" x1="20" y1="262" x2="360" y2="262"/>
+  <text class="txt mid bold mono" x="115" y="282">a</text>
+  <text class="txt mid bold mono" x="145" y="282">a</text>
+  <text class="txt mid bold mono" x="175" y="282">a</text>
+  <text class="txt mid bold mono" x="205" y="282">b</text>
+  <text class="txt mid bold mono" x="235" y="282">b</text>
+  <text class="txt mid bold mono" x="265" y="282">b</text>
+  <path class="ln thin c3" d="M175,290 Q190.0,310 205,290"/>
+  <path class="ln thin c3" d="M145,290 Q190.0,330 235,290"/>
+  <path class="ln thin c3" d="M115,290 Q190.0,350 265,290"/>
+  <text class="txt small mid c3" x="190" y="335">matched counts ⇒ grow from the middle</text>
+  <line class="ln dash faint" x1="380" y1="15" x2="380" y2="335"/>
+  <text class="txt small bold c4" x="400" y="20">Independent: S → AB, A → aA | ε, B → bB | ε</text>
+  <line class="ln" x1="570" y1="64" x2="480" y2="86"/>
+  <line class="ln" x1="570" y1="64" x2="660" y2="86"/>
+  <line class="ln" x1="480" y1="114" x2="440" y2="142"/>
+  <line class="ln" x1="480" y1="114" x2="520" y2="136"/>
+  <line class="ln" x1="520" y1="164" x2="490" y2="192"/>
+  <line class="ln" x1="520" y1="164" x2="550" y2="186"/>
+  <line class="ln" x1="550" y1="214" x2="550" y2="232"/>
+  <line class="ln" x1="660" y1="114" x2="630" y2="142"/>
+  <line class="ln" x1="660" y1="114" x2="700" y2="136"/>
+  <line class="ln" x1="700" y1="164" x2="700" y2="182"/>
+  <circle class="box c1" cx="570" cy="50" r="14"/><text class="txt mid bold" x="570" y="55">S</text>
+  <circle class="box c4" cx="480" cy="100" r="14"/><text class="txt mid bold" x="480" y="105">A</text>
+  <circle class="box c6" cx="660" cy="100" r="14"/><text class="txt mid bold" x="660" y="105">B</text>
+  <text class="txt mid bold mono c2" x="440" y="155">a</text>
+  <circle class="box c4" cx="520" cy="150" r="14"/><text class="txt mid bold" x="520" y="155">A</text>
+  <text class="txt mid bold mono c2" x="490" y="205">a</text>
+  <circle class="box c4" cx="550" cy="200" r="14"/><text class="txt mid bold" x="550" y="205">A</text>
+  <text class="txt mid bold mono c2" x="550" y="245">ε</text>
+  <text class="txt mid bold mono c2" x="630" y="155">b</text>
+  <circle class="box c6" cx="700" cy="150" r="14"/><text class="txt mid bold" x="700" y="155">B</text>
+  <text class="txt mid bold mono c2" x="700" y="195">ε</text>
+  <line class="ln dash faint" x1="400" y1="262" x2="745" y2="262"/>
+  <text class="txt mid bold mono" x="570" y="282">a a · b</text>
+  <text class="txt small mid muted" x="570" y="305">A counts the a's, B counts the b's: nothing ties them</text>
+  <text class="txt small mid c4" x="570" y="335">independent counts ⇒ separate variables</text>
+</svg>
+<figcaption><b>Figure 5.2</b> Left: each step of S → aSb puts one a and one b on opposite sides of the remaining S, so the pairs nest around the centre (arcs). Right: two separate variables build two blocks whose lengths are unrelated (here a²b¹).</figcaption>
+</figure>
+
+<h3>Reading a grammar: find the invariant</h3>
+<ol class="steps">
+  <li>Derive the 4–6 shortest strings (the derivation finder above does this for you).</li>
+  <li>Look at each rule's effect on counts: S → aSbb adds 1 a and 2 b's; the base adds nothing. Invariant: |w|_b = 2|w|ₐ.</li>
+  <li>Look at the shape: are all a's before all b's? Recursion in the middle (aSb) keeps blocks; recursion at the end (aS) does not.</li>
+  <li>Test the candidate answer options against your strings: eliminate any option that contains a string the grammar cannot make, or misses one it can.</li>
+</ol>
+</section>
+
+<!-- ============================================================ -->
+<section id="ambiguity">
+<h2>Ambiguity</h2>
+
+<div class="callout def">
+  <div class="callout-title">Ambiguous grammar</div>
+  <p>G is <strong>ambiguous</strong> if some string w ∈ L(G) has <strong>two or more parse trees</strong>, equivalently two different leftmost
+  derivations, equivalently two different rightmost derivations. (Two different derivations alone prove nothing: one leftmost and one rightmost derivation of the same tree is normal.)</p>
+</div>
+
+<p>Classic: <code>E → E + E | E * E | id</code> and the string <code>id + id * id</code>.</p>
+<figure class="diagram">
+<svg viewBox="0 0 760 270" role="img" aria-label="Two parse trees for id+id*id">
+  <text class="txt bold c2" x="20" y="22">Tree 1: + at the root → id + (id * id) ✓ usual precedence</text>
+  <text class="txt bold c5" x="400" y="22">Tree 2: * at the root → (id + id) * id</text>
+  <!-- tree 1 -->
+  <line class="ln" x1="190" y1="52" x2="90" y2="100"/><line class="ln" x1="190" y1="52" x2="190" y2="100"/><line class="ln" x1="190" y1="52" x2="290" y2="100"/>
+  <line class="ln" x1="90" y1="120" x2="90" y2="230"/>
+  <line class="ln" x1="290" y1="120" x2="220" y2="170"/><line class="ln" x1="290" y1="120" x2="290" y2="170"/><line class="ln" x1="290" y1="120" x2="350" y2="170"/>
+  <line class="ln" x1="220" y1="190" x2="220" y2="230"/><line class="ln" x1="350" y1="190" x2="350" y2="230"/>
+  <circle class="box c2" cx="190" cy="44" r="15"/><text class="txt mid bold" x="190" y="49">E</text>
+  <circle class="box c2" cx="90" cy="110" r="15"/><text class="txt mid bold" x="90" y="115">E</text>
+  <text class="txt mid bold mono" x="190" y="115">+</text>
+  <circle class="box c2" cx="290" cy="110" r="15"/><text class="txt mid bold" x="290" y="115">E</text>
+  <circle class="box c2" cx="220" cy="180" r="15"/><text class="txt mid bold" x="220" y="185">E</text>
+  <text class="txt mid bold mono" x="290" y="185">*</text>
+  <circle class="box c2" cx="350" cy="180" r="15"/><text class="txt mid bold" x="350" y="185">E</text>
+  <text class="txt mid mono bold c1" x="90" y="246">id</text><text class="txt mid mono bold c1" x="220" y="246">id</text><text class="txt mid mono bold c1" x="350" y="246">id</text>
+  <!-- tree 2 -->
+  <line class="ln" x1="570" y1="52" x2="470" y2="100"/><line class="ln" x1="570" y1="52" x2="570" y2="100"/><line class="ln" x1="570" y1="52" x2="670" y2="100"/>
+  <line class="ln" x1="470" y1="120" x2="410" y2="170"/><line class="ln" x1="470" y1="120" x2="470" y2="170"/><line class="ln" x1="470" y1="120" x2="540" y2="170"/>
+  <line class="ln" x1="410" y1="190" x2="410" y2="230"/><line class="ln" x1="540" y1="190" x2="540" y2="230"/>
+  <line class="ln" x1="670" y1="120" x2="670" y2="230"/>
+  <circle class="box c5" cx="570" cy="44" r="15"/><text class="txt mid bold" x="570" y="49">E</text>
+  <circle class="box c5" cx="470" cy="110" r="15"/><text class="txt mid bold" x="470" y="115">E</text>
+  <text class="txt mid bold mono" x="570" y="115">*</text>
+  <circle class="box c5" cx="670" cy="110" r="15"/><text class="txt mid bold" x="670" y="115">E</text>
+  <circle class="box c5" cx="410" cy="180" r="15"/><text class="txt mid bold" x="410" y="185">E</text>
+  <text class="txt mid bold mono" x="470" y="185">+</text>
+  <circle class="box c5" cx="540" cy="180" r="15"/><text class="txt mid bold" x="540" y="185">E</text>
+  <text class="txt mid mono bold c1" x="410" y="246">id</text><text class="txt mid mono bold c1" x="540" y="246">id</text><text class="txt mid mono bold c1" x="670" y="246">id</text>
+  <text class="txt small muted" x="20" y="266">Same yield, different structure ⇒ different meaning (2 + 3·4 = 14 vs (2 + 3)·4 = 20).</text>
+</svg>
+<figcaption><b>Figure 5.3</b> Two parse trees for one string: the grammar is ambiguous.</figcaption>
+</figure>
+
+<h3>Removing ambiguity: precedence and associativity</h3>
+<p>Introduce one variable per precedence level; put the lower-precedence operator nearer the root; make recursion
+<strong>left</strong> for left-associative operators and <strong>right</strong> for right-associative ones (e.g. exponent).</p>
+<div class="grid-2">
+  <div class="card c2">
+    <h4>Unambiguous expression grammar</h4>
+    <p class="mono">E → E + T | T<br>T → T * F | F<br>F → ( E ) | id</p>
+    <p>+ lowest, * higher, both left-associative. id + id * id now has one tree (the + at the root).</p>
+  </div>
+  <div class="card c3">
+    <h4>Same language, still ambiguous</h4>
+    <p class="mono">E → E + E | E * E | ( E ) | id</p>
+    <p>Number of parse trees for a string with k binary operators and no parentheses is the Catalan number
+    C<sub>k</sub> = (2k)! / (k!(k+1)!): 1, 1, 2, 5, 14, 42 … (k = 0, 1, 2, 3, 4, 5).</p>
+  </div>
+</div>
+
+<h3>Dangling else</h3>
+<p><code>S → if C then S | if C then S else S | other</code> is ambiguous: in "if C₁ then if C₂ then S₁ else S₂" the else can attach to either if.
+The usual fix (match each else with the nearest unmatched then) splits statements into <em>matched</em> and <em>unmatched</em>:</p>
+<p class="mono">S → M | U<br>M → if C then M else M | other<br>U → if C then S | if C then M else U</p>
+
+<h3>Inherent ambiguity and decidability</h3>
+<div class="grid-2">
+  <div class="card c5">
+    <h4>Inherently ambiguous language</h4>
+    <p>A CFL is <strong>inherently ambiguous</strong> if <em>every</em> grammar for it is ambiguous. Standard example:
+    <span class="lang">L = {aⁱbʲcᵏ | i = j or j = k}</span>. Strings aⁿbⁿcⁿ are in both halves, and any grammar must generate them in two
+    structurally different ways. Ambiguity is a property of a grammar; inherent ambiguity is a property of a language.</p>
+  </div>
+  <div class="card c1">
+    <h4>Facts GATE uses</h4>
+    <ul>
+      <li>"Is this CFG ambiguous?" is <strong>undecidable</strong> (reduction from PCP, Chapter 09).</li>
+      <li>Every <strong>regular</strong> language has an unambiguous grammar (the right-linear grammar of a DFA: one path per string).</li>
+      <li>Every <strong>DCFL</strong> has an unambiguous grammar (LR(1)). The converse fails: wwᴿ is unambiguous but not deterministic.</li>
+      <li>Ambiguity has nothing to do with the language being finite or infinite; S → a | A, A → a is ambiguous with L = {a}.</li>
+    </ul>
+  </div>
+</div>
+
+<div class="callout tip">
+  <div class="callout-title">Quick ambiguity tests</div>
+  <ul>
+    <li>A rule with the same variable twice on the right with a symbol between (E → E+E, S → SS, S → SaS) is a red flag: try a string with two operators.</li>
+    <li>Two rules that can each produce the same short string (S → A | B with A ⇒* ab and B ⇒* ab) give two trees immediately.</li>
+    <li>Left and right recursion on the same variable (S → aS | Sa | a) is ambiguous: "aa" has two trees.</li>
+  </ul>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="simplification">
+<h2>Simplification: useless symbols, ε-productions, unit productions</h2>
+
+<h3>Useless symbols</h3>
+<div class="callout def">
+  <div class="callout-title">Generating, reachable, useful</div>
+  <p>X is <strong>generating</strong> if X ⇒* w for some terminal string w; <strong>reachable</strong> if S ⇒* αXβ; <strong>useful</strong> if it is both and
+  actually takes part in deriving some w ∈ L(G). Remove useless symbols in this order: <strong>(1) delete non-generating symbols, then (2) delete unreachable ones.</strong></p>
+</div>
+<p>Example: <code>S → AB | a</code>, <code>A → b</code>.</p>
+<div class="grid-2">
+  <div class="card c2">
+    <h4>Correct order</h4>
+    <p>(1) B has no rules: non-generating. Delete B and every rule using it → S → a, A → b.<br>
+    (2) A is now unreachable → delete it.<br>Result: <span class="mono">S → a</span>. ✓</p>
+  </div>
+  <div class="card c5">
+    <h4>Wrong order</h4>
+    <p>(1) Reachability first: S, A, B are all reachable from S → AB. Nothing removed.<br>
+    (2) Remove non-generating B → S → a, A → b.<br>A is still in the grammar but useless. ✗</p>
+  </div>
+</div>
+<p>Computing generating symbols: start with the terminals; add A whenever A → α with every symbol of α already generating; repeat.
+Computing reachable symbols: start with S; add every symbol in the body of a rule of a reachable variable; repeat. If S itself is not generating, L(G) = ∅
+(this is the emptiness test, which is decidable for CFGs).</p>
+
+<h3>ε-productions and nullable variables</h3>
+<p>A is <strong>nullable</strong> if A ⇒* ε: base A → ε; step A → B₁…Bₖ with every Bᵢ nullable. To remove ε-rules, for every rule
+replace it by all versions with any subset of its nullable symbols deleted (but never create a new A → ε), then drop the ε-rules.
+The result generates L(G) − {ε}; if ε was in L(G), add a new start S₀ → S | ε.</p>
+<p>Example (HMU): <code>S → AB</code>, <code>A → aAA | ε</code>, <code>B → bBB | ε</code>. Nullable = {A, B, S}.</p>
+<div class="tbl-wrap"><table class="tbl dense">
+<thead><tr><th>Original</th><th>After deleting nullable symbols in every way</th></tr></thead>
+<tbody>
+<tr><td class="mono">S → AB</td><td class="mono">S → AB | A | B</td></tr>
+<tr><td class="mono">A → aAA | ε</td><td class="mono">A → aAA | aA | a</td></tr>
+<tr><td class="mono">B → bBB | ε</td><td class="mono">B → bBB | bB | b</td></tr>
+</tbody></table></div>
+<p>A body with k nullable symbols can expand into up to 2ᵏ versions, so ε-removal can blow the grammar up exponentially in the body length.</p>
+
+<h3>Unit productions</h3>
+<p>A <strong>unit production</strong> has the form A → B (one variable). Find all <strong>unit pairs</strong> (A, B) with A ⇒* B using only unit rules (including (A, A)),
+then for each pair add A → α for every non-unit rule B → α, and delete all unit rules.</p>
+<p>Example: <code>S → A | bb</code>, <code>A → B | b</code>, <code>B → S | a</code>. Unit pairs: every pair among {S, A, B} (they form a cycle).
+Result: <span class="mono">S → bb | b | a,&nbsp; A → bb | b | a,&nbsp; B → bb | b | a</span>; then A and B become unreachable and are removed.</p>
+
+<div class="callout remember">
+  <div class="callout-title">Order of the clean-up</div>
+  <p><strong>ε-productions → unit productions → useless symbols.</strong> Removing ε-rules can create unit rules (S → AB becomes S → A), and
+  removing unit rules can make symbols unreachable, so useless-symbol removal goes last.</p>
+</div>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 280" role="img" aria-label="Safe order of grammar simplification">
+  <rect class="box c1" x="15" y="30" width="225" height="115" rx="10"/>
+  <text class="txt mid bold c1" x="127" y="55">1 · Remove ε-rules</text>
+  <text class="txt mid small " x="127" y="80">find nullable variables;</text>
+  <text class="txt mid small " x="127" y="100">add every version without them</text>
+  <text class="txt mid small mono muted" x="127" y="120">A → aAA | ε</text>
+  <text class="txt mid small mono muted" x="127" y="140">⇒ A → aAA | aA | a</text>
+  <rect class="box c2" x="268" y="30" width="225" height="115" rx="10"/>
+  <text class="txt mid bold c2" x="380" y="55">2 · Remove unit rules</text>
+  <text class="txt mid small " x="380" y="80">find unit pairs (A, B);</text>
+  <text class="txt mid small " x="380" y="100">copy B's non-unit bodies to A</text>
+  <text class="txt mid small mono muted" x="380" y="120">S → A | bb,  A → b</text>
+  <text class="txt mid small mono muted" x="380" y="140">⇒ S → b | bb</text>
+  <rect class="box c3" x="520" y="30" width="225" height="115" rx="10"/>
+  <text class="txt mid bold c3" x="632" y="55">3 · Remove useless</text>
+  <text class="txt mid small " x="632" y="80">(a) non-generating first,</text>
+  <text class="txt mid small " x="632" y="100">(b) then unreachable</text>
+  <text class="txt mid small mono muted" x="632" y="120">S → AB | a,  A → b</text>
+  <text class="txt mid small mono muted" x="632" y="140">⇒ S → a</text>
+  <line class="ln thick" x1="242" y1="87" x2="266" y2="87" marker-end="url(#arr)"/>
+  <line class="ln thick" x1="495" y1="87" x2="518" y2="87" marker-end="url(#arr)"/>
+  <text class="txt tiny mid muted" x="254" y="162">ε-removal can create</text>
+  <text class="txt tiny mid muted" x="254" y="175">units: S → AB ⇒ S → A</text>
+  <text class="txt tiny mid muted" x="507" y="162">unit removal can</text>
+  <text class="txt tiny mid muted" x="507" y="175">strand symbols</text>
+  <rect class="box c5" x="15" y="190" width="730" height="78" rx="10"/>
+  <text class="txt small bold c5" x="30" y="212">Inside step 3 the order matters. Grammar S → AB | a, A → b (B has no rules).</text>
+  <text class="txt small" x="30" y="234">✓ Generating first: drop B and S → AB ⇒ A becomes unreachable ⇒ drop A ⇒ S → a.</text>
+  <text class="txt small" x="30" y="256">✗ Reachable first: S, A, B all reachable, nothing dropped; then drop B ⇒ A is left behind, useless.</text>
+</svg>
+<figcaption><b>Figure 5.4</b> The safe clean-up pipeline. Each step can create work only for the steps after it, never for the ones before, so this order finishes in one pass.</figcaption>
+</figure>
+</section>
+
+<!-- ============================================================ -->
+<section id="cnf">
+<h2>Chomsky Normal Form (CNF)</h2>
+
+<div class="callout def">
+  <div class="callout-title">CNF</div>
+  <p>Every rule is <strong>A → BC</strong> (two variables) or <strong>A → a</strong> (one terminal). If ε ∈ L, the start symbol may have S → ε, provided S never appears on a right side.
+  <strong>Every CFL without ε has a CNF grammar</strong> (and every CFL has one with the S → ε exception).</p>
+</div>
+
+<h3>Conversion, step by step</h3>
+<p>Grammar: <code>S → aSb | SS | ε</code> (balanced strings with a = "(", b = ")").</p>
+<ol class="steps">
+  <li><strong>New start</strong> so S never appears on a right side: S₀ → S.</li>
+  <li><strong>Remove ε-rules</strong>: S is nullable. S → aSb | ab | SS | S (S → S is dropped), S₀ → S | ε.</li>
+  <li><strong>Remove unit rules</strong>: S₀ → S becomes S₀ → aSb | ab | SS | ε.</li>
+  <li><strong>Terminals in long bodies</strong>: add A → a, B → b and replace: S → ASB | AB | SS, S₀ → ASB | AB | SS | ε.</li>
+  <li><strong>Break bodies longer than 2</strong>: ASB → A Y with Y → S B.</li>
+</ol>
+<div class="card c2">
+  <p class="mono">S₀ → AY | AB | SS | ε<br>S → AY | AB | SS<br>Y → SB<br>A → a &nbsp;&nbsp; B → b</p>
+  <p class="small muted">A body of length k ≥ 3 is split into k − 1 rules with k − 2 new variables. Verified by enumeration: same language as the original grammar.</p>
+</div>
+
+<h3>Counting facts in CNF</h3>
+<div class="formula-grid">
+  <div class="formula">
+    <div class="f-name">Derivation length</div>
+    <div class="f-expr">|w| = n ≥ 1 ⇒ exactly 2n − 1 steps</div>
+    <div class="f-where">n − 1 steps of type A → BC (each adds one symbol to the sentential form) + n steps A → a.</div>
+  </div>
+  <div class="formula">
+    <div class="f-name">Parse-tree nodes</div>
+    <div class="f-expr">2n − 1 variable nodes, n leaves, 3n − 1 total</div>
+    <div class="f-where">n − 1 binary nodes, n nodes with a single terminal child, n terminal leaves.</div>
+  </div>
+  <div class="formula">
+    <div class="f-name">Height (edges on the longest root–leaf path)</div>
+    <div class="f-expr">height h ⇒ |w| ≤ 2<sup>h−1</sup></div>
+    <div class="f-where">Minimum height ⌈log₂ n⌉ + 1, maximum height n. This bound drives the CFL pumping lemma (p = 2<sup>|V|</sup>).</div>
+  </div>
+</div>
+
+<figure class="diagram">
+<svg viewBox="0 0 620 230" role="img" aria-label="CNF parse tree for aabb">
+  <line class="ln" x1="310" y1="34" x2="200" y2="80"/><line class="ln" x1="310" y1="34" x2="420" y2="80"/>
+  <line class="ln" x1="200" y1="96" x2="200" y2="200"/>
+  <line class="ln" x1="420" y1="96" x2="350" y2="140"/><line class="ln" x1="420" y1="96" x2="500" y2="140"/>
+  <line class="ln" x1="350" y1="156" x2="300" y2="190"/><line class="ln" x1="350" y1="156" x2="400" y2="190"/>
+  <line class="ln" x1="500" y1="156" x2="500" y2="200"/>
+  <circle class="box c1" cx="310" cy="26" r="15"/><text class="txt mid bold" x="310" y="31">S</text>
+  <circle class="box c4" cx="200" cy="88" r="15"/><text class="txt mid bold" x="200" y="93">A</text>
+  <circle class="box c1" cx="420" cy="88" r="15"/><text class="txt mid bold" x="420" y="93">Y</text>
+  <circle class="box c1" cx="350" cy="148" r="15"/><text class="txt mid bold" x="350" y="153">S</text>
+  <circle class="box c4" cx="500" cy="148" r="15"/><text class="txt mid bold" x="500" y="153">B</text>
+  <rect class="box c4" x="282" y="186" width="36" height="22" rx="6"/><text class="txt mid bold small" x="300" y="201">A→a</text>
+  <rect class="box c4" x="382" y="186" width="36" height="22" rx="6"/><text class="txt mid bold small" x="400" y="201">B→b</text>
+  <text class="txt mid mono bold c2" x="200" y="216">a</text><text class="txt mid mono bold c2" x="500" y="216">b</text>
+  <text class="txt small muted" x="20" y="226">S ⇒ AY ⇒ aY ⇒ aSB ⇒ aABB ⇒ aaBB ⇒ aabB ⇒ aabb : 7 = 2·4 − 1 steps</text>
+</svg>
+<figcaption><b>Figure 5.5</b> CNF parse trees are binary above the last level. For aabb (n = 4): 3 binary nodes + 4 terminal nodes = 7 = 2n − 1 variable nodes, 7 derivation steps.</figcaption>
+</figure>
+
+<h3>Greibach Normal Form (GNF)</h3>
+<div class="callout def">
+  <div class="callout-title">GNF</div>
+  <p>Every rule is <strong>A → aα</strong> with a ∈ T and α ∈ V* (a terminal followed by zero or more variables). Every ε-free CFL has a GNF grammar.
+  Each step produces exactly one terminal, so a string of length n has a derivation of <strong>exactly n steps</strong>. GNF has no left recursion,
+  which is why it is used to build a PDA that reads one symbol per move and to prove that top-down parsing terminates.</p>
+</div>
+<p>Example: S → aSB | aB, B → b is in GNF and generates aⁿbⁿ (n ≥ 1); aabb takes 4 steps: S ⇒ aSB ⇒ aaBB ⇒ aabB ⇒ aabb.</p>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Form</th><th>Rule shapes</th><th>Steps for |w| = n</th><th>Used for</th></tr></thead>
+<tbody>
+<tr><td>CNF</td><td class="mono">A → BC | a</td><td>2n − 1</td><td>CYK, pumping lemma, binary parse trees</td></tr>
+<tr><td>GNF</td><td class="mono">A → aB₁…Bₖ</td><td>n</td><td>PDA construction, no left recursion</td></tr>
+<tr><td>Right-linear (regular)</td><td class="mono">A → aB | a | ε</td><td>n or n + 1</td><td>regular grammars (Chapter 03)</td></tr>
+</tbody></table></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="cyk">
+<h2>CYK: deciding membership in O(n³)</h2>
+
+<p>Membership "is w ∈ L(G)?" is decidable for every CFG. The <strong>Cocke–Younger–Kasami</strong> algorithm uses a CNF grammar and dynamic programming:</p>
+<ol class="steps">
+  <li>Let V[i, ℓ] = set of variables that derive the substring of length ℓ starting at position i.</li>
+  <li>Length 1: V[i, 1] = {A | A → wᵢ}.</li>
+  <li>Length ℓ ≥ 2: A ∈ V[i, ℓ] iff there is A → BC and a split k (1 ≤ k &lt; ℓ) with B ∈ V[i, k] and C ∈ V[i + k, ℓ − k].</li>
+  <li>w ∈ L(G) iff S ∈ V[1, n] (the top cell).</li>
+</ol>
+<p>There are O(n²) cells and each tries O(n) splits and |G| rules: <strong>O(n³ · |G|)</strong> time, O(n²) space.</p>
+
+<div class="cyk-sim" data-input="baaba" data-title="CYK on the textbook grammar (HMU) and baaba">
+S -> AB | BC
+A -> BA | a
+B -> CC | b
+C -> AB | a
+</div>
+<p class="split-note">Top row {S, A, C} contains S, so baaba ∈ L(G). Click the cell for "ba" (row ℓ = 2, column 1) to see why it holds {S, A}: A → BA and S → BC, with B ⇒ b and A, C ⇒ a.</p>
+
+<div class="cyk-sim" data-input="aabb" data-title="CYK for aⁿbⁿ in CNF (S → PY | PQ, Y → SQ)">
+S -> PY | PQ
+Y -> SQ
+P -> a
+Q -> b
+</div>
+<p class="split-note">Try aabb (in L), aab and abab (not in L). Only cells for substrings of the form aᵏbᵏ, aᵏbᵏ⁺¹ (Y) and single letters are non-empty.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="regular-grammars">
+<h2>Where regular grammars fit</h2>
+<p>A <strong>right-linear</strong> grammar (every rule A → wB or A → w, w ∈ T*) or a <strong>left-linear</strong> one (A → Bw or A → w) generates exactly the regular
+languages (Chapter 03). These are special CFGs. Mixing left- and right-linear rules in one grammar can produce non-regular languages:
+S → aA, A → Sb | b is "linear" but generates aⁿbⁿ. A grammar whose rules have at most one variable on the right is a <strong>linear grammar</strong>;
+linear languages lie strictly between regular and context-free.</p>
+
+<figure class="diagram">
+<div class="fa" data-sim data-tests="ba,aabba,bbba,ab,a,abab,ε">
+S 110,110 start
+A 340,110
+F 570,110 accept
+S -> S : a @top
+S -> A : b
+A -> A : b @top
+A -> F : a
+</div>
+<figcaption><b>Figure 5.6</b> Right-linear grammar S → aS | bA, A → bA | a as an NFA. Each variable is a state (S is the start); each rule X → cY is an edge X → Y labelled c; a rule ending in a terminal only (A → a) goes to a new final state F. The language is a*b⁺a.</figcaption>
+</figure>
+</section>
+
+<!-- ============================================================ -->
+<section id="worked">
+<h2>Worked GATE-style problems</h2>
+
+<div class="q nat" data-answer="19">
+  <div class="q-head"><span class="q-num">W1</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>G is in Chomsky Normal Form. How many derivation steps are needed to derive a string of length 10?</p>
+  <details class="solution"><summary>Solution</summary><div><p>2n − 1 = <span class="ans">19</span>: 9 steps A → BC grow the form from 1 to 10 symbols, then 10 steps A → a.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">W2</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Which grammar is ambiguous?</p>
+  <ol class="opts">
+    <li>S → aSb | ε</li>
+    <li>S → aS | b</li>
+    <li>S → aS | Sa | a</li>
+    <li>S → aSbS | ε</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div><p>For <span class="ans">(C)</span>, "aa" has two trees: S ⇒ aS ⇒ aa and S ⇒ Sa ⇒ aa (two different leftmost derivations). (A), (B) build each string in only one way; (D) is the unambiguous balanced-parentheses grammar (it decomposes at the first matching b).</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W3</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>The grammar S → aSb | aSbb | ε generates</p>
+  <ol class="opts">
+    <li><span class="lang">{aⁿbⁿ | n ≥ 0}</span></li>
+    <li><span class="lang">{aⁿbᵐ | n ≤ m ≤ 2n}</span></li>
+    <li><span class="lang">{aⁿbᵐ | m ≥ n}</span></li>
+    <li><span class="lang">{aⁿb²ⁿ | n ≥ 0}</span></li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div><p>Each a is paired with one or two b's, all a's before all b's. Strings: ε, ab, abb, aabb, aabbb, aabbbb … so n ≤ m ≤ 2n: <span class="ans">(B)</span>. (C) is wrong because abbb (m = 3 > 2n = 2) cannot be made.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="5">
+  <div class="q-head"><span class="q-num">W4</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>With E → E + E | E * E | id, how many parse trees does id + id * id + id have?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Three operators: any of the C₃ = <span class="ans">5</span> bracketings — choose the root operator (3 ways) and recursively bracket each side: root 1st op: 1·2, root 2nd: 1·1, root 3rd: 2·1, total 5. The grammar ignores precedence, so all are valid. Check with the derivation finder (use i for id).</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">W5</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>Running CYK on "baaba" with S → AB | BC, A → BA | a, B → CC | b, C → AB | a, which set is in the cell for the substring "ba" at positions 1–2?</p>
+  <ol class="opts"><li>{S, A}</li><li>{B}</li><li>{S, C}</li><li>∅</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>b ← {B}, a ← {A, C}. Pairs: BA → A (A → BA), BC → S (S → BC). So <span class="ans">{S, A}</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A,B,D">
+  <div class="q-head"><span class="q-num">W6</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>Which statements are true?</p>
+  <ol class="opts">
+    <li>To remove useless symbols, non-generating symbols must be removed before unreachable ones.</li>
+    <li>Every CFL that does not contain ε has a grammar in Greibach normal form.</li>
+    <li>It is decidable whether an arbitrary CFG is ambiguous.</li>
+    <li>{aⁱbʲcᵏ | i = j or j = k} is inherently ambiguous.</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">A, B, D</span>. Ambiguity of CFGs is undecidable (C false).</p></div></details>
+</div>
+
+<div class="q nat" data-answer="7">
+  <div class="q-head"><span class="q-num">W7</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>G is in Greibach normal form. Number of steps in any derivation of a string of length 7?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Each GNF step emits exactly one terminal: <span class="ans">7</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">W8</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>Which grammar generates <span class="lang">{aⁱbʲcᵏ | i, j, k ≥ 0, i = j + k}</span>?</p>
+  <ol class="opts">
+    <li>S → aSb | X, X → bXc | ε</li>
+    <li>S → XY, X → aXb | ε, Y → bYc | ε</li>
+    <li>S → aSc | X, X → bXc | ε</li>
+    <li>S → aSc | X, X → aXb | ε</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div><p>aⁱbʲcᵏ with i = j + k is aᵏ · aʲbʲ · cᵏ: outer a…c pairs, inner a…b pairs: <span class="ans">(D)</span>. (B) is j = i + k; (C) is k = i + j; (A) generates aⁱbʲcʲbⁱ, which has b's after the c's.</p></div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="practice">
+<h2>Practice set</h2>
+
+<div class="q nat" data-answer="29"><div class="q-head"><span class="q-num">P1</span><span class="q-tag nat">NAT</span></div>
+<p>Derivation steps for a length-15 string in a CNF grammar?</p>
+<details class="solution"><summary>Solution</summary><div><p>2·15 − 1 = <span class="ans">29</span>.</p></div></details></div>
+
+<div class="q nat" data-answer="14"><div class="q-head"><span class="q-num">P2</span><span class="q-tag nat">NAT</span></div>
+<p>Total number of nodes (variables and terminals) in a CNF parse tree of a length-5 string?</p>
+<details class="solution"><summary>Solution</summary><div><p>2n − 1 = 9 variable nodes + n = 5 leaves = <span class="ans">14</span> (= 3n − 1).</p></div></details></div>
+
+<div class="q nat" data-answer="4"><div class="q-head"><span class="q-num">P3</span><span class="q-tag nat">NAT</span></div>
+<p>Minimum height (edges, root to deepest leaf) of a CNF parse tree for a string of length 8?</p>
+<details class="solution"><summary>Solution</summary><div><p>A complete binary part of depth 3 has 8 leaves (variables), plus one edge to the terminal: ⌈log₂ 8⌉ + 1 = <span class="ans">4</span>.</p></div></details></div>
+
+<div class="q mcq" data-answer="C"><div class="q-head"><span class="q-num">P4</span><span class="q-tag">MCQ</span></div>
+<p>S → aSa | bSb | a | b generates</p>
+<ol class="opts"><li>all palindromes</li><li>even-length palindromes</li><li>odd-length palindromes</li><li>strings with an a in the middle</li></ol>
+<details class="solution"><summary>Solution</summary><div><p>Mirror pairs around one middle symbol: <span class="ans">odd-length palindromes</span>.</p></div></details></div>
+
+<div class="q mcq" data-answer="B"><div class="q-head"><span class="q-num">P5</span><span class="q-tag">MCQ</span></div>
+<p>S → aSbS | bSaS | ε generates</p>
+<ol class="opts"><li>aⁿbⁿ</li><li>all strings with equally many a's and b's</li><li>balanced parentheses only</li><li>(ab)*</li></ol>
+<details class="solution"><summary>Solution</summary><div><p><span class="ans">(B)</span>: ba, abba, baab … all appear. (This grammar is ambiguous: abab has two trees.)</p></div></details></div>
+
+<div class="q mcq" data-answer="A"><div class="q-head"><span class="q-num">P6</span><span class="q-tag">MCQ</span></div>
+<p>In S → AB | CA, A → a, B → BC | AB, C → aB | b, which symbol is non-generating?</p>
+<ol class="opts"><li>B</li><li>C</li><li>A</li><li>none</li></ol>
+<details class="solution"><summary>Solution</summary><div><p>A generates a. C → b generates. S → CA generates. B → BC | AB always contains B: never terminates. <span class="ans">B</span>.</p></div></details></div>
+
+<div class="q mcq" data-answer="D"><div class="q-head"><span class="q-num">P7</span><span class="q-tag">MCQ</span></div>
+<p>After removing ε-rules from S → aSb | ε (without adding a new start), the grammar generates</p>
+<ol class="opts"><li>{aⁿbⁿ | n ≥ 0}</li><li>{ab}</li><li>∅</li><li>{aⁿbⁿ | n ≥ 1}</li></ol>
+<details class="solution"><summary>Solution</summary><div><p>S → aSb | ab: L(G) − {ε}. <span class="ans">(D)</span>.</p></div></details></div>
+
+<div class="q mcq" data-answer="C"><div class="q-head"><span class="q-num">P8</span><span class="q-tag">MCQ</span></div>
+<p>Which rule is allowed in CNF?</p>
+<ol class="opts"><li>A → aB</li><li>A → BCD</li><li>A → BC</li><li>A → B</li></ol>
+<details class="solution"><summary>Solution</summary><div><p>Only A → BC and A → a (and S → ε at the start). <span class="ans">(C)</span>.</p></div></details></div>
+
+<div class="q nat" data-answer="2"><div class="q-head"><span class="q-num">P9</span><span class="q-tag nat">NAT</span></div>
+<p>With S → SS | a, how many parse trees does aaa have?</p>
+<details class="solution"><summary>Solution</summary><div><p>Split as (aa)a or a(aa): Catalan C₂ = <span class="ans">2</span>.</p></div></details></div>
+
+<div class="q mcq" data-answer="B"><div class="q-head"><span class="q-num">P10</span><span class="q-tag">MCQ</span></div>
+<p>The time complexity of CYK for a string of length n (grammar size fixed) is</p>
+<ol class="opts"><li>O(n²)</li><li>O(n³)</li><li>O(2ⁿ)</li><li>O(n log n)</li></ol>
+<details class="solution"><summary>Solution</summary><div><p>O(n²) cells × O(n) splits: <span class="ans">O(n³)</span>.</p></div></details></div>
+
+<div class="q mcq" data-answer="A"><div class="q-head"><span class="q-num">P11</span><span class="q-tag">MCQ</span></div>
+<p>S → XY, X → aXb | ε, Y → bYc | ε generates</p>
+<ol class="opts"><li>{aⁱbʲcᵏ | j = i + k}</li><li>{aⁱbʲcᵏ | i = j + k}</li><li>{aⁿbⁿcⁿ}</li><li>{aⁱbʲcᵏ | i = k}</li></ol>
+<details class="solution"><summary>Solution</summary><div><p>aⁱbⁱ · bᵏcᵏ: the b-count is i + k. <span class="ans">(A)</span>.</p></div></details></div>
+
+<div class="q mcq" data-answer="A,C"><div class="q-head"><span class="q-num">P12</span><span class="q-tag msq">MSQ</span></div>
+<p>Which statements are true?</p>
+<ol class="opts"><li>Every regular language has an unambiguous CFG.</li><li>If a CFL has an unambiguous grammar, it is a DCFL.</li><li>A string can have one leftmost and one rightmost derivation that are different yet the grammar is unambiguous.</li><li>Removing unit productions may make the language larger.</li></ol>
+<details class="solution"><summary>Solution</summary><div><p><span class="ans">A, C</span>. (B) false: wwᴿ has an unambiguous grammar but is not a DCFL. (D) false: every simplification preserves the language.</p></div></details></div>
+
+<div class="q mcq" data-answer="B"><div class="q-head"><span class="q-num">P13</span><span class="q-tag">MCQ</span></div>
+<p>S → aSd | X, X → bXc | ε generates</p>
+<ol class="opts"><li>{aⁿbᵐcⁿdᵐ}</li><li>{aⁿbᵐcᵐdⁿ}</li><li>{aⁿbⁿcⁿdⁿ}</li><li>{aⁿbⁿcᵐdᵐ}</li></ol>
+<details class="solution"><summary>Solution</summary><div><p>Nested pairs: a with d outside, b with c inside. <span class="ans">(B)</span>. The crossed version (A) is not context-free.</p></div></details></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="revision" class="no-num">
+<h2>Quick revision</h2>
+<div class="quick-rev">
+  <ol>
+    <li>CFG = (V, T, P, S), rules A → α, α ∈ (V ∪ T)*. CFLs = languages of CFGs = languages of PDAs.</li>
+    <li>Each parse tree ↔ one leftmost ↔ one rightmost derivation.</li>
+    <li>Ambiguous ⇔ some string has ≥ 2 parse trees (≥ 2 leftmost derivations).</li>
+    <li>E → E+E | E*E | id: k operators give Catalan C<sub>k</sub> trees (2, 5, 14 for k = 2, 3, 4).</li>
+    <li>Fix ambiguity with one variable per precedence level; left recursion = left associativity.</li>
+    <li>{aⁱbʲcᵏ | i = j or j = k} is inherently ambiguous; ambiguity of a CFG is undecidable.</li>
+    <li>Regular languages and DCFLs have unambiguous grammars; unambiguous ⇏ deterministic (wwᴿ).</li>
+    <li>Useless symbols: remove non-generating first, then unreachable.</li>
+    <li>Clean-up order: ε-rules → unit rules → useless symbols.</li>
+    <li>ε-removal yields L − {ε}; add S₀ → S | ε to keep ε.</li>
+    <li>CNF: A → BC | a; length n needs 2n − 1 steps; 2n − 1 variable nodes, 3n − 1 nodes in all.</li>
+    <li>CNF tree of height h yields ≤ 2<sup>h−1</sup> symbols; min height ⌈log₂ n⌉ + 1, max n.</li>
+    <li>GNF: A → aV*; length n needs exactly n steps; no left recursion.</li>
+    <li>CYK: CNF + DP, O(n³|G|); w ∈ L iff S is in the top cell.</li>
+    <li>Nested matches (aⁿbᵐcᵐdⁿ) are CFL; crossed (aⁿbᵐcⁿdᵐ) and triple (aⁿbⁿcⁿ) are not.</li>
+    <li>Complement of {ww} is CFL although {ww} is not.</li>
+    <li>Right-linear or left-linear alone = regular; mixed linear rules can give aⁿbⁿ.</li>
+  </ol>
+</div>
+</section>
+
+<p class="footer-note">Theory of Computation · GATE CSE deep notes · Chapter 05</p>
+</main>
+
+<aside id="toc" aria-label="On this page"></aside>
+</div>
+
+<script src="assets/toc.js"></script>
+<script>
+(function () {
+  function esc(s) { return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); }
+  var gEl = document.getElementById("dv-g"), wEl = document.getElementById("dv-w"), mEl = document.getElementById("dv-m"), out = document.getElementById("dv-out");
+  var presets = [
+    ["ambiguous expressions", "E -> E+E | E*E | (E) | i", "i+i*i"],
+    ["unambiguous expressions", "E -> E+T | T\nT -> T*F | F\nF -> (E) | i", "i+i*i"],
+    ["aⁿbⁿ", "S -> aSb | ε", "aaabbb"],
+    ["equal a's and b's", "S -> aSbS | bSaS | ε", "abab"],
+    ["S → SS | a", "S -> SS | a", "aaaa"],
+    ["HMU example", "S -> aAS | a\nA -> SbA | SS | ba", "aabbaa"]
+  ];
+  var pr = document.getElementById("dv-presets");
+  presets.forEach(function (p) {
+    var b = document.createElement("button"); b.type = "button"; b.textContent = p[0];
+    b.addEventListener("click", function () { gEl.value = p[1]; wEl.value = p[2]; go(); });
+    pr.appendChild(b);
+  });
+  function parse(text) {
+    var rules = {}, start = null, errs = [];
+    text.split(/\r?\n/).forEach(function (line) {
+      line = line.trim(); if (!line) return;
+      var m = line.match(/^([A-Z])\s*(?:->|→)\s*(.*)$/);
+      if (!m) { errs.push(line); return; }
+      if (!start) start = m[1];
+      rules[m[1]] = (rules[m[1]] || []).concat(m[2].split("|").map(function (a) { a = a.replace(/\s+/g, ""); return (a === "ε" || a === "") ? "" : a; }));
+    });
+    return { rules: rules, start: start, errs: errs };
+  }
+  function isVar(c) { return c >= "A" && c <= "Z"; }
+  function go() {
+    var G = parse(gEl.value), w = wEl.value.trim().replace(/\s+/g, ""), mode = mEl.value;
+    if (w === "ε") w = "";
+    if (G.errs.length || !G.start) { out.innerHTML = '<span class="bad">Cannot read: ' + esc(G.errs.join(" | ") || "no rules") + "</span>"; return; }
+    var n = w.length, maxDepth = 4 * n + 8, nodes = 0, count = 0, first = null, CAP = 50;
+    function idxOf(f) {
+      if (mode === "L") { for (var i = 0; i < f.length; i++) if (isVar(f[i])) return i; return -1; }
+      for (var j = f.length - 1; j >= 0; j--) if (isVar(f[j])) return j; return -1;
+    }
+    function dfs(f, path, depth) {
+      if (count >= CAP || nodes > 300000) return;
+      nodes++;
+      var i = idxOf(f);
+      var terms = 0; for (var k = 0; k < f.length; k++) if (!isVar(f[k])) terms++;
+      if (terms > n) return;
+      if (i < 0) { if (f === w) { count++; if (!first) first = path.slice(); } return; }
+      if (mode === "L") { if (w.indexOf(f.slice(0, i)) !== 0) return; }
+      else { var suf = f.slice(i + 1); if (suf && w.slice(w.length - suf.length) !== suf) return; }
+      if (depth >= maxDepth) return;
+      var alts = G.rules[f[i]] || [];
+      for (var a = 0; a < alts.length; a++) {
+        var g = f.slice(0, i) + alts[a] + f.slice(i + 1);
+        path.push({ form: g, at: i, len: alts[a].length, rule: f[i] + " → " + (alts[a] || "ε") });
+        dfs(g, path, depth + 1);
+        path.pop();
+      }
+    }
+    dfs(G.start, [], 0);
+    if (!first) { out.innerHTML = '<span class="bad">✗ No derivation of "' + esc(w || "ε") + '" found</span> (searched ' + nodes + " sentential forms" + (nodes > 300000 ? ", limit reached" : "") + ")."; return; }
+    var html = '<span class="ok">✓ ' + esc(w || "ε") + " ∈ L(G).</span> One " + (mode === "L" ? "leftmost" : "rightmost") + " derivation (" + first.length + " steps; the body that replaced a variable is highlighted):\n";
+    var prev = G.start;
+    html += esc(prev);
+    first.forEach(function (s) {
+      html += "\n ⇒ " + esc(s.form.slice(0, s.at)) + '<span class="hl">' + esc(s.form.substr(s.at, s.len) || "ε") + "</span>" + esc(s.form.slice(s.at + s.len)) + '   <span class="k">[' + esc(s.rule) + "]</span>";
+    });
+    if (mode === "L") html += "\n\nDistinct leftmost derivations = parse trees: <b>" + (count >= CAP ? "≥ " + CAP : count) + "</b>" + (count > 1 ? '  → <span class="bad">ambiguous for this string</span>' : "  → unique parse tree");
+    out.innerHTML = html;
+  }
+  document.getElementById("dv-go").addEventListener("click", go);
+  wEl.addEventListener("keydown", function (e) { if (e.key === "Enter") go(); });
+  go();
+})();
+</script>
+</body>
+</html>

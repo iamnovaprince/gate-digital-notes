@@ -1,0 +1,953 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>02 · Finite Automata — GATE CSE Theory of Computation</title>
+<script>(function(){try{var t=localStorage.getItem('toc-theme');if(!t)t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.setAttribute('data-theme',t);}catch(e){}})();</script>
+<link rel="stylesheet" href="assets/toc.css">
+</head>
+<body data-page="02">
+<svg class="svg-defs" aria-hidden="true" focusable="false"><defs>
+  <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c1" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c2" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c3" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c4" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c5" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c6" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c6" d="M0,0 L10,5 L0,10 z"/></marker>
+</defs></svg>
+
+<div class="app">
+<nav id="sidebar" aria-label="Chapters"></nav>
+
+<main class="content">
+
+<header class="chapter-hero">
+  <div class="eyebrow">Chapter 02 · Regular Languages</div>
+  <h1>Finite Automata: DFA, NFA, ε-NFA, Minimisation</h1>
+  <p class="lede">Finite automata are the machines with no memory except their current state. This chapter covers DFAs
+  and how to design them for every pattern GATE uses, the minimum-state formulas, the product construction,
+  complementation, NFAs and ε-NFAs, the subset construction and its 2ⁿ blow-up, DFA minimisation (partition and table-filling),
+  the Myhill–Nerode theorem, counting DFAs, and Mealy/Moore machines. Every diagram on this page is live: type a string under it and run it.</p>
+  <div class="meta-row">
+    <span class="chip c1"><b>Syllabus</b> finite automata</span>
+    <span class="chip c4"><b>GATE weight</b> ≈ 1–2 questions / year (most often a NAT on minimum states)</span>
+    <span class="chip c2"><b>Reading</b> ~2 h</span>
+  </div>
+</header>
+
+<div class="radar">
+  <div class="radar-title">🎯 Exam radar: how GATE tests this chapter</div>
+  <ul>
+    <li><span class="r-topic">Minimum states of a DFA</span><span class="r-bar" style="--v:95%"></span><span class="r-note">"Number of states in the minimal DFA accepting …" (NAT). Divisibility, mod-counting, substring patterns, k-th from right.</span></li>
+    <li><span class="r-topic">Language of a given automaton</span><span class="r-bar" style="--v:80%"></span><span class="r-note">A DFA/NFA is drawn; pick the RE or description it accepts. Trace a few strings.</span></li>
+    <li><span class="r-topic">NFA → DFA</span><span class="r-bar" style="--v:60%"></span><span class="r-note">Number of DFA states after subset construction; which subsets are reachable; ε-closure.</span></li>
+    <li><span class="r-topic">Minimisation / equivalent states</span><span class="r-bar" style="--v:55%"></span><span class="r-note">Given a table, merge equivalent states; count states of the minimal DFA.</span></li>
+    <li><span class="r-topic">Product, complement, counting DFAs</span><span class="r-bar" style="--v:35%"></span><span class="r-note">States of a product DFA; complement of an NFA trap; number of 2-state DFAs accepting Σ*.</span></li>
+    <li><span class="r-topic">Mealy / Moore</span><span class="r-bar" style="--v:15%"></span><span class="r-note">Output length, conversion, what a given machine computes. Rare but cheap marks.</span></li>
+  </ul>
+</div>
+
+<!-- ============================================================ -->
+<section id="dfa">
+<h2>Deterministic finite automaton (DFA)</h2>
+
+<div class="callout def">
+  <div class="callout-title">DFA M = (Q, Σ, δ, q₀, F)</div>
+  <ul>
+    <li><strong>Q</strong>: finite set of states; <strong>Σ</strong>: input alphabet;</li>
+    <li><strong>δ : Q × Σ → Q</strong>: transition function: exactly one next state for every (state, symbol);</li>
+    <li><strong>q₀ ∈ Q</strong>: start state; <strong>F ⊆ Q</strong>: final (accepting) states (F may be empty or all of Q).</li>
+  </ul>
+  <p><strong>Extended transition</strong> δ̂ : Q × Σ* → Q: δ̂(q, ε) = q and δ̂(q, wa) = δ(δ̂(q, w), a).<br>
+  <strong>Language</strong>: L(M) = {w ∈ Σ* | δ̂(q₀, w) ∈ F}. A language is <strong>regular</strong> iff some DFA accepts it.</p>
+</div>
+
+<p>The DFA below accepts strings over {a, b} with an <strong>even number of a's</strong>. State q₀ means "even so far", q₁ "odd so far";
+b never changes the parity.</p>
+
+<figure class="diagram">
+<div class="fa" data-sim data-tests="ε,a,aa,abba,bab,aaab" data-list="4">
+q0 90,90 start accept
+q1 290,90
+q0 -> q1 : a
+q1 -> q0 : a
+q0 -> q0 : b
+q1 -> q1 : b
+</div>
+<figcaption><b>Figure 2.1</b> Even number of a's. Type a string and press Run: the active state is highlighted step by step.</figcaption>
+</figure>
+
+<div class="grid-2">
+<div class="tbl-wrap"><table class="tbl center-cols">
+<thead><tr><th>δ</th><th>a</th><th>b</th></tr></thead>
+<tbody><tr><td>→ * q₀</td><td>q₁</td><td>q₀</td></tr><tr><td>q₁</td><td>q₀</td><td>q₁</td></tr></tbody>
+<caption>Transition table: → marks the start state, * a final state.</caption></table></div>
+<div class="card">
+  <h4>Reading the table</h4>
+  <p>δ̂(q₀, abba) = δ(δ(δ(δ(q₀,a),b),b),a) = δ(δ(δ(q₁,b),b),a) = δ(δ(q₁,b),a) = δ(q₁,a) = q₀ ∈ F, so abba is accepted.</p>
+</div>
+</div>
+
+<h3>Complete DFAs and the dead state</h3>
+<p>A DFA must have a move for <em>every</em> state and symbol. Diagrams often omit the moves to a <strong>dead (trap) state</strong>:
+a non-final state that loops to itself on every symbol, from which no string is ever accepted. A diagram with missing
+moves is a <em>partial</em> DFA; adding the dead state makes it complete without changing the language.</p>
+
+<div class="callout exam">
+  <div class="callout-title">GATE convention: count the dead state</div>
+  <p>"Minimum number of states in a DFA accepting L" means the <strong>minimal complete DFA</strong>, so a dead state is counted whenever
+  one is needed (for example in "strings starting with ab"). This matches the Myhill–Nerode count. If a question says
+  "excluding the dead state" or draws a partial DFA, subtract it.</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="design">
+<h2>Designing DFAs: the pattern catalogue</h2>
+
+<p>Design rule: <strong>decide what a state must remember</strong> about the prefix read so far, as little as possible but enough to
+decide acceptance after any continuation. Each distinct "memory" is a state. The patterns below cover nearly every GATE question.</p>
+
+<h3>Starts with a fixed string (needs a dead state)</h3>
+<figure class="diagram">
+<div class="fa" data-sim data-tests="ab,abba,a,ba,bab,ε">
+q0 80,80 start
+q1 230,80
+q2 380,80 accept
+D 230,210 dead
+q0 -> q1 : a
+q1 -> q2 : b
+q2 -> q2 : a,b
+q0 -> D : b
+q1 -> D : a
+D -> D : a,b @bottom
+</div>
+<figcaption><b>Figure 2.2</b> Strings starting with <code>ab</code>: k + 2 = 4 states for a prefix of length k = 2 (k + 1 progress states and one dead state).</figcaption>
+</figure>
+
+<h3>Ends with a fixed string (no dead state, needs "fallback" moves)</h3>
+<figure class="diagram">
+<div class="fa" data-sim data-tests="ab,aab,abab,ba,abb,ε" data-list="3">
+q0 80,100 start
+q1 240,100
+q2 400,100 accept
+q0 -> q0 : b
+q0 -> q1 : a
+q1 -> q1 : a
+q1 -> q2 : b
+q2 -> q1 : a
+q2 -> q0 : b ~58
+</div>
+<figcaption><b>Figure 2.3</b> Strings ending with <code>ab</code>: k + 1 = 3 states. State i = "the longest suffix read so far that is a prefix of ab has length i".
+On a mismatch, fall back to the longest prefix of the pattern that is still a suffix (the KMP failure idea): in q₁ another a keeps us in q₁.</figcaption>
+</figure>
+
+<h3>Contains a fixed substring</h3>
+<figure class="diagram">
+<div class="fa" data-sim data-tests="aba,abba,babab,aab,ε,ab">
+q0 80,100 start
+q1 220,100
+q2 360,100
+q3 500,100 accept
+q0 -> q0 : b
+q0 -> q1 : a
+q1 -> q1 : a
+q1 -> q2 : b
+q2 -> q3 : a
+q2 -> q0 : b ~55
+q3 -> q3 : a,b
+</div>
+<figcaption><b>Figure 2.4</b> Contains <code>aba</code>: k + 1 = 4 states; once the pattern is seen, the accepting state absorbs everything.
+Note q₂ —b→ q₀: after "abb" no suffix is a prefix of aba. The complement ("does not contain aba") is the same machine with finals swapped.</figcaption>
+</figure>
+
+<h3>Does not contain "aa"</h3>
+<figure class="diagram">
+<div class="fa" data-sim data-tests="ε,a,ab,aba,aab,baab">
+q0 80,100 start accept
+q1 240,100 accept
+D 400,100 dead
+q0 -> q1 : a
+q1 -> q0 : b
+q0 -> q0 : b
+q1 -> D : a
+D -> D : a,b
+</div>
+<figcaption><b>Figure 2.5</b> No two consecutive a's: 3 states. q₀ = last symbol was not a (or nothing read), q₁ = last symbol was a, D = "aa" seen.</figcaption>
+</figure>
+
+<h3>Counting modulo n</h3>
+<div class="grid-2">
+<figure class="diagram">
+<div class="fa" data-sim data-tests="ε,ab,aba,abab,bbbbbb">
+q0 90,150 start accept
+q1 260,70
+q2 260,230
+q0 -> q1 : a,b
+q1 -> q2 : a,b
+q2 -> q0 : a,b
+</div>
+<figcaption><b>Figure 2.6</b> |w| ≡ 0 (mod 3): 3 states, a cycle.</figcaption>
+</figure>
+<figure class="diagram">
+<div class="fa" data-sim data-tests="b,ab,aab,bbb,aabbb,ε">
+EE 90,80 start "ee"
+OE 300,80 "oe"
+EO 90,240 accept "eo"
+OO 300,240 "oo"
+EE -> OE : a
+OE -> EE : a
+EO -> OO : a
+OO -> EO : a
+EE -> EO : b
+EO -> EE : b
+OE -> OO : b
+OO -> OE : b
+</div>
+<figcaption><b>Figure 2.7</b> Even a's <em>and</em> odd b's: 2 × 2 = 4 states. State "eo" = (even a, odd b). Changing only the final set gives "even a or odd b", "a and b same parity", … all with 4 states.</figcaption>
+</figure>
+</div>
+
+<h3>Binary numbers divisible by n</h3>
+<p>Read the number most-significant bit first. If the value so far is v with remainder r = v mod n, reading bit b gives value 2v + b,
+so the new remainder is <strong>(2r + b) mod n</strong>. States = remainders 0 … n − 1; final = remainder 0.</p>
+<figure class="diagram">
+<div class="fa" data-sim data-tests="0,11,110,1001,111,1100,10" data-list="4">
+q0 90,110 start accept
+q1 270,110
+q2 450,110
+q0 -> q0 : 0
+q0 -> q1 : 1
+q1 -> q0 : 1
+q1 -> q2 : 0
+q2 -> q1 : 0
+q2 -> q2 : 1
+</div>
+<figcaption><b>Figure 2.8</b> Binary multiples of 3 (qᵢ = remainder i): δ(q₁, 0) = q₂ because 2·1 + 0 = 2; δ(q₂, 0) = q₁ because 4 mod 3 = 1.
+For base b the rule is (b·r + digit) mod n.</figcaption>
+</figure>
+
+<div class="callout remember">
+  <div class="callout-title">How many of those n remainder states survive minimisation?</div>
+  <p>Write n = 2ᵏ · m with m odd. The minimal DFA for "binary value divisible by n" (MSB first) has <strong>m + k</strong> states:
+  n states when n is odd, k + 1 when n = 2ᵏ, and for n = 6 = 2·3 only <strong>4</strong> states (remainders 1 and 4 behave identically, as do 2 and 5).
+  The minimiser widget at the end of the minimisation section reduces the 6-state remainder machine to 4.</p>
+</div>
+
+<h3>Position-based patterns</h3>
+<div class="grid-2">
+<figure class="diagram">
+<div class="fa" data-sim data-tests="aab,bba,abaa,ab,bbbb">
+q0 70,80 start
+q1 190,80
+q2 310,80
+q3 430,80 accept
+D 310,200 dead
+q0 -> q1 : a,b
+q1 -> q2 : a,b
+q2 -> q3 : a
+q2 -> D : b
+q3 -> q3 : a,b
+D -> D : a,b @bottom
+</div>
+<figcaption><b>Figure 2.9</b> 3rd symbol from the <em>left</em> is a: k + 2 = 5 states.</figcaption>
+</figure>
+<figure class="diagram">
+<div class="fa" data-sim data-tests="ab,aa,ba,bab,aab,a">
+p0 80,100 start
+p1 230,100
+p2 380,100 accept
+p0 -> p0 : a,b
+p0 -> p1 : a
+p1 -> p2 : a,b
+</div>
+<figcaption><b>Figure 2.10</b> 2nd symbol from the <em>right</em> is a: an NFA with k + 1 = 3 states guesses where the a is. Any DFA needs 2ᵏ = 4 (section 6).</figcaption>
+</figure>
+</div>
+
+<h3>Counting occurrences: exactly / at least / at most</h3>
+<figure class="diagram">
+<div class="fa" data-sim data-tests="aa,baba,a,aaa,bbb">
+q0 80,100 start
+q1 220,100
+q2 360,100 accept
+D 500,100 dead
+q0 -> q0 : b
+q1 -> q1 : b
+q2 -> q2 : b
+q0 -> q1 : a
+q1 -> q2 : a
+q2 -> D : a
+D -> D : a,b
+</div>
+<figcaption><b>Figure 2.11</b> Exactly two a's: k + 2 = 4 states. Make q₂ and D final with D's loop for "at least 2" (then D merges with q₂: k + 1 = 3 states);
+make q₀, q₁, q₂ final for "at most 2" (k + 2 = 4).</figcaption>
+</figure>
+
+<h3>The minimum-state formula sheet</h3>
+<div class="tbl-wrap"><table class="tbl dense">
+<thead><tr><th>Language (Σ = {a, b} unless stated)</th><th class="num">Minimal DFA states</th><th>Why</th></tr></thead>
+<tbody>
+<tr><td>∅ or Σ*</td><td class="num">1</td><td>one state, final or not</td></tr>
+<tr><td>{ε}</td><td class="num">2</td><td>start (final) + dead</td></tr>
+<tr><td>|w| = n exactly</td><td class="num">n + 2</td><td>counts 0…n, plus dead</td></tr>
+<tr><td>|w| ≤ n</td><td class="num">n + 2</td><td>counts 0…n final, plus dead</td></tr>
+<tr><td>|w| ≥ n</td><td class="num">n + 1</td><td>last state absorbs, no dead</td></tr>
+<tr><td>|w| ≡ r (mod n)</td><td class="num">n</td><td>cycle of remainders</td></tr>
+<tr><td>|w|ₐ ≡ r (mod n)</td><td class="num">n</td><td>b loops everywhere</td></tr>
+<tr><td>|w|ₐ ≡ i (mod m) and/or |w|_b ≡ j (mod n)</td><td class="num">m · n</td><td>product of the two counters (m, n ≥ 2)</td></tr>
+<tr class="hl"><td>(|w|ₐ − |w|_b) ≡ 0 (mod n) or |w|ₐ ≡ |w|_b (mod n)</td><td class="num">n</td><td>only the <em>difference</em> mod n matters (trap: not n²)</td></tr>
+<tr><td>starts with a fixed string of length k</td><td class="num">k + 2</td><td>k + 1 progress states + dead</td></tr>
+<tr><td>ends with a fixed string of length k</td><td class="num">k + 1</td><td>states = longest matched prefix 0…k</td></tr>
+<tr><td>contains a fixed substring of length k</td><td class="num">k + 1</td><td>final state absorbs</td></tr>
+<tr><td>does not start / end / contain …</td><td class="num">same as above</td><td>complement keeps the state count</td></tr>
+<tr><td>k-th symbol from the left is a</td><td class="num">k + 2</td><td>k−1 skip states, decision, final sink, dead</td></tr>
+<tr class="hl"><td>k-th symbol from the right is a</td><td class="num">2ᵏ</td><td>must remember the last k symbols (NFA: k + 1)</td></tr>
+<tr><td>exactly k a's / at most k a's</td><td class="num">k + 2</td><td>counts 0…k (k + 1 states) + dead</td></tr>
+<tr><td>at least k a's</td><td class="num">k + 1</td><td>count saturates at k</td></tr>
+<tr><td>binary value ≡ 0 (mod n), n = 2ᵏ·m, m odd</td><td class="num">m + k</td><td>n odd → n; n = 2ᵏ → k + 1; n = 6 → 4</td></tr>
+<tr><td>starts and ends with the same symbol (|w| ≥ 1)</td><td class="num">5</td><td>start + (first a: last a / last b) + (first b: …)</td></tr>
+<tr><td>unary: aⁿ for one fixed n, Σ = {a}</td><td class="num">n + 2</td><td>a chain and a dead state</td></tr>
+<tr><td>unary: a^(kn) (multiples of k), Σ = {a}</td><td class="num">k</td><td>cycle</td></tr>
+</tbody></table></div>
+
+<div class="callout trap">
+  <div class="callout-title">Traps in minimum-state questions</div>
+  <ul>
+    <li><strong>Alphabet size changes the answer.</strong> "Strings starting with a" over Σ = {a} is a⁺: 2 states. Over {a, b}: 3 (with dead).</li>
+    <li><strong>Substring vs subsequence</strong>: "contains ab" means the two symbols are adjacent. "Has an a somewhere before a b" is a different language (a subsequence condition), even though both need 3 states.</li>
+    <li><strong>Two conditions joined by "and"/"or"</strong> usually multiply (product) unless one condition determines the other.</li>
+    <li><strong>Divisibility</strong>: check whether the input is read MSB-first (usual) or LSB-first, and whether ε counts as 0.</li>
+  </ul>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="product">
+<h2>Product construction: ∩, ∪, −, ⊕</h2>
+
+<p>Given complete DFAs M₁ = (Q₁, Σ, δ₁, p₀, F₁) and M₂ = (Q₂, Σ, δ₂, q₀, F₂), run them <strong>in parallel</strong>:</p>
+<div class="formula">
+  <div class="f-name">Product DFA</div>
+  <div class="f-expr">Q = Q₁ × Q₂, &nbsp; δ((p, q), a) = (δ₁(p, a), δ₂(q, a)), &nbsp; start (p₀, q₀)</div>
+  <div class="f-where">Final set: <b>∩</b>: F₁ × F₂ · <b>∪</b>: (F₁ × Q₂) ∪ (Q₁ × F₂) · <b>L₁ − L₂</b>: F₁ × (Q₂ − F₂) · <b>⊕</b> (symmetric difference): exactly one component final.
+  Size ≤ |Q₁|·|Q₂| (only reachable pairs are built). Both machines must be complete for ∪ and −.</div>
+</div>
+
+<p>Figure 2.7 is exactly the product of "even a's" (2 states) and "odd b's" (2 states). Another example, built as a table:
+L₁ = even number of a's (states E, O), L₂ = ends with b (states x = "last not b", y = "last b").</p>
+<div class="tbl-wrap"><table class="tbl center-cols">
+<thead><tr><th>pair</th><th>a</th><th>b</th><th>final for ∩?</th><th>final for ∪?</th></tr></thead>
+<tbody>
+<tr><td>→ (E, x)</td><td>(O, x)</td><td>(E, y)</td><td>no</td><td>yes</td></tr>
+<tr><td>(E, y)</td><td>(O, x)</td><td>(E, y)</td><td class="yes">yes</td><td>yes</td></tr>
+<tr><td>(O, x)</td><td>(E, x)</td><td>(O, y)</td><td>no</td><td>no</td></tr>
+<tr><td>(O, y)</td><td>(E, x)</td><td>(O, y)</td><td>no</td><td>yes</td></tr>
+</tbody></table></div>
+<p>All 4 pairs are reachable, so the product has 4 states; whether all 4 survive minimisation depends on the final set.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="complement">
+<h2>Complement: swap final and non-final states</h2>
+
+<p>For a <strong>complete DFA</strong> M, the DFA M' = (Q, Σ, δ, q₀, Q − F) accepts exactly Σ* − L(M): every string ends in exactly one state, which is final in exactly one of the two machines.
+So the minimal DFAs of L and L̄ have the <strong>same number of states</strong>.</p>
+
+<div class="callout trap">
+  <div class="callout-title">Swapping finals fails in two cases</div>
+  <ol>
+    <li><strong>Partial DFA</strong>: strings that fall off a missing move are rejected by both M and M'. Add the dead state first; after the swap it becomes final.
+      Example: the partial DFA "q₀ —a→ q₁ (final), q₁ loops on a, b" accepts a(a+b)*. Swapping gives only {ε}, not the complement (ε + b(a+b)*).</li>
+    <li><strong>NFA</strong>: a string may reach both a final and a non-final state; swapping keeps it accepted. Example: the NFA of Figure 2.10 accepts "ab" via p₀→p₁→p₂,
+      and after swapping it still accepts "ab" via p₀→p₀→p₀. Convert to a DFA first, then swap.</li>
+  </ol>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="nfa">
+<h2>Non-deterministic finite automaton (NFA)</h2>
+
+<div class="callout def">
+  <div class="callout-title">NFA N = (Q, Σ, δ, q₀, F)</div>
+  <p>Same as a DFA except <strong>δ : Q × Σ → 2<sup>Q</sup></strong>: a state may have zero, one or several moves on a symbol.
+  Extended: δ̂(q, ε) = {q}, δ̂(q, wa) = ⋃<sub>p ∈ δ̂(q, w)</sub> δ(p, a).
+  <strong>N accepts w iff δ̂(q₀, w) ∩ F ≠ ∅</strong>: at least one path ends in a final state. Paths that get stuck simply die.</p>
+</div>
+
+<p>An NFA "guesses" and checks. For "ends with ab" it loops in p₀ and guesses when the final ab starts:</p>
+<div class="grid-2">
+<figure class="diagram">
+<div class="fa" data-sim data-tests="ab,aab,abab,ba,abb">
+p0 80,100 start
+p1 230,100
+p2 380,100 accept
+p0 -> p0 : a,b
+p0 -> p1 : a
+p1 -> p2 : b
+</div>
+<figcaption><b>Figure 2.12</b> NFA for strings ending in ab (compare the DFA in Figure 2.3).</figcaption>
+</figure>
+<figure class="diagram">
+<svg viewBox="0 0 360 250" role="img" aria-label="Computation tree for aab">
+  <text class="txt small muted" x="10" y="18">computation tree on input a a b</text>
+  <circle class="box c1" cx="180" cy="40" r="15"/><text class="txt mid small bold" x="180" y="44">p0</text>
+  <line class="ln" x1="170" y1="52" x2="105" y2="92" marker-end="url(#arr)"/><line class="ln" x1="190" y1="52" x2="255" y2="92" marker-end="url(#arr)"/>
+  <text class="txt small mono" x="126" y="72">a</text><text class="txt small mono" x="226" y="72">a</text>
+  <circle class="box c1" cx="95" cy="105" r="15"/><text class="txt mid small bold" x="95" y="109">p0</text>
+  <circle class="box c1" cx="265" cy="105" r="15"/><text class="txt mid small bold" x="265" y="109">p1</text>
+  <line class="ln" x1="87" y1="118" x2="55" y2="157" marker-end="url(#arr)"/><line class="ln" x1="103" y1="118" x2="135" y2="157" marker-end="url(#arr)"/>
+  <text class="txt small mono" x="60" y="140">a</text><text class="txt small mono" x="124" y="140">a</text>
+  <text class="txt small c5" x="250" y="150">a: no move ✗</text>
+  <circle class="box c1" cx="50" cy="170" r="15"/><text class="txt mid small bold" x="50" y="174">p0</text>
+  <circle class="box c1" cx="140" cy="170" r="15"/><text class="txt mid small bold" x="140" y="174">p1</text>
+  <line class="ln" x1="50" y1="185" x2="50" y2="217" marker-end="url(#arr)"/><line class="ln" x1="140" y1="185" x2="140" y2="217" marker-end="url(#arr)"/>
+  <text class="txt small mono" x="56" y="205">b</text><text class="txt small mono" x="146" y="205">b</text>
+  <circle class="box" cx="50" cy="232" r="15"/><text class="txt mid small bold" x="50" y="236">p0</text>
+  <circle class="box c2" cx="140" cy="232" r="15"/><circle class="box c2" cx="140" cy="232" r="11"/><text class="txt mid small bold" x="140" y="236">p2</text>
+  <text class="txt small c2 bold" x="165" y="236">accept ✓ (one branch is enough)</text>
+</svg>
+<figcaption><b>Figure 2.13</b> All branches on "aab". The set of live states after each symbol is {p0} → {p0,p1} → {p0,p1} → {p0,p2}: exactly the subset-construction state.</figcaption>
+</figure>
+</div>
+
+<h3>ε-NFA and ε-closure</h3>
+<p>An <strong>ε-NFA</strong> also allows moves on ε (δ : Q × (Σ ∪ {ε}) → 2<sup>Q</sup>): the machine may change state without reading input.
+<strong>ε-closure(q)</strong> = all states reachable from q using ε-moves only (including q itself). Then
+δ̂(q, wa) = ε-closure( ⋃<sub>p ∈ δ̂(q, w)</sub> δ(p, a) ), starting from ε-closure(q₀).</p>
+
+<div class="grid-2">
+<figure class="diagram">
+<div class="fa" data-sim data-tests="ε,abc,aacc,ba,cab,bbc">
+q0 80,100 start
+q1 230,100
+q2 380,100 accept
+q0 -> q0 : a
+q1 -> q1 : b
+q2 -> q2 : c
+q0 -> q1 : ε
+q1 -> q2 : ε
+</div>
+<figcaption><b>Figure 2.14</b> ε-NFA for a*b*c*.</figcaption>
+</figure>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>state</th><th>ε-closure</th></tr></thead>
+<tbody><tr><td>q₀</td><td>{q₀, q₁, q₂}</td></tr><tr><td>q₁</td><td>{q₁, q₂}</td></tr><tr><td>q₂</td><td>{q₂}</td></tr></tbody>
+<caption>ε ∈ L because ε-closure(q₀) already contains the final state q₂.</caption></table></div>
+</div>
+
+<h3>Removing ε-moves (ε-NFA → NFA, same states)</h3>
+<ol class="steps">
+  <li>New transitions: δ'(q, a) = ε-closure( δ( ε-closure(q), a ) ): "ε* a ε*".</li>
+  <li>New finals: every q whose ε-closure contains an old final state (here q₀, q₁, q₂ all become final).</li>
+  <li>For Figure 2.14: δ'(q₀, a) = {q₀,q₁,q₂}, δ'(q₀, b) = {q₁,q₂}, δ'(q₀, c) = {q₂}, δ'(q₁, b) = {q₁,q₂}, δ'(q₁, c) = {q₂}, δ'(q₂, c) = {q₂}.</li>
+</ol>
+</section>
+
+<!-- ============================================================ -->
+<section id="subset">
+<h2>NFA → DFA: the subset construction</h2>
+
+<div class="callout thm">
+  <div class="callout-title">Theorem (Rabin–Scott)</div>
+  <p>For every NFA (or ε-NFA) with n states there is a DFA with at most <strong>2ⁿ</strong> states accepting the same language.
+  So DFAs, NFAs and ε-NFAs all recognise exactly the regular languages.</p>
+</div>
+
+<ol class="steps">
+  <li>Start state of the DFA: S₀ = ε-closure({q₀}).</li>
+  <li>For each unprocessed DFA state S and each symbol a: compute T = ε-closure( ⋃<sub>p ∈ S</sub> δ(p, a) ). If T is new, add it.</li>
+  <li>Repeat until no new subsets appear (build only <em>reachable</em> subsets, the "lazy" method).</li>
+  <li>A DFA state is final iff it contains at least one NFA final state. The empty set ∅ (if reached) is the dead state.</li>
+</ol>
+
+<h3>Worked example: second symbol from the right is a</h3>
+<p>Convert the NFA of Figure 2.10 (p₀ loops on a, b; p₀ —a→ p₁; p₁ —a,b→ p₂).</p>
+<div class="grid-2">
+<div class="tbl-wrap"><table class="tbl center-cols">
+<thead><tr><th>DFA state</th><th>a</th><th>b</th><th>meaning</th></tr></thead>
+<tbody>
+<tr><td>→ A = {p₀}</td><td>B</td><td>A</td><td>last two "bb" (or less)</td></tr>
+<tr><td>B = {p₀, p₁}</td><td>D</td><td>C</td><td>last two "ba"</td></tr>
+<tr><td>* C = {p₀, p₂}</td><td>B</td><td>A</td><td>last two "ab"</td></tr>
+<tr><td>* D = {p₀, p₁, p₂}</td><td>D</td><td>C</td><td>last two "aa"</td></tr>
+</tbody></table></div>
+<figure class="diagram">
+<div class="fa" data-sim data-tests="ab,aa,ba,bab,aab">
+A 70,140 start
+B 230,60
+D 400,60 accept
+C 230,220 accept
+A -> A : b
+A -> B : a
+B -> D : a
+B -> C : b
+D -> D : a
+D -> C : b
+C -> B : a
+C -> A : b
+</div>
+<figcaption><b>Figure 2.15</b> 4 = 2² states. Each state remembers the last two symbols.</figcaption>
+</figure>
+</div>
+
+<h3>The exponential blow-up is real</h3>
+<p>For L<sub>k</sub> = {w | the k-th symbol from the right is a}, the NFA needs only k + 1 states, but <strong>every DFA needs at least 2ᵏ</strong>:
+take any two different strings x, y of length k. They differ at some position i; appending b<sup>i−1</sup> pushes that position to
+k-th from the right, so exactly one of xb<sup>i−1</sup>, yb<sup>i−1</sup> is in L<sub>k</sub>. All 2ᵏ strings of length k are pairwise distinguishable, so a DFA needs ≥ 2ᵏ states
+(Myhill–Nerode, below). And 2ᵏ states suffice (remember the last k symbols).</p>
+
+<div class="callout exam">
+  <div class="callout-title">GATE facts about the subset construction</div>
+  <ul>
+    <li>The DFA has <strong>at most 2ⁿ</strong> states (including ∅); the number actually reachable is often much smaller.</li>
+    <li>An NFA with n states can have <strong>2<sup>n²·|Σ|</sup> · 2ⁿ</strong> possible transition-function/final combinations (each δ(q, a) is a subset of Q); this occasionally appears as a counting question.</li>
+    <li>Reversal of a DFA (reverse edges, swap start and finals) gives an NFA; determinising it can again need 2ⁿ states.</li>
+  </ul>
+</div>
+
+<div class="nfa2dfa" data-title="Try it: subset construction on any NFA / ε-NFA">
+q0 80,100 start
+q1 230,100
+q2 380,100 accept
+q0 -> q0 : a
+q1 -> q1 : b
+q2 -> q2 : c
+q0 -> q1 : ε
+q1 -> q2 : ε
+</div>
+<p class="split-note">Preloaded with the ε-NFA of Figure 2.14: 4 DFA states including the dead state ∅. Replace it with your own NFA (for example
+the "3rd from the right" NFA: q0 loops on a,b; q0 —a→ q1 —a,b→ q2 —a,b→ q3) to see 8 states appear.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="minimisation">
+<h2>DFA minimisation</h2>
+
+<div class="callout def">
+  <div class="callout-title">Equivalent (indistinguishable) states</div>
+  <p>States p and q are <strong>equivalent</strong> (p ≡ q) if for every string w, δ̂(p, w) ∈ F ⇔ δ̂(q, w) ∈ F.
+  They are <strong>k-equivalent</strong> (p ≡ₖ q) if this holds for every w with |w| ≤ k. A string w on which they disagree <em>distinguishes</em> them.
+  Merging all equivalent states (after deleting unreachable ones) gives the <strong>minimal DFA, which is unique up to renaming states</strong>.</p>
+</div>
+
+<h3>Method 1: partition refinement (Moore's algorithm, "k-equivalence")</h3>
+<ol class="steps">
+  <li>Delete states unreachable from q₀.</li>
+  <li>P₀ = {F, Q − F} (0-equivalence: accepting vs not).</li>
+  <li>P<sub>k+1</sub>: split each block of Pₖ, keeping p and q together only if for every symbol a, δ(p, a) and δ(q, a) lie in the same block of Pₖ.</li>
+  <li>Stop when P<sub>k+1</sub> = Pₖ. Each block becomes one state. (At most |Q| − 2 rounds.)</li>
+</ol>
+
+<p>Worked example (Σ = {0, 1}, finals C, D, E):</p>
+<div class="grid-2">
+<div class="tbl-wrap"><table class="tbl center-cols">
+<thead><tr><th>δ</th><th>0</th><th>1</th></tr></thead>
+<tbody>
+<tr><td>→ A</td><td>B</td><td>C</td></tr>
+<tr><td>B</td><td>A</td><td>D</td></tr>
+<tr><td>* C</td><td>E</td><td>F</td></tr>
+<tr><td>* D</td><td>E</td><td>F</td></tr>
+<tr><td>* E</td><td>E</td><td>F</td></tr>
+<tr><td>F</td><td>F</td><td>F</td></tr>
+</tbody></table></div>
+<div class="card">
+  <p><b>P₀</b> = { A B F } { C D E }</p>
+  <p><b>P₁</b>: in {A, B, F}: A → (B, C) = (non-final, final), B → (A, D) = (non-final, final), F → (F, F) = (non-final, non-final). F splits off.
+  In {C, D, E}: all go to (E, F) = (final, non-final): stay together.<br>P₁ = { A B } { F } { C D E }</p>
+  <p><b>P₂</b>: A → ({A,B}, {C,D,E}), B → ({A,B}, {C,D,E}): same. C, D, E → ({C,D,E}, {F}): same.<br>P₂ = P₁ → stop.</p>
+  <p><b>3 states</b>: AB, CDE, F. The language is 0*10*: exactly one 1.</p>
+</div>
+</div>
+
+<figure class="diagram">
+<div class="fa" data-sim data-tests="1,0010,11,0,0101">
+A 70,80 start
+B 70,230
+C 230,80 accept
+D 230,230 accept
+E 390,155 accept
+F 540,155
+A -> B : 0
+B -> A : 0
+A -> C : 1
+B -> D : 1
+C -> E : 0
+D -> E : 0
+C -> F : 1 ~28
+D -> F : 1 ~-28
+E -> E : 0
+E -> F : 1
+F -> F : 0,1
+</div>
+<figcaption><b>Figure 2.16</b> The 6-state DFA before minimisation.</figcaption>
+</figure>
+<figure class="diagram">
+<div class="fa" data-sim data-tests="1,0010,11,0,0101">
+AB 80,100 start
+CDE 260,100 accept
+F 430,100
+AB -> AB : 0
+AB -> CDE : 1
+CDE -> CDE : 0
+CDE -> F : 1
+F -> F : 0,1
+</div>
+<figcaption><b>Figure 2.17</b> The minimal DFA: 3 states (F is the dead state).</figcaption>
+</figure>
+
+<h3>Method 2: table filling (Myhill–Nerode / pair marking)</h3>
+<p>List every unordered pair of states. <strong>Mark</strong> (p, q) if exactly one is final. Then repeatedly mark (p, q) if for some symbol a,
+the pair (δ(p, a), δ(q, a)) is already marked. When nothing changes, unmarked pairs are equivalent.</p>
+<div class="tbl-wrap"><table class="tbl center-cols dense">
+<thead><tr><th></th><th>A</th><th>B</th><th>C</th><th>D</th><th>E</th></tr></thead>
+<tbody>
+<tr><td><b>B</b></td><td class="yes">≡</td><td></td><td></td><td></td><td></td></tr>
+<tr><td><b>C</b></td><td>×₀</td><td>×₀</td><td></td><td></td><td></td></tr>
+<tr><td><b>D</b></td><td>×₀</td><td>×₀</td><td class="yes">≡</td><td></td><td></td></tr>
+<tr><td><b>E</b></td><td>×₀</td><td>×₀</td><td class="yes">≡</td><td class="yes">≡</td><td></td></tr>
+<tr><td><b>F</b></td><td>×₁</td><td>×₁</td><td>×₀</td><td>×₀</td><td>×₀</td></tr>
+</tbody>
+<caption>×₀: one final, one not (round 0). ×₁: (A, F) on 1 → (C, F) already marked, same for (B, F). Unmarked: A≡B, C≡D≡E.</caption></table></div>
+
+<div class="dfamin" data-title="Try it: minimise the 6-state 'binary divisible by 6' DFA">
+r0 80,100 start accept
+r1 200,100
+r2 320,100
+r3 440,100
+r4 560,100
+r5 680,100
+r0 -> r0 : 0
+r0 -> r1 : 1
+r1 -> r2 : 0
+r1 -> r3 : 1
+r2 -> r4 : 0
+r2 -> r5 : 1
+r3 -> r0 : 0
+r3 -> r1 : 1
+r4 -> r2 : 0
+r4 -> r3 : 1
+r5 -> r4 : 0
+r5 -> r5 : 1
+</div>
+<p class="split-note">rᵢ = remainder i, δ(rᵢ, b) = r<sub>(2i+b) mod 6</sub>. The widget merges r1 with r4 and r2 with r5: 4 states, as the m + k rule predicts (6 = 2¹·3 → 3 + 1).
+Paste any DFA to check your own minimisation answers.</p>
+
+<div class="callout tip">
+  <div class="callout-title">Checking if two DFAs are equivalent</div>
+  <p>Either minimise both and compare (minimal DFAs are unique up to renaming), or run the product of the two machines and check that no reachable pair (p, q)
+  has exactly one of p, q final (that would be the product DFA for the symmetric difference, which must be empty).</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="myhill-nerode">
+<h2>Myhill–Nerode theorem</h2>
+
+<div class="callout def">
+  <div class="callout-title">The relation R<sub>L</sub></div>
+  <p>For x, y ∈ Σ*: <strong>x R<sub>L</sub> y</strong> iff for every z ∈ Σ*, xz ∈ L ⇔ yz ∈ L (no suffix distinguishes them).
+  R<sub>L</sub> is an equivalence relation; its number of classes is its <strong>index</strong>.</p>
+</div>
+<div class="callout thm">
+  <div class="callout-title">Theorem (Myhill–Nerode)</div>
+  <p>L is regular <strong>iff</strong> R<sub>L</sub> has finite index. Moreover the minimal complete DFA for L has exactly <strong>index(R<sub>L</sub>)</strong> states:
+  one per class.</p>
+</div>
+
+<p>Example: L = strings over {a, b} ending in ab. Classes:</p>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Class</th><th>Members</th><th>Shortest z with xz ∈ L</th><th>DFA state (Figure 2.3)</th></tr></thead>
+<tbody>
+<tr><td>[ε]</td><td>ε and strings ending in b but not ab (b, bb, abb, …)</td><td>ab</td><td>q₀</td></tr>
+<tr><td>[a]</td><td>strings ending in a</td><td>b</td><td>q₁</td></tr>
+<tr><td>[ab]</td><td>strings ending in ab</td><td>ε</td><td>q₂</td></tr>
+</tbody></table></div>
+
+<p><strong>Proving non-regularity</strong>: show infinitely many pairwise-distinguishable strings. For L = {aⁿbⁿ}, the strings a, a², a³, … are pairwise distinguishable
+(aⁱ·bⁱ ∈ L but aʲ·bⁱ ∉ L for i ≠ j), so R<sub>L</sub> has infinite index and L is not regular. Chapter 04 uses this alongside the pumping lemma.</p>
+
+<div class="callout tip">
+  <div class="callout-title">Lower-bound recipe for "minimum states" questions</div>
+  <p>To be sure your DFA is minimal, find as many strings as it has states that are pairwise distinguishable. Each distinguishing suffix proves two states cannot merge.
+  For "|w|ₐ mod 3 = |w|_b mod 3": ε, a, aa are pairwise distinguishable (append b's), and no fourth class exists → 3 states.</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="counting">
+<h2>Counting DFAs</h2>
+
+<div class="formula">
+  <div class="f-name">Number of DFAs with n labelled states, |Σ| = m, fixed start state</div>
+  <div class="f-expr">n<sup>n·m</sup> · 2ⁿ</div>
+  <div class="f-where">n·m (state, symbol) slots, each choosing one of n targets; any subset of the n states can be final. If the start state may also be chosen, multiply by n.</div>
+</div>
+
+<div class="q nat" data-answer="20">
+  <div class="q-head"><span class="q-num">Example</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks · classic</span></div>
+  <p>Consider DFAs over Σ = {a, b} with exactly two states X and Y, where X is always the start state. How many of these DFAs accept Σ*?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Total DFAs: 2<sup>2·2</sup> transition functions × 2² final sets = 16 × 4 = 64. To accept Σ*, X must be final (ε ∈ Σ*) and every <em>reachable</em> state must be final.</p>
+    <ul>
+      <li>F = {X, Y}: any of the 16 transition functions works → 16.</li>
+      <li>F = {X}: Y must be unreachable, so δ(X, a) = δ(X, b) = X; Y's two moves are free (2² = 4) → 4.</li>
+    </ul>
+    <p>Total <span class="ans">20</span>. By the same argument (swap final/non-final) exactly 20 of the 64 accept ∅.</p>
+  </div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="transducers">
+<h2>Finite automata with output: Moore and Mealy machines</h2>
+
+<div class="grid-2">
+  <div class="card c1">
+    <h4>Moore machine (Q, Σ, Δ, δ, λ, q₀)</h4>
+    <p>Output depends on the <strong>state</strong>: λ : Q → Δ. The start state emits before any input, so an input of length n produces
+    <strong>n + 1</strong> outputs. Drawn as "state/output".</p>
+  </div>
+  <div class="card c4">
+    <h4>Mealy machine (Q, Σ, Δ, δ, λ, q₀)</h4>
+    <p>Output depends on the <strong>state and the input</strong>: λ : Q × Σ → Δ. An input of length n produces <strong>n</strong> outputs. Drawn as "input/output" on edges.</p>
+  </div>
+</div>
+
+<div class="grid-2">
+<figure class="diagram">
+<div class="fa">
+q0 90,110 start "q0/0"
+q1 270,110 "q1/1"
+q2 450,110 "q2/2"
+q0 -> q0 : 0
+q0 -> q1 : 1
+q1 -> q0 : 1
+q1 -> q2 : 0
+q2 -> q1 : 0
+q2 -> q2 : 1
+</div>
+<figcaption><b>Figure 2.18</b> Moore machine printing (value read so far) mod 3. Input 110 gives output 0 1 0 0 (4 symbols for 3 inputs): values 0, 1, 3, 6.</figcaption>
+</figure>
+<figure class="diagram">
+<div class="fa">
+s0 90,100 start
+s1 290,100
+s0 -> s0 : b/0
+s0 -> s1 : a/0
+s1 -> s1 : a/0
+s1 -> s0 : b/1
+</div>
+<figcaption><b>Figure 2.19</b> Mealy machine that outputs 1 exactly when the input so far ends with ab. Input abab → 0101.</figcaption>
+</figure>
+</div>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Conversion</th><th>States</th><th>How</th></tr></thead>
+<tbody>
+<tr><td>Moore → Mealy</td><td>same number (n)</td><td>λ'(q, a) = λ(δ(q, a)): put the target state's output on the incoming edge.</td></tr>
+<tr><td>Mealy → Moore</td><td>up to n · |Δ| (+1 for the start)</td><td>split each state q into (q, o) for every output o on edges entering q.</td></tr>
+</tbody></table></div>
+<p>The Mealy machine of Figure 2.19 has 2 states; its Moore equivalent needs 3 (s₀ entered with output 0, s₀ entered with output 1, s₁/0).
+The two models are equivalent if we ignore the Moore machine's initial output. Neither accepts or rejects: they compute output strings (transducers), so they define no new class of languages.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="variants">
+<h2>Variations that do not add power</h2>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Variant</th><th>Power</th><th>Note</th></tr></thead>
+<tbody>
+<tr><td>NFA, ε-NFA</td><td>= DFA</td><td>subset construction, up to 2ⁿ states</td></tr>
+<tr><td>NFA with several start states</td><td>= DFA</td><td>add a new start with ε-moves to each</td></tr>
+<tr><td>Two-way DFA (head moves left or right, read-only)</td><td>= DFA</td><td>can be exponentially more succinct; still only regular languages</td></tr>
+<tr><td>Automaton restricted to one final state</td><td>= DFA for ε-NFAs</td><td>every regular language has an ε-NFA with one final state; a DFA may need several (e.g. Figure 2.5)</td></tr>
+<tr><td>Read-only Turing machine (cannot write)</td><td>= DFA</td><td>see Chapter 08</td></tr>
+<tr><td>DFA + one stack</td><td>&gt; DFA</td><td>that is a PDA (Chapter 06)</td></tr>
+</tbody></table></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="worked">
+<h2>Worked GATE-style problems</h2>
+
+<div class="q nat" data-answer="6">
+  <div class="q-head"><span class="q-num">W1</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>The minimum number of states of a DFA over {a, b} that accepts all strings in which the number of a's is divisible by 2 and the number of b's is divisible by 3 is ____.</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Product of a mod-2 counter and a mod-3 counter: 2 × 3 = <span class="ans">6</span>. No two pairs merge: if (i, j) ≠ (i', j'), the suffix a<sup>(2−i) mod 2</sup>b<sup>(3−j) mod 3</sup> drives (i, j) to the final pair (0, 0) and (i', j') somewhere else.</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="4">
+  <div class="q-head"><span class="q-num">W2</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>Binary strings are read most-significant bit first and interpreted as unsigned integers (ε = 0). The minimal DFA accepting exactly the strings whose value is divisible by 6 has ____ states.</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Start with remainder states r₀…r₅, δ(rᵢ, b) = r<sub>(2i+b) mod 6</sub>. r₁ and r₄ have the same successors (r₂ on 0, r₃ on 1) and are both non-final, so they merge; likewise r₂ and r₅ (successors r₄, r₅).
+    r₀ and r₃ have the same successors but differ in finality. Result: {r₀}, {r₃}, {r₁, r₄}, {r₂, r₅} = <span class="ans">4</span> states (rule m + k with 6 = 2¹ · 3).</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="16">
+  <div class="q-head"><span class="q-num">W3</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Let L = {w ∈ {a, b}* | the 4th symbol from the right end of w is a}. The minimal DFA for L has ____ states.</p>
+  <details class="solution"><summary>Solution</summary><div><p>The DFA must remember the last 4 symbols, and all 2⁴ strings of length 4 are pairwise distinguishable: <span class="ans">16</span>. (An NFA needs only 5.)</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">W4</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>The DFA below has start state q₀ (also final). Which language does it accept?</p>
+  <figure class="diagram">
+  <div class="fa" data-sim data-tests="11,110,1001,10,111">
+q0 90,110 start accept
+q1 270,110
+q2 450,110
+q0 -> q0 : 0
+q0 -> q1 : 1
+q1 -> q0 : 1
+q1 -> q2 : 0
+q2 -> q1 : 0
+q2 -> q2 : 1
+  </div>
+  </figure>
+  <ol class="opts">
+    <li>Binary strings whose value is divisible by 3</li>
+    <li>Binary strings with an even number of 1's</li>
+    <li>Binary strings with the number of 0's divisible by 3</li>
+    <li>Binary strings that do not contain 10</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Check δ(q₁, 0) = q₂ and δ(q₂, 0) = q₁, δ(q₂, 1) = q₂: these are (2r + b) mod 3. Test: 11 (=3) accepted, 10 (=2) rejected, 1001 (=9) accepted.
+    "Even 1's" would accept 101 (=5), which this machine rejects. <span class="ans">(A)</span>.</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="3">
+  <div class="q-head"><span class="q-num">W5</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>Minimise the DFA of Figure 2.16 (states A–F, finals C, D, E). How many states remain?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Partition refinement gives {A,B}, {C,D,E}, {F}: <span class="ans">3</span> states; L = 0*10*.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A,C,D">
+  <div class="q-head"><span class="q-num">W6</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>Which statements are true?</p>
+  <ol class="opts">
+    <li>Every NFA with n states has an equivalent DFA with at most 2ⁿ states.</li>
+    <li>Swapping the final and non-final states of any NFA for L gives an NFA for the complement of L.</li>
+    <li>The minimal complete DFAs for L and for its complement have the same number of states.</li>
+    <li>The minimal DFA of a regular language is unique up to renaming of states.</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div><p>(A) subset construction. (B) false: a string with both an accepting and a rejecting path stays accepted. (C) swapping finals in a complete DFA preserves minimality. (D) Myhill–Nerode. Answer <span class="ans">A, C, D</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="3">
+  <div class="q-head"><span class="q-num">W7</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>L = {w ∈ {a, b}* | |w|ₐ mod 3 = |w|_b mod 3}. Number of states in the minimal DFA?</p>
+  <details class="solution"><summary>Solution</summary><div><p>w ∈ L iff (|w|ₐ − |w|_b) ≡ 0 (mod 3). One counter for the difference mod 3 suffices: a adds 1, b subtracts 1. ε, a, aa are pairwise distinguishable. <span class="ans">3</span>, not 9.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W8</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>A Moore machine and a Mealy machine are given the same input string of length 10. The numbers of output symbols are</p>
+  <ol class="opts"><li>10 and 11</li><li>11 and 10</li><li>10 and 10</li><li>11 and 11</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Moore emits one output per state visited, including the start: n + 1 = 11. Mealy emits on each transition: 10. <span class="ans">(B)</span></p></div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="practice">
+<h2>Practice set</h2>
+
+<div class="q nat" data-answer="4"><div class="q-head"><span class="q-num">P1</span><span class="q-tag nat">NAT</span></div>
+<p>Minimal DFA states for strings over {a, b} of length at least 3.</p>
+<details class="solution"><summary>Solution</summary><div><p>Count 0, 1, 2, ≥3: n + 1 = <span class="ans">4</span>.</p></div></details></div>
+
+<div class="q nat" data-answer="5"><div class="q-head"><span class="q-num">P2</span><span class="q-tag nat">NAT</span></div>
+<p>Minimal DFA states for strings over {a, b} of length at most 3.</p>
+<details class="solution"><summary>Solution</summary><div><p>Counts 0–3 (final) + dead: <span class="ans">5</span>.</p></div></details></div>
+
+<div class="q nat" data-answer="4"><div class="q-head"><span class="q-num">P3</span><span class="q-tag nat">NAT</span></div>
+<p>Minimal DFA states for strings over {a, b} that contain <code>abb</code> as a substring.</p>
+<details class="solution"><summary>Solution</summary><div><p>Matched prefix length 0, 1, 2, 3: <span class="ans">4</span>.</p></div></details></div>
+
+<div class="q nat" data-answer="3"><div class="q-head"><span class="q-num">P4</span><span class="q-tag nat">NAT</span></div>
+<p>Minimal DFA states for strings over {a, b} that do <em>not</em> end with <code>ab</code>.</p>
+<details class="solution"><summary>Solution</summary><div><p>Complement of "ends with ab" (3 states): <span class="ans">3</span>.</p></div></details></div>
+
+<div class="q nat" data-answer="4"><div class="q-head"><span class="q-num">P5</span><span class="q-tag nat">NAT</span></div>
+<p>Minimal DFA states for binary strings (MSB first) whose value is divisible by 8.</p>
+<details class="solution"><summary>Solution</summary><div><p>Value mod 8 depends only on the last three bits. Track how many 0's follow the last 1: none (odd value), one, two, or "three or more / no 1 yet" (value ≡ 0 mod 8, the start state, final). These 4 classes are pairwise distinguishable: <span class="ans">4</span> = k + 1 for n = 2³.</p></div></details></div>
+
+<div class="q nat" data-answer="5"><div class="q-head"><span class="q-num">P6</span><span class="q-tag nat">NAT</span></div>
+<p>Minimal DFA states for binary strings whose value is divisible by 5.</p>
+<details class="solution"><summary>Solution</summary><div><p>5 is odd: all remainders are distinct classes: <span class="ans">5</span>.</p></div></details></div>
+
+<div class="q nat" data-answer="5"><div class="q-head"><span class="q-num">P7</span><span class="q-tag nat">NAT</span></div>
+<p>Minimal DFA states for strings over {a, b} that start and end with the same symbol (ε excluded, single symbols included).</p>
+<details class="solution"><summary>Solution</summary><div><p>Start (non-final), then for first symbol a: "last a" (final) / "last b"; the same pair for first symbol b: <span class="ans">5</span>.</p></div></details></div>
+
+<div class="q nat" data-answer="32"><div class="q-head"><span class="q-num">P8</span><span class="q-tag nat">NAT</span></div>
+<p>Minimal DFA states for strings over {0, 1} whose 5th symbol from the right is 1.</p>
+<details class="solution"><summary>Solution</summary><div><p>2⁵ = <span class="ans">32</span>.</p></div></details></div>
+
+<div class="q mcq" data-answer="C"><div class="q-head"><span class="q-num">P9</span><span class="q-tag">MCQ</span></div>
+<p>In the ε-NFA of Figure 2.14, ε-closure(q₁) is</p>
+<ol class="opts"><li>{q₁}</li><li>{q₀, q₁}</li><li>{q₁, q₂}</li><li>{q₀, q₁, q₂}</li></ol>
+<details class="solution"><summary>Solution</summary><div><p>q₁ —ε→ q₂, and q₂ has no ε-moves: <span class="ans">{q₁, q₂}</span>. ε-moves go forward only.</p></div></details></div>
+
+<div class="q nat" data-answer="64"><div class="q-head"><span class="q-num">P10</span><span class="q-tag nat">NAT</span></div>
+<p>How many DFAs are there with 2 labelled states, fixed start state, over Σ = {a, b}?</p>
+<details class="solution"><summary>Solution</summary><div><p>n<sup>nm</sup>·2ⁿ = 2⁴ · 2² = <span class="ans">64</span>.</p></div></details></div>
+
+<div class="q mcq" data-answer="D"><div class="q-head"><span class="q-num">P11</span><span class="q-tag">MCQ</span></div>
+<p>An NFA has 5 states. The DFA obtained by the subset construction has</p>
+<ol class="opts"><li>exactly 32 states</li><li>exactly 31 states</li><li>at least 5 states</li><li>at most 32 states</li></ol>
+<details class="solution"><summary>Solution</summary><div><p>Only reachable subsets are built; the count can be anything from 1 to 2⁵. <span class="ans">(D)</span></p></div></details></div>
+
+<div class="q nat" data-answer="3"><div class="q-head"><span class="q-num">P12</span><span class="q-tag nat">NAT</span></div>
+<p>Minimal DFA states for strings over {a, b} in which every a is immediately followed by a b.</p>
+<details class="solution"><summary>Solution</summary><div><p>q₀ = "fine so far" (final), q₁ = "just read a, need b" (non-final), dead after "aa" or … q₁ on a → dead. <span class="ans">3</span>. L = (b + ab)*.</p></div></details></div>
+
+<div class="q mcq" data-answer="B"><div class="q-head"><span class="q-num">P13</span><span class="q-tag">MCQ</span></div>
+<p>Which pair of states is distinguishable in the DFA of Figure 2.3 (ends with ab), and by which string?</p>
+<ol class="opts"><li>q₀, q₁ by ε</li><li>q₀, q₁ by b</li><li>q₁, q₂ by a</li><li>none: the DFA is not minimal</li></ol>
+<details class="solution"><summary>Solution</summary><div><p>From q₁, b leads to the final q₂; from q₀, b stays in q₀. Neither is final, so ε does not distinguish them. <span class="ans">(B)</span>. q₁, q₂ are distinguished by ε.</p></div></details></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="revision" class="no-num">
+<h2>Quick revision</h2>
+<div class="quick-rev">
+  <ol>
+    <li>DFA = (Q, Σ, δ, q₀, F), δ total: Q × Σ → Q. NFA: δ : Q × Σ → 2<sup>Q</sup>; ε-NFA adds ε-moves.</li>
+    <li>Minimal-DFA questions count the dead state (complete DFA) unless told otherwise.</li>
+    <li>Starts with length-k string: k + 2; ends with / contains: k + 1; complement: same count.</li>
+    <li>k-th from left: k + 2. k-th from right: DFA 2ᵏ, NFA k + 1.</li>
+    <li>|w| mod n: n. #a mod m and #b mod n: mn. Difference mod n: n.</li>
+    <li>Binary divisible by n = 2ᵏ·m (m odd): m + k states; remainder rule r → (2r + b) mod n.</li>
+    <li>Product construction: |Q₁||Q₂| states; final set decides ∩ / ∪ / − / ⊕.</li>
+    <li>Complement = swap finals, only on a complete DFA (never on an NFA).</li>
+    <li>Subset construction: start = ε-closure(q₀); a subset is final if it contains an NFA final; ≤ 2ⁿ states.</li>
+    <li>ε-removal: δ'(q, a) = ε-closure(δ(ε-closure(q), a)); final if closure meets F.</li>
+    <li>Minimisation: remove unreachable, then P₀ = {F, Q−F}, refine until stable; or mark pairs.</li>
+    <li>Minimal DFA is unique up to renaming; #states = index of the Myhill–Nerode relation.</li>
+    <li>Infinitely many pairwise distinguishable strings ⇒ not regular.</li>
+    <li>DFAs with n states, fixed start, |Σ| = m: n<sup>nm</sup>·2ⁿ; 2-state DFAs accepting Σ*: 20 of 64.</li>
+    <li>Moore: n + 1 outputs; Mealy: n. Moore → Mealy same states; Mealy → Moore up to n·|Δ|.</li>
+    <li>2DFA, multi-start NFA, ε-NFA: all exactly the regular languages.</li>
+  </ol>
+</div>
+</section>
+
+<p class="footer-note">Theory of Computation · GATE CSE deep notes · Chapter 02</p>
+</main>
+
+<aside id="toc" aria-label="On this page"></aside>
+</div>
+
+<script src="assets/toc.js"></script>
+</body>
+</html>

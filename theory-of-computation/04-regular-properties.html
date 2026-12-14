@@ -1,0 +1,681 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>04 · Regular Language Properties &amp; the Pumping Lemma — GATE CSE Theory of Computation</title>
+<script>(function(){try{var t=localStorage.getItem('toc-theme');if(!t)t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.setAttribute('data-theme',t);}catch(e){}})();</script>
+<link rel="stylesheet" href="assets/toc.css">
+</head>
+<body data-page="04">
+<svg class="svg-defs" aria-hidden="true" focusable="false"><defs>
+  <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c1" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c2" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c3" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c4" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c5" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c6" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c6" d="M0,0 L10,5 L0,10 z"/></marker>
+</defs></svg>
+
+<div class="app">
+<nav id="sidebar" aria-label="Chapters"></nav>
+
+<main class="content">
+
+<header class="chapter-hero">
+  <div class="eyebrow">Chapter 04 · Regular Languages</div>
+  <h1>Regular Language Properties &amp; the Pumping Lemma</h1>
+  <p class="lede">GATE's favourite regular-language question is "which of these languages is regular?". Answering it needs
+  three tools: <strong>closure properties</strong> (build L from known regular pieces, or shrink it to a known non-regular one),
+  the <strong>pumping lemma</strong> and <strong>Myhill–Nerode</strong> (prove non-regularity), and a well-stocked memory of
+  classic examples and traps. This chapter covers all three, plus the decision algorithms for regular languages.</p>
+  <div class="meta-row">
+    <span class="chip c1"><b>Syllabus</b> regular languages, pumping lemma</span>
+    <span class="chip c4"><b>GATE weight</b> ≈ 1–2 questions / year</span>
+    <span class="chip c2"><b>Reading</b> ~1.5 h</span>
+  </div>
+</header>
+
+<div class="radar">
+  <div class="radar-title">🎯 Exam radar: how GATE tests this chapter</div>
+  <ul>
+    <li><span class="r-topic">Is L regular?</span><span class="r-bar" style="--v:95%"></span><span class="r-note">MSQ with 4 languages; traps like {wxwᴿ}, #ab = #ba, bounded n, unary languages.</span></li>
+    <li><span class="r-topic">Closure statements</span><span class="r-bar" style="--v:80%"></span><span class="r-note">"Regular ∪ non-regular is …", "if L* is regular then L is regular", quotient, homomorphism.</span></li>
+    <li><span class="r-topic">Pumping lemma</span><span class="r-bar" style="--v:45%"></span><span class="r-note">Statement and quantifiers, which string to pick, minimum pumping length (NAT).</span></li>
+    <li><span class="r-topic">Decision properties</span><span class="r-bar" style="--v:35%"></span><span class="r-note">Emptiness, finiteness, equivalence of DFAs: all decidable, with the algorithms.</span></li>
+    <li><span class="r-topic">Myhill–Nerode</span><span class="r-bar" style="--v:25%"></span><span class="r-note">Number of equivalence classes; infinite index ⇒ not regular.</span></li>
+  </ul>
+</div>
+
+<!-- ============================================================ -->
+<section id="closure">
+<h2>Closure properties</h2>
+
+<p>"Regular languages are <strong>closed</strong> under an operation" means: applying it to regular languages always gives a regular language.
+Each "yes" below has a construction on automata or expressions.</p>
+
+<div class="tbl-wrap"><table class="tbl dense">
+<thead><tr><th>Operation</th><th>Closed?</th><th>Construction / reason</th></tr></thead>
+<tbody>
+<tr><td>Union L₁ ∪ L₂</td><td class="yes">yes</td><td>RE R₁ + R₂; or new start with ε-moves; or product DFA</td></tr>
+<tr><td>Intersection L₁ ∩ L₂</td><td class="yes">yes</td><td>product DFA with F₁ × F₂ (or De Morgan)</td></tr>
+<tr><td>Complement L̄</td><td class="yes">yes</td><td>swap finals of a complete DFA</td></tr>
+<tr><td>Difference L₁ − L₂, symmetric difference</td><td class="yes">yes</td><td>L₁ ∩ L̄₂; product DFA</td></tr>
+<tr><td>Concatenation, Kleene star, plus</td><td class="yes">yes</td><td>RE R₁R₂, R*, RR*</td></tr>
+<tr><td>Reversal Lᴿ</td><td class="yes">yes</td><td>reverse every edge, swap start/finals (NFA); or reverse the RE</td></tr>
+<tr><td>Homomorphism h(L)</td><td class="yes">yes</td><td>replace each symbol a in the RE by h(a)</td></tr>
+<tr><td>Inverse homomorphism h⁻¹(L)</td><td class="yes">yes</td><td>DFA with δ'(q, a) = δ̂(q, h(a))</td></tr>
+<tr><td>Substitution by regular languages</td><td class="yes">yes</td><td>replace each symbol in the RE by an RE</td></tr>
+<tr><td>Right quotient L/M, <em>any</em> M</td><td class="yes">yes</td><td>same DFA; final = states from which some y ∈ M reaches F (always regular, but the DFA is only <em>computable</em> when membership questions about M are decidable, e.g. M regular)</td></tr>
+<tr><td>Prefix (Init), suffix, substring</td><td class="yes">yes</td><td>Init: make every state that can reach F final; suffix = (Init(Lᴿ))ᴿ</td></tr>
+<tr><td>Min(L), Max(L), Cycle(L), Shuffle(L₁, L₂)</td><td class="yes">yes</td><td>standard automaton constructions (HMU exercises)</td></tr>
+<tr><td>Half(L) = {x | ∃y, |y| = |x|, xy ∈ L}</td><td class="yes">yes</td><td>run forwards from q₀ and "backwards" from F in step; surprising but true</td></tr>
+<tr><td>{w | ww ∈ L}</td><td class="yes">yes</td><td>track the function f<sub>w</sub> : Q → Q (≤ |Q|<sup>|Q|</sup> states)</td></tr>
+<tr class="hl"><td>{ww | w ∈ L}</td><td class="no">no</td><td>L = Σ* gives {ww}, not regular</td></tr>
+<tr class="hl"><td>Infinite union ⋃ Lᵢ</td><td class="no">no</td><td>every language is a union of singletons: ⋃ₙ {aⁿbⁿ}</td></tr>
+<tr class="hl"><td>Infinite intersection</td><td class="no">no</td><td>complement of an infinite union of co-finite sets</td></tr>
+<tr class="hl"><td>Subset: L ⊆ R, R regular ⇒ L regular?</td><td class="no">no</td><td>{aⁿbⁿ} ⊆ a*b*</td></tr>
+</tbody></table></div>
+
+<figure class="diagram">
+<div class="fa" data-sim data-tests="ε,b,ab,aab,aabb,ba,abab">
+EN 150,90 start "E,N"
+ON 560,90 "O,N"
+EY 150,250 accept c2 "E,Y"
+OY 560,250 "O,Y"
+EN -> ON : a
+ON -> EN : a
+EN -> EY : b
+EY -> EY : b @bottom
+EY -> ON : a ~-12
+ON -> OY : b
+OY -> OY : b @bottom
+OY -> EN : a ~-12
+</div>
+<figcaption><b>Figure 4.1</b> Product DFA for L₁ = even number of a's (E/O) and L₂ = ends in b (N/Y). States are pairs, so |Q₁|·|Q₂| = 4. Finals F₁ × F₂ = only (E,Y) give L₁ ∩ L₂; (F₁ × Q₂) ∪ (Q₁ × F₂) would give L₁ ∪ L₂; F₁ × (Q₂ − F₂) gives L₁ − L₂. Run the tests to see both verdicts.</figcaption>
+</figure>
+
+<h3>Mixing regular and non-regular languages</h3>
+<p>Closure says nothing when one operand is non-regular. The answer is then usually <strong>"may or may not be regular"</strong>:</p>
+<div class="tbl-wrap"><table class="tbl dense">
+<thead><tr><th>Expression (R regular, N non-regular)</th><th>Result</th><th>Witnesses</th></tr></thead>
+<tbody>
+<tr><td>R ∪ N</td><td class="maybe">either</td><td>Σ* ∪ N = Σ* (regular); ∅ ∪ N = N (not)</td></tr>
+<tr><td>R ∩ N</td><td class="maybe">either</td><td>∅ ∩ N = ∅ (regular); Σ* ∩ N = N (not)</td></tr>
+<tr><td>N ∪ N', N ∩ N'</td><td class="maybe">either</td><td>N ∪ N̄ = Σ*; N ∩ N̄ = ∅; N ∪ N = N</td></tr>
+<tr><td>N̄ (complement)</td><td class="no">never regular</td><td>if N̄ were regular, N = complement of it would be</td></tr>
+<tr><td>Nᴿ</td><td class="no">never regular</td><td>reversal is its own inverse</td></tr>
+<tr><td>R − N, N − R</td><td class="maybe">either</td><td>R ∩ N̄ etc.</td></tr>
+<tr><td>N*</td><td class="maybe">either</td><td>{aᵖ | p prime}* = {ε} ∪ {aⁿ | n ≥ 2} (regular!); {aⁿbⁿ}* (not)</td></tr>
+<tr><td>h(N)</td><td class="maybe">either</td><td>h(a) = h(b) = a maps {aⁿbⁿ} to (aa)* (regular)</td></tr>
+<tr><td>N · R</td><td class="maybe">either</td><td>N · ∅ = ∅; {aⁿbⁿ} · {ε} = N</td></tr>
+</tbody></table></div>
+
+<div class="callout trap">
+  <div class="callout-title">Traps that recur in MSQs</div>
+  <ul>
+    <li>"If L* is regular then L is regular": <strong>false</strong> (primes example above; also {a^(n²)}* = a*).</li>
+    <li>"If L₁L₂ is regular then L₁ and L₂ are regular": <strong>false</strong> (L₁ = ∅ makes the product ∅ whatever L₂ is).</li>
+    <li>"If L ∪ L' is regular and L is regular then L' is regular": <strong>false</strong> (L = Σ*).</li>
+    <li>"If L is regular and L' ⊆ L then L' is regular": <strong>false</strong>.</li>
+    <li>"If L̄ is not regular then L is not regular": <strong>true</strong> (closure under complement).</li>
+  </ul>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="decision">
+<h2>Decision properties: everything is decidable</h2>
+<p>Given DFAs (or NFAs / REs, which can be converted), every natural question about regular languages has an algorithm:</p>
+<div class="tbl-wrap"><table class="tbl dense">
+<thead><tr><th>Question</th><th>Algorithm</th><th>Cost (DFA, n states)</th></tr></thead>
+<tbody>
+<tr><td>Membership w ∈ L?</td><td>run the DFA on w</td><td>O(|w|)</td></tr>
+<tr><td>Emptiness L = ∅?</td><td>is any final state reachable from q₀? (graph search)</td><td>O(n·|Σ|)</td></tr>
+<tr><td>Finiteness</td><td>after deleting states that are unreachable or cannot reach F, is there a cycle? Equivalently: L is infinite iff it contains a string with n ≤ |w| &lt; 2n</td><td>O(n·|Σ|)</td></tr>
+<tr><td>Universality L = Σ*?</td><td>emptiness of the complement</td><td>O(n·|Σ|)</td></tr>
+<tr><td>Equivalence L₁ = L₂?</td><td>(L₁ − L₂) ∪ (L₂ − L₁) = ∅ via product DFA; or compare minimal DFAs</td><td>O(n₁n₂·|Σ|)</td></tr>
+<tr><td>Containment L₁ ⊆ L₂?</td><td>L₁ ∩ L̄₂ = ∅</td><td>O(n₁n₂·|Σ|)</td></tr>
+<tr><td>Disjointness L₁ ∩ L₂ = ∅?</td><td>emptiness of the product</td><td>O(n₁n₂·|Σ|)</td></tr>
+<tr><td>Is L = {ε}? Is L co-finite? Is L ⊆ a*?</td><td>combinations of the above</td><td>polynomial</td></tr>
+</tbody></table></div>
+<p class="split-note">Starting from an NFA or RE the same questions remain decidable; only the cost grows (subset construction is exponential, and universality /
+equivalence for NFAs are PSPACE-complete). GATE only asks "decidable or not": for regular languages the answer is always <strong>decidable</strong>.</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 270" role="img" aria-label="Emptiness and finiteness on a DFA graph">
+  <circle class="box c1" cx="80" cy="110" r="24"/><text class="txt mid bold" x="80" y="115">q₀</text>
+  <line class="ln" x1="20" y1="110" x2="54" y2="110" marker-end="url(#arr)"/>
+  <circle class="box c5" cx="260" cy="110" r="24"/><text class="txt mid bold" x="260" y="115">q₁</text>
+  <circle class="box c2" cx="460" cy="110" r="24"/><circle class="box c2" cx="460" cy="110" r="19"/><text class="txt mid bold" x="460" y="115">q₂</text>
+  <line class="ln thick" x1="106" y1="110" x2="232" y2="110" marker-end="url(#arr)"/><text class="txt mid small" x="168" y="100">a</text>
+  <line class="ln thick" x1="286" y1="110" x2="432" y2="110" marker-end="url(#arr)"/><text class="txt mid small" x="360" y="100">b</text>
+  <path class="ln c5 thick" d="M244,88 C215,25 305,25 276,88" marker-end="url(#arr-c5)"/>
+  <text class="txt mid bold c5" x="260" y="30">a (cycle)</text>
+  <text class="txt small mid c5" x="260" y="160">cycle on a path q₀ → F</text>
+  <text class="txt small mid c5" x="260" y="177">⇒ abⁿ… pumpable ⇒ L infinite</text>
+  <text class="txt small mid c2" x="460" y="160">final reachable</text>
+  <text class="txt small mid c2" x="460" y="177">⇒ L ≠ ∅</text>
+  <circle class="box dash" cx="640" cy="110" r="24"/><text class="txt mid bold muted" x="640" y="115">d</text>
+  <line class="ln faint" x1="486" y1="110" x2="612" y2="110" marker-end="url(#arr)"/><text class="txt mid small muted" x="550" y="100">a, b</text>
+  <path class="ln faint dash" d="M624,88 C595,25 685,25 656,88" marker-end="url(#arr)"/>
+  <text class="txt mid small muted" x="640" y="30">a, b</text>
+  <text class="txt small mid muted" x="640" y="160">dead state: cannot reach F</text>
+  <text class="txt small mid muted" x="640" y="177">this cycle does not count</text>
+  <rect class="box plain" x="20" y="205" width="720" height="52" rx="8"/>
+  <text class="txt small" x="34" y="226">Empty ⇔ no final reachable from q₀.  Infinite ⇔ a cycle reachable from q₀ that can reach F.</text>
+  <text class="txt small muted" x="34" y="245">Trim unreachable and dead states, then look for any cycle. Here L = aa*b: infinite.</text>
+</svg>
+<figcaption><b>Figure 4.2</b> Emptiness and finiteness are graph questions. L = ∅ iff no final state is reachable from q₀; L is infinite iff some cycle is reachable from q₀ and co-reachable to F (the loop at the dead state is irrelevant). Equivalently, L is infinite iff it accepts a string w with p ≤ |w| &lt; 2p.</figcaption>
+</figure>
+
+<div class="callout tip">
+  <div class="callout-title">Why the finiteness test uses [n, 2n)</div>
+  <p>If the DFA accepts some w with |w| ≥ n, its path repeats a state, so a loop can be pumped: L is infinite. Conversely if L is infinite it has long strings, and
+  pumping <em>down</em> repeatedly brings any accepted string with |w| ≥ 2n to an accepted one with n ≤ |w| &lt; 2n (each removed loop is at most n long).
+  So checking the finitely many strings of length n … 2n − 1 decides finiteness.</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="pumping">
+<h2>The pumping lemma for regular languages</h2>
+
+<div class="callout thm">
+  <div class="callout-title">Pumping lemma</div>
+  <p>If L is regular, then there is a constant <strong>p ≥ 1</strong> (the pumping length) such that every w ∈ L with <strong>|w| ≥ p</strong> can be split as
+  <strong>w = xyz</strong> with</p>
+  <ol>
+    <li><strong>|xy| ≤ p</strong> (the pumped part lies in the first p symbols),</li>
+    <li><strong>|y| ≥ 1</strong> (something is actually pumped),</li>
+    <li><strong>xyⁱz ∈ L for every i ≥ 0</strong> (including i = 0: deleting y).</li>
+  </ol>
+</div>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 220" role="img" aria-label="Pumping lemma from the DFA path">
+  <text class="txt small muted" x="20" y="22">Run of a DFA with p states on w (|w| ≥ p): among the first p + 1 states visited, two must be equal (pigeonhole).</text>
+  <circle class="box c1" cx="80" cy="130" r="24"/><text class="txt mid bold" x="80" y="135">q₀</text>
+  <circle class="box c3" cx="330" cy="130" r="24"/><text class="txt mid bold" x="330" y="135">r</text>
+  <circle class="box c2" cx="620" cy="130" r="24"/><circle class="box c2" cx="620" cy="130" r="19"/><text class="txt mid bold" x="620" y="135">f</text>
+  <line class="ln c1 thick" x1="106" y1="130" x2="302" y2="130" marker-end="url(#arr-c1)"/>
+  <text class="txt mid bold c1" x="205" y="120">x</text>
+  <path class="ln c3 thick" d="M314,108 C270,30 390,30 346,108" marker-end="url(#arr-c3)"/>
+  <text class="txt mid bold c3" x="330" y="42">y (loop, |y| ≥ 1)</text>
+  <line class="ln c2 thick" x1="356" y1="130" x2="592" y2="130" marker-end="url(#arr-c2)"/>
+  <text class="txt mid bold c2" x="475" y="120">z</text>
+  <text class="txt small mid" x="205" y="170">|xy| ≤ p: the first repeat happens within p symbols</text>
+  <text class="txt small mid c3" x="475" y="170">go round the loop 0, 1, 2, … times:</text>
+  <text class="txt small mid c3" x="475" y="188">x yⁱ z still ends in f, so it is accepted</text>
+</svg>
+<figcaption><b>Figure 4.3</b> Proof of the lemma: take p = number of DFA states. The loop at state r is y.</figcaption>
+</figure>
+
+<h3>Using it: the adversary game</h3>
+<p>The lemma is used in the <strong>contrapositive</strong>: to show L is <em>not</em> regular, show the conclusion fails. Its quantifiers read as a game:</p>
+<figure class="diagram">
+<svg viewBox="0 0 760 120" role="img" aria-label="Quantifiers as a game">
+  <rect class="box c5" x="10" y="20" width="170" height="80" rx="10"/><text class="txt mid bold c5" x="95" y="48">Adversary</text><text class="txt mid small" x="95" y="68">picks p</text><text class="txt mid small muted" x="95" y="86">(you do not know it)</text>
+  <rect class="box c2" x="200" y="20" width="170" height="80" rx="10"/><text class="txt mid bold c2" x="285" y="48">You</text><text class="txt mid small" x="285" y="68">pick w ∈ L, |w| ≥ p</text><text class="txt mid small muted" x="285" y="86">(in terms of p)</text>
+  <rect class="box c5" x="390" y="20" width="170" height="80" rx="10"/><text class="txt mid bold c5" x="475" y="48">Adversary</text><text class="txt mid small" x="475" y="68">splits w = xyz</text><text class="txt mid small muted" x="475" y="86">|xy| ≤ p, |y| ≥ 1</text>
+  <rect class="box c2" x="580" y="20" width="170" height="80" rx="10"/><text class="txt mid bold c2" x="665" y="48">You</text><text class="txt mid small" x="665" y="68">pick i with xyⁱz ∉ L</text><text class="txt mid small muted" x="665" y="86">for EVERY split</text>
+  <line class="ln" x1="180" y1="60" x2="198" y2="60" marker-end="url(#arr)"/><line class="ln" x1="370" y1="60" x2="388" y2="60" marker-end="url(#arr)"/><line class="ln" x1="560" y1="60" x2="578" y2="60" marker-end="url(#arr)"/>
+</svg>
+<figcaption><b>Figure 4.4</b> ∃p ∀w ∃xyz ∀i becomes: adversary, you, adversary, you. You win (L is not regular) if you can always finish.</figcaption>
+</figure>
+
+<div class="callout tip">
+  <div class="callout-title">Choosing w well</div>
+  <p>Pick w so that the first p symbols are all the <strong>same</strong> symbol (aᵖ…). Then whatever split the adversary chooses, y = aᵏ with 1 ≤ k ≤ p,
+  and you only need one argument instead of a case analysis. Most proofs below use this.</p>
+</div>
+
+<h3>Classic proofs</h3>
+<div class="tbl-wrap"><table class="tbl dense">
+<thead><tr><th>L</th><th>Choose w</th><th>y is …</th><th>Pump</th><th>Why xyⁱz ∉ L</th></tr></thead>
+<tbody>
+<tr><td>{aⁿbⁿ}</td><td>aᵖbᵖ</td><td>aᵏ</td><td>i = 0</td><td>a<sup>p−k</sup>bᵖ: fewer a's than b's</td></tr>
+<tr><td>{w | #a = #b}</td><td>aᵖbᵖ</td><td>aᵏ</td><td>i = 2</td><td>p + k a's, p b's</td></tr>
+<tr><td>{ww}</td><td>aᵖbaᵖb</td><td>aᵏ</td><td>i = 0</td><td>a<sup>p−k</sup>baᵖb is not of the form ww (the two b's split it unevenly)</td></tr>
+<tr><td>palindromes</td><td>aᵖbaᵖ</td><td>aᵏ</td><td>i = 2</td><td>a<sup>p+k</sup>baᵖ ≠ its reverse</td></tr>
+<tr><td>{aⁱbʲ | i &gt; j}</td><td>a<sup>p+1</sup>bᵖ</td><td>aᵏ</td><td>i = 0</td><td>a<sup>p+1−k</sup>bᵖ has i ≤ j (pump <em>down</em>)</td></tr>
+<tr><td>{aⁱbʲ | i &lt; j}</td><td>aᵖb<sup>p+1</sup></td><td>aᵏ</td><td>i = 2</td><td>a<sup>p+k</sup>b<sup>p+1</sup> has i ≥ j</td></tr>
+<tr><td>{a^(n²)}</td><td>a^(p²)</td><td>aᵏ</td><td>i = 2</td><td>p² &lt; p² + k ≤ p² + p &lt; (p + 1)²: not a square</td></tr>
+<tr><td>{a^(2ⁿ)}</td><td>a^(2ᵖ)</td><td>aᵏ</td><td>i = 2</td><td>2ᵖ &lt; 2ᵖ + k &lt; 2ᵖ⁺¹ (k ≤ p &lt; 2ᵖ)</td></tr>
+<tr><td>{aᵍ | q prime}</td><td>a^q, prime q ≥ p + 2</td><td>aᵏ</td><td>i = q − k</td><td>length (q − k) + (q − k)k = (q − k)(k + 1), both factors ≥ 2</td></tr>
+<tr><td>{a^(n!)}</td><td>a^(p!)</td><td>aᵏ</td><td>i = 2</td><td>p! &lt; p! + k &lt; (p+1)! for p ≥ 2</td></tr>
+</tbody></table></div>
+
+<div class="widget" id="pump-lab">
+  <div class="widget-head">Pumping-lemma lab: does your w beat every split?</div>
+  <div class="widget-body">
+    <div class="w-row">
+      <label class="w-field">Language<select id="pl-lang"></select></label>
+      <label class="w-field">p (adversary)<input type="number" id="pl-p" value="4" min="1" max="8" style="width:70px"></label>
+      <label class="w-field" style="flex:1">Your string w<input type="text" id="pl-w" style="width:100%"></label>
+      <button class="btn ghost" type="button" id="pl-sug">Suggested w</button>
+      <button class="btn" type="button" id="pl-go">Try all splits</button>
+    </div>
+    <div class="w-out" id="pl-out"></div>
+    <div class="w-note">For every split with |xy| ≤ p and |y| ≥ 1, the lab looks for an i ∈ {0, 2, 3, 4, 5} that throws xyⁱz out of L. A row that survives means the adversary wins with that split, so your w proves nothing. Try (ab)ᵖ(ab)ᵖ for {ww} to see a bad choice.</div>
+  </div>
+</div>
+
+<h3>The lemma is necessary, not sufficient</h3>
+<p>Every regular language pumps, but some <strong>non-regular</strong> languages pump too, so "L satisfies the pumping lemma" proves nothing.
+Standard example: <span class="lang">F = {aⁱbʲcᵏ | i, j, k ≥ 0, and if i = 1 then j = k}</span>.</p>
+<ul>
+  <li>F pumps with p = 2. Case i = 0: take y = the first symbol (a b or c); pumping keeps the string in b*c* with no a's, and no condition applies.
+  Case i = 1: take y = the single a; pumping gives zero or ≥ 2 a's, where nothing is required of j and k. Case i = 2: take y = aa; the number of a's stays even, never 1.
+  Case i ≥ 3: take y = a; pumping down leaves ≥ 2 a's.</li>
+  <li>F is not regular: F ∩ ab*c* = {abʲcʲ}, which is not regular (pump the b's), and regular languages are closed under ∩.</li>
+</ul>
+<p>So to prove non-regularity you may use the pumping lemma, closure properties, or Myhill–Nerode (which is exact: it is necessary <em>and</em> sufficient).</p>
+
+<h3>Minimum pumping length</h3>
+<p>The <strong>minimum pumping length</strong> of a regular L is the smallest p for which the lemma's conclusion holds. It is at most the number of states of the minimal DFA.
+Finding it: test p = 1, 2, … and look for a string of length ≥ p that cannot be pumped within its first p symbols.</p>
+<div class="tbl-wrap"><table class="tbl dense">
+<thead><tr><th>L</th><th class="num">min p</th><th>Reason</th></tr></thead>
+<tbody>
+<tr><td>Σ*, 0*1*, a*</td><td class="num">1</td><td>pump the first symbol; ε needs no pumping (|ε| &lt; 1)</td></tr>
+<tr><td>(01)*</td><td class="num">2</td><td>p = 1 fails on "01" (y = "0" gives 001); y = "01" works</td></tr>
+<tr><td>1*01*01* (exactly two 0's)</td><td class="num">3</td><td>"00" cannot be pumped (p = 2 fails); with p = 3 a 1 always lies in the first 3 symbols</td></tr>
+<tr><td>0001*</td><td class="num">4</td><td>"000" (length 3) cannot be pumped; with p = 4 pump the first 1</td></tr>
+<tr><td>a⁵a* (length ≥ 5, unary)</td><td class="num">6</td><td>a⁵ cannot be pumped down; from a⁶ on, pumping one a down still leaves ≥ 5</td></tr>
+<tr><td>finite L, longest string length m</td><td class="num">m + 1</td><td>no string can be pumped (pumping changes the length forever), so p must exceed every length</td></tr>
+<tr><td>{ε}, ∅</td><td class="num">1</td><td>no string of length ≥ 1 exists</td></tr>
+</tbody></table></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="myhill">
+<h2>Myhill–Nerode: the exact test</h2>
+<p>Recall (Chapter 02): L is regular iff the relation x ≡<sub>L</sub> y ("no suffix z separates xz and yz") has finitely many classes.
+To prove L is <strong>not</strong> regular, exhibit an <strong>infinite set of pairwise distinguishable strings</strong>:</p>
+<div class="tbl-wrap"><table class="tbl dense">
+<thead><tr><th>L</th><th>Infinite distinguishable set</th><th>Suffix separating xᵢ, xⱼ (i ≠ j)</th></tr></thead>
+<tbody>
+<tr><td>{aⁿbⁿ}</td><td>a, a², a³, …</td><td>bⁱ: aⁱbⁱ ∈ L, aʲbⁱ ∉ L</td></tr>
+<tr><td>{wwᴿ}</td><td>ab, a²b, a³b, …</td><td>(aⁱb)ᴿ = baⁱ</td></tr>
+<tr><td>{ww}</td><td>aⁱb for i ≥ 1</td><td>aⁱb</td></tr>
+<tr><td>{w | #a = #b}</td><td>aⁱ</td><td>bⁱ</td></tr>
+<tr><td>{a^(n²)}</td><td>a^(i²)</td><td>a^(2i+1): i² + 2i + 1 = (i+1)², but j² + 2i + 1 is not a square for large j ≠ i</td></tr>
+</tbody></table></div>
+<figure class="diagram">
+<svg viewBox="0 0 760 300" role="img" aria-label="Myhill–Nerode classes for strings ending in ab, and infinitely many classes for aⁿbⁿ">
+  <text class="txt small bold" x="20" y="22">L = strings over {a, b} ending in ab: Σ* splits into 3 classes</text>
+  <rect class="box c1" x="20" y="40" width="200" height="62" rx="12"/><text class="txt small bold c1" x="32" y="60">[ε]: no useful progress</text><text class="txt small mono" x="32" y="82">ε, b, bb, abb, aabb …</text>
+  <rect class="box c3" x="20" y="116" width="200" height="62" rx="12"/><text class="txt small bold c3" x="32" y="136">[a]: ends in a</text><text class="txt small mono" x="32" y="158">a, ba, aa, aba …</text>
+  <rect class="box c2" x="20" y="192" width="200" height="62" rx="12"/><text class="txt small bold c2" x="32" y="212">[ab]: ends in ab (in L)</text><text class="txt small mono" x="32" y="234">ab, aab, bab …</text>
+  <circle class="box c1" cx="300" cy="71" r="20"/><text class="txt mid bold" x="300" y="76">q₀</text>
+  <circle class="box c3" cx="300" cy="147" r="20"/><text class="txt mid bold" x="300" y="152">q₁</text>
+  <circle class="box c2" cx="300" cy="223" r="20"/><circle class="box c2" cx="300" cy="223" r="15"/><text class="txt mid bold" x="300" y="228">q₂</text>
+  <line class="ln c1" x1="222" y1="71" x2="276" y2="71" marker-end="url(#arr-c1)"/>
+  <line class="ln c3" x1="222" y1="147" x2="276" y2="147" marker-end="url(#arr-c3)"/>
+  <line class="ln c2" x1="222" y1="223" x2="276" y2="223" marker-end="url(#arr-c2)"/>
+  <text class="txt small mid muted" x="300" y="275">3 classes = 3 states</text>
+  <text class="txt small mid muted" x="300" y="291">of the minimal DFA</text>
+  <line class="ln faint dash" x1="370" y1="35" x2="370" y2="290"/>
+  <text class="txt small bold" x="390" y="22">L = {aⁿbⁿ}: infinitely many classes</text>
+  <rect class="box c5" x="390" y="40" width="80" height="34" rx="8"/><text class="txt mid mono" x="430" y="62">a</text>
+  <rect class="box c5" x="390" y="86" width="80" height="34" rx="8"/><text class="txt mid mono" x="430" y="108">aa</text>
+  <rect class="box c5" x="390" y="132" width="80" height="34" rx="8"/><text class="txt mid mono" x="430" y="154">aaa</text>
+  <text class="txt mid bold c5" x="430" y="190">⋮</text>
+  <text class="txt small" x="490" y="62">a · b ∈ L,   aa · b ∉ L</text>
+  <text class="txt small" x="490" y="108">aa · bb ∈ L,  aaa · bb ∉ L</text>
+  <text class="txt small" x="490" y="154">aⁱ · bⁱ ∈ L,  aʲ · bⁱ ∉ L (j ≠ i)</text>
+  <text class="txt small c5" x="390" y="225">Each pair aⁱ, aʲ is separated by suffix bⁱ,</text>
+  <text class="txt small c5" x="390" y="243">so every aⁱ sits in its own class: ∞ classes</text>
+  <text class="txt small bold c5" x="390" y="268">⇒ no finite DFA ⇒ {aⁿbⁿ} is not regular.</text>
+</svg>
+<figcaption><b>Figure 4.5</b> Myhill–Nerode in pictures. Left: the three ≡<sub>L</sub> classes of "ends in ab" correspond one-to-one with the states of its minimal DFA. Right: for {aⁿbⁿ} the strings a, a², a³, … are pairwise distinguishable, so no DFA has enough states.</figcaption>
+</figure>
+
+<p>Myhill–Nerode also gives exact <strong>state counts</strong>: the number of classes is the size of the minimal complete DFA.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="closure-proofs">
+<h2>Proving non-regularity with closure properties</h2>
+<p>Template: suppose L were regular. Combine it with regular languages using operations that preserve regularity. If the result is a known non-regular
+language, contradiction.</p>
+<ol class="steps">
+  <li><strong>{w ∈ {a,b}* | #a = #b}</strong>: L ∩ a*b* = {aⁿbⁿ}. Since a*b* is regular, L cannot be.</li>
+  <li><strong>{aⁱbʲ | i ≠ j}</strong>: its complement intersected with a*b* is {aⁿbⁿ}. (Pumping this one directly is awkward: closure is the clean proof.)</li>
+  <li><strong>{w | #a ≠ #b}</strong>: complement of the first example.</li>
+  <li><strong>{w ∈ {a,b}* | #a = 2·#b}</strong>: L ∩ a*b* = {a²ⁿbⁿ}, which is not regular.</li>
+  <li><strong>{aⁿbⁿcᵐ | n, m ≥ 0}</strong>: the homomorphism h(a) = a, h(b) = b, h(c) = ε maps L onto {aⁿbⁿ}. Homomorphisms preserve regularity, so L cannot be regular.</li>
+
+  <li><strong>A dead end: {aⁿbaⁿ}</strong>. The homomorphism that erases b maps L onto {a²ⁿ}, which <em>is</em> regular, so it proves nothing. The operation must land on a
+  <em>non</em>-regular language. Here pumping is simplest: aᵖbaᵖ, y = aᵏ, i = 0.</li>
+</ol>
+<figure class="diagram">
+<svg viewBox="0 0 760 170" role="img" aria-label="Closure-property proof that equal a's and b's is not regular">
+  <rect class="box c1" x="10" y="30" width="135" height="76" rx="10"/><text class="txt mid bold c1" x="77" y="56">Assume</text><text class="txt mid small" x="77" y="76">L = {#a = #b}</text><text class="txt mid small" x="77" y="94">is regular</text>
+  <rect class="box c3" x="160" y="30" width="135" height="76" rx="10"/><text class="txt mid bold c3" x="227" y="56">L ∩ a*b*</text><text class="txt mid small" x="227" y="76">regular ∩ regular</text><text class="txt mid small" x="227" y="94">⇒ regular</text>
+  <rect class="box c4" x="310" y="30" width="135" height="76" rx="10"/><text class="txt mid bold c4" x="377" y="56">= {aⁿbⁿ}</text><text class="txt mid small" x="377" y="76">a*b* forces the</text><text class="txt mid small" x="377" y="94">order a…ab…b</text>
+  <rect class="box c5" x="460" y="30" width="135" height="76" rx="10"/><text class="txt mid bold c5" x="527" y="56">Known</text><text class="txt mid small" x="527" y="76">{aⁿbⁿ} is not</text><text class="txt mid small" x="527" y="94">regular (pumping)</text>
+  <rect class="box c2" x="610" y="30" width="140" height="76" rx="10"/><text class="txt mid bold c2" x="680" y="56">Contradiction</text><text class="txt mid small" x="680" y="76">⇒ L is</text><text class="txt mid small" x="680" y="94">not regular</text>
+  <line class="ln" x1="145" y1="68" x2="158" y2="68" marker-end="url(#arr)"/><line class="ln" x1="295" y1="68" x2="308" y2="68" marker-end="url(#arr)"/><line class="ln" x1="445" y1="68" x2="458" y2="68" marker-end="url(#arr)"/><line class="ln" x1="595" y1="68" x2="608" y2="68" marker-end="url(#arr)"/>
+  <text class="txt small mid muted" x="380" y="140">a*b* only filters; the result must be a language already known to be non-regular.</text>
+  <text class="txt small mid muted" x="380" y="158">Tools: ∩, ∪ with regular sets, complement, h, h⁻¹, reversal, quotient.</text>
+</svg>
+<figcaption><b>Figure 4.6</b> The closure-property template on example 1: intersect with a regular "filter" to reach a known non-regular language, then argue by contradiction.</figcaption>
+</figure>
+</section>
+
+<!-- ============================================================ -->
+<section id="unary">
+<h2>Unary languages: periodic lengths</h2>
+<div class="callout thm">
+  <div class="callout-title">Unary regular languages</div>
+  <p>A language L ⊆ a* is regular <strong>iff</strong> its set of lengths {n | aⁿ ∈ L} is <strong>ultimately periodic</strong>: there are t ≥ 0, k ≥ 1 with
+  n ∈ lengths ⇔ n + k ∈ lengths for all n ≥ t. (A unary DFA is a "tail" of t states leading into a "cycle" of k states.)</p>
+</div>
+<figure class="diagram">
+<div class="fa">
+t0 60,110 start
+t1 170,110
+t2 280,110 accept
+c0 390,110
+c1 500,60 accept
+c2 500,160
+t0 -> t1 : a
+t1 -> t2 : a
+t2 -> c0 : a
+c0 -> c1 : a
+c1 -> c2 : a
+c2 -> c0 : a
+</div>
+<figcaption><b>Figure 4.7</b> Every unary DFA looks like this: a tail and one cycle. Accepted lengths: 2, then 4, 7, 10, … (period 3).</figcaption>
+</figure>
+<div class="grid-2">
+  <div class="card c2"><h4>Regular (periodic lengths)</h4><p>{a^(2n)}, {a^(3n+2)}, {aⁿ | n ≥ 7}, {aⁿ | n mod 5 ∈ {1, 3}}, any finite set, {ww | w ∈ a*} = (aa)*, unary palindromes = a*.</p></div>
+  <div class="card c5"><h4>Not regular (gaps grow)</h4><p>{a^(n²)}, {a^(2ⁿ)}, {aᵖ | p prime}, {a^(n!)}, {a^(fib n)}: the gaps between consecutive lengths are unbounded, so no period exists.
+  These are not even context-free (unary CFLs are regular: Parikh, Chapter 07); they are context-sensitive.</p></div>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="catalogue">
+<h2>Identification catalogue: regular or not?</h2>
+<p>The question to ask: <strong>does a recogniser need unbounded memory?</strong> Bounded counts, mod counts, fixed-width windows and "exists a short witness" are regular.
+Unbounded comparison of two counts, or copying/mirroring arbitrary strings, is not.</p>
+
+<div class="tbl-wrap"><table class="tbl dense">
+<thead><tr><th>#</th><th>Language (Σ = {a, b} unless stated)</th><th>Verdict</th><th>Reason</th></tr></thead>
+<tbody>
+<tr><td>1</td><td>{aⁿbⁿ | n ≤ 100}</td><td><span class="cls cls-reg">REG</span></td><td>finite</td></tr>
+<tr><td>2</td><td>{aᵐbⁿ | m, n ≥ 0}</td><td><span class="cls cls-reg">REG</span></td><td>a*b*: no relation between m and n</td></tr>
+<tr><td>3</td><td>{aᵐbⁿ | m + n even}</td><td><span class="cls cls-reg">REG</span></td><td>parity of length</td></tr>
+<tr><td>4</td><td>{aᵐbⁿ | m ≡ n (mod 3)}</td><td><span class="cls cls-reg">REG</span></td><td>counter mod 3</td></tr>
+<tr><td>5</td><td>{w | #a(w) mod 3 = #b(w) mod 3}</td><td><span class="cls cls-reg">REG</span></td><td>difference mod 3</td></tr>
+<tr class="hl"><td>6</td><td>{w x wᴿ | w, x ∈ Σ⁺}</td><td><span class="cls cls-reg">REG</span></td><td>take |w| = 1: = a(a+b)⁺a + b(a+b)⁺b (starts and ends with the same symbol, length ≥ 3)</td></tr>
+<tr class="hl"><td>7</td><td>{w | #ab(w) = #ba(w)} (occurrences as substrings)</td><td><span class="cls cls-reg">REG</span></td><td>equal iff w = ε or w starts and ends with the same symbol</td></tr>
+<tr><td>8</td><td>{w | in every prefix, |#a − #b| ≤ 2}</td><td><span class="cls cls-reg">REG</span></td><td>difference stays in −2…2: 5 states + dead</td></tr>
+<tr class="hl"><td>9</td><td>{(ab)ⁿ a (ba)ⁿ | n ≥ 0}</td><td><span class="cls cls-reg">REG</span></td><td>(ab)ⁿa = a(ba)ⁿ, so the language is a(ba)²ⁿ = a(baba)*</td></tr>
+<tr><td>10</td><td>{x xᴿ y | x ∈ Σ⁺, y ∈ Σ*}</td><td><span class="cls cls-reg">REG</span></td><td>take |x| = 1: strings starting with aa or bb</td></tr>
+<tr><td>11</td><td>{ww | w ∈ a*}, {wwᴿ | w ∈ a*}</td><td><span class="cls cls-reg">REG</span></td><td>both = (aa)* (unary)</td></tr>
+<tr><td>12</td><td>{aᵐbⁿ | 1 ≤ m ≤ 5, n ≥ 1}</td><td><span class="cls cls-reg">REG</span></td><td>only one count is unbounded</td></tr>
+<tr><td>13</td><td>{aⁱbʲ | i ≡ j (mod 2)}</td><td><span class="cls cls-reg">REG</span></td><td>parities</td></tr>
+<tr><td>14</td><td>binary strings whose value is divisible by 7</td><td><span class="cls cls-reg">REG</span></td><td>remainder DFA</td></tr>
+<tr><td>15</td><td>strings with no more than 3 consecutive a's</td><td><span class="cls cls-reg">REG</span></td><td>count the current run, capped at 4</td></tr>
+<tr><td>16</td><td>{w | w contains both ab and ba}</td><td><span class="cls cls-reg">REG</span></td><td>∩ of two regular languages</td></tr>
+<tr><td>17</td><td>{aᵐbⁿ} ∪ {aⁿbⁿ}</td><td><span class="cls cls-reg">REG</span></td><td>= a*b* (the non-regular part is swallowed)</td></tr>
+<tr><td>18</td><td>{aⁱbʲcᵏ | i + j + k even}</td><td><span class="cls cls-reg">REG</span></td><td>a*b*c* ∩ even length</td></tr>
+<tr><td>19</td><td>{a^(3n+2) | n ≥ 0}, {aⁿ | n ≥ 7}</td><td><span class="cls cls-reg">REG</span></td><td>periodic lengths</td></tr>
+<tr><td>20</td><td>{a^(2n) | n ≥ 0} over Σ = {a}</td><td><span class="cls cls-reg">REG</span></td><td>= (aa)*: even multiples, not powers of 2 (contrast #27)</td></tr>
+<tr><td>21</td><td>{aⁿbⁿ}</td><td><span class="cls cls-cfl">not REG</span></td><td>unbounded match (pumping, Myhill–Nerode)</td></tr>
+<tr><td>22</td><td>{aⁿbᵐ | n ≠ m}</td><td><span class="cls cls-cfl">not REG</span></td><td>complement ∩ a*b* = aⁿbⁿ</td></tr>
+<tr><td>23</td><td>{aⁿbᵐ | n ≥ m}, {aⁿbᵐ | n &lt; m}</td><td><span class="cls cls-cfl">not REG</span></td><td>pump down / up</td></tr>
+<tr><td>24</td><td>{aⁿb²ⁿ}</td><td><span class="cls cls-cfl">not REG</span></td><td>unbounded ratio</td></tr>
+<tr><td>25</td><td>{w | #a(w) = #b(w)}, {w | #a ≠ #b}</td><td><span class="cls cls-cfl">not REG</span></td><td>∩ a*b*; complement</td></tr>
+<tr class="hl"><td>26</td><td>{w | |#a(w) − #b(w)| ≤ 2} (whole string only)</td><td><span class="cls cls-cfl">not REG</span></td><td>the running difference is unbounded (aᵏ), and the end condition depends on its exact value. Contrast #8.</td></tr>
+<tr><td>27</td><td>{a^(2ⁿ)}, {a^(n²)}, {aᵖ | p prime}, {a^(n!)}</td><td><span class="cls cls-csl">not REG</span></td><td>non-periodic lengths (and not CFL either)</td></tr>
+<tr><td>28</td><td>{wwᴿ | w ∈ {a,b}*}, palindromes over {a,b}</td><td><span class="cls cls-cfl">not REG</span></td><td>mirror match</td></tr>
+<tr><td>29</td><td>{ww | w ∈ {a,b}*}</td><td><span class="cls cls-csl">not REG</span></td><td>copy; not even CFL</td></tr>
+<tr class="hl"><td>30</td><td>{w x w | w, x ∈ Σ⁺}</td><td><span class="cls cls-csl">not REG</span></td><td>unlike #6, w must be a border of the whole string: a^m b b aⁿ b is in L iff m = n (for m ≥ n), so the strings aᵐb are pairwise distinguishable</td></tr>
+<tr><td>31</td><td>{aⁿbⁿcⁿ}, {aⁿbⁿcᵐ}</td><td><span class="cls cls-csl">not REG</span></td><td>first not CFL; second CFL (h(c) = ε gives aⁿbⁿ)</td></tr>
+<tr><td>32</td><td>{0ⁿ1ᵐ0ⁿ}</td><td><span class="cls cls-cfl">not REG</span></td><td>pump 0ᵖ10ᵖ down</td></tr>
+<tr><td>33</td><td>{aⁱbʲcᵏ | i = j or j = k}</td><td><span class="cls cls-cfl">not REG</span></td><td>pump aᵖbᵖc^(p+1) (in L since i = j): y = aᵏ, i = 2 gives i ≠ j and j ≠ k</td></tr>
+<tr><td>34</td><td>{w | |w| is a perfect square}</td><td><span class="cls cls-csl">not REG</span></td><td>h(a) = h(b) = a maps it onto {a^(n²)}</td></tr>
+<tr><td>35</td><td>{aⁿbⁿ} ∩ (aa)*(bb)* = {a²ⁿb²ⁿ}</td><td><span class="cls cls-cfl">not REG</span></td><td>still an unbounded match</td></tr>
+<tr><td>36</td><td>complement of {aⁿbⁿ}</td><td><span class="cls cls-cfl">not REG</span></td><td>complement of non-regular is non-regular</td></tr>
+<tr><td>37</td><td>{x | xx ∈ L} for regular L</td><td><span class="cls cls-reg">REG</span></td><td>closure (function tracking)</td></tr>
+<tr><td>38</td><td>{xx | x ∈ L} for regular L</td><td><span class="maybe">depends</span></td><td>L = a* gives (aa)* (regular); L = Σ* gives {ww} (not)</td></tr>
+<tr><td>39</td><td>L* for L = {aᵖ | p prime}</td><td><span class="cls cls-reg">REG</span></td><td>{ε} ∪ {aⁿ | n ≥ 2}</td></tr>
+<tr><td>40</td><td>{aᵐbⁿ | m = 2n + 1}</td><td><span class="cls cls-cfl">not REG</span></td><td>unbounded linear relation</td></tr>
+</tbody></table></div>
+
+<div class="callout note">
+  <div class="callout-title">Why row 33 uses c^(p+1)</div>
+  <p>With w = aᵖbᵖc the pumped string a<sup>p+k</sup>bᵖc leaves L only when p ≠ 1, and p is the adversary's choice. Making j ≠ k from the start (c<sup>p+1</sup>)
+  means that breaking i = j breaks membership for every p.</p>
+</div>
+
+<div class="drill" data-title="Drill: regular or not regular?" data-options="Regular|Not regular">
+  <div class="drill-item" data-a="Regular" data-why="Finite language.">{aⁿbⁿ | 0 ≤ n ≤ 1000}</div>
+  <div class="drill-item" data-a="Not regular" data-why="Unbounded comparison of two counts.">{aⁿbⁿ | n ≥ 1000}</div>
+  <div class="drill-item" data-a="Regular" data-why="Take |w| = 1: strings of length ≥ 3 that start and end with the same symbol.">{w x wᴿ | w, x ∈ {a,b}⁺}</div>
+  <div class="drill-item" data-a="Not regular" data-why="Mirror of arbitrary length needs a stack.">{w wᴿ | w ∈ {a,b}*}</div>
+  <div class="drill-item" data-a="Regular" data-why="#ab = #ba exactly when the string is empty or starts and ends with the same symbol.">{w ∈ {a,b}* | w has as many occurrences of ab as of ba}</div>
+  <div class="drill-item" data-a="Regular" data-why="Only (#a − #b) mod 3 matters: 3 states.">{w | #a(w) ≡ #b(w) (mod 3)}</div>
+  <div class="drill-item" data-a="Not regular" data-why="Intersect with a*b* to get aⁿbⁿ.">{w ∈ {a,b}* | #a(w) = #b(w)}</div>
+  <div class="drill-item" data-a="Regular" data-why="(ab)ⁿa = a(ba)ⁿ, so this is a(ba)²ⁿ.">{(ab)ⁿ a (ba)ⁿ | n ≥ 0}</div>
+  <div class="drill-item" data-a="Not regular" data-why="Gaps between squares grow without bound: not ultimately periodic.">{a^(n²) | n ≥ 0}</div>
+  <div class="drill-item" data-a="Regular" data-why="Lengths 3n + 2: periodic.">{a^(3n+2) | n ≥ 0}</div>
+  <div class="drill-item" data-a="Regular" data-why="Unary: ww over {a} is (aa)*.">{ww | w ∈ {a}*}</div>
+  <div class="drill-item" data-a="Not regular" data-why="Copying an arbitrary string; not even context-free.">{ww | w ∈ {a,b}*}</div>
+  <div class="drill-item" data-a="Regular" data-why="m and n independent.">{aᵐbⁿ | m ≥ 1, n ≥ 1}</div>
+  <div class="drill-item" data-a="Not regular" data-why="Complement ∩ a*b* = aⁿbⁿ.">{aᵐbⁿ | m ≠ n}</div>
+  <div class="drill-item" data-a="Regular" data-why="Parity: (m + n) mod 2.">{aᵐbⁿ | m + n is odd}</div>
+  <div class="drill-item" data-a="Regular" data-why="Bounded running difference: finitely many states.">{w | every prefix of w has #a − #b ∈ {0, 1}}</div>
+  <div class="drill-item" data-a="Not regular" data-why="The final difference must be exactly 0 or 1 but can grow arbitrarily in the middle.">{w | #a(w) − #b(w) ∈ {0, 1}}</div>
+  <div class="drill-item" data-a="Regular" data-why="Every n ≥ 2 is a sum of 2's and 3's.">{aᵖ | p prime}*</div>
+  <div class="drill-item" data-a="Not regular" data-why="Pump 0ᵖ1 0ᵖ down.">{0ⁿ 1 0ⁿ | n ≥ 0}</div>
+  <div class="drill-item" data-a="Regular" data-why="Remainder automaton with 7 states.">{binary numbers divisible by 7}</div>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="worked">
+<h2>Worked GATE-style problems</h2>
+
+<div class="q mcq" data-answer="A,B,C">
+  <div class="q-head"><span class="q-num">W1</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>Which of the following languages over {a, b} are regular?</p>
+  <ol class="opts">
+    <li>{w x wᴿ | w, x ∈ {a, b}⁺}</li>
+    <li>{w | the number of occurrences of ab in w equals the number of occurrences of ba}</li>
+    <li>{aⁿbⁿ | 0 ≤ n ≤ 2²⁰}</li>
+    <li>{w wᴿ | w ∈ {a, b}*}</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>(A) Shrink w to its first symbol c and absorb the rest into x: L = {c x c | c ∈ {a,b}, x ∈ Σ⁺} = a(a+b)⁺a + b(a+b)⁺b. Regular.<br>
+    (B) Each switch a→b creates an ab, each b→a a ba; switches alternate, so the counts are equal iff the string begins and ends with the same symbol (or is empty). Regular.<br>
+    (C) Finite (huge, but finite). Regular.<br>
+    (D) Even palindromes: Myhill–Nerode with aⁱb. Not regular. Answer <span class="ans">A, B, C</span>.</p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">W2</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>L₁ is regular and L₂ is not regular. Then L₁ ∪ L₂ is</p>
+  <ol class="opts"><li>always regular</li><li>never regular</li><li>regular iff L₁ ⊆ L₂</li><li>may or may not be regular</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>L₁ = Σ* gives Σ* (regular); L₁ = ∅ gives L₂ (not). <span class="ans">(D)</span>. Option (C) fails: L₁ = ∅ ⊆ L₂, yet the union is L₂, not regular.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B,D">
+  <div class="q-head"><span class="q-num">W3</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>Which statements are true for all languages L, L₁, L₂?</p>
+  <ol class="opts">
+    <li>If L* is regular, then L is regular.</li>
+    <li>If L is regular, then Lᴿ is regular.</li>
+    <li>If L₁ ∩ L₂ is regular, then L₁ or L₂ is regular.</li>
+    <li>If L is not regular, then its complement is not regular.</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div><p>(A) false: {aᵖ | p prime}* is regular. (C) false: L₁ = {aⁿbⁿ} and L₂ = {aⁿb²ⁿ} are both non-regular, but L₁ ∩ L₂ = {ε} is regular. (B) and (D) follow from closure under reversal and complement. <span class="ans">B, D</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="4">
+  <div class="q-head"><span class="q-num">W4</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>What is the minimum pumping length of the language 0001* ?</p>
+  <details class="solution"><summary>Solution</summary><div><p>p = 3 fails: the string 000 has length 3 but any y inside it changes the number of leading 0's. p = 4 works: every string of length ≥ 4 is 0001ᵏ (k ≥ 1); take x = 000, y = 1; pumping keeps 000 followed by 1's, and i = 0 gives 0001<sup>k−1</sup> ∈ L. <span class="ans">4</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">W5</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>To prove L = {ww | w ∈ {a, b}*} is not regular with the pumping lemma (p unknown), which choice of string works?</p>
+  <ol class="opts"><li>(ab)ᵖ(ab)ᵖ</li><li>aᵖaᵖ</li><li>aᵖbaᵖb</li><li>abab</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>(A) fails: the adversary takes y = abab, and xyⁱz = (ab)<sup>2p+2(i−1)</sup> is still of the form ww for every i. (B) fails the same way with y = aa. (D) has a fixed length, but w must have length ≥ p for every p. <span class="ans">(C)</span> works: y = aᵏ lies in the first block and i = 0 gives a<sup>p−k</sup>baᵖb ∉ L.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">W6</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>M is a DFA with n states. Which procedure decides whether L(M) is infinite?</p>
+  <ol class="opts"><li>Check whether M accepts some string w with n ≤ |w| &lt; 2n</li><li>Check whether M accepts some string of length exactly n</li><li>Check whether M has a cycle</li><li>It is undecidable</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>(B) misses languages whose long strings skip length n; (C) is wrong because the cycle may be unreachable or not lead to a final state. <span class="ans">(A)</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W7</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>L₁ = a*b* and L₂ = {aⁿbⁿ | n ≥ 0}. The right quotient L₁/L₂ = {x | xy ∈ L₁ for some y ∈ L₂} is</p>
+  <ol class="opts"><li>{aⁿbⁿ}</li><li>a*b*</li><li>a*</li><li>not regular</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>y = ε (n = 0) gives all of a*b*; y = aⁿbⁿ with n ≥ 1 needs x ∈ a*, already included. <span class="ans">a*b*</span>. Regular languages are closed under quotient by any language.</p></div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="practice">
+<h2>Practice set</h2>
+
+<div class="q mcq" data-answer="B"><div class="q-head"><span class="q-num">P1</span><span class="q-tag">MCQ</span></div>
+<p>{aⁱbʲ | i, j ≥ 0, i = j mod 2} is</p><ol class="opts"><li>not regular</li><li>regular</li><li>CFL but not regular</li><li>not CFL</li></ol>
+<details class="solution"><summary>Solution</summary><div><p>Only parities matter: 4 states plus a dead state. <span class="ans">Regular</span>.</p></div></details></div>
+
+<div class="q mcq" data-answer="C"><div class="q-head"><span class="q-num">P2</span><span class="q-tag">MCQ</span></div>
+<p>Which language is not regular?</p><ol class="opts"><li>{aⁿ | n ≡ 2 (mod 5)}</li><li>{w | w has at most 5 b's}</li><li>{aⁿbᵐ | n = 2m}</li><li>{aⁿbᵐ | n + m = 10}</li></ol>
+<details class="solution"><summary>Solution</summary><div><p><span class="ans">(C)</span>: an unbounded linear relation. (D) is finite.</p></div></details></div>
+
+<div class="q nat" data-answer="2"><div class="q-head"><span class="q-num">P3</span><span class="q-tag nat">NAT</span></div>
+<p>Minimum pumping length of (01)*.</p>
+<details class="solution"><summary>Solution</summary><div><p>p = 1 fails on 01; p = 2 works with y = 01. <span class="ans">2</span>.</p></div></details></div>
+
+<div class="q nat" data-answer="6"><div class="q-head"><span class="q-num">P4</span><span class="q-tag nat">NAT</span></div>
+<p>Minimum pumping length of {aⁿ | n ≥ 5} over Σ = {a}.</p>
+<details class="solution"><summary>Solution</summary><div><p>a⁵ cannot be pumped down; from length 6 on, removing one a stays ≥ 5. <span class="ans">6</span>.</p></div></details></div>
+
+<div class="q nat" data-answer="4"><div class="q-head"><span class="q-num">P5</span><span class="q-tag nat">NAT</span></div>
+<p>Minimum pumping length of the finite language {ε, a, aba}.</p>
+<details class="solution"><summary>Solution</summary><div><p>Longest string length 3, so p = 3 + 1 = <span class="ans">4</span>: no string of length ≥ 4 exists, and p = 3 would require pumping aba.</p></div></details></div>
+
+<div class="q mcq" data-answer="A,C"><div class="q-head"><span class="q-num">P6</span><span class="q-tag msq">MSQ</span></div>
+<p>Regular languages are closed under</p><ol class="opts"><li>inverse homomorphism</li><li>infinite union</li><li>quotient with an arbitrary language</li><li>taking subsets</li></ol>
+<details class="solution"><summary>Solution</summary><div><p><span class="ans">A, C</span>.</p></div></details></div>
+
+<div class="q mcq" data-answer="D"><div class="q-head"><span class="q-num">P7</span><span class="q-tag">MCQ</span></div>
+<p>A language satisfies the pumping lemma for regular languages. Then it is</p><ol class="opts"><li>regular</li><li>not regular</li><li>context-free</li><li>possibly regular, possibly not</li></ol>
+<details class="solution"><summary>Solution</summary><div><p>The lemma is necessary, not sufficient. <span class="ans">(D)</span>.</p></div></details></div>
+
+<div class="q mcq" data-answer="B"><div class="q-head"><span class="q-num">P8</span><span class="q-tag">MCQ</span></div>
+<p>Which problem is undecidable for regular languages given by DFAs?</p><ol class="opts"><li>L₁ ⊆ L₂</li><li>none of the others: all are decidable</li><li>L = Σ*</li><li>L is infinite</li></ol>
+<details class="solution"><summary>Solution</summary><div><p>All standard questions are decidable for regular languages. <span class="ans">(B)</span>.</p></div></details></div>
+
+<div class="q mcq" data-answer="A"><div class="q-head"><span class="q-num">P9</span><span class="q-tag">MCQ</span></div>
+<p>{x xᴿ y | x, y ∈ {a,b}⁺} equals</p><ol class="opts"><li>(aa + bb)(a + b)⁺</li><li>(a + b)*(aa + bb)(a + b)*</li><li>{wwᴿ}·Σ⁺, not regular</li><li>(ab + ba)(a + b)⁺</li></ol>
+<details class="solution"><summary>Solution</summary><div><p>Shrink x to one symbol: the string starts with aa or bb and has at least one more symbol (y ≠ ε). <span class="ans">(A)</span>.</p></div></details></div>
+
+<div class="q mcq" data-answer="C"><div class="q-head"><span class="q-num">P10</span><span class="q-tag">MCQ</span></div>
+<p>The number of Myhill–Nerode classes of {aⁿbⁿ | n ≥ 0} is</p><ol class="opts"><li>2</li><li>3</li><li>infinite</li><li>4</li></ol>
+<details class="solution"><summary>Solution</summary><div><p>a, a², a³, … are pairwise distinguishable. <span class="ans">infinite</span>, so the language is not regular.</p></div></details></div>
+
+<div class="q mcq" data-answer="B"><div class="q-head"><span class="q-num">P11</span><span class="q-tag">MCQ</span></div>
+<p>h(a) = a, h(b) = a. Then h({aⁿbⁿ | n ≥ 0}) is</p><ol class="opts"><li>{aⁿbⁿ}</li><li>(aa)*</li><li>a*</li><li>not regular</li></ol>
+<details class="solution"><summary>Solution</summary><div><p>aⁿbⁿ ↦ a²ⁿ. <span class="ans">(aa)*</span>: a homomorphic image of a non-regular language can be regular.</p></div></details></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="revision" class="no-num">
+<h2>Quick revision</h2>
+<div class="quick-rev">
+  <ol>
+    <li>Closed: ∪, ∩, complement, −, ·, *, ⁺, reversal, h, h⁻¹, substitution, quotient by any L, prefix/suffix/substring, half, {w | ww ∈ L}.</li>
+    <li>Not closed: infinite ∪ / ∩, subset, {ww | w ∈ L}.</li>
+    <li>Regular op non-regular: "may or may not"; complement / reversal of non-regular: never regular.</li>
+    <li>L* regular ⇏ L regular (primes, squares).</li>
+    <li>All decision problems for regular languages are decidable; finiteness: test lengths n … 2n − 1.</li>
+    <li>Pumping: ∃p ∀w (|w| ≥ p) ∃xyz (|xy| ≤ p, |y| ≥ 1) ∀i ≥ 0: xyⁱz ∈ L.</li>
+    <li>Choose w with aᵖ at the front so y = aᵏ; pump down (i = 0) for "i &gt; j" languages.</li>
+    <li>Pumping lemma: necessary, not sufficient. Myhill–Nerode: necessary and sufficient.</li>
+    <li>Min pumping length: finite L → longest + 1; (01)* → 2; 0001* → 4; a⁵a* → 6.</li>
+    <li>Unary L regular ⇔ lengths ultimately periodic; squares, primes, powers of 2, factorials: not.</li>
+    <li>{wxwᴿ | w, x ∈ Σ⁺} regular; {wxw | w, x ∈ Σ⁺} not.</li>
+    <li>#ab = #ba ⇔ starts and ends with same symbol: regular.</li>
+    <li>Bounded running difference: regular; exact final difference: not.</li>
+    <li>(ab)ⁿa(ba)ⁿ = a(ba)²ⁿ: regular.</li>
+    <li>Non-regularity by closure: L ∩ a*b* = aⁿbⁿ, complement, homomorphism onto a known non-regular language.</li>
+  </ol>
+</div>
+</section>
+
+<p class="footer-note">Theory of Computation · GATE CSE deep notes · Chapter 04</p>
+</main>
+
+<aside id="toc" aria-label="On this page"></aside>
+</div>
+
+<script src="assets/toc.js"></script>
+<script>
+(function () {
+  function cnt(w, c) { return w.split(c).length - 1; }
+  function rev(w) { return w.split("").reverse().join(""); }
+  function isSq(n) { var r = Math.round(Math.sqrt(n)); return r * r === n; }
+  function isPrime(n) { if (n < 2) return false; for (var d = 2; d * d <= n; d++) if (n % d === 0) return false; return true; }
+  function rep(s, n) { return new Array(n + 1).join(s); }
+  var LANGS = [
+    { id: "anbn", name: "{aⁿbⁿ | n ≥ 0}", test: function (w) { return /^a*b*$/.test(w) && cnt(w, "a") === cnt(w, "b"); }, sug: function (p) { return rep("a", p) + rep("b", p); } },
+    { id: "eq", name: "{w | #a = #b}", test: function (w) { return /^[ab]*$/.test(w) && cnt(w, "a") === cnt(w, "b"); }, sug: function (p) { return rep("a", p) + rep("b", p); } },
+    { id: "ww", name: "{ww | w ∈ {a,b}*}", test: function (w) { var h = w.length / 2; return /^[ab]*$/.test(w) && w.length % 2 === 0 && w.slice(0, h) === w.slice(h); }, sug: function (p) { return rep("a", p) + "b" + rep("a", p) + "b"; } },
+    { id: "pal", name: "palindromes over {a,b}", test: function (w) { return /^[ab]*$/.test(w) && w === rev(w); }, sug: function (p) { return rep("a", p) + "b" + rep("a", p); } },
+    { id: "igt", name: "{aⁱbʲ | i > j}", test: function (w) { return /^a*b*$/.test(w) && cnt(w, "a") > cnt(w, "b"); }, sug: function (p) { return rep("a", p + 1) + rep("b", p); } },
+    { id: "sq", name: "{a^(n²)}", test: function (w) { return /^a*$/.test(w) && isSq(w.length); }, sug: function (p) { return rep("a", p * p); } },
+    { id: "pr", name: "{aᵍ | q prime}", test: function (w) { return /^a*$/.test(w) && isPrime(w.length); }, sug: function (p) { var q = p + 2; while (!isPrime(q)) q++; return rep("a", q); } },
+    { id: "abs", name: "(ab)*  — regular", test: function (w) { return /^(ab)*$/.test(w); }, sug: function (p) { return rep("ab", p); } },
+    { id: "m3", name: "{w | #a mod 3 = 0} — regular", test: function (w) { return /^[ab]*$/.test(w) && cnt(w, "a") % 3 === 0; }, sug: function (p) { return rep("a", 3 * Math.ceil(p / 3)) + "b"; } }
+  ];
+  var sel = document.getElementById("pl-lang"), pIn = document.getElementById("pl-p"), wIn = document.getElementById("pl-w"), out = document.getElementById("pl-out");
+  LANGS.forEach(function (L, i) { var o = document.createElement("option"); o.value = i; o.textContent = L.name; sel.appendChild(o); });
+  function esc(s) { return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;"); }
+  function sug() { var L = LANGS[+sel.value], p = Math.max(1, Math.min(8, +pIn.value || 1)); wIn.value = L.sug(p); run(); }
+  function run() {
+    var L = LANGS[+sel.value], p = Math.max(1, Math.min(8, +pIn.value || 1)), w = wIn.value.trim();
+    if (!L.test(w)) { out.innerHTML = '<span class="bad">w = "' + esc(w) + '" is not in L.</span> Pick a string from the language.'; return; }
+    if (w.length < p) { out.innerHTML = '<span class="bad">|w| = ' + w.length + " &lt; p = " + p + ".</span> The lemma only talks about strings of length at least p."; return; }
+    var rows = [], survivors = 0;
+    for (var xl = 0; xl < p; xl++) for (var yl = 1; xl + yl <= p; yl++) {
+      var x = w.slice(0, xl), y = w.slice(xl, xl + yl), z = w.slice(xl + yl), hit = null;
+      [0, 2, 3, 4, 5].some(function (i) { if (!L.test(x + rep(y, i) + z)) { hit = i; return true; } return false; });
+      if (hit === null) survivors++;
+      rows.push({ x: x, y: y, z: z, hit: hit });
+    }
+    var shown = rows.slice(0, 40).map(function (r) {
+      var s = "x=" + (r.x || "ε") + "  y=" + r.y + "  z=" + (r.z.length > 18 ? r.z.slice(0, 18) + "…" : (r.z || "ε"));
+      return r.hit === null ? '<span class="bad">' + esc(s) + "   survives i = 0..5</span>" : esc(s) + '   <span class="ok">broken by i = ' + r.hit + "</span>";
+    }).join("\n");
+    var head = survivors === 0
+      ? '<span class="ok">✓ All ' + rows.length + " legal splits break.</span> This w wins the game for p = " + p + " (and the same pattern works for every p), so L is not regular.\n\n"
+      : '<span class="bad">✗ ' + survivors + " of " + rows.length + " splits survive.</span> The adversary picks one of them, so this w proves nothing" + (/regular/.test(L.name) ? " (indeed L is regular: every long string pumps)." : ". Try a better string.") + "\n\n";
+    out.innerHTML = head + shown + (rows.length > 40 ? "\n…" : "");
+  }
+  sel.addEventListener("change", sug);
+  pIn.addEventListener("change", sug);
+  document.getElementById("pl-sug").addEventListener("click", sug);
+  document.getElementById("pl-go").addEventListener("click", run);
+  wIn.addEventListener("keydown", function (e) { if (e.key === "Enter") run(); });
+  sug();
+})();
+</script>
+</body>
+</html>
