@@ -1,0 +1,940 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>13 · Pipeline Hazards — GATE CSE Computer Organization & Architecture</title>
+<script>(function(){try{var t=localStorage.getItem('coa-theme');if(!t)t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.setAttribute('data-theme',t);}catch(e){}})();</script>
+<link rel="stylesheet" href="assets/coa.css">
+</head>
+<body data-page="13">
+<svg class="svg-defs" aria-hidden="true" focusable="false"><defs>
+  <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c1" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c2" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c3" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c4" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c5" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c6" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c6" d="M0,0 L10,5 L0,10 z"/></marker>
+</defs></svg>
+
+<div class="app">
+<nav id="sidebar" aria-label="Chapters"></nav>
+
+<main class="content">
+
+<header class="chapter-hero">
+  <div class="eyebrow">Chapter 13 · Pipelining</div>
+  <h1>Pipeline Hazards: Structural, Data and Control</h1>
+  <p class="lede">A pipeline delivers one instruction per cycle only while the instructions in flight do not get in each other's way. When they do,
+  the hardware inserts stall cycles (bubbles) or squashes wrongly fetched instructions. This chapter classifies the three kinds of hazards,
+  shows exactly how many stall cycles each costs in the five-stage pipeline with and without forwarding, extends the counting to multi-cycle
+  operations and to the non-standard pipelines GATE likes to invent, and then treats control hazards: branch penalty, delayed branches and
+  static / dynamic branch prediction. Every cycle count on this page was checked with the simulator embedded below.</p>
+  <div class="meta-row">
+    <span class="chip c1"><b>Syllabus</b> pipeline hazards</span>
+    <span class="chip c4"><b>GATE weight</b> ≈ 1–2 questions / year (often 2-mark NAT)</span>
+    <span class="chip c2"><b>Reading</b> ~2.5 h</span>
+  </div>
+</header>
+
+<div class="radar">
+  <div class="radar-title">🎯 Exam radar: how GATE tests this chapter</div>
+  <ul>
+    <li><span class="r-topic">Cycles for a code sequence</span><span class="r-bar" style="--v:95%"></span><span class="r-note">"How many clock cycles to execute these instructions?" with / without forwarding, multi-cycle stages (MUL 3 cycles, DIV 6 cycles), non-standard stage names.</span></li>
+    <li><span class="r-topic">Branch penalty → CPI / speed-up</span><span class="r-bar" style="--v:75%"></span><span class="r-note">Branch frequency × taken fraction × penalty; delayed branch fill rates; speed-up of a pipeline with branch stalls.</span></li>
+    <li><span class="r-topic">RAW / WAR / WAW identification</span><span class="r-bar" style="--v:55%"></span><span class="r-note">Count or list dependences in a short sequence; which ones cause hazards in an in-order pipeline.</span></li>
+    <li><span class="r-topic">Load-use and forwarding facts</span><span class="r-bar" style="--v:50%"></span><span class="r-note">Why one stall remains with forwarding; which forwarding paths exist; split register file.</span></li>
+    <li><span class="r-topic">Branch prediction</span><span class="r-bar" style="--v:30%"></span><span class="r-note">1-bit vs 2-bit predictor mispredictions on loops; BTFN; BTB.</span></li>
+  </ul>
+</div>
+
+<!-- ============================================================ -->
+<section id="overview">
+<h2>Hazards and stalls</h2>
+
+<div class="callout def">
+  <div class="callout-title">Hazard</div>
+  <p>A situation that prevents the next instruction from executing in its designated clock cycle. Three classes:
+  <strong>structural</strong> (two instructions need the same hardware in the same cycle), <strong>data</strong> (an instruction needs a value
+  that an earlier, still unfinished instruction produces) and <strong>control</strong> (the pipeline does not yet know which instruction comes next, because of a branch).</p>
+</div>
+
+<div class="grid-3">
+  <div class="card c1"><h4>Structural</h4><p>Resource conflict. Fix: duplicate or pipeline the resource (separate I- and D-caches, more register-file ports), or stall.</p></div>
+  <div class="card c3"><h4>Data</h4><p>RAW dependence between instructions closer than the pipeline can tolerate. Fix: forwarding, stalls, instruction scheduling.</p></div>
+  <div class="card c5"><h4>Control</h4><p>Branches and jumps change PC late. Fix: stall, predict, resolve earlier, delayed branch, branch target buffer.</p></div>
+</div>
+
+<p>A <strong>stall</strong> (bubble, pipeline interlock) holds an instruction and everything behind it in place for a cycle; the stages ahead keep going, so an empty slot,
+effectively a NOP, travels down the pipe. Each stall cycle adds one cycle to the total time:</p>
+<div class="formula">
+  <div class="f-name">Cycles with stalls</div>
+  <div class="f-expr">total cycles = (k + n − 1) + total stall cycles &nbsp;·&nbsp; CPI ≈ 1 + stall cycles per instruction</div>
+  <div class="f-where">For speed-up with balanced stages: S = k / (1 + stall cycles per instruction) (Chapter 12).</div>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="structural">
+<h2>Structural hazards</h2>
+
+<p>Typical causes in GATE questions:</p>
+<ul>
+  <li><strong>One memory for instructions and data.</strong> A load or store in MEM and an instruction fetch in IF both need memory in the same cycle. The fetch is delayed one cycle
+  for every load / store. Fix: separate instruction and data caches (modified Harvard).</li>
+  <li><strong>Non-pipelined functional unit.</strong> A multiplier that takes 3 cycles and is not itself pipelined blocks the next instruction that needs EX until it is free.</li>
+  <li><strong>Register file with too few ports</strong> (one write port shared by two stages). Fix: split-cycle access (write first half, read second half) and enough ports.</li>
+</ul>
+
+<div class="callout exam">
+  <div class="callout-title">Example: single-ported memory</div>
+  <p>40 % of instructions are loads or stores, and each one steals the memory from an instruction fetch for one cycle. CPI = 1 + 0.4 × 1 = <strong>1.4</strong>. A machine with split caches
+  (CPI 1) is 1.4 times faster, all else equal. Designers still sometimes accept structural hazards when the fix is expensive and the hazard rare.</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="dependences">
+<h2>Data dependences: RAW, WAR, WAW</h2>
+
+<p>Let instruction i come before instruction j in program order.</p>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Type</th><th>Condition</th><th>Also called</th><th>Hazard in the in-order 5-stage pipeline?</th></tr></thead>
+<tbody>
+<tr><td><strong>RAW</strong> read after write</td><td>j reads a register that i writes</td><td>true (flow) dependence</td><td class="yes">Yes: j may read before i writes. The only data hazard here.</td></tr>
+<tr><td><strong>WAR</strong> write after read</td><td>j writes a register that i reads</td><td>anti-dependence (name dependence)</td><td class="no">No: reads happen in ID (stage 2), writes in WB (stage 5), in order.</td></tr>
+<tr><td><strong>WAW</strong> write after write</td><td>i and j write the same register</td><td>output dependence (name dependence)</td><td class="no">No in a single in-order pipe (writes in program order). Yes with multi-cycle units of different lengths or out-of-order completion.</td></tr>
+</tbody></table></div>
+
+<p>RAR (read after read) is not a dependence at all. WAR and WAW are <em>name</em> dependences: no value flows between the instructions, they just reuse a register name,
+so <strong>register renaming</strong> removes them. RAW carries a value and can only be tolerated (forwarding) or waited for (stall).</p>
+
+<h3>Identifying dependences in code</h3>
+<pre><code>I1: ADD R1, R2, R3     ; R1 ← R2 + R3
+I2: SUB R4, R1, R5     ; R4 ← R1 − R5
+I3: MUL R2, R4, R6     ; R2 ← R4 × R6
+I4: ADD R1, R2, R4     ; R1 ← R2 + R4
+I5: SW  R1, 0(R4)      ; M[R4] ← R1</code></pre>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Type</th><th>Pairs (register)</th><th>Count</th></tr></thead>
+<tbody>
+<tr><td>RAW</td><td>I1→I2 (R1), I2→I3 (R4), I2→I4 (R4), I3→I4 (R2), I4→I5 (R1), I2→I5 (R4)</td><td>6</td></tr>
+<tr><td>WAR</td><td>I1→I3 (R2: I1 reads R2, I3 overwrites it), I2→I4 (R1)</td><td>2</td></tr>
+<tr><td>WAW</td><td>I1→I4 (R1)</td><td>1</td></tr>
+</tbody></table></div>
+<p>Counting convention used here (and by the simulator): a RAW pair links a reader to the <em>latest</em> earlier writer of that register; I5 reads R1 from I4, not from I1,
+because I4 overwrote it. A store reads both its base register and its data register and writes no register.</p>
+
+<div class="drill" data-options="RAW|WAR|WAW|None" data-title="Drill: which dependence does the second instruction have on the first?">
+  <div class="drill-item" data-a="RAW" data-why="SUB reads R1, which ADD writes.">ADD R1, R2, R3 → SUB R5, R1, R4</div>
+  <div class="drill-item" data-a="WAR" data-why="ADD reads R2; MUL then overwrites R2.">ADD R1, R2, R3 → MUL R2, R6, R7</div>
+  <div class="drill-item" data-a="WAW" data-why="Both write R1 and the second reads nothing written by the first.">ADD R1, R2, R3 → LW R1, 0(R6)</div>
+  <div class="drill-item" data-a="None" data-why="Both only read R2 (read after read is not a dependence).">ADD R1, R2, R3 → SUB R4, R2, R5</div>
+  <div class="drill-item" data-a="RAW" data-why="The store's data register R1 is produced by the load.">LW R1, 0(R2) → SW R1, 4(R3)</div>
+  <div class="drill-item" data-a="RAW" data-why="The branch compares R4, produced by SUB.">SUB R4, R5, R6 → BEQ R4, R0, L</div>
+  <div class="drill-item" data-a="WAR" data-why="SW reads R2 as its base; ADDI then writes R2.">SW R1, 0(R2) → ADDI R2, R2, 4</div>
+  <div class="drill-item" data-a="None" data-why="A store writes memory, not a register; the load reads a different base register and writes R8.">SW R1, 0(R2) → LW R8, 0(R3)</div>
+</div>
+
+<div class="callout trap">
+  <div class="callout-title">Trap: memory dependences</div>
+  <p><code>SW R1, 0(R2)</code> followed by <code>LW R3, 0(R2)</code> is a RAW dependence through memory. In the in-order 5-stage pipeline it causes no hazard
+  (the store writes in MEM before the load reads in MEM one cycle later). Questions on register dependences ignore memory unless they say otherwise.</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="no-forwarding">
+<h2>RAW stalls without forwarding</h2>
+
+<p>Without forwarding, a consumer gets its operand from the register file in ID. The producer writes the register file in WB. With the standard
+<strong>split-cycle register file</strong> (write in the first half, read in the second half), the consumer's ID may be in the <em>same</em> cycle as the producer's WB.</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 534 124" role="img" aria-label="RAW stall without forwarding">
+<text class="txt tiny muted" x="10" y="22">cycle →</text>
+<text class="txt small mid mono muted" x="192" y="22">1</text>
+<text class="txt small mid mono muted" x="236" y="22">2</text>
+<text class="txt small mid mono muted" x="280" y="22">3</text>
+<text class="txt small mid mono muted" x="324" y="22">4</text>
+<text class="txt small mid mono muted" x="368" y="22">5</text>
+<text class="txt small mid mono muted" x="412" y="22">6</text>
+<text class="txt small mid mono muted" x="456" y="22">7</text>
+<text class="txt small mid mono muted" x="500" y="22">8</text>
+<text class="txt small mono bold" x="10" y="53">ADD R1,R2,R3</text>
+<rect class="box c1" x="171" y="36" width="42" height="26" rx="3"/><text class="txt small mid bold c1" x="192" y="53">IF</text>
+<rect class="box c2" x="215" y="36" width="42" height="26" rx="3"/><text class="txt small mid bold c2" x="236" y="53">ID</text>
+<rect class="box c3" x="259" y="36" width="42" height="26" rx="3"/><text class="txt small mid bold c3" x="280" y="53">EX</text>
+<rect class="box c4" x="303" y="36" width="42" height="26" rx="3"/><text class="txt small mid bold c4" x="324" y="53">MEM</text>
+<rect class="box c6" x="347" y="36" width="42" height="26" rx="3"/><text class="txt small mid bold c6" x="368" y="53">WB</text>
+<text class="txt small mono bold" x="10" y="83">SUB R4,R1,R5</text>
+<rect class="box c1" x="215" y="66" width="42" height="26" rx="3"/><text class="txt small mid bold c1" x="236" y="83">IF</text>
+<rect class="box c2" x="259" y="66" width="42" height="26" rx="3"/><text class="txt small mid bold c2" x="280" y="83">ID</text>
+<rect class="box plain dash" x="303" y="66" width="42" height="26" rx="3"/><text class="txt small mid c5 bold" x="324" y="83">stall</text>
+<rect class="box plain dash" x="347" y="66" width="42" height="26" rx="3"/><text class="txt small mid c5 bold" x="368" y="83">stall</text>
+<rect class="box c3" x="391" y="66" width="42" height="26" rx="3"/><text class="txt small mid bold c3" x="412" y="83">EX</text>
+<rect class="box c4" x="435" y="66" width="42" height="26" rx="3"/><text class="txt small mid bold c4" x="456" y="83">MEM</text>
+<rect class="box c6" x="479" y="66" width="42" height="26" rx="3"/><text class="txt small mid bold c6" x="500" y="83">WB</text>
+<line class="ln c5 thick" x1="368" y1="60" x2="368" y2="68" marker-end="url(#arr-c5)"/>
+<text class="txt tiny muted" x="10" y="114">no forwarding: SUB reads R1 in the second half of cycle 5, after ADD writes it in the first half → 2 stall cycles</text>
+</svg>
+<figcaption><b>Figure 13.1</b> Adjacent RAW without forwarding: ADD writes R1 in cycle 5 (first half); SUB stays in ID through cycle 5 and reads R1 in its second half. Two stall cycles.</figcaption>
+</figure>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Distance d (consumer is the d-th instruction after the producer)</th><th>1</th><th>2</th><th>3</th><th>≥ 4</th></tr></thead>
+<tbody>
+<tr><td>No forwarding, split-cycle register file: stalls = max(0, 3 − d)</td><td>2</td><td>1</td><td>0</td><td>0</td></tr>
+<tr><td>No forwarding, no split (read only after the write cycle): max(0, 4 − d)</td><td>3</td><td>2</td><td>1</td><td>0</td></tr>
+<tr><td>Forwarding, producer is an ALU instruction</td><td>0</td><td>0</td><td>0</td><td>0</td></tr>
+<tr><td>Forwarding, producer is a load (consumer needs the value in EX)</td><td>1</td><td>0</td><td>0</td><td>0</td></tr>
+</tbody></table></div>
+
+<div class="callout trap">
+  <div class="callout-title">Trap: distances change after stalls</div>
+  <p>Stalls push later instructions back, so a dependence that looked like distance 2 may need fewer (or no) stalls because the instruction between them was itself delayed.
+  Never just add table entries: draw the diagram cycle by cycle, or run the simulator.</p>
+</div>
+
+<h3>Worked sequence</h3>
+<pre><code>I1: ADD R1, R2, R3
+I2: SUB R4, R1, R5     ; needs R1 from I1
+I3: AND R6, R1, R7     ; needs R1 from I1
+I4: OR  R8, R4, R6     ; needs R4 (I2), R6 (I3)
+I5: XOR R9, R8, R1     ; needs R8 (I4)</code></pre>
+<ol class="steps">
+  <li>I1: IF 1, ID 2, EX 3, MEM 4, WB 5.</li>
+  <li>I2 needs R1: ID must last until cycle 5 → ID 3–5 (2 stalls), EX 6, MEM 7, WB 8.</li>
+  <li>I3 is held in IF until I2 leaves ID: ID 6 (R1 already written), EX 7, MEM 8, WB 9.</li>
+  <li>I4 needs R6 written by I3 in cycle 9: ID 7–9 (2 stalls), EX 10, MEM 11, WB 12.</li>
+  <li>I5 needs R8 written in cycle 12: ID 10–12 (2 stalls), EX 13, MEM 14, WB 15.</li>
+  <li>Total = <strong>15 cycles</strong> = 9 ideal + 6 stalls. Without the split register file every wait grows by one: 18 cycles. With forwarding: 9 cycles, no stalls.</li>
+</ol>
+
+<div class="pipe-sim" data-fwd="off" data-split="on" data-branch="none" data-title="Simulator: the sequence without forwarding (switch forwarding on to compare)">
+ADD R1, R2, R3
+SUB R4, R1, R5
+AND R6, R1, R7
+OR R8, R4, R6
+XOR R9, R8, R1
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="forwarding">
+<h2>Operand forwarding (bypassing)</h2>
+
+<p>The value an ALU instruction produces exists at the end of its EX stage, two cycles before WB. <strong>Forwarding</strong> adds paths from the pipeline registers
+after EX and after MEM back to the ALU inputs, with multiplexers controlled by a forwarding unit that compares destination and source register numbers.</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 270" role="img" aria-label="forwarding paths">
+  <rect class="box c5" x="40" y="30" width="16" height="210"/><text class="txt tiny mid c5" x="48" y="256">ID/EX</text>
+  <polygon class="box c6" points="120,50 150,62 150,108 120,120"/><text class="txt tiny mid" x="135" y="90">mux A</text>
+  <polygon class="box c6" points="120,150 150,162 150,208 120,220"/><text class="txt tiny mid" x="135" y="190">mux B</text>
+  <polygon class="box c3" points="210,70 290,100 290,170 210,200 210,150 228,135 210,120"/><text class="txt small mid bold" x="260" y="140">ALU</text>
+  <rect class="box c5" x="340" y="30" width="16" height="210"/><text class="txt tiny mid c5" x="348" y="256">EX/MEM</text>
+  <rect class="box c4" x="400" y="95" width="100" height="80" rx="4"/><text class="txt small mid" x="450" y="132">Data</text><text class="txt small mid" x="450" y="148">memory</text>
+  <rect class="box c5" x="550" y="30" width="16" height="210"/><text class="txt tiny mid c5" x="558" y="256">MEM/WB</text>
+  <rect class="box c2" x="600" y="100" width="130" height="70" rx="6"/><text class="txt small mid" x="665" y="130">forwarding unit</text><text class="txt tiny mid muted" x="665" y="148">compares Rd of EX/MEM, MEM/WB</text><text class="txt tiny mid muted" x="665" y="160">with Rs, Rt in ID/EX</text>
+  <line class="ln" x1="56" y1="85" x2="120" y2="85" marker-end="url(#arr)"/><text class="txt tiny" x="62" y="80">Rs value</text>
+  <line class="ln" x1="56" y1="185" x2="120" y2="185" marker-end="url(#arr)"/><text class="txt tiny" x="62" y="180">Rt value</text>
+  <line class="ln" x1="150" y1="85" x2="210" y2="95" marker-end="url(#arr)"/><line class="ln" x1="150" y1="185" x2="210" y2="175" marker-end="url(#arr)"/>
+  <line class="ln" x1="290" y1="135" x2="340" y2="135" marker-end="url(#arr)"/>
+  <line class="ln" x1="356" y1="135" x2="400" y2="135" marker-end="url(#arr)"/>
+  <line class="ln" x1="500" y1="135" x2="550" y2="135" marker-end="url(#arr)"/>
+  <path class="ln c3 thick" d="M356,60 L380,60 L380,20 L100,20 L100,70 L118,70" fill="none" marker-end="url(#arr-c3)"/>
+  <text class="txt tiny c3 bold" x="160" y="15">EX/MEM.result → ALU input (distance 1)</text>
+  <path class="ln c4 thick" d="M566,215 L590,215 L590,262 L100,262 L100,205 L118,205" fill="none" marker-end="url(#arr-c4)"/>
+  <text class="txt tiny c4 bold" x="300" y="258">MEM/WB.value (ALU result or loaded word) → ALU input (distance 2)</text>
+  <text class="txt tiny muted" x="160" y="235">(each forwarded value can feed mux A or mux B)</text>
+  <line class="ln c2 dash thin" x1="600" y1="120" x2="152" y2="96"/>
+  <line class="ln c2 dash thin" x1="600" y1="150" x2="152" y2="196"/>
+</svg>
+<figcaption><b>Figure 13.2</b> Forwarding paths into the ALU. EX/MEM serves a consumer one instruction behind; MEM/WB serves one two instructions behind (an ALU result or a loaded word).
+The most recent value wins when both match.</figcaption>
+</figure>
+
+<figure class="diagram">
+<svg viewBox="0 0 534 124" role="img" aria-label="RAW resolved by forwarding">
+<text class="txt tiny muted" x="10" y="22">cycle →</text>
+<text class="txt small mid mono muted" x="192" y="22">1</text>
+<text class="txt small mid mono muted" x="236" y="22">2</text>
+<text class="txt small mid mono muted" x="280" y="22">3</text>
+<text class="txt small mid mono muted" x="324" y="22">4</text>
+<text class="txt small mid mono muted" x="368" y="22">5</text>
+<text class="txt small mid mono muted" x="412" y="22">6</text>
+<text class="txt small mid mono muted" x="456" y="22">7</text>
+<text class="txt small mid mono muted" x="500" y="22">8</text>
+<text class="txt small mono bold" x="10" y="53">ADD R1,R2,R3</text>
+<rect class="box c1" x="171" y="36" width="42" height="26" rx="3"/><text class="txt small mid bold c1" x="192" y="53">IF</text>
+<rect class="box c2" x="215" y="36" width="42" height="26" rx="3"/><text class="txt small mid bold c2" x="236" y="53">ID</text>
+<rect class="box c3" x="259" y="36" width="42" height="26" rx="3"/><text class="txt small mid bold c3" x="280" y="53">EX</text>
+<rect class="box c4" x="303" y="36" width="42" height="26" rx="3"/><text class="txt small mid bold c4" x="324" y="53">MEM</text>
+<rect class="box c6" x="347" y="36" width="42" height="26" rx="3"/><text class="txt small mid bold c6" x="368" y="53">WB</text>
+<text class="txt small mono bold" x="10" y="83">SUB R4,R1,R5</text>
+<rect class="box c1" x="215" y="66" width="42" height="26" rx="3"/><text class="txt small mid bold c1" x="236" y="83">IF</text>
+<rect class="box c2" x="259" y="66" width="42" height="26" rx="3"/><text class="txt small mid bold c2" x="280" y="83">ID</text>
+<rect class="box c3" x="303" y="66" width="42" height="26" rx="3"/><text class="txt small mid bold c3" x="324" y="83">EX</text>
+<rect class="box c4" x="347" y="66" width="42" height="26" rx="3"/><text class="txt small mid bold c4" x="368" y="83">MEM</text>
+<rect class="box c6" x="391" y="66" width="42" height="26" rx="3"/><text class="txt small mid bold c6" x="412" y="83">WB</text>
+<line class="ln c2 thick" x1="280" y1="60" x2="318" y2="68" marker-end="url(#arr-c2)"/>
+<text class="txt tiny muted" x="10" y="114">forwarding: the sum leaves the ALU at the end of cycle 3 and is fed straight into SUB's EX in cycle 4 → no stall</text>
+</svg>
+<figcaption><b>Figure 13.3</b> With forwarding the adjacent RAW costs nothing: the arrow goes forward in time (end of cycle 3 → start of cycle 4).</figcaption>
+</figure>
+
+<ul>
+  <li>A dependence can be fixed by forwarding only if the arrow from "value ready" to "value needed" points forward (or straight down) in time.</li>
+  <li>Store data: <code>LW R1, 0(R2)</code> then <code>SW R1, 0(R3)</code> needs no stall with MEM/WB → MEM forwarding, because the store needs its data only in MEM.</li>
+  <li>Forwarding does not remove the dependence; it shortens the time the consumer must wait.</li>
+</ul>
+</section>
+
+<!-- ============================================================ -->
+<section id="load-use">
+<h2>The load-use hazard</h2>
+
+<p>A load's value exists only at the end of MEM. A consumer immediately after it needs the value at the start of EX in the same cycle: impossible. The hardware
+(the <strong>hazard detection unit</strong> in ID) stalls one cycle, then forwards from MEM/WB.</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 534 154" role="img" aria-label="load-use hazard">
+<text class="txt tiny muted" x="10" y="22">cycle →</text>
+<text class="txt small mid mono muted" x="192" y="22">1</text>
+<text class="txt small mid mono muted" x="236" y="22">2</text>
+<text class="txt small mid mono muted" x="280" y="22">3</text>
+<text class="txt small mid mono muted" x="324" y="22">4</text>
+<text class="txt small mid mono muted" x="368" y="22">5</text>
+<text class="txt small mid mono muted" x="412" y="22">6</text>
+<text class="txt small mid mono muted" x="456" y="22">7</text>
+<text class="txt small mid mono muted" x="500" y="22">8</text>
+<text class="txt small mono bold" x="10" y="53">LW R1,0(R2)</text>
+<rect class="box c1" x="171" y="36" width="42" height="26" rx="3"/><text class="txt small mid bold c1" x="192" y="53">IF</text>
+<rect class="box c2" x="215" y="36" width="42" height="26" rx="3"/><text class="txt small mid bold c2" x="236" y="53">ID</text>
+<rect class="box c3" x="259" y="36" width="42" height="26" rx="3"/><text class="txt small mid bold c3" x="280" y="53">EX</text>
+<rect class="box c4" x="303" y="36" width="42" height="26" rx="3"/><text class="txt small mid bold c4" x="324" y="53">MEM</text>
+<rect class="box c6" x="347" y="36" width="42" height="26" rx="3"/><text class="txt small mid bold c6" x="368" y="53">WB</text>
+<text class="txt small mono bold" x="10" y="83">SUB R4,R1,R5</text>
+<rect class="box c1" x="215" y="66" width="42" height="26" rx="3"/><text class="txt small mid bold c1" x="236" y="83">IF</text>
+<rect class="box c2" x="259" y="66" width="42" height="26" rx="3"/><text class="txt small mid bold c2" x="280" y="83">ID</text>
+<rect class="box plain dash" x="303" y="66" width="42" height="26" rx="3"/><text class="txt small mid c5 bold" x="324" y="83">stall</text>
+<rect class="box c3" x="347" y="66" width="42" height="26" rx="3"/><text class="txt small mid bold c3" x="368" y="83">EX</text>
+<rect class="box c4" x="391" y="66" width="42" height="26" rx="3"/><text class="txt small mid bold c4" x="412" y="83">MEM</text>
+<rect class="box c6" x="435" y="66" width="42" height="26" rx="3"/><text class="txt small mid bold c6" x="456" y="83">WB</text>
+<text class="txt small mono bold" x="10" y="113">AND R6,R1,R7</text>
+<rect class="box c1" x="259" y="96" width="42" height="26" rx="3"/><text class="txt small mid bold c1" x="280" y="113">IF</text>
+<rect class="box plain dash" x="303" y="96" width="42" height="26" rx="3"/><text class="txt small mid c5 bold" x="324" y="113">stall</text>
+<rect class="box c2" x="347" y="96" width="42" height="26" rx="3"/><text class="txt small mid bold c2" x="368" y="113">ID</text>
+<rect class="box c3" x="391" y="96" width="42" height="26" rx="3"/><text class="txt small mid bold c3" x="412" y="113">EX</text>
+<rect class="box c4" x="435" y="96" width="42" height="26" rx="3"/><text class="txt small mid bold c4" x="456" y="113">MEM</text>
+<rect class="box c6" x="479" y="96" width="42" height="26" rx="3"/><text class="txt small mid bold c6" x="500" y="113">WB</text>
+<line class="ln c5 thick" x1="324" y1="60" x2="362" y2="68" marker-end="url(#arr-c5)"/>
+<text class="txt tiny muted" x="10" y="144">the loaded word exists only at the end of MEM (cycle 4); SUB's EX must wait to cycle 5 → 1 bubble even with forwarding</text>
+</svg>
+<figcaption><b>Figure 13.4</b> Load-use: one bubble, then forwarding. AND, two behind the load, gets R1 from the register file / MEM/WB without further delay.</figcaption>
+</figure>
+
+<div class="callout remember">
+  <div class="callout-title">Rule</div>
+  <p>Five-stage pipeline with full forwarding: the <strong>only</strong> data stall is a load immediately followed by an instruction that uses the loaded register in EX: <strong>1 cycle</strong>.
+  CPI contribution = (fraction of loads) × (fraction of them followed by a dependent instruction) × 1.</p>
+</div>
+
+<div class="pipe-sim" data-fwd="on" data-split="on" data-branch="none" data-title="Simulator: two load-use stalls with forwarding (expected 11 cycles)">
+LW R1, 0(R2)
+ADD R3, R1, R4
+SW R3, 4(R2)
+LW R5, 8(R2)
+SUB R6, R5, R3
+</div>
+<p>Cycle check: 9 ideal + 1 (ADD after LW) + 1 (SUB after LW) = 11. The store needs R3 from ADD only in MEM, so it does not stall. With forwarding off the same code takes 15 cycles.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="multicycle">
+<h2>Multi-cycle operations and non-standard pipelines</h2>
+
+<p>GATE often lets some instructions spend several cycles in the execute stage (MUL 3 cycles, DIV 6 cycles) or renames the stages. The method stays the same:</p>
+<ol class="steps">
+  <li>A stage holds one instruction at a time; an instruction that cannot enter the next stage waits in its current stage and blocks the instructions behind it (in-order pipeline).</li>
+  <li>A k-cycle execute keeps the unit busy for k cycles; the next instruction's execute starts only after it.</li>
+  <li>With forwarding, a dependent instruction's execute starts the cycle after the producer's execute (or MEM for loads) finishes.</li>
+  <li>Count the cycle in which the last instruction finishes its last stage.</li>
+</ol>
+
+<h3>Example: MUL and DIV in the five-stage pipeline (forwarding on)</h3>
+<pre><code>I1: MUL R1, R2, R3     ; EX takes 3 cycles
+I2: ADD R4, R1, R5
+I3: SUB R6, R7, R8
+I4: DIV R9, R4, R6     ; EX takes 4 cycles
+I5: ADD R10, R9, R1</code></pre>
+<ol class="steps">
+  <li>I1: IF 1, ID 2, EX 3–5, MEM 6, WB 7.</li>
+  <li>I2 needs R1 (ready end of 5) and the EX unit (free from 6): ID 3–5, EX 6, MEM 7, WB 8.</li>
+  <li>I3: IF 3–5 (blocked behind I2), ID 6, EX 7, MEM 8, WB 9.</li>
+  <li>I4: IF 6, ID 7, EX 8–11, MEM 12, WB 13.</li>
+  <li>I5 needs R9 (ready end of 11): IF 7, ID 8–11, EX 12, MEM 13, WB 14. Total <strong>14 cycles</strong> (9 + 2 extra MUL cycles + 3 extra DIV cycles).</li>
+</ol>
+
+<div class="pipe-sim" data-fwd="on" data-split="on" data-branch="none" data-title="Simulator: multi-cycle EX (@k = EX takes k cycles)">
+MUL R1, R2, R3 @3
+ADD R4, R1, R5
+SUB R6, R7, R8
+DIV R9, R4, R6 @4
+ADD R10, R9, R1
+</div>
+
+<h3>A pipeline with different stage names</h3>
+<p>Many questions use stages <strong>IF</strong> (fetch), <strong>ID</strong> (decode), <strong>OF</strong> (operand fetch), <strong>PO</strong> (perform operation),
+<strong>WO</strong> (write operand). Map them: OF plays the role of the register read, PO the role of EX, WO the role of WB. Read the question's forwarding statement carefully;
+here we assume a PO result can be used by a dependent instruction's PO in the next cycle.</p>
+<pre><code>I1: MUL R1, R2, R3     ; PO = 3 cycles
+I2: DIV R4, R5, R6     ; PO = 6 cycles
+I3: ADD R7, R1, R4     ; PO = 1 cycle
+I4: SUB R8, R7, R1     ; PO = 1 cycle</code></pre>
+<ol class="steps">
+  <li>I1: IF 1, ID 2, OF 3, PO 4–6, WO 7.</li>
+  <li>I2: IF 2, ID 3, OF 4–6 (waits for the PO unit), PO 7–12, WO 13.</li>
+  <li>I3 needs R4 (ready end of 12): IF 3, ID 4–6, OF 7–12, PO 13, WO 14.</li>
+  <li>I4 needs R7 (ready end of 13): IF 4–6, ID 7–12, OF 13, PO 14, WO 15. Total <strong>15 cycles</strong>.</li>
+</ol>
+
+<div class="pipe-sim" data-stages="IF ID OF PO WO" data-read="OF" data-use="PO" data-wb="WO" data-fwd="on" data-split="on" data-branch="none" data-title="Simulator: IF ID OF PO WO pipeline">
+MUL R1, R2, R3 @3
+DIV R4, R5, R6 @6
+ADD R7, R1, R4
+SUB R8, R7, R1
+</div>
+
+<div class="callout trap">
+  <div class="callout-title">Trap: "forwarding from PO to OF" vs "PO to PO"</div>
+  <p>If the question says the result is forwarded to the <em>operand-fetch</em> stage, the consumer's OF (not its PO) must come after the producer's PO, which costs one more cycle per
+  dependence than the PO-to-PO model above. Re-read the exact wording and redraw the diagram; the answer keys follow the wording.</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="scheduling">
+<h2>Removing stalls in software: scheduling and renaming</h2>
+
+<p>The compiler can reorder independent instructions into the slot after a load (static <strong>instruction scheduling</strong>), as long as no dependence is broken.</p>
+<div class="grid-2">
+<div>
+<pre><code>; original (11 cycles with forwarding)
+LW  R1, 0(R2)
+LW  R3, 4(R2)
+ADD R4, R1, R3   ; stall: R3 just loaded
+LW  R5, 8(R2)
+SUB R6, R5, R4   ; stall: R5 just loaded</code></pre>
+</div>
+<div>
+<pre><code>; scheduled (9 cycles, no stalls)
+LW  R1, 0(R2)
+LW  R3, 4(R2)
+LW  R5, 8(R2)    ; moved up
+ADD R4, R1, R3
+SUB R6, R5, R4</code></pre>
+</div>
+</div>
+
+<p>Loop example (forwarding on, branch resolved in EX with a 2-cycle penalty):</p>
+<div class="grid-2">
+<div>
+<pre><code>LOOP: LW   R1, 0(R2)
+      ADD  R1, R1, R3   ; load-use stall
+      SW   R1, 0(R2)
+      ADDI R2, R2, 4
+      BNE  R2, R4, LOOP ; 2-cycle penalty
+; 5 + 1 + 2 = 8 cycles per iteration</code></pre>
+</div>
+<div>
+<pre><code>LOOP: LW   R1, 0(R2)
+      ADDI R2, R2, 4    ; fills the load slot
+      ADD  R1, R1, R3
+      SW   R1, -4(R2)   ; offset adjusted
+      BNE  R2, R4, LOOP
+; 5 + 0 + 2 = 7 cycles per iteration</code></pre>
+</div>
+</div>
+
+<p><strong>Register renaming</strong> gives a new physical register to each write, removing WAR and WAW (name) dependences so that instructions can be reordered more freely.
+Example: in <code>ADD R1,R2,R3 / MUL R2,R4,R5</code> renaming MUL's destination to R9 (and later readers of R2) removes the WAR on R2. RAW cannot be renamed away.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="control">
+<h2>Control hazards and the branch penalty</h2>
+
+<p>A conditional branch's outcome and target are known only after some stage (EX in the basic pipeline). Instructions fetched behind it might be the wrong ones.</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 534 184" role="img" aria-label="branch penalty">
+<text class="txt tiny muted" x="10" y="22">cycle →</text>
+<text class="txt small mid mono muted" x="192" y="22">1</text>
+<text class="txt small mid mono muted" x="236" y="22">2</text>
+<text class="txt small mid mono muted" x="280" y="22">3</text>
+<text class="txt small mid mono muted" x="324" y="22">4</text>
+<text class="txt small mid mono muted" x="368" y="22">5</text>
+<text class="txt small mid mono muted" x="412" y="22">6</text>
+<text class="txt small mid mono muted" x="456" y="22">7</text>
+<text class="txt small mid mono muted" x="500" y="22">8</text>
+<text class="txt small mono bold" x="10" y="53">BEQ R1,R2,L</text>
+<rect class="box c1" x="171" y="36" width="42" height="26" rx="3"/><text class="txt small mid bold c1" x="192" y="53">IF</text>
+<rect class="box c2" x="215" y="36" width="42" height="26" rx="3"/><text class="txt small mid bold c2" x="236" y="53">ID</text>
+<rect class="box c3" x="259" y="36" width="42" height="26" rx="3"/><text class="txt small mid bold c3" x="280" y="53">EX</text>
+<rect class="box c4" x="303" y="36" width="42" height="26" rx="3"/><text class="txt small mid bold c4" x="324" y="53">MEM</text>
+<rect class="box c6" x="347" y="36" width="42" height="26" rx="3"/><text class="txt small mid bold c6" x="368" y="53">WB</text>
+<text class="txt small mono bold" x="10" y="83">I+1 (fall-through)</text>
+<rect class="box c1" x="215" y="66" width="42" height="26" rx="3"/><text class="txt small mid bold c1" x="236" y="83">IF</text>
+<rect class="box c5 dash" x="259" y="66" width="42" height="26" rx="3"/><text class="txt tiny mid c5" x="280" y="83">flush</text>
+<text class="txt small mono bold" x="10" y="113">I+2 (fall-through)</text>
+<rect class="box c5 dash" x="259" y="96" width="42" height="26" rx="3"/><text class="txt tiny mid c5" x="280" y="113">flush</text>
+<text class="txt small mono bold" x="10" y="143">L: target</text>
+<rect class="box c1" x="303" y="126" width="42" height="26" rx="3"/><text class="txt small mid bold c1" x="324" y="143">IF</text>
+<rect class="box c2" x="347" y="126" width="42" height="26" rx="3"/><text class="txt small mid bold c2" x="368" y="143">ID</text>
+<rect class="box c3" x="391" y="126" width="42" height="26" rx="3"/><text class="txt small mid bold c3" x="412" y="143">EX</text>
+<rect class="box c4" x="435" y="126" width="42" height="26" rx="3"/><text class="txt small mid bold c4" x="456" y="143">MEM</text>
+<rect class="box c6" x="479" y="126" width="42" height="26" rx="3"/><text class="txt small mid bold c6" x="500" y="143">WB</text>
+<text class="txt tiny muted" x="10" y="174">branch resolved at the end of EX (stage 3): the two instructions fetched behind it are squashed when it is taken → penalty 3 − 1 = 2 cycles</text>
+</svg>
+<figcaption><b>Figure 13.5</b> Branch resolved at the end of EX. Two fetch slots are lost when the branch is taken (whether by stalling or by squashing the fall-through instructions).</figcaption>
+</figure>
+
+<div class="formula-grid">
+<div class="formula">
+  <div class="f-name">Branch penalty</div>
+  <div class="f-expr">penalty = (stage where the branch is resolved) − 1</div>
+  <div class="f-where">Resolved at the end of stage j (1-based, IF = 1): j − 1 cycles lost. EX → 2, ID → 1, MEM → 3.</div>
+</div>
+<div class="formula">
+  <div class="f-name">CPI with branches</div>
+  <div class="f-expr">CPI = 1 + f<sub>branch</sub> × (fraction that costs) × penalty</div>
+  <div class="f-where">Stall always: fraction = 1. Predict not taken: fraction = taken fraction. Dynamic prediction: fraction = misprediction rate.</div>
+</div>
+</div>
+
+<h3>Ways to handle a branch</h3>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Scheme</th><th>How</th><th>Cycles lost per branch</th></tr></thead>
+<tbody>
+<tr><td>Stall / freeze</td><td>Stop fetching until the branch resolves.</td><td>penalty, always</td></tr>
+<tr><td>Predict not taken</td><td>Keep fetching the fall-through path; squash (flush) those instructions if the branch is taken. They must not have changed state.</td><td>penalty × (taken?)</td></tr>
+<tr><td>Predict taken</td><td>Fetch from the target as soon as it is known; useful only if the target is known before the condition (BTB, or target computed in ID).</td><td>penalty × (not taken?) + any delay to compute the target</td></tr>
+<tr><td>Early resolution</td><td>Compute the target and compare registers in ID (extra adder and comparator): penalty 1. Costs a data stall when the branch uses a just-computed register.</td><td>1</td></tr>
+<tr><td>Delayed branch</td><td>The instruction(s) in the delay slot(s) after the branch always execute; the compiler puts useful work there.</td><td>unfilled slots only</td></tr>
+<tr><td>Dynamic prediction + BTB</td><td>Predict from history and fetch the predicted target in IF.</td><td>penalty × misprediction rate</td></tr>
+</tbody></table></div>
+
+<h3>Delayed branch and delay-slot filling</h3>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Fill the slot from</th><th>Requirement</th><th>Useful when</th></tr></thead>
+<tbody>
+<tr><td>Before the branch</td><td>The instruction must not affect the branch condition.</td><td>Always (best choice)</td></tr>
+<tr><td>The branch target</td><td>Must be harmless if the branch is not taken; the target is duplicated.</td><td>Branch taken (loops)</td></tr>
+<tr><td>The fall-through path</td><td>Must be harmless if the branch is taken.</td><td>Branch not taken</td></tr>
+</tbody></table></div>
+<pre><code>; before                       ; after filling the delay slot from before
+ADD R1, R2, R3                 BEQ R4, R5, L
+BEQ R4, R5, L                  ADD R1, R2, R3   ; delay slot: always executes
+NOP  ; delay slot</code></pre>
+
+<div class="callout exam">
+  <div class="callout-title">Example CPIs</div>
+  <ul>
+    <li>20 % branches, stall until resolved in EX (penalty 2): CPI = 1 + 0.2 × 2 = <strong>1.4</strong>.</li>
+    <li>25 % branches, 60 % of them taken, predict not taken, penalty 2: CPI = 1 + 0.25 × 0.6 × 2 = <strong>1.3</strong>.</li>
+    <li>20 % branches, one delay slot, compiler fills 60 % of slots usefully (NOP otherwise): CPI = 1 + 0.2 × 0.4 × 1 = <strong>1.08</strong> (a NOP is a wasted cycle).</li>
+  </ul>
+</div>
+
+<div class="pipe-sim" data-fwd="on" data-split="on" data-branch="EX" data-title="Simulator: branch resolved in EX (change to ID or turn forwarding off)">
+ADD R1, R2, R3
+BEQ R1, R4, L1
+SUB R5, R6, R7
+OR R8, R5, R1
+</div>
+<p>With forwarding and resolution in EX: 8 ideal + 2 branch stalls = 10 cycles. Resolving in ID shortens the branch penalty to 1, but BEQ now needs R1 in ID,
+one cycle after ADD's EX, so one data stall appears: still 10 cycles here. Without forwarding (resolution in EX) the code takes 14 cycles: 2 RAW stalls before BEQ,
+2 branch stalls, 2 RAW stalls before OR.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="prediction">
+<h2>Branch prediction</h2>
+
+<h3>Static prediction</h3>
+<ul>
+  <li><strong>Always not taken</strong> / <strong>always taken</strong> (fixed by hardware).</li>
+  <li><strong>BTFN</strong> (backward taken, forward not taken): loop-closing branches jump backward and are usually taken; forward branches (if-then) are guessed not taken.</li>
+  <li>Compiler hint bit in the instruction, chosen from profiling.</li>
+</ul>
+
+<h3>Dynamic prediction</h3>
+<p>A <strong>branch history table</strong> (indexed by low bits of the branch address) keeps a small state per branch.</p>
+<ul>
+  <li><strong>1-bit predictor</strong>: predict what happened last time. On a loop it mispredicts twice per loop execution: at the exit, and again at the first iteration of the next execution.</li>
+  <li><strong>2-bit saturating counter</strong>: the prediction changes only after two consecutive mispredictions, so a loop branch mispredicts only once (at the exit) per execution.</li>
+  <li><strong>Branch target buffer (BTB)</strong>: a cache of (branch address → predicted target) consulted in IF, so a predicted-taken branch costs no cycles. Correlating (two-level)
+  predictors use the outcomes of recent branches as well (one line is enough for GATE).</li>
+</ul>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 250" role="img" aria-label="two-bit predictor">
+  <rect class="box c2" x="30" y="80" width="140" height="60" rx="30"/><text class="txt mid bold" x="100" y="106">11</text><text class="txt tiny mid" x="100" y="124">strongly taken</text>
+  <rect class="box c2" x="215" y="80" width="140" height="60" rx="30"/><text class="txt mid bold" x="285" y="106">10</text><text class="txt tiny mid" x="285" y="124">weakly taken</text>
+  <rect class="box c5" x="400" y="80" width="140" height="60" rx="30"/><text class="txt mid bold" x="470" y="106">01</text><text class="txt tiny mid" x="470" y="124">weakly not taken</text>
+  <rect class="box c5" x="585" y="80" width="140" height="60" rx="30"/><text class="txt mid bold" x="655" y="106">00</text><text class="txt tiny mid" x="655" y="124">strongly not taken</text>
+  <path class="ln c5" d="M150,80 C190,40 230,40 260,78" fill="none" marker-end="url(#arr-c5)"/><text class="txt tiny c5" x="195" y="40">N</text>
+  <path class="ln c5" d="M335,80 C375,40 415,40 445,78" fill="none" marker-end="url(#arr-c5)"/><text class="txt tiny c5" x="380" y="40">N</text>
+  <path class="ln c5" d="M520,80 C560,40 600,40 630,78" fill="none" marker-end="url(#arr-c5)"/><text class="txt tiny c5" x="565" y="40">N</text>
+  <path class="ln c2" d="M630,142 C600,185 560,185 520,144" fill="none" marker-end="url(#arr-c2)"/><text class="txt tiny c2" x="565" y="196">T</text>
+  <path class="ln c2" d="M445,142 C415,185 375,185 335,144" fill="none" marker-end="url(#arr-c2)"/><text class="txt tiny c2" x="380" y="196">T</text>
+  <path class="ln c2" d="M260,142 C230,185 190,185 150,144" fill="none" marker-end="url(#arr-c2)"/><text class="txt tiny c2" x="195" y="196">T</text>
+  <path class="ln c2" d="M40,140 C10,200 90,210 80,142" fill="none" marker-end="url(#arr-c2)"/><text class="txt tiny c2" x="30" y="210">T</text>
+  <path class="ln c5" d="M670,140 C700,210 740,190 715,140" fill="none" marker-end="url(#arr-c5)"/><text class="txt tiny c5" x="725" y="210">N</text>
+  <text class="txt small" x="30" y="240">States 11, 10 predict TAKEN; 01, 00 predict NOT TAKEN. Two wrong guesses in a row are needed to flip the prediction.</text>
+</svg>
+<figcaption><b>Figure 13.6</b> 2-bit saturating counter. T = branch taken, N = not taken.</figcaption>
+</figure>
+
+<div class="callout exam">
+  <div class="callout-title">Loop example</div>
+  <p>An inner loop runs 4 iterations (its closing branch: T, T, T, N) and is entered 10 times. Starting with "taken" (1-bit) or "strongly taken" (2-bit):</p>
+  <ul>
+    <li>1-bit: first execution mispredicts only the exit (1); each later execution mispredicts the first T and the exit (2). Total = 1 + 9 × 2 = <strong>19</strong>.</li>
+    <li>2-bit: the exit moves 11 → 10; the next T moves it back to 11 with a correct prediction. One misprediction per execution: <strong>10</strong>.</li>
+  </ul>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="advanced">
+<h2>Exceptions and dynamic scheduling (one paragraph each)</h2>
+<p><strong>Precise exceptions.</strong> When an instruction faults (page fault, overflow), a precise pipeline lets all earlier instructions complete, squashes the faulting instruction and
+everything after it, and saves its PC, so the program can be restarted exactly there. Multi-cycle units that finish out of order make this hard; reorder buffers solve it.</p>
+<p><strong>Out-of-order execution.</strong> Scoreboarding (CDC 6600) issues instructions in order but lets them execute when operands are ready, stalling on WAR/WAW. Tomasulo's algorithm adds
+reservation stations and register renaming, removing WAR and WAW stalls; a reorder buffer commits results in order for precise exceptions. Speculative execution continues past
+predicted branches and discards results on a misprediction.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="worked">
+<h2>Worked GATE-style problems</h2>
+<p>Unless a question says otherwise: five stages IF, ID, EX, MEM, WB, one cycle each; register file written in the first half and read in the second half of a cycle; in-order issue.</p>
+
+<div class="q mcq" data-answer="A,B,C">
+  <div class="q-head"><span class="q-num">W1</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>Consider: I1: <code>ADD R1, R2, R3</code>; I2: <code>SUB R4, R1, R5</code>; I3: <code>MUL R2, R4, R6</code>; I4: <code>ADD R1, R2, R4</code>; I5: <code>SW R1, 0(R4)</code>. Which statements are true?</p>
+  <ol class="opts">
+    <li>I2 has a RAW dependence on I1 through R1.</li>
+    <li>I3 has a WAR dependence on I1 through R2.</li>
+    <li>I4 has a WAW dependence on I1 through R1.</li>
+    <li>I5 has a RAW dependence on I3 through R2.</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>(A) I2 reads R1 written by I1. (B) I1 reads R2, I3 later writes it. (C) both write R1. (D) I5 reads R1 and R4, not R2. <span class="ans">A, B, C</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="2">
+  <div class="q-head"><span class="q-num">W2</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>For the sequence of W1, how many WAR dependences are there?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>I1 → I3 on R2 (I1 reads R2, I3 writes R2) and I2 → I4 on R1 (I2 reads R1, I4 writes R1). No other later instruction overwrites a register read earlier: <span class="ans">2</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="15">
+  <div class="q-head"><span class="q-num">W3</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>Without operand forwarding, how many cycles does this sequence take? <code>ADD R1,R2,R3; SUB R4,R1,R5; AND R6,R1,R7; OR R8,R4,R6; XOR R9,R8,R1</code></p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>ADD WB in 5 → SUB's ID ends in 5, EX 6, WB 8. AND: ID 6, EX 7, WB 9. OR needs R6 (WB 9): ID 7–9, EX 10, WB 12. XOR needs R8 (WB 12): ID 10–12, EX 13, MEM 14, WB 15.
+    Total <span class="ans">15</span> cycles (6 stalls).</p></div></details>
+</div>
+
+<div class="q nat" data-answer="9">
+  <div class="q-head"><span class="q-num">W4</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Same sequence as W3, now with full operand forwarding. Number of cycles?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>All producers are ALU instructions; every RAW is satisfied by forwarding without stalls. 5 + 5 − 1 = <span class="ans">9</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="18">
+  <div class="q-head"><span class="q-num">W5</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>Same sequence as W3, no forwarding, and the register file can be read only in a cycle <em>after</em> the cycle in which it is written. Number of cycles?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Each wait grows by one cycle. SUB: ID 3–6, EX 7, WB 9. AND: ID 7, EX 8, WB 10. OR needs R6 written in 10: ID 8–11, EX 12, WB 14. XOR needs R8 written in 14: ID 12–15, EX 16, MEM 17, WB 18.
+    Total <span class="ans">18</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="11">
+  <div class="q-head"><span class="q-num">W6</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>With full forwarding (including into the MEM stage for store data), how many cycles does this take? <code>LW R1,0(R2); ADD R3,R1,R4; SW R3,4(R2); LW R5,8(R2); SUB R6,R5,R3</code></p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Two load-use pairs (LW→ADD, LW→SUB) cost 1 stall each. SW gets R3 forwarded in time for MEM. 9 + 2 = <span class="ans">11</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="9">
+  <div class="q-head"><span class="q-num">W7</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>With forwarding, <code>LW R1,0(R2); LW R3,4(R2); ADD R4,R1,R3; LW R5,8(R2); SUB R6,R5,R4</code> takes 11 cycles. If the compiler may reorder instructions without changing results,
+  what is the minimum number of cycles?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Move <code>LW R5</code> above the ADD: LW, LW, LW, ADD, SUB. ADD is now two after its last load, SUB two after <code>LW R5</code> and one after ADD (forwarded). No stalls: <span class="ans">9</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="14">
+  <div class="q-head"><span class="q-num">W8</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>EX takes 3 cycles for MUL, 4 for DIV and 1 for others; the EX unit is not pipelined; forwarding is available. Cycles for
+  <code>MUL R1,R2,R3; ADD R4,R1,R5; SUB R6,R7,R8; DIV R9,R4,R6; ADD R10,R9,R1</code>?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>MUL EX 3–5; ADD EX 6; SUB EX 7; DIV EX 8–11 (needs R4 from cycle 6, R6 from 7: ready); last ADD EX 12, MEM 13, WB 14. <span class="ans">14</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="15">
+  <div class="q-head"><span class="q-num">W9</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>A pipeline has stages IF, ID, OF, PO, WO. All take one cycle except PO: MUL 3 cycles, DIV 6 cycles, ADD/SUB 1 cycle. A result produced in PO can be used by a dependent
+  instruction's PO in the next cycle. How many cycles for <code>MUL R1,R2,R3; DIV R4,R5,R6; ADD R7,R1,R4; SUB R8,R7,R1</code>?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>MUL PO 4–6, WO 7. DIV waits for the PO unit: PO 7–12, WO 13. ADD needs R4 (end of 12): PO 13, WO 14. SUB needs R7 (end of 13): PO 14, WO 15. Total <span class="ans">15</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="1.4">
+  <div class="q-head"><span class="q-num">W10</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>20 % of instructions are branches. The pipeline stalls on every branch until it is resolved at the end of EX (stage 3). Other instructions have CPI 1. Effective CPI?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Penalty = 3 − 1 = 2. CPI = 1 + 0.2 × 2 = <span class="ans">1.4</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="1.3">
+  <div class="q-head"><span class="q-num">W11</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>25 % of instructions are conditional branches and 60 % of them are taken. The pipeline predicts not taken; a taken branch costs 2 cycles. Effective CPI?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>CPI = 1 + 0.25 × 0.6 × 2 = <span class="ans">1.3</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="9">
+  <div class="q-head"><span class="q-num">W12</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>An inner loop of 4 iterations (closing branch outcomes T, T, T, N) is executed 10 times. Predictor A is 1-bit, initially "taken"; predictor B is a 2-bit saturating counter,
+  initially "strongly taken". How many more mispredictions does A make than B on this branch?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>A: 1 in the first execution, 2 in each of the other 9 → 19. B: 1 per execution (the exit) → 10. Difference = <span class="ans">9</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="1.08">
+  <div class="q-head"><span class="q-num">W13</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>A machine uses a delayed branch with one delay slot. 20 % of instructions are branches; the compiler fills 60 % of the delay slots with useful instructions and the rest with NOPs.
+  Effective CPI counting only useful instructions?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Wasted cycles per instruction = 0.2 × (1 − 0.6) × 1 = 0.08. CPI = <span class="ans">1.08</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="1.4">
+  <div class="q-head"><span class="q-num">W14</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>A pipeline has a single memory port shared by instruction fetch and data access. 40 % of instructions are loads or stores, each delaying one fetch by one cycle. CPI?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>CPI = 1 + 0.4 × 1 = <span class="ans">1.4</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="3.57,3.58">
+  <div class="q-head"><span class="q-num">W15</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>A balanced 5-stage pipeline with forwarding: 25 % of instructions are loads and 40 % of loads are immediately followed by a dependent instruction; 15 % of instructions are branches
+  with a 2-cycle stall each. Speed-up over the non-pipelined machine? (two decimals)</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Stalls per instruction = 0.25 × 0.4 × 1 + 0.15 × 2 = 0.1 + 0.3 = 0.4. S = 5 / 1.4 = <span class="ans">3.57</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">W16</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>No forwarding; branches stall until resolved at the end of EX. How many cycles for <code>ADD R1,R2,R3; BEQ R1,R4,L1; SUB R5,R6,R7; OR R8,R5,R1</code> (branch not taken)?</p>
+  <ol class="opts"><li>10</li><li>12</li><li>14</li><li>16</li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>BEQ needs R1 (WB 5): ID 3–5, EX 6. SUB fetched after resolution: IF 7, ID 8, EX 9, WB 11. OR needs R5 (WB 11): IF 8, ID 9–11, EX 12, MEM 13, WB 14. <span class="ans">C</span> (14).</p></div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="practice">
+<h2>Practice set</h2>
+<p>Same default assumptions as the worked problems.</p>
+
+<div class="q nat" data-answer="2">
+  <div class="q-head"><span class="q-num">P1</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>No forwarding: how many stall cycles between <code>ADD R1,R2,R3</code> and the immediately following <code>SUB R4,R1,R5</code>?</p>
+  <details class="solution"><summary>Solution</summary><div><p>SUB must read in cycle 5 (ADD's WB): ID 3–5 → <span class="ans">2</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="3">
+  <div class="q-head"><span class="q-num">P2</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Same as P1 but the register file cannot be written and read in the same cycle. Stall cycles?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Read in cycle 6: ID 3–6 → <span class="ans">3</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="1">
+  <div class="q-head"><span class="q-num">P3</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>No forwarding: <code>ADD R1,R2,R3; OR R7,R8,R9; SUB R4,R1,R5</code>. Stall cycles?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Distance 2: SUB's ID would be cycle 4, must reach 5 → <span class="ans">1</span> (8 cycles total).</p></div></details>
+</div>
+
+<div class="q nat" data-answer="1">
+  <div class="q-head"><span class="q-num">P4</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>With full forwarding, stall cycles for <code>LW R1,0(R2)</code> followed immediately by <code>ADD R3,R1,R4</code>?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Load-use: <span class="ans">1</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P5</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Why do WAR dependences cause no hazard in the classic in-order 5-stage pipeline?</p>
+  <ol class="opts"><li>Forwarding removes them.</li><li>All register reads happen in ID, before any later instruction's WB.</li><li>The compiler always renames registers.</li><li>WAR dependences cannot occur in RISC code.</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A,B">
+  <div class="q-head"><span class="q-num">P6</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>Which forwarding paths exist in the standard 5-stage pipeline with full forwarding?</p>
+  <ol class="opts"><li>EX/MEM ALU result → ALU input</li><li>MEM/WB value → ALU input</li><li>ID/EX → IF stage</li><li>Data-memory output → ALU input in the same cycle</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>(D) would need the value before it exists; that is exactly why load-use stalls. <span class="ans">A, B</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="3">
+  <div class="q-head"><span class="q-num">P7</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Branches are resolved at the end of MEM (stage 4). Branch penalty in cycles?</p>
+  <details class="solution"><summary>Solution</summary><div><p>4 − 1 = <span class="ans">3</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="1.45">
+  <div class="q-head"><span class="q-num">P8</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>15 % branches, each stalling 3 cycles. CPI?</p>
+  <details class="solution"><summary>Solution</summary><div><p>1 + 0.15 × 3 = <span class="ans">1.45</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P9</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>In a delayed-branch architecture, the instruction in the delay slot</p>
+  <ol class="opts"><li>executes only if the branch is taken</li><li>executes only if the branch is not taken</li><li>always executes</li><li>is always a NOP</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="2">
+  <div class="q-head"><span class="q-num">P10</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>A loop's closing branch is taken 9 times and then not taken once; the loop runs once. A 2-bit saturating counter starts at 01 (weakly not taken). Mispredictions?</p>
+  <details class="solution"><summary>Solution</summary><div><p>First T: predicted N (miss) → 10. Next 8 T: correct (→ 11). Final N: predicted T (miss). Total <span class="ans">2</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="10">
+  <div class="q-head"><span class="q-num">P11</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>Full forwarding; branches are resolved in ID (penalty 1) by a comparator in ID, and an ALU result can be forwarded to that comparator in the cycle after the producer's EX.
+  Cycles for <code>ADD R1,R2,R3; BEQ R1,R4,L1; SUB R5,R6,R7; OR R8,R5,R1</code> (not taken)?</p>
+  <details class="solution"><summary>Solution</summary><div><p>ADD's sum exists at the end of cycle 3, so BEQ resolves in cycle 4 (1 data stall); SUB is fetched in cycle 5 (1 branch stall). 8 + 2 = <span class="ans">10</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">P12</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Register renaming eliminates</p>
+  <ol class="opts"><li>RAW dependences only</li><li>control hazards</li><li>structural hazards</li><li>WAR and WAW dependences</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Name dependences: <span class="ans">D</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="11">
+  <div class="q-head"><span class="q-num">P13</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>No forwarding: cycles for <code>ADD R1,R2,R3; SUB R4,R1,R5; AND R6,R4,R7</code>?</p>
+  <details class="solution"><summary>Solution</summary><div><p>SUB: ID 3–5, EX 6, WB 8. AND needs R4 (WB 8): IF 3–5, ID 6–8, EX 9, MEM 10, WB 11. <span class="ans">11</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="7">
+  <div class="q-head"><span class="q-num">P14</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>The code of P13 with full forwarding. Cycles?</p>
+  <details class="solution"><summary>Solution</summary><div><p>No stalls: 5 + 3 − 1 = <span class="ans">7</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="9">
+  <div class="q-head"><span class="q-num">P15</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>EX for MUL takes 4 cycles (not pipelined), forwarding on. Cycles for <code>MUL R1,R2,R3; ADD R4,R1,R5</code>?</p>
+  <details class="solution"><summary>Solution</summary><div><p>MUL EX 3–6, MEM 7, WB 8. ADD EX 7, MEM 8, WB 9. <span class="ans">9</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="8">
+  <div class="q-head"><span class="q-num">P16</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>No forwarding: cycles for <code>LW R1,0(R2); SW R1,0(R3)</code>?</p>
+  <details class="solution"><summary>Solution</summary><div><p>SW must read R1 in ID in cycle 5: ID 3–5, EX 6, MEM 7, WB 8 → <span class="ans">8</span> (6 with forwarding).</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A,B,D">
+  <div class="q-head"><span class="q-num">P17</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>Which techniques reduce the cost of control hazards?</p>
+  <ol class="opts"><li>Delayed branch</li><li>2-bit dynamic prediction with a BTB</li><li>Operand forwarding</li><li>Computing the branch condition and target in ID</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Forwarding addresses data hazards. <span class="ans">A, B, D</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="4.09,4.10">
+  <div class="q-head"><span class="q-num">P18</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>Balanced 5-stage pipeline with forwarding: 20 % loads, half of them followed by a dependent instruction; 20 % branches, predict not taken, 60 % taken, penalty 1.
+  Speed-up over non-pipelined? (two decimals)</p>
+  <details class="solution"><summary>Solution</summary><div><p>Stalls = 0.2 × 0.5 × 1 + 0.2 × 0.6 × 1 = 0.1 + 0.12 = 0.22. S = 5 / 1.22 = <span class="ans">4.10</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P19</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>A pipeline supports precise exceptions if, when instruction I faults,</p>
+  <ol class="opts"><li>all instructions in the pipeline are completed first</li><li>all instructions before I complete and I and all later ones leave no effect</li><li>only I is squashed</li><li>the pipeline is flushed and restarted from the first instruction of the program</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="8">
+  <div class="q-head"><span class="q-num">P20</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>Forwarding on, branches stall 2 cycles. In steady state, how many cycles does one iteration of this loop take?
+  <code>LOOP: LW R1,0(R2); ADD R1,R1,R3; SW R1,0(R2); ADDI R2,R2,4; BNE R2,R4,LOOP</code></p>
+  <details class="solution"><summary>Solution</summary><div><p>5 instructions + 1 load-use stall + 2 branch stalls = <span class="ans">8</span>. Moving ADDI into the load slot (and using offset −4 in SW) gives 7.</p></div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="revision">
+<h2>Traps and quick revision</h2>
+
+<div class="callout trap">
+  <div class="callout-title">Mistakes that cost marks</div>
+  <ul>
+    <li>Assuming forwarding when the question does not provide it, or forgetting the load-use stall when it does.</li>
+    <li>Ignoring the split-cycle register file (or assuming it when the question says reads must follow writes).</li>
+    <li>Adding table values for each dependence instead of drawing the diagram: earlier stalls change later distances.</li>
+    <li>Letting an instruction overtake a stalled one: the pipeline is in order; everything behind a stall waits.</li>
+    <li>Forgetting that a multi-cycle EX also blocks independent instructions behind it (structural).</li>
+    <li>Branch penalty = resolution stage − 1, not the resolution stage number.</li>
+    <li>Using the branch frequency instead of frequency × taken (or misprediction) fraction under prediction.</li>
+    <li>Counting WAR / WAW as stalls in the in-order 5-stage pipeline.</li>
+    <li>Counting an RAW from an older writer when a newer instruction overwrote the register.</li>
+  </ul>
+</div>
+
+<div class="quick-rev">
+  <ul>
+    <li>Structural: resource conflict. Data: RAW. Control: branches.</li>
+    <li>RAW = true dependence; WAR, WAW = name dependences (renaming removes them).</li>
+    <li>In-order 5-stage: only RAW causes data hazards.</li>
+    <li>No forwarding, split RF: stalls = 3 − distance (2, 1, 0).</li>
+    <li>No forwarding, no split: 4 − distance (3, 2, 1).</li>
+    <li>Forwarding: ALU → ALU no stall; load-use 1 stall.</li>
+    <li>Paths: EX/MEM → ALU, MEM/WB → ALU (and MEM/WB → MEM for store data).</li>
+    <li>Hazard detection unit in ID inserts the load-use bubble.</li>
+    <li>Multi-cycle EX: unit busy k cycles; dependents start EX after it finishes (with forwarding).</li>
+    <li>Total cycles = k + n − 1 + stalls; CPI = 1 + stalls per instruction.</li>
+    <li>Branch penalty = (resolution stage) − 1; EX → 2, ID → 1.</li>
+    <li>CPI = 1 + f_b × penalty (stall); × taken fraction (predict not taken); × misprediction rate (dynamic).</li>
+    <li>Delayed branch: slot always executes; fill from before (best), target, or fall-through.</li>
+    <li>BTFN: backward taken, forward not taken.</li>
+    <li>1-bit predictor: 2 mispredictions per loop execution; 2-bit: 1.</li>
+    <li>BTB gives the predicted target in IF.</li>
+    <li>Early (ID) branch resolution may add a data stall.</li>
+    <li>Scheduling: fill load-delay and branch-delay slots with independent instructions.</li>
+    <li>Precise exception: earlier instructions complete, faulting and later ones squashed.</li>
+  </ul>
+</div>
+</section>
+
+</main>
+
+<aside id="toc" aria-label="On this page"></aside>
+</div>
+<script src="assets/coa.js"></script>
+</body>
+</html>

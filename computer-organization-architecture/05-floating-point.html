@@ -1,0 +1,630 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>05 · Fixed & Floating Point — GATE CSE Computer Organization & Architecture</title>
+<script>(function(){try{var t=localStorage.getItem('coa-theme');if(!t)t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.setAttribute('data-theme',t);}catch(e){}})();</script>
+<link rel="stylesheet" href="assets/coa.css">
+</head>
+<body data-page="05">
+<svg class="svg-defs" aria-hidden="true" focusable="false"><defs>
+  <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c1" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c2" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c3" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c4" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c5" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c6" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c6" d="M0,0 L10,5 L0,10 z"/></marker>
+</defs></svg>
+
+<div class="app">
+<nav id="sidebar" aria-label="Chapters"></nav>
+
+<main class="content">
+
+<header class="chapter-hero">
+  <div class="eyebrow">Chapter 05 · ALU</div>
+  <h1>Fixed-Point &amp; Floating-Point Arithmetic</h1>
+  <p class="lede">Integers cannot hold 6.75 or 3 × 10³⁸. Fixed point keeps a binary point at a fixed position; floating point stores a sign, a
+  significand and an exponent, so the point "floats". This chapter covers fixed-point formats, the IEEE 754 single and double formats bit by bit
+  (bias, hidden bit, denormals, infinities, NaN), conversions in both directions, custom formats that GATE invents, the steps of floating-point
+  addition and multiplication, rounding, and why floating-point arithmetic is not associative.</p>
+  <div class="meta-row">
+    <span class="chip c1"><b>Syllabus</b> ALU design (floating-point unit); number representation (shared with Digital Logic)</span>
+    <span class="chip c4"><b>GATE weight</b> ≈ 1 question / year (IEEE 754 conversion, ranges, custom formats)</span>
+    <span class="chip c2"><b>Reading</b> ~2 h</span>
+  </div>
+</header>
+
+<div class="radar">
+  <div class="radar-title">🎯 Exam radar: how GATE tests this chapter</div>
+  <ul>
+    <li><span class="r-topic">IEEE 754 ↔ decimal</span><span class="r-bar" style="--v:90%"></span><span class="r-note">Hex pattern of a value such as −6.75, or the value of a given pattern such as 0xC1200000.</span></li>
+    <li><span class="r-topic">Ranges &amp; special values</span><span class="r-bar" style="--v:60%"></span><span class="r-note">Largest / smallest normal and denormal, bias, what an all-ones exponent means, ±0.</span></li>
+    <li><span class="r-topic">Custom formats</span><span class="r-bar" style="--v:45%"></span><span class="r-note">"An 8-bit / 16-bit format with k exponent bits and bias b": decode a pattern, find the largest value or the gap.</span></li>
+    <li><span class="r-topic">FP arithmetic &amp; rounding</span><span class="r-bar" style="--v:30%"></span><span class="r-note">Steps of addition (align, add, normalise, round), exponent of a product, non-associativity, ties-to-even.</span></li>
+    <li><span class="r-topic">Fixed point</span><span class="r-bar" style="--v:20%"></span><span class="r-note">Range and resolution of a Qm.n format; binary fractions.</span></li>
+  </ul>
+</div>
+
+<!-- ============================================================ -->
+<section id="fixed-point">
+<h2>Fixed-point numbers</h2>
+
+<p>A <strong>fixed-point</strong> number is an integer with an implied binary point: with n fraction bits, the stored integer N means N / 2ⁿ. The hardware is the ordinary
+integer ALU; only the programmer remembers the scale.</p>
+
+<div class="formula">
+  <div class="f-name">Qm.n format (2's complement, 1 + m + n bits)</div>
+  <div class="f-expr">resolution = 2⁻ⁿ &nbsp;·&nbsp; range = −2ᵐ … 2ᵐ − 2⁻ⁿ</div>
+  <div class="f-where">m integer bits after the sign, n fraction bits. 8-bit with 4 fraction bits (Q3.4): resolution 1/16 = 0.0625, range −8 … 7.9375.
+  Unsigned with m integer and n fraction bits: 0 … 2ᵐ − 2⁻ⁿ.</div>
+</div>
+
+<h3>Binary fractions</h3>
+<p>Fraction bits have weights 1/2, 1/4, 1/8, …: 0.101₂ = 0.5 + 0.125 = 0.625. To convert a decimal fraction, multiply by 2 repeatedly and record the integer parts:
+0.15625 → 0.3125 (0) → 0.625 (0) → 1.25 (1) → 0.5 (0) → 1.0 (1) → 0.00101₂. A fraction has a finite binary expansion only if its denominator (in lowest terms) is a power of 2;
+0.1 = 0.000110011001100…₂ repeats forever, so it is never stored exactly.</p>
+
+<div class="callout tip">
+  <div class="callout-title">Fixed vs floating point</div>
+  <p>Fixed point: uniform spacing, fast integer hardware, small range (DSPs, embedded code). Floating point: huge range with roughly constant <em>relative</em> precision,
+  but the spacing between neighbouring values grows with their magnitude.</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="fp-idea">
+<h2>Floating point: sign, exponent, significand</h2>
+
+<div class="formula">
+  <div class="f-name">General floating-point value</div>
+  <div class="f-expr">value = (−1)ˢ × significand × base<sup>exponent</sup></div>
+  <div class="f-where">Base is 2 in IEEE 754 (16 in old IBM machines). The exponent is stored with a <strong>bias</strong> (excess-K code) so that it is never negative
+  as a bit pattern; the significand is <strong>normalised</strong> so every value has one representation.</div>
+</div>
+
+<ul>
+  <li><strong>Normalisation</strong>: shift the significand until its leading digit is nonzero, adjusting the exponent. In base 2 the leading bit of a normalised significand is always 1.</li>
+  <li><strong>Hidden (implicit) bit</strong>: since that leading 1 is always there, IEEE 754 does not store it: 23 stored fraction bits give 24 bits of precision.</li>
+  <li><strong>Biased exponent</strong>: stored E = true exponent + bias. With k exponent bits IEEE uses bias = 2<sup>k−1</sup> − 1 (127 for k = 8, 1023 for k = 11).
+  Biased exponents let two floats of the same sign be compared as plain integers.</li>
+  <li>Two normalisation styles appear in questions: IEEE's <strong>1.f × 2ᵉ</strong> (hidden 1 before the point) and textbook formats with <strong>0.1f × 2ᵉ</strong> (significand a fraction
+  whose first bit is 1, sometimes stored explicitly). Read the question's definition.</li>
+</ul>
+</section>
+
+<!-- ============================================================ -->
+<section id="ieee754">
+<h2>IEEE 754 single and double precision</h2>
+
+<div class="bitfield"><span class="bf c5" style="--w:2">S<small>bit 31</small></span><span class="bf c1" style="--w:8">exponent E<small>bits 30–23 (8), bias 127</small></span><span class="bf c2" style="--w:23">fraction f<small>bits 22–0 (23)</small></span></div>
+<div class="bitfield-cap">Single precision (binary32): value = (−1)ˢ × 1.f × 2<sup>E − 127</sup> for 1 ≤ E ≤ 254</div>
+<div class="bitfield"><span class="bf c5" style="--w:2">S<small>bit 63</small></span><span class="bf c1" style="--w:11">exponent E<small>11 bits, bias 1023</small></span><span class="bf c2" style="--w:52">fraction f<small>52 bits</small></span></div>
+<div class="bitfield-cap">Double precision (binary64): value = (−1)ˢ × 1.f × 2<sup>E − 1023</sup> for 1 ≤ E ≤ 2046</div>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Exponent field E</th><th>Fraction f</th><th>Meaning</th><th>Value</th></tr></thead>
+<tbody>
+<tr><td>0</td><td>0</td><td>±0 (two zeros: 0x00000000 and 0x80000000)</td><td>±0</td></tr>
+<tr><td>0</td><td>≠ 0</td><td><strong>denormal</strong> (subnormal): no hidden 1, exponent fixed at 1 − bias</td><td>(−1)ˢ × 0.f × 2<sup>−126</sup> (single)</td></tr>
+<tr><td>1 … 254 (single) / 1 … 2046 (double)</td><td>any</td><td>normal</td><td>(−1)ˢ × 1.f × 2<sup>E − bias</sup></td></tr>
+<tr><td>all 1s (255 / 2047)</td><td>0</td><td>±infinity (overflow, x/0 for x ≠ 0)</td><td>±∞</td></tr>
+<tr><td>all 1s</td><td>≠ 0</td><td>NaN (0/0, ∞ − ∞, √−1); NaN ≠ NaN</td><td>—</td></tr>
+</tbody></table></div>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Quantity</th><th>Single (1/8/23, bias 127)</th><th>Double (1/11/52, bias 1023)</th></tr></thead>
+<tbody>
+<tr><td>Precision (significand bits incl. hidden)</td><td>24 (≈ 7.2 decimal digits)</td><td>53 (≈ 15.9 digits)</td></tr>
+<tr><td>Exponent range (normal)</td><td>−126 … +127</td><td>−1022 … +1023</td></tr>
+<tr><td>Largest finite</td><td>(2 − 2⁻²³) × 2¹²⁷ ≈ 3.40 × 10³⁸ (0x7F7FFFFF)</td><td>(2 − 2⁻⁵²) × 2¹⁰²³ ≈ 1.80 × 10³⁰⁸</td></tr>
+<tr><td>Smallest positive normal</td><td>2⁻¹²⁶ ≈ 1.18 × 10⁻³⁸ (0x00800000)</td><td>2⁻¹⁰²² ≈ 2.23 × 10⁻³⁰⁸</td></tr>
+<tr><td>Smallest positive denormal</td><td>2⁻¹⁴⁹ ≈ 1.40 × 10⁻⁴⁵ (0x00000001)</td><td>2⁻¹⁰⁷⁴ ≈ 4.94 × 10⁻³²⁴</td></tr>
+<tr><td>Machine ε (gap just above 1)</td><td>2⁻²³</td><td>2⁻⁵²</td></tr>
+<tr><td>Positive normal values</td><td>254 × 2²³</td><td>2046 × 2⁵²</td></tr>
+<tr><td>Largest n with all integers 0 … n exact</td><td>2²⁴ = 16 777 216</td><td>2⁵³</td></tr>
+</tbody></table></div>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 170" role="img" aria-label="Spacing of floating-point numbers on the number line">
+  <line class="ln thick" x1="30" y1="90" x2="740" y2="90"/>
+  <text class="txt small mid" x="40" y="120">0</text>
+  <g>
+    <line class="ln c4" x1="40" y1="80" x2="40" y2="100"/><line class="ln c4" x1="55" y1="82" x2="55" y2="98"/><line class="ln c4" x1="70" y1="82" x2="70" y2="98"/><line class="ln c4" x1="85" y1="82" x2="85" y2="98"/>
+    <line class="ln c4" x1="100" y1="82" x2="100" y2="98"/><line class="ln c4" x1="115" y1="82" x2="115" y2="98"/><line class="ln c4" x1="130" y1="82" x2="130" y2="98"/>
+  </g>
+  <text class="txt tiny c4 mid" x="85" y="60">denormals: equal gaps</text><text class="txt tiny c4 mid" x="85" y="72">2⁻¹⁴⁹ apart</text>
+  <line class="ln c1" x1="145" y1="76" x2="145" y2="104"/><text class="txt tiny mid c1" x="145" y="120">2⁻¹²⁶</text>
+  <g>
+    <line class="ln c1" x1="160" y1="82" x2="160" y2="98"/><line class="ln c1" x1="175" y1="82" x2="175" y2="98"/><line class="ln c1" x1="190" y1="82" x2="190" y2="98"/><line class="ln c1" x1="205" y1="82" x2="205" y2="98"/><line class="ln c1" x1="220" y1="82" x2="220" y2="98"/><line class="ln c1" x1="235" y1="82" x2="235" y2="98"/><line class="ln c1" x1="250" y1="82" x2="250" y2="98"/>
+  </g>
+  <line class="ln c2" x1="265" y1="76" x2="265" y2="104"/><text class="txt tiny mid c2" x="265" y="120">2·2⁻¹²⁶</text>
+  <g>
+    <line class="ln c2" x1="295" y1="82" x2="295" y2="98"/><line class="ln c2" x1="325" y1="82" x2="325" y2="98"/><line class="ln c2" x1="355" y1="82" x2="355" y2="98"/><line class="ln c2" x1="385" y1="82" x2="385" y2="98"/><line class="ln c2" x1="415" y1="82" x2="415" y2="98"/><line class="ln c2" x1="445" y1="82" x2="445" y2="98"/><line class="ln c2" x1="475" y1="82" x2="475" y2="98"/>
+  </g>
+  <line class="ln c3" x1="505" y1="76" x2="505" y2="104"/><text class="txt tiny mid c3" x="505" y="120">4·2⁻¹²⁶</text>
+  <g>
+    <line class="ln c3" x1="565" y1="82" x2="565" y2="98"/><line class="ln c3" x1="625" y1="82" x2="625" y2="98"/><line class="ln c3" x1="685" y1="82" x2="685" y2="98"/>
+  </g>
+  <text class="txt tiny mid" x="370" y="150">each binade [2ᵉ, 2ᵉ⁺¹) holds 2²³ values; the gap doubles from one binade to the next: gap = 2<tspan baseline-shift="super">e − 23</tspan></text>
+  <text class="txt tiny muted" x="560" y="60">(gaps not to scale; pattern only)</text>
+</svg>
+<figcaption><b>Figure 5.1</b> Floating-point numbers are dense near 0 and sparse far from it. Denormals fill the gap between 0 and the smallest normal with evenly spaced values (gradual underflow).</figcaption>
+</figure>
+
+<div class="formula">
+  <div class="f-name">Gap (ULP) between neighbouring single-precision values</div>
+  <div class="f-expr">for 2ᵉ ≤ |x| &lt; 2ᵉ⁺¹: ulp = 2<sup>e − 23</sup> (double: 2<sup>e − 52</sup>)</div>
+  <div class="f-where">Between 1024 and 2048 (e = 10): ulp = 2⁻¹³. Between 2²⁴ and 2²⁵: ulp = 2, so 2²⁴ + 1 = 16 777 217 is the first integer that cannot be stored.</div>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="conversion">
+<h2>Converting between decimal and IEEE 754</h2>
+
+<h3>Decimal → single precision</h3>
+<ol class="steps">
+  <li>Sign bit: 1 for negative.</li>
+  <li>Write |x| in binary and normalise to 1.f × 2ᵉ.</li>
+  <li>Exponent field E = e + 127 in 8 bits.</li>
+  <li>Fraction = the bits after the point, padded with zeros (or rounded to nearest even) to 23 bits.</li>
+  <li>Group into hex.</li>
+</ol>
+
+<div class="grid-2">
+<div class="card c1"><h4>−6.75</h4>
+<p>6.75 = 110.11₂ = 1.1011 × 2². S = 1, E = 2 + 127 = 129 = 1000 0001, f = 1011 000…</p>
+<p class="bitstr"><span class="s">1</span> <span class="e">10000001</span> <span class="m">10110000000000000000000</span></p>
+<p>1100 0000 1101 1000 0…0 = <strong>0xC0D80000</strong>.</p></div>
+<div class="card c2"><h4>0.15625</h4>
+<p>0.15625 = 0.00101₂ = 1.01 × 2⁻³. S = 0, E = −3 + 127 = 124 = 0111 1100, f = 01 000…</p>
+<p class="bitstr"><span class="s">0</span> <span class="e">01111100</span> <span class="m">01000000000000000000000</span></p>
+<p>0011 1110 0010 0…0 = <strong>0x3E200000</strong>.</p></div>
+<div class="card c3"><h4>−13.625</h4>
+<p>13.625 = 1101.101₂ = 1.101101 × 2³. E = 130 = 1000 0010, f = 101101 0…</p>
+<p>1 10000010 1011010… = <strong>0xC15A0000</strong>.</p></div>
+<div class="card c4"><h4>0.1 (inexact)</h4>
+<p>0.1 = 1.1001 1001 1001…₂ × 2⁻⁴. E = 123. The 23-bit fraction 1001 1001 1001 1001 1001 100 is followed by 1100…, more than half an ulp, so round up:
+<strong>0x3DCCCCCD</strong>, which equals 0.100000001490116… </p></div>
+</div>
+
+
+<figure class="diagram">
+<svg viewBox="0 0 760 250" role="img" aria-label="Encoding -6.75 in IEEE 754 single precision">
+  <text class="txt small bold" x="20" y="22">Encoding −6.75 step by step</text>
+  <rect class="box c5" x="20" y="40" width="160" height="52" rx="8"/><text class="txt mid small bold" x="100" y="62">sign</text><text class="txt mid tiny" x="100" y="80">negative → S = 1</text>
+  <rect class="box c3" x="200" y="40" width="170" height="52" rx="8"/><text class="txt mid small bold" x="285" y="62">binary</text><text class="txt mid tiny" x="285" y="80">6.75 = 110.11₂</text>
+  <rect class="box c1" x="390" y="40" width="170" height="52" rx="8"/><text class="txt mid small bold" x="475" y="62">normalise</text><text class="txt mid tiny" x="475" y="80">1.1011 × 2²</text>
+  <rect class="box c4" x="580" y="40" width="160" height="52" rx="8"/><text class="txt mid small bold" x="660" y="62">bias</text><text class="txt mid tiny" x="660" y="80">E = 2 + 127 = 129</text>
+  <line class="ln" x1="180" y1="66" x2="198" y2="66" marker-end="url(#arr)"/><line class="ln" x1="370" y1="66" x2="388" y2="66" marker-end="url(#arr)"/><line class="ln" x1="560" y1="66" x2="578" y2="66" marker-end="url(#arr)"/>
+  <rect class="box c5" x="20" y="130" width="40" height="40"/><text class="txt mid mono bold" x="40" y="156">1</text>
+  <rect class="box c1" x="60" y="130" width="230" height="40"/><text class="txt mid mono bold" x="175" y="156">1000 0001</text>
+  <rect class="box c2" x="290" y="130" width="450" height="40"/><text class="txt mid mono bold" x="515" y="156">1011 0000 0000 0000 0000 000</text>
+  <text class="txt tiny mid" x="40" y="124">31</text><text class="txt tiny" x="64" y="124">30</text><text class="txt tiny end" x="286" y="124">23</text><text class="txt tiny" x="294" y="124">22</text><text class="txt tiny end" x="736" y="124">0</text>
+  <text class="txt tiny muted" x="300" y="188">hidden 1 of 1.1011 is not stored; fraction = 1011 padded to 23 bits</text>
+  <text class="txt small" x="20" y="222">regroup by 4: 1100 0000 1101 1000 0000 0000 0000 0000 =</text><text class="txt small bold c4" x="520" y="222">0xC0D80000</text>
+  <text class="txt tiny muted" x="20" y="242">double precision: E = 2 + 1023 = 1025 (100 0000 0001) → 0xC01B000000000000</text>
+</svg>
+<figcaption><b>Figure 5.2</b> Encoding −6.75. The only arithmetic is the bias addition; everything else is rewriting bits.</figcaption>
+</figure>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Value</th><th>Normalised</th><th>E (biased)</th><th>Single (hex)</th></tr></thead>
+<tbody>
+<tr><td>1.0</td><td>1.0 × 2⁰</td><td>127</td><td>0x3F800000</td></tr>
+<tr><td>0.5</td><td>1.0 × 2⁻¹</td><td>126</td><td>0x3F000000</td></tr>
+<tr><td>2.5</td><td>1.01 × 2¹</td><td>128</td><td>0x40200000</td></tr>
+<tr><td>−0.75</td><td>−1.1 × 2⁻¹</td><td>126</td><td>0xBF400000</td></tr>
+<tr><td>3.75</td><td>1.111 × 2¹</td><td>128</td><td>0x40700000</td></tr>
+<tr><td>7.25</td><td>1.1101 × 2²</td><td>129</td><td>0x40E80000</td></tr>
+<tr><td>25</td><td>1.1001 × 2⁴</td><td>131</td><td>0x41C80000</td></tr>
+<tr><td>−120</td><td>−1.111 × 2⁶</td><td>133</td><td>0xC2F00000</td></tr>
+</tbody></table></div>
+
+<h3>Single precision → decimal</h3>
+<ol class="steps">
+  <li>0xC1200000 = 1100 0001 0010 0000 …: S = 1, E = 1000 0010 = 130 → e = 3, f = 0100 0… → 1.01₂ = 1.25. Value = −1.25 × 8 = <strong>−10</strong>.</li>
+  <li>0x41C80000 = 0100 0001 1100 1000 …: S = 0, E = 1000 0011 = 131 → e = 4, f = 1001 → 1.1001₂ = 1.5625. Value = 1.5625 × 16 = <strong>25</strong>.</li>
+  <li>0x00400000: E = 0 and f = 100 0…: denormal 0.1₂ × 2⁻¹²⁶ = <strong>2⁻¹²⁷</strong>.</li>
+</ol>
+
+<div class="ieee-calc" data-value="-6.75" data-fmt="single" data-title="IEEE 754 converter (enter a decimal value or a 0x… pattern)"></div>
+
+<div class="callout trap">
+  <div class="callout-title">Trap: the denormal exponent is 1 − bias, not 0 − bias</div>
+  <p>With E = 0 the value is 0.f × 2<sup>−126</sup> in single precision (not 2<sup>−127</sup>), so the smallest denormal 0.000…01 × 2⁻¹²⁶ = 2⁻¹⁴⁹ and the largest denormal
+  (1 − 2⁻²³) × 2⁻¹²⁶ joins smoothly with the smallest normal 1.0 × 2⁻¹²⁶.</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="custom-formats">
+<h2>Custom formats in questions</h2>
+
+<p>GATE often defines a small or unusual format. Apply the same four facts every time: <strong>field widths</strong>, <strong>bias</strong>, <strong>normalisation style</strong>
+(hidden 1.f or explicit 0.1f), and whether the all-0 / all-1 exponents are reserved (IEEE-like) or ordinary.</p>
+
+<h3>An 8-bit IEEE-like "minifloat": 1 sign, 4 exponent (bias 7), 3 fraction bits</h3>
+<div class="bitfield"><span class="bf c5" style="--w:1">S</span><span class="bf c1" style="--w:4">E (4) bias 7</span><span class="bf c2" style="--w:3">f (3)</span></div>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Pattern</th><th>Decoding</th><th>Value</th></tr></thead>
+<tbody>
+<tr><td>0 1010 100</td><td>E = 10 → e = 3; 1.100₂ = 1.5</td><td>12</td></tr>
+<tr><td>0 1110 111</td><td>largest finite: E = 14 → e = 7; 1.111₂ = 1.875</td><td>240</td></tr>
+<tr><td>0 0001 000</td><td>smallest normal: e = 1 − 7 = −6</td><td>2⁻⁶ = 0.015625</td></tr>
+<tr><td>0 0000 001</td><td>smallest denormal: 0.001₂ × 2⁻⁶</td><td>2⁻⁹ = 0.001953125</td></tr>
+<tr><td>0 1111 000</td><td>all-ones exponent, f = 0</td><td>+∞</td></tr>
+</tbody></table></div>
+
+<div class="ieee-calc" data-value="12" data-fmt="custom" data-e="4" data-f="3" data-title="Custom-format converter (1/4/3 minifloat; change the field widths)"></div>
+
+<h3>A textbook format with explicit 0.1f significand</h3>
+<p>32 bits: sign (1), exponent excess-64 (7 bits), significand a 24-bit normalised fraction 0.1xxx… stored <em>with</em> its leading 1; value = (−1)ˢ × 0.M × 2<sup>E − 64</sup>.
+6.75 = 110.11₂ = 0.11011 × 2³ → E = 67 = 100 0011, M = 1101 1000 0…: pattern 0 1000011 110110000… = <strong>0x43D80000</strong>. The same value in IEEE single is 0x40D80000: same bits
+in a different arrangement, which is exactly what such questions test.</p>
+
+<div class="callout note">
+  <div class="callout-title">Base-16 exponents (IBM System/360 style)</div>
+  <p>value = 0.M × 16<sup>E − 64</sup>; "normalised" means the first <em>hex</em> digit of M is nonzero, so up to three leading zero bits are allowed. Range is wider than base 2 for the same field width,
+  precision is less uniform. One line is enough for GATE.</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="fp-arithmetic">
+<h2>Floating-point addition, multiplication and division</h2>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 150" role="img" aria-label="Steps of floating-point addition">
+  <rect class="box c1" x="20" y="40" width="130" height="64" rx="8"/><text class="txt mid small bold" x="85" y="66">1. Compare</text><text class="txt mid tiny" x="85" y="84">exponents, d = e₁ − e₂</text>
+  <rect class="box c2" x="170" y="40" width="130" height="64" rx="8"/><text class="txt mid small bold" x="235" y="66">2. Align</text><text class="txt mid tiny" x="235" y="84">shift smaller right d</text>
+  <rect class="box c3" x="320" y="40" width="130" height="64" rx="8"/><text class="txt mid small bold" x="385" y="66">3. Add / subtract</text><text class="txt mid tiny" x="385" y="84">significands</text>
+  <rect class="box c4" x="470" y="40" width="130" height="64" rx="8"/><text class="txt mid small bold" x="535" y="66">4. Normalise</text><text class="txt mid tiny" x="535" y="84">shift, adjust exponent</text>
+  <rect class="box c6" x="620" y="40" width="120" height="64" rx="8"/><text class="txt mid small bold" x="680" y="66">5. Round</text><text class="txt mid tiny" x="680" y="84">renormalise if needed</text>
+  <line class="ln" x1="150" y1="72" x2="168" y2="72" marker-end="url(#arr)"/><line class="ln" x1="300" y1="72" x2="318" y2="72" marker-end="url(#arr)"/>
+  <line class="ln" x1="450" y1="72" x2="468" y2="72" marker-end="url(#arr)"/><line class="ln" x1="600" y1="72" x2="618" y2="72" marker-end="url(#arr)"/>
+  <text class="txt tiny muted" x="20" y="132">check overflow (exponent too large → ±∞) and underflow (too small → denormal or 0) after steps 4 and 5; these stages form the classic 4–5 stage FP-adder pipeline</text>
+</svg>
+<figcaption><b>Figure 5.3</b> Floating-point addition. Only the significands are added; the exponent of the result comes from the larger operand, then normalisation adjusts it.</figcaption>
+</figure>
+
+<h3>Addition example: 1.5 × 2² + 1.25 × 2⁰</h3>
+<ol class="steps">
+  <li>d = 2 − 0 = 2: shift the smaller significand right by 2: 1.01₂ × 2⁰ = 0.0101₂ × 2².</li>
+  <li>Add: 1.1000 + 0.0101 = 1.1101₂ (= 1.8125).</li>
+  <li>Already normalised: result 1.1101 × 2² = 7.25 (6 + 1.25 ✓). Biased exponent 129, pattern 0x40E80000.</li>
+</ol>
+<h3>Addition example needing renormalisation: 1.75 × 2³ + 1.5 × 2²</h3>
+<ol class="steps">
+  <li>Align: 1.5 × 2² = 0.11₂ × 2³.</li>
+  <li>Add: 1.11 + 0.11 = 10.10₂ × 2³ — the significand overflowed past 2.</li>
+  <li>Normalise: shift right once, exponent + 1 → 1.010₂ × 2⁴ = 1.25 × 16 = 20 (14 + 6 ✓). Biased exponent 131.</li>
+</ol>
+<h3>Subtraction example: 1.0 × 2⁰ − 1.111 × 2⁻¹</h3>
+<ol class="steps">
+  <li>Align: 1.111 × 2⁻¹ = 0.1111 × 2⁰.</li>
+  <li>Subtract: 1.0000 − 0.1111 = 0.0001₂ × 2⁰.</li>
+  <li>Normalise: shift left 4, exponent − 4 → 1.0 × 2⁻⁴ = 0.0625 (1 − 0.9375 ✓).</li>
+</ol>
+<p>Subtraction of nearly equal numbers can leave many leading zeros (<strong>cancellation</strong>): normalisation then shifts left by several places, and the low bits it shifts in carry no information.</p>
+
+<h3>Multiplication and division</h3>
+<div class="formula">
+  <div class="f-name">Exponent of a product / quotient (biased fields E₁, E₂)</div>
+  <div class="f-expr">E<sub>prod</sub> = E₁ + E₂ − bias &nbsp;·&nbsp; E<sub>quot</sub> = E₁ − E₂ + bias</div>
+  <div class="f-where">Sign = s₁ ⊕ s₂. Multiply (divide) the significands; their product lies in [1, 4), so at most one right shift with exponent + 1 renormalises.
+  Example: (1.5 × 2²) × (1.25 × 2⁻¹): E = 129 + 126 − 127 = 128; significand 1.875 → 1.875 × 2¹ = 3.75 = 0x40700000.</div>
+</div>
+
+<div class="callout trap">
+  <div class="callout-title">Trap: adding biased exponents adds the bias twice</div>
+  <p>(e₁ + 127) + (e₂ + 127) = (e₁ + e₂) + 254, so one bias must be subtracted. Forgetting it is the most common error in "exponent field of the product" questions.</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="rounding">
+<h2>Rounding, precision loss and comparison</h2>
+
+
+<figure class="diagram">
+<svg viewBox="0 0 760 190" role="img" aria-label="Guard, round and sticky bits">
+  <text class="txt small bold" x="20" y="22">Significand during an operation: kept bits + guard + round + sticky</text>
+  <rect class="box c1" x="20" y="40" width="40" height="40"/><text class="txt mid mono bold" x="40" y="66">1</text>
+  <text class="txt mid mono bold" x="70" y="66">.</text>
+  <rect class="box c2" x="80" y="40" width="380" height="40"/><text class="txt mid mono" x="270" y="66">f₁ f₂ … f₂₃ (23 kept fraction bits)</text>
+  <rect class="box c3" x="460" y="40" width="60" height="40"/><text class="txt mid mono bold" x="490" y="66">G</text>
+  <rect class="box c4" x="520" y="40" width="60" height="40"/><text class="txt mid mono bold" x="550" y="66">R</text>
+  <rect class="box c5" x="580" y="40" width="60" height="40"/><text class="txt mid mono bold" x="610" y="66">S</text>
+  <text class="txt tiny mid" x="490" y="98">guard</text><text class="txt tiny mid" x="550" y="98">round</text><text class="txt tiny mid" x="610" y="98">sticky = OR of</text><text class="txt tiny mid" x="610" y="110">all lower bits</text>
+  <text class="txt small" x="20" y="140">Round to nearest even, looking at G R S:</text>
+  <text class="txt tiny" x="20" y="160">0xx → round down (below half) · 100 → exact tie → round to make f₂₃ = 0 · 101, 110, 111 → round up (above half)</text>
+  <text class="txt tiny muted" x="20" y="180">G and R matter because normalisation after subtraction may shift left by one place and pull G into the kept part.</text>
+</svg>
+<figcaption><b>Figure 5.4</b> Guard, round and sticky bits let the hardware round correctly without keeping the full exact result.</figcaption>
+</figure>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>IEEE rounding mode</th><th>Rule</th><th>1.0101|1 (keep 4 fraction bits)</th></tr></thead>
+<tbody>
+<tr><td><strong>Round to nearest, ties to even</strong> (default)</td><td>nearest representable; on an exact tie pick the one whose last bit is 0</td><td>1.0110</td></tr>
+<tr><td>Toward 0 (truncate)</td><td>drop extra bits</td><td>1.0101</td></tr>
+<tr><td>Toward +∞</td><td>round up for positives</td><td>1.0110</td></tr>
+<tr><td>Toward −∞</td><td>round down for positives</td><td>1.0101</td></tr>
+</tbody></table></div>
+
+<ul>
+  <li>Hardware keeps three extra bits during an operation: <strong>guard</strong>, <strong>round</strong> and <strong>sticky</strong> (OR of every bit shifted out beyond them). They are enough to round exactly as if the
+  infinitely precise result had been computed.</li>
+  <li>Ties to even, single precision: 1 + 2⁻²⁴ lies exactly halfway between 1 and 1 + 2⁻²³ → rounds to 1.0 (last bit 0). 1 + 3·2⁻²⁴ lies halfway between 1 + 2⁻²³ and 1 + 2⁻²² → rounds to 1 + 2⁻²² (0x3F800002).</li>
+  <li><strong>Not associative</strong>: in single precision (2²⁴ + 1) − 2²⁴ = 0 because 2²⁴ + 1 rounds to 2²⁴, but (2²⁴ − 2²⁴) + 1 = 1. Likewise (10²⁰ + (−10²⁰)) + 1 = 1 while 10²⁰ + ((−10²⁰) + 1) = 0.
+  Addition is commutative; associativity and distributivity fail.</li>
+  <li><strong>Absorption</strong>: adding a number smaller than half an ulp of the other changes nothing (x + y = x).</li>
+  <li><strong>Comparing as integers</strong>: because the sign is separate and the exponent is biased and placed above the fraction, two non-negative floats compare exactly like their bit patterns read as unsigned integers.
+  Negative floats are in sign–magnitude order (larger pattern = more negative).</li>
+  <li>Converting int → float can lose precision (any 32-bit int above 2²⁴ that is not a multiple of the ulp); int → double is always exact for 32-bit ints.</li>
+</ul>
+</section>
+
+<!-- ============================================================ -->
+<section id="worked">
+<h2>Worked GATE-style problems</h2>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">W1</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>The IEEE 754 single-precision representation of −6.75 in hexadecimal is</p>
+  <ol class="opts"><li>0xC0D80000</li><li>0xC0B80000</li><li>0x40D80000</li><li>0xC1580000</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>6.75 = 1.1011 × 2²; S = 1, E = 129 = 1000 0001, f = 1011 0…: 1100 0000 1101 1000 … = <span class="ans">A</span>. (C) is +6.75.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="-10">
+  <div class="q-head"><span class="q-num">W2</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>The 32-bit pattern 0xC1200000 is an IEEE 754 single-precision number. Its decimal value is ________.</p>
+  <details class="solution"><summary>Solution</summary><div><p>S = 1; E = 1000 0010 = 130 → e = 3; significand 1.01₂ = 1.25; value −1.25 × 2³ = <span class="ans">−10</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">W3</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>0.1 is stored in IEEE 754 single precision with round-to-nearest. Which is true?</p>
+  <ol class="opts"><li>It is stored exactly as 0x3DCCCCCC.</li><li>The stored value is slightly less than 0.1.</li><li>The pattern is 0x3DCCCCCD and the stored value is slightly greater than 0.1.</li><li>0.1 is a denormal.</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>0.1 = 1.100110011…₂ × 2⁻⁴ repeats; the discarded tail 1100… exceeds half an ulp, so the last fraction bit is rounded up: 0x3DCCCCCD ≈ 0.10000000149. <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="-126">
+  <div class="q-head"><span class="q-num">W4</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>The smallest positive normalised IEEE 754 single-precision number is 2ᵏ. What is k?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Smallest normal exponent field E = 1 → e = 1 − 127 = <span class="ans">−126</span>, with significand 1.0.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="12">
+  <div class="q-head"><span class="q-num">W5</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>An 8-bit floating-point format has 1 sign bit, a 4-bit exponent with bias 7 and 3 fraction bits with a hidden leading 1 (IEEE-like). What value does 0 1010 100 represent?</p>
+  <details class="solution"><summary>Solution</summary><div><p>E = 1010 = 10 → e = 3; significand 1.100₂ = 1.5; value 1.5 × 8 = <span class="ans">12</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="2130706432">
+  <div class="q-head"><span class="q-num">W6</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>How many distinct positive <em>normalised</em> values can IEEE 754 single precision represent?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Exponent fields 1 … 254 (254 choices) × 2²³ fractions = 254 × 8 388 608 = <span class="ans">2 130 706 432</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="-13">
+  <div class="q-head"><span class="q-num">W7</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>Two adjacent IEEE 754 single-precision numbers both lie in [1024, 2048). Their difference is 2ᵏ. Find k.</p>
+  <details class="solution"><summary>Solution</summary><div><p>1024 = 2¹⁰, so e = 10 for the whole binade; the last fraction bit weighs 2<sup>10 − 23</sup> = 2⁻¹³. k = <span class="ans">−13</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="16777217">
+  <div class="q-head"><span class="q-num">W8</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>What is the smallest positive integer that cannot be represented exactly in IEEE 754 single precision?</p>
+  <details class="solution"><summary>Solution</summary><div><p>24 significand bits represent every integer up to 2²⁴. Above that the gap is 2, so 2²⁴ + 1 = <span class="ans">16 777 217</span> falls between 2²⁴ and 2²⁴ + 2 (and rounds to 2²⁴ under ties-to-even).</p></div></details>
+</div>
+
+<div class="q nat" data-answer="129">
+  <div class="q-head"><span class="q-num">W9</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>The single-precision numbers 1.5 × 2² and 1.25 × 2⁰ are added. What is the biased exponent field of the result?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Align: 1.25 × 2⁰ = 0.0101₂ × 2². Sum 1.1000 + 0.0101 = 1.1101₂ × 2² (= 7.25), already normalised. Biased exponent = 2 + 127 = <span class="ans">129</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="128">
+  <div class="q-head"><span class="q-num">W10</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Two single-precision numbers with biased exponent fields 130 and 125 and significands 1.5 and 1.25 are multiplied. What is the biased exponent field of the normalised product?</p>
+  <details class="solution"><summary>Solution</summary><div><p>130 + 125 − 127 = 128; significand 1.5 × 1.25 = 1.875 &lt; 2, no renormalisation. <span class="ans">128</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W11</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>The exact value 1 + 2⁻²⁴ is rounded to single precision with round-to-nearest-even. The result is</p>
+  <ol class="opts"><li>1 + 2⁻²³</li><li>1.0</li><li>1 + 2⁻²⁴, stored exactly</li><li>a denormal</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>It is exactly halfway between 1 (fraction …000) and 1 + 2⁻²³ (fraction …001); ties go to the even neighbour, 1.0. <span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A,C">
+  <div class="q-head"><span class="q-num">W12</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>Which statements about IEEE 754 arithmetic are true?</p>
+  <ol class="opts"><li>Floating-point addition is commutative but not associative.</li><li>NaN == NaN evaluates to true.</li><li>+0 and −0 have different bit patterns but compare equal.</li><li>Every 32-bit integer can be converted to single precision without error.</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>(B) NaN compares unequal to everything, itself included. (D) integers above 2²⁴ may lose low bits. <span class="ans">A, C</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="7.9375">
+  <div class="q-head"><span class="q-num">W13</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>An 8-bit 2's-complement fixed-point format has 4 fraction bits. What is the largest representable value?</p>
+  <details class="solution"><summary>Solution</summary><div><p>0111.1111₂ = 7 + 15/16 = <span class="ans">7.9375</span> (smallest −8, resolution 0.0625).</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">W14</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>The single-precision pattern 0x00400000 represents</p>
+  <ol class="opts"><li>2⁻¹²⁶</li><li>0.5 × 2⁻¹²⁷</li><li>a NaN</li><li>2⁻¹²⁷</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>E = 0, f = 100…0 → denormal 0.1₂ × 2⁻¹²⁶ = 2⁻¹²⁷. <span class="ans">D</span>.</p></div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="practice">
+<h2>Practice set</h2>
+
+<div class="q nat" data-answer="25">
+  <div class="q-head"><span class="q-num">P1</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Decimal value of the single-precision pattern 0x41C80000?</p>
+  <details class="solution"><summary>Solution</summary><div><p>E = 131 → e = 4; 1.1001₂ = 1.5625; × 16 = <span class="ans">25</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="-0.75">
+  <div class="q-head"><span class="q-num">P2</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Decimal value of 0xBF400000 (single precision)?</p>
+  <details class="solution"><summary>Solution</summary><div><p>S = 1, E = 126 → e = −1, 1.1₂ = 1.5 → −1.5 × 0.5 = <span class="ans">−0.75</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="124">
+  <div class="q-head"><span class="q-num">P3</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>What is the (biased) exponent field, in decimal, when 0.15625 is stored in single precision?</p>
+  <details class="solution"><summary>Solution</summary><div><p>0.15625 = 1.01 × 2⁻³ → −3 + 127 = <span class="ans">124</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P4</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>Single-precision hex pattern of −13.625?</p>
+  <ol class="opts"><li>0xC1DA0000</li><li>0xC15A0000</li><li>0x415A0000</li><li>0xC15B0000</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>13.625 = 1101.101₂ = 1.101101 × 2³; E = 130 = 1000 0010; 1 10000010 1011010… = 1100 0001 0101 1010 … = <span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="1023">
+  <div class="q-head"><span class="q-num">P5</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Exponent bias of IEEE 754 double precision?</p>
+  <details class="solution"><summary>Solution</summary><div><p>2¹⁰ − 1 = <span class="ans">1023</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="-149">
+  <div class="q-head"><span class="q-num">P6</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>The smallest positive single-precision value (denormals allowed) is 2ᵏ. k = ?</p>
+  <details class="solution"><summary>Solution</summary><div><p>2⁻²³ × 2⁻¹²⁶ = 2<sup>−149</sup>: <span class="ans">−149</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P7</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>An IEEE single pattern has exponent field 1111 1111 and a nonzero fraction. It represents</p>
+  <ol class="opts"><li>+∞</li><li>the largest finite value</li><li>NaN</li><li>a denormal</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">C</span>; with a zero fraction it would be ±∞.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="0.5">
+  <div class="q-head"><span class="q-num">P8</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Value of 0x3F000000?</p>
+  <details class="solution"><summary>Solution</summary><div><p>E = 126 → 2⁻¹ × 1.0 = <span class="ans">0.5</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="-120">
+  <div class="q-head"><span class="q-num">P9</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>Value of 0xC2F00000?</p>
+  <details class="solution"><summary>Solution</summary><div><p>1100 0010 1111 0000…: S = 1, E = 1000 0101 = 133 → e = 6; f = 111 → 1.111₂ = 1.875; −1.875 × 64 = <span class="ans">−120</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="24">
+  <div class="q-head"><span class="q-num">P10</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>How many bits of precision does a normalised single-precision significand have, counting the hidden bit?</p>
+  <details class="solution"><summary>Solution</summary><div><p>23 + 1 = <span class="ans">24</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P11</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>The single-precision bit pattern of −0 is</p>
+  <ol class="opts"><li>0x80000000</li><li>0x00000000</li><li>0xFFFFFFFF</li><li>0x7F800000</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Sign 1, everything else 0. <span class="ans">A</span>. (D) is +∞.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">P12</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>In IEEE half precision (1 sign, 5 exponent bits with bias 15, 10 fraction bits), 1.5 is stored as</p>
+  <ol class="opts"><li>0x3C00</li><li>0x3F00</li><li>0x3D00</li><li>0x3E00</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>1.5 = 1.1 × 2⁰; E = 15 = 01111; f = 10 0000 0000 → 0 01111 1000000000 = 0011 1110 0000 0000 = <span class="ans">D</span>. (A) is 1.0.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="240">
+  <div class="q-head"><span class="q-num">P13</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>In the IEEE-like 8-bit format (1 sign, 4-bit exponent bias 7, 3 fraction bits, all-ones exponent reserved), what is the largest finite value?</p>
+  <details class="solution"><summary>Solution</summary><div><p>E = 1110 = 14 → e = 7; significand 1.111₂ = 1.875; 1.875 × 128 = <span class="ans">240</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="0.001953125">
+  <div class="q-head"><span class="q-num">P14</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>Same 8-bit format with denormals (exponent field 0 means 0.f × 2<sup>1 − bias</sup>). What is the smallest positive value?</p>
+  <details class="solution"><summary>Solution</summary><div><p>0.001₂ × 2⁻⁶ = 2⁻⁹ = <span class="ans">0.001953125</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A,C">
+  <div class="q-head"><span class="q-num">P15</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>Which values are represented <em>exactly</em> in IEEE 754 single precision?</p>
+  <ol class="opts"><li>0.5</li><li>0.1</li><li>2²⁴</li><li>16 777 217</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>0.1 has an infinite binary expansion; 2²⁴ + 1 needs 25 significant bits. <span class="ans">A, C</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="128">
+  <div class="q-head"><span class="q-num">P16</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Biased exponent field of 3.75 in single precision?</p>
+  <details class="solution"><summary>Solution</summary><div><p>3.75 = 11.11₂ = 1.111 × 2¹ → 1 + 127 = <span class="ans">128</span> (pattern 0x40700000).</p></div></details>
+</div>
+
+<div class="q nat" data-answer="0.00390625">
+  <div class="q-head"><span class="q-num">P17</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>A 16-bit fixed-point format has 8 fraction bits. What is its resolution (smallest step)?</p>
+  <details class="solution"><summary>Solution</summary><div><p>2⁻⁸ = <span class="ans">0.00390625</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P18</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>Why does IEEE 754 place a biased exponent between the sign bit and the fraction?</p>
+  <ol class="opts"><li>To make the format byte-aligned</li><li>So non-negative floats can be compared with integer comparison of their bit patterns</li><li>To allow two representations of each value</li><li>To make multiplication need no exponent arithmetic</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>A larger exponent field means a larger magnitude, and the biased field is never negative, so the bit patterns of non-negative floats are ordered like unsigned integers. <span class="ans">B</span>.</p></div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="revision">
+<h2>Traps and quick revision</h2>
+
+<div class="callout trap">
+  <div class="callout-title">Mistakes that cost marks</div>
+  <ul>
+    <li>Forgetting the hidden 1 when decoding (1.f, not 0.f) — or adding it for a denormal, where it does not exist.</li>
+    <li>Using 2<sup>−127</sup> as the denormal scale; it is 2<sup>1 − bias</sup> = 2⁻¹²⁶.</li>
+    <li>Counting E = 0 or E = 255 as normal exponents (they are reserved).</li>
+    <li>Adding biased exponents in a product without subtracting one bias.</li>
+    <li>Assuming 0.1, 0.2 or 1/3 are stored exactly.</li>
+    <li>Mixing up a question's custom normalisation (0.1f, explicit bit, excess-64, base 16) with IEEE's.</li>
+    <li>Writing the hex of the fraction alone; group the whole 32-bit pattern (sign + exponent + fraction) into nibbles.</li>
+  </ul>
+</div>
+
+<div class="quick-rev">
+  <ul>
+    <li>Qm.n: resolution 2⁻ⁿ; signed range −2ᵐ … 2ᵐ − 2⁻ⁿ.</li>
+    <li>Single: 1/8/23, bias 127; double: 1/11/52, bias 1023; bias = 2<sup>k−1</sup> − 1.</li>
+    <li>Normal: (−1)ˢ × 1.f × 2<sup>E − bias</sup>, 1 ≤ E ≤ 2ᵏ − 2.</li>
+    <li>E = 0: ±0 (f = 0) or denormal 0.f × 2<sup>1 − bias</sup>.</li>
+    <li>E all ones: ±∞ (f = 0) or NaN (f ≠ 0).</li>
+    <li>Single largest ≈ 3.4 × 10³⁸; smallest normal 2⁻¹²⁶; smallest denormal 2⁻¹⁴⁹.</li>
+    <li>Precision 24 bits (single), 53 bits (double).</li>
+    <li>ulp in [2ᵉ, 2ᵉ⁺¹) = 2<sup>e − 23</sup>; machine ε = 2⁻²³.</li>
+    <li>All integers up to 2²⁴ exact in single; 2²⁴ + 1 is the first gap.</li>
+    <li>Positive normal singles: 254 × 2²³.</li>
+    <li>−6.75 = 0xC0D80000; 1.0 = 0x3F800000; 0.1 ≈ 0x3DCCCCCD; −10 = 0xC1200000.</li>
+    <li>Add: compare exponents, align smaller, add, normalise, round.</li>
+    <li>Multiply: E = E₁ + E₂ − bias, sign = s₁ ⊕ s₂, multiply significands.</li>
+    <li>Default rounding: nearest, ties to even; guard, round, sticky bits.</li>
+    <li>FP addition: commutative, not associative; NaN ≠ NaN; +0 = −0.</li>
+    <li>Non-negative floats order like unsigned integers.</li>
+  </ul>
+</div>
+</section>
+
+</main>
+
+<aside id="toc" aria-label="On this page"></aside>
+</div>
+<script src="assets/coa.js"></script>
+</body>
+</html>

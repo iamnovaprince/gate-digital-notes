@@ -1,0 +1,690 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>03 · Addressing Modes — GATE CSE Computer Organization & Architecture</title>
+<script>(function(){try{var t=localStorage.getItem('coa-theme');if(!t)t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.setAttribute('data-theme',t);}catch(e){}})();</script>
+<link rel="stylesheet" href="assets/coa.css">
+</head>
+<body data-page="03">
+<svg class="svg-defs" aria-hidden="true" focusable="false"><defs>
+  <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c1" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c2" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c3" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c4" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c5" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c6" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c6" d="M0,0 L10,5 L0,10 z"/></marker>
+</defs></svg>
+
+<div class="app">
+<nav id="sidebar" aria-label="Chapters"></nav>
+
+<main class="content">
+
+<header class="chapter-hero">
+  <div class="eyebrow">Chapter 03 · Instructions</div>
+  <h1>Addressing Modes</h1>
+  <p class="lede">An addressing mode is the rule that turns the bits of an operand field into the operand itself. The same 16-bit field can be a constant,
+  a memory address, the address of an address, a register number, or an offset added to the PC, a base register or an index register. This chapter
+  defines every mode GATE uses with its effective-address formula and memory-reference count, works Mano's classic table completely, maps C constructs
+  to modes, and drills the tracing and PC-relative branch arithmetic that appear in the exam.</p>
+  <div class="meta-row">
+    <span class="chip c1"><b>Syllabus</b> addressing modes</span>
+    <span class="chip c4"><b>GATE weight</b> ≈ 1 question / year (match-the-mode, EA / value computation, tracing)</span>
+    <span class="chip c2"><b>Reading</b> ~1.5 h</span>
+  </div>
+</header>
+
+<div class="radar">
+  <div class="radar-title">🎯 Exam radar: how GATE tests this chapter</div>
+  <ul>
+    <li><span class="r-topic">Match construct ↔ mode</span><span class="r-bar" style="--v:80%"></span><span class="r-note">Arrays → indexed, pointers → register indirect / indirect, *p++ → auto-increment, constants → immediate, relocation → base, PIC → PC-relative.</span></li>
+    <li><span class="r-topic">EA and operand value</span><span class="r-bar" style="--v:70%"></span><span class="r-note">Given registers and memory contents, find the value loaded under each mode (Mano-style tables).</span></li>
+    <li><span class="r-topic">Program tracing with modes</span><span class="r-bar" style="--v:55%"></span><span class="r-note">LOAD Rd, 1000(Rs), STOREI 0(Rd) … which memory word changes.</span></li>
+    <li><span class="r-topic">PC-relative branch arithmetic</span><span class="r-bar" style="--v:50%"></span><span class="r-note">Offset = target − (PC after fetch); word vs byte offsets; legal PC values.</span></li>
+    <li><span class="r-topic">Memory-reference counting</span><span class="r-bar" style="--v:35%"></span><span class="r-note">How many accesses an instruction makes under indirect vs direct vs register modes.</span></li>
+  </ul>
+</div>
+
+<!-- ============================================================ -->
+<section id="ea">
+<h2>Effective address and why modes exist</h2>
+
+<div class="callout def">
+  <div class="callout-title">Effective address (EA)</div>
+  <p>The actual memory address of the operand, computed from the instruction's address field, registers and possibly memory. Modes that keep the
+  operand in the instruction (immediate) or in a register (register mode) have no memory EA. The operand is then <code>M[EA]</code>.</p>
+</div>
+
+<p>Modes exist to give the programmer and compiler (1) <strong>pointers</strong> (indirection), (2) <strong>data structures</strong> (arrays, records, stacks),
+(3) <strong>relocation</strong> (code and data that work at any load address), and (4) <strong>shorter instructions</strong> (a register number needs
+5 bits, a full address 32). The mode is given either by a separate <strong>mode field</strong> in the instruction or implicitly by the opcode.</p>
+
+<div class="bitfield"><span class="bf c4" style="--w:5">OPCODE</span><span class="bf c2" style="--w:3">MODE</span><span class="bf c1" style="--w:3">REG</span><span class="bf c3" style="--w:10">ADDRESS FIELD A (address, offset or constant)</span></div>
+<div class="bitfield-cap">In the formulas below A = address field, R = register named by REG, PC = program counter after the fetch.</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="master-table">
+<h2>All modes at a glance</h2>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Mode</th><th>Assembly look</th><th>EA</th><th>Operand</th><th>Memory refs for the operand</th><th>Typical use</th></tr></thead>
+<tbody>
+<tr><td>Implied</td><td><code>CMA</code>, <code>CLC</code>, stack <code>ADD</code></td><td>—</td><td>implied by opcode (AC, flags, stack top)</td><td>0</td><td>accumulator / flag ops, 0-address code</td></tr>
+<tr><td>Immediate</td><td><code>MOV R1, #5</code></td><td>— (operand is in the instruction)</td><td>A</td><td>0</td><td>constants, initialisation</td></tr>
+<tr><td>Register</td><td><code>ADD R1, R2</code></td><td>—</td><td>R</td><td>0</td><td>fast temporaries, loop variables</td></tr>
+<tr><td>Register indirect</td><td><code>MOV R1, (R2)</code></td><td>R</td><td>M[R]</td><td>1</td><td>pointers</td></tr>
+<tr><td>Direct (absolute)</td><td><code>LOAD 500</code></td><td>A</td><td>M[A]</td><td>1</td><td>global / static variables</td></tr>
+<tr><td>Indirect (memory indirect)</td><td><code>LOAD @500</code>, <code>(500)</code></td><td>M[A]</td><td>M[M[A]]</td><td>2</td><td>pointers stored in memory, jump tables</td></tr>
+<tr><td>Relative (PC-relative)</td><td><code>BEQ label</code>, <code>LOAD $+A</code></td><td>PC + A</td><td>M[PC + A]</td><td>1</td><td>branches, position-independent code</td></tr>
+<tr><td>Base register</td><td><code>LOAD A(BR)</code></td><td>BR + A</td><td>M[BR + A]</td><td>1</td><td>relocation, record fields, stack frames</td></tr>
+<tr><td>Indexed</td><td><code>LOAD A(XR)</code></td><td>A + XR</td><td>M[A + XR]</td><td>1</td><td>arrays (A = array start, XR = index)</td></tr>
+<tr><td>Scaled index</td><td><code>[Rb + Ri*4 + d]</code></td><td>Rb + Ri × s + d</td><td>M[EA]</td><td>1</td><td>arrays of 2/4/8-byte elements</td></tr>
+<tr><td>Base + index</td><td><code>(Rb, Ri)</code></td><td>Rb + Ri (+ d)</td><td>M[EA]</td><td>1</td><td>arrays inside records, 2-D arrays</td></tr>
+<tr><td>Auto-increment</td><td><code>(R)+</code></td><td>R, then R ← R + d</td><td>M[R]</td><td>1</td><td>stepping through arrays, POP</td></tr>
+<tr><td>Auto-decrement</td><td><code>−(R)</code></td><td>R ← R − d, then EA = R</td><td>M[R − d]</td><td>1</td><td>stepping backwards, PUSH</td></tr>
+<tr><td>Stack</td><td><code>PUSH</code>, <code>POP</code></td><td>SP (with auto dec / inc)</td><td>M[SP]</td><td>1</td><td>calls, expression evaluation</td></tr>
+</tbody></table></div>
+<p>d = size of one operand in addressable units (1 on a word-addressable machine with word operands; 4 for 32-bit words on a byte-addressable machine).
+Relative, base, indexed and scaled modes are all <strong>displacement</strong> modes: EA = register + constant; they differ in which register and in what the constant means.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="basic-modes">
+<h2>Immediate, direct, indirect, register and register indirect</h2>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 330" role="img" aria-label="Immediate, direct and indirect addressing">
+  <text class="txt small bold c1" x="20" y="24">Immediate: operand = A</text>
+  <rect class="box c4" x="20" y="36" width="80" height="32"/><text class="txt small mid" x="60" y="57">LOAD #</text>
+  <rect class="box c3" x="100" y="36" width="90" height="32"/><text class="txt small mid bold" x="145" y="57">500</text>
+  <text class="txt small" x="210" y="57">→ AC = 500 (no memory access)</text>
+
+  <text class="txt small bold c2" x="20" y="110">Direct: EA = A</text>
+  <rect class="box c4" x="20" y="122" width="80" height="32"/><text class="txt small mid" x="60" y="143">LOAD</text>
+  <rect class="box c3" x="100" y="122" width="90" height="32"/><text class="txt small mid bold" x="145" y="143">500</text>
+  <rect class="box c6" x="330" y="122" width="70" height="32"/><text class="txt small mid" x="365" y="143">800</text>
+  <text class="txt tiny muted end" x="324" y="143">500:</text>
+  <line class="ln c2" x1="190" y1="138" x2="296" y2="138" marker-end="url(#arr-c2)"/>
+  <text class="txt small" x="420" y="143">→ AC = M[500] = 800 (1 access)</text>
+
+  <text class="txt small bold c5" x="20" y="200">Indirect: EA = M[A]</text>
+  <rect class="box c4" x="20" y="212" width="80" height="32"/><text class="txt small mid" x="60" y="233">LOAD @</text>
+  <rect class="box c3" x="100" y="212" width="90" height="32"/><text class="txt small mid bold" x="145" y="233">500</text>
+  <rect class="box c6" x="330" y="212" width="70" height="32"/><text class="txt small mid" x="365" y="233">800</text>
+  <text class="txt tiny muted end" x="324" y="233">500:</text>
+  <rect class="box c6" x="330" y="272" width="70" height="32"/><text class="txt small mid" x="365" y="293">300</text>
+  <text class="txt tiny muted end" x="324" y="293">800:</text>
+  <line class="ln c5" x1="190" y1="228" x2="296" y2="228" marker-end="url(#arr-c5)"/>
+  <path class="ln c5" d="M400,228 C460,228 460,288 404,288" fill="none" marker-end="url(#arr-c5)"/>
+  <text class="txt small" x="480" y="250">EA = M[500] = 800</text>
+  <text class="txt small" x="480" y="272">→ AC = M[800] = 300 (2 accesses)</text>
+  <line class="ln dash thin" x1="20" y1="88" x2="740" y2="88"/><line class="ln dash thin" x1="20" y1="176" x2="740" y2="176"/>
+</svg>
+<figcaption><b>Figure 3.1</b> The same address field 500 under three modes: a constant, an address, and the address of an address.</figcaption>
+</figure>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 210" role="img" aria-label="Register, register indirect and auto-increment addressing">
+  <text class="txt small bold c1" x="20" y="24">Register: operand = R1</text>
+  <rect class="box c4" x="20" y="36" width="80" height="30"/><text class="txt small mid" x="60" y="56">LOAD</text>
+  <rect class="box c1" x="100" y="36" width="60" height="30"/><text class="txt small mid bold" x="130" y="56">R1</text>
+  <rect class="box c2" x="220" y="36" width="80" height="30"/><text class="txt small mid" x="260" y="56">400</text><text class="txt tiny muted" x="306" y="56">R1</text>
+  <line class="ln c1" x1="160" y1="51" x2="216" y2="51" marker-end="url(#arr-c1)"/>
+  <text class="txt small" x="350" y="56">→ AC = 400</text>
+  <text class="txt small bold c2" x="20" y="110">Register indirect: EA = R1 · Auto-increment: EA = R1, then R1 ← R1 + 1</text>
+  <rect class="box c4" x="20" y="124" width="80" height="30"/><text class="txt small mid" x="60" y="144">LOAD</text>
+  <rect class="box c1" x="100" y="124" width="60" height="30"/><text class="txt small mid bold" x="130" y="144">(R1)</text>
+  <rect class="box c2" x="220" y="124" width="80" height="30"/><text class="txt small mid" x="260" y="144">400</text><text class="txt tiny muted" x="306" y="144">R1</text>
+  <rect class="box c6" x="420" y="124" width="70" height="30"/><text class="txt small mid" x="455" y="144">700</text><text class="txt tiny muted end" x="414" y="144">400:</text>
+  <rect class="box c6" x="420" y="154" width="70" height="30"/><text class="txt small mid" x="455" y="174">…</text><text class="txt tiny muted end" x="414" y="174">401:</text>
+  <line class="ln c1" x1="160" y1="139" x2="216" y2="139" marker-end="url(#arr-c1)"/>
+  <line class="ln c2" x1="300" y1="139" x2="384" y2="139" marker-end="url(#arr-c2)"/>
+  <text class="txt small" x="510" y="144">→ AC = M[400] = 700</text>
+  <text class="txt small c3" x="510" y="174">(R1)+ leaves R1 = 401</text>
+  <line class="ln dash thin" x1="20" y1="88" x2="740" y2="88"/>
+</svg>
+<figcaption><b>Figure 3.2</b> Register modes. A register name costs a few bits; register indirect gives a pointer without a memory address in the instruction.</figcaption>
+</figure>
+
+<ul>
+  <li><strong>Immediate</strong>: fastest for constants; the constant's range is limited by the field width (a 12-bit signed immediate covers −2048 … 2047). It cannot be a destination.</li>
+  <li><strong>Direct</strong>: the address field must be as wide as the address space, which makes instructions long; the address is fixed at assembly/link time.</li>
+  <li><strong>Indirect</strong>: a short field can reach a full address stored in memory; costs an extra memory access. On Mano's basic computer one mode bit I selects direct (I = 0) or indirect (I = 1).</li>
+  <li><strong>Register</strong> / <strong>register indirect</strong>: short and fast; register indirect is the natural implementation of a pointer dereference <code>*p</code> when p is in a register.</li>
+</ul>
+</section>
+
+<!-- ============================================================ -->
+<section id="displacement">
+<h2>Displacement modes: relative, base, indexed, scaled</h2>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 250" role="img" aria-label="Displacement addressing: register plus constant">
+  <rect class="box c4" x="20" y="30" width="80" height="34"/><text class="txt small mid" x="60" y="52">OPCODE</text>
+  <rect class="box c1" x="100" y="30" width="70" height="34"/><text class="txt small mid" x="135" y="52">Reg</text>
+  <rect class="box c3" x="170" y="30" width="130" height="34"/><text class="txt small mid" x="235" y="52">constant A</text>
+  <rect class="box c2" x="80" y="120" width="130" height="40"/><text class="txt small mid" x="145" y="145">PC / BR / XR / Rb</text>
+  <circle class="box c5" cx="330" cy="140" r="22"/><text class="txt mid bold" x="330" y="146">+</text>
+  <line class="ln" x1="135" y1="64" x2="145" y2="118" marker-end="url(#arr)"/>
+  <line class="ln" x1="235" y1="64" x2="316" y2="122" marker-end="url(#arr)"/>
+  <line class="ln" x1="210" y1="140" x2="306" y2="140" marker-end="url(#arr)"/>
+  <line class="ln c5" x1="352" y1="140" x2="440" y2="140" marker-end="url(#arr-c5)"/>
+  <text class="txt small c5" x="370" y="130">EA</text>
+  <rect class="box c6" x="440" y="40" width="110" height="200"/>
+  <text class="txt small mid" x="495" y="60">memory</text>
+  <rect class="box c3" x="452" y="126" width="86" height="28"/><text class="txt small mid" x="495" y="145">operand</text>
+  <text class="txt small" x="570" y="70">relative: PC + A</text>
+  <text class="txt tiny muted" x="570" y="86">A = signed offset, PC already advanced</text>
+  <text class="txt small" x="570" y="116">base: BR + A</text>
+  <text class="txt tiny muted" x="570" y="132">BR = start of segment/record, A = offset</text>
+  <text class="txt small" x="570" y="162">indexed: A + XR</text>
+  <text class="txt tiny muted" x="570" y="178">A = array start, XR = index</text>
+  <text class="txt small" x="570" y="208">scaled: Rb + Ri × s + d</text>
+  <text class="txt tiny muted" x="570" y="224">s = element size 1, 2, 4, 8</text>
+</svg>
+<figcaption><b>Figure 3.3</b> One adder serves the whole displacement family; only the meaning of the register and of the constant changes.</figcaption>
+</figure>
+
+<div class="grid-2">
+  <div class="card c1"><h4>Base register vs indexed</h4><p>Arithmetically identical (register + constant). Convention: in <strong>base</strong> addressing the register holds a
+  <em>large</em> starting address (set by the OS at load time) and the instruction holds a small offset, so a program can be <strong>relocated</strong> by changing only the base register.
+  In <strong>indexed</strong> addressing the instruction holds the full array start and the register holds a small, changing index.</p></div>
+  <div class="card c2"><h4>Relative (PC-relative)</h4><p>EA = PC + A where PC is the address of the <em>next</em> instruction. Short signed offsets reach nearby code, and the code works at any load address:
+  <strong>position-independent code</strong>. Almost every conditional branch uses it.</p></div>
+</div>
+
+<div class="formula">
+  <div class="f-name">Scaled index (array element)</div>
+  <div class="f-expr">address of a[i] = base(a) + i × element size</div>
+  <div class="f-where">int a[] at 0x4000, i = 25, 4-byte ints: 0x4000 + 100 = 16384 + 100 = 16484. Without a scale factor, the compiler multiplies i by 4 with a shift first.</div>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="auto-stack">
+<h2>Auto-increment, auto-decrement, stack and implied modes</h2>
+
+<ul>
+  <li><strong>Auto-increment <code>(R)+</code></strong> (post-increment): use M[R], then R ← R + d. Walking forward through an array: <code>ADD R0, (R1)+</code> in a loop sums an array.
+  Also POP from a full-descending stack: <code>MOV R0, (SP)+</code>.</li>
+  <li><strong>Auto-decrement <code>−(R)</code></strong> (pre-decrement): R ← R − d, then use M[R]. PUSH onto a full-descending stack: <code>MOV −(SP), R0</code>.</li>
+  <li><strong>Stack mode</strong>: the operand is at the top of the stack; SP is adjusted automatically. Arithmetic in 0-address machines is implied stack mode.</li>
+  <li><strong>Implied mode</strong>: the operand is fixed by the opcode: <code>CLA</code> (clear AC), <code>CMC</code> (complement carry), <code>RET</code> (uses SP).</li>
+</ul>
+
+<div class="callout tip">
+  <div class="callout-title">PDP-11 / Hamacher convention</div>
+  <p>Auto-increment is <em>post</em>-increment and auto-decrement is <em>pre</em>-decrement. That pairing is exactly what a stack needs, so PUSH = −(SP) and POP = (SP)+.
+  The increment equals the operand size: 1 for words on a word-addressable machine, 4 for a 32-bit word on a byte-addressable one.</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="mano-table">
+<h2>The classic table, fully worked</h2>
+
+<p>(Mano) A two-word instruction "LOAD to AC" sits at addresses 200 (opcode + mode) and 201 (address field = 500). PC = 200 before the fetch, so PC = 202 after it.
+R1 = 400, XR = 100. Memory: M[399] = 450, M[400] = 700, M[500] = 800, M[600] = 900, M[702] = 325, M[800] = 300. Find EA and the value loaded into AC for every mode.</p>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Mode</th><th>Computation</th><th>EA</th><th>AC</th></tr></thead>
+<tbody>
+<tr><td>Direct</td><td>EA = address field</td><td>500</td><td>800</td></tr>
+<tr><td>Immediate</td><td>operand is the word at 201 (the address field itself)</td><td>201</td><td>500</td></tr>
+<tr><td>Indirect</td><td>EA = M[500]</td><td>800</td><td>300</td></tr>
+<tr><td>Relative</td><td>EA = PC after fetch + 500 = 202 + 500</td><td>702</td><td>325</td></tr>
+<tr><td>Indexed</td><td>EA = XR + 500 = 100 + 500</td><td>600</td><td>900</td></tr>
+<tr><td>Register</td><td>operand is R1</td><td>—</td><td>400</td></tr>
+<tr><td>Register indirect</td><td>EA = R1</td><td>400</td><td>700</td></tr>
+<tr><td>Auto-increment</td><td>EA = R1 = 400; afterwards R1 = 401</td><td>400</td><td>700</td></tr>
+<tr><td>Auto-decrement</td><td>R1 ← 399 first; EA = 399</td><td>399</td><td>450</td></tr>
+</tbody></table></div>
+
+<div class="mode-sim" data-title="Addressing-mode explorer: the Mano example (edit any value)">
+pc 200
+len 2
+addr 500
+reg R1 400
+xr 100
+mem 399 450 400 700 500 800 600 900 702 325 800 300
+</div>
+
+<p>A second setting to practise on (it also has a base register). Predict each row before reading the widget: PC = 1000, two-word instruction, address field 20, R1 = 50,
+XR = 10, BR = 300.</p>
+
+<div class="mode-sim" data-title="Addressing-mode explorer: practice setting">
+pc 1000
+len 2
+addr 20
+reg R1 50
+xr 10
+br 300
+mem 49 7 50 60 20 40 30 70 40 90 320 11 1022 33 60 5
+</div>
+
+<div class="callout trap">
+  <div class="callout-title">Trap: the immediate operand's "EA" and the relative base</div>
+  <p>In Mano's table immediate mode has EA = 201 because the operand physically sits in the second word of the instruction. And relative mode adds the PC <em>after</em> the
+  whole two-word instruction has been fetched (202), not 200 or 201. Both are frequent sources of off-by-one answers.</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="uses">
+<h2>Which mode for what: C constructs and system needs</h2>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Program construct / need</th><th>Best-fitting mode</th></tr></thead>
+<tbody>
+<tr><td><code>x = 5;</code> constants</td><td>Immediate</td></tr>
+<tr><td>global / static variable <code>count</code></td><td>Direct (absolute)</td></tr>
+<tr><td>local variable / parameter at a fixed offset in the stack frame</td><td>Base (FP or SP + offset)</td></tr>
+<tr><td><code>*p</code> with p in a register</td><td>Register indirect</td></tr>
+<tr><td><code>*p</code> with p in memory, or <code>int temp = *x</code> in a PYQ match</td><td>(Memory) indirect</td></tr>
+<tr><td><code>a[i]</code>, <code>A[I] = B[J]</code></td><td>Indexed (scaled index for non-byte elements)</td></tr>
+<tr><td><code>*p++</code>, <code>while (*A++)</code>, sequential array walk</td><td>Auto-increment</td></tr>
+<tr><td><code>*--p</code>, PUSH</td><td>Auto-decrement</td></tr>
+<tr><td><code>s.f</code> or <code>p-&gt;f</code> (record field)</td><td>Base + displacement (register indirect with offset)</td></tr>
+<tr><td><code>a[i].f</code>, 2-D array element</td><td>Base + index (+ displacement)</td></tr>
+<tr><td>relocating a program at run time</td><td>Base register (or relative)</td></tr>
+<tr><td>position-independent code, branches, loops</td><td>PC-relative</td></tr>
+<tr><td>jump tables, switch statements</td><td>Indexed / indirect</td></tr>
+</tbody></table></div>
+
+<div class="drill" data-options="Immediate|Direct|Indirect|Register indirect|Indexed|Auto-increment|Base|PC-relative" data-title="Drill: which addressing mode fits?">
+  <div class="drill-item" data-a="Immediate" data-why="A constant is placed in the instruction itself.">int limit = 100;</div>
+  <div class="drill-item" data-a="Indexed" data-why="Array start in the instruction, index in a register.">A[I] = B[J];</div>
+  <div class="drill-item" data-a="Auto-increment" data-why="Use the element, then advance the pointer: post-increment.">while (*A++);</div>
+  <div class="drill-item" data-a="Indirect" data-why="The pointer x is a variable in memory; the operand is at the address stored there.">int temp = *x;  (x is a variable in memory)</div>
+  <div class="drill-item" data-a="Register indirect" data-why="The pointer is already in a register.">sum += *p;  (p kept in a register)</div>
+  <div class="drill-item" data-a="PC-relative" data-why="Branch offsets relative to PC make the code position-independent.">A loop's backward branch in a shared library loaded at an unknown address.</div>
+  <div class="drill-item" data-a="Base" data-why="The OS sets the base register at load time; offsets in the code stay unchanged.">Relocating a whole process to another region of memory without editing its code.</div>
+  <div class="drill-item" data-a="Direct" data-why="A fixed global address is known at link time.">Reading the global variable errno at a fixed address.</div>
+  <div class="drill-item" data-a="Base" data-why="A record pointer in a register plus a constant field offset.">p-&gt;next, with p in a register and next at offset 8.</div>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="counting">
+<h2>Counting memory references and instruction size</h2>
+
+<p>Total memory accesses of one instruction = <strong>instruction-fetch accesses</strong> (one per word of the instruction) + <strong>operand accesses</strong>
+(per the mode table: 0 for immediate / register, 1 for direct / register indirect / displacement / auto, 2 for memory indirect) + <strong>result write</strong> if the destination is memory.</p>
+
+<div class="callout exam">
+  <div class="callout-title">Worked: counting accesses</div>
+  <ul>
+    <li>Two-word <code>ADD R1, @X</code> (memory indirect source, register destination): 2 (fetch) + 2 (pointer, then operand) = <strong>4</strong> accesses.</li>
+    <li>One-word <code>ADD (R1), R2</code> with memory destination M[R1] ← M[R1] + R2: 1 (fetch) + 1 (read M[R1]) + 1 (write M[R1]) = <strong>3</strong>.</li>
+    <li>Two-word <code>MOV X, Y</code> on a memory–memory machine with both addresses in a third word: 3 (fetch) + 1 (read Y) + 1 (write X) = <strong>5</strong>.</li>
+  </ul>
+</div>
+
+<p><strong>Mode field cost.</strong> With m modes a mode field needs ⌈log₂ m⌉ bits per operand. A 2-operand instruction with 8 modes, 16 registers and a 16-bit displacement per operand
+needs opcode + 2 × (3 + 4) + (displacements present only in modes that use them) bits, which is why CISC instructions are variable length.</p>
+
+<div class="callout exam">
+  <div class="callout-title">Worked: sizing a format with a mode field</div>
+  <p>A machine has 100 opcodes, 8 addressing modes and 32 registers. A one-operand instruction carries opcode, mode, register and a 16-bit displacement.
+  Bits = ⌈log₂ 100⌉ + ⌈log₂ 8⌉ + ⌈log₂ 32⌉ + 16 = 7 + 3 + 5 + 16 = <strong>31</strong> bits → fits a 32-bit word with one bit spare.
+  Dropping the displacement for register-only modes gives a 15-bit form, which in a fixed 32-bit ISA would simply be padded.</p>
+</div>
+
+<h3>Modes offered by real ISAs</h3>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>ISA</th><th>Modes for data</th><th>Comment</th></tr></thead>
+<tbody>
+<tr><td>MIPS / RISC-V</td><td>register, immediate, base + 16/12-bit displacement, PC-relative (branches)</td><td>Register indirect = displacement 0; arrays need explicit address arithmetic.</td></tr>
+<tr><td>ARM (A32)</td><td>register, immediate, base + offset, pre-/post-indexed with write-back, PC-relative</td><td>Post-indexed with write-back is auto-increment.</td></tr>
+<tr><td>x86</td><td>immediate, register, direct, base + index × scale + displacement, implied stack</td><td>One rich memory form covers base, indexed and scaled modes.</td></tr>
+<tr><td>PDP-11 / VAX</td><td>register, register deferred, auto-inc / dec (and deferred versions), index, PC-relative, absolute</td><td>The source of the textbook mode names; very orthogonal.</td></tr>
+</tbody></table></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="tracing">
+<h2>Tracing programs that use modes</h2>
+
+<p>(PYQ pattern) Memory: M[2000] = 7, M[2001] = 3, M[2025] = 9. What changes after this code runs?</p>
+<pre><code>MOVI    Rs, 1           ; Rs ← 1
+LOAD    Rd, 2000(Rs)    ; Rd ← M[2000 + Rs]     (indexed / base + displacement)
+ADDI    Rd, 2000        ; Rd ← Rd + 2000        (immediate)
+STOREI  0(Rd), 50       ; M[Rd + 0] ← 50        (register indirect with displacement 0)</code></pre>
+<ol class="steps">
+  <li>Rs = 1.</li>
+  <li>EA = 2000 + 1 = 2001 → Rd = M[2001] = 3.</li>
+  <li>Rd = 3 + 2000 = 2003.</li>
+  <li>M[2003] ← 50. Nothing else changes: M[2000], M[2001], M[2025] keep 7, 3, 9.</li>
+</ol>
+<p>The question is designed so that "1000(Rs)" and "the value 2025 looks like an address" lure you into the wrong cell. Always separate the EA computation from the memory read.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="branch-target">
+<h2>PC-relative branch targets</h2>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 200" role="img" aria-label="PC-relative branch computation">
+  <line class="ln thick" x1="40" y1="100" x2="720" y2="100"/>
+  <rect class="box c3" x="120" y="80" width="80" height="40"/><text class="txt small mid" x="160" y="104">target</text>
+  <text class="txt tiny mid" x="160" y="140">0x0FF8</text>
+  <rect class="box c4" x="420" y="80" width="80" height="40"/><text class="txt small mid" x="460" y="104">BEQ</text>
+  <text class="txt tiny mid" x="460" y="140">0x1000</text>
+  <rect class="box c2" x="500" y="80" width="80" height="40"/><text class="txt small mid" x="540" y="104">next</text>
+  <text class="txt tiny mid" x="540" y="140">0x1004 = PC</text>
+  <path class="ln c5" d="M540,78 C500,20 200,20 162,78" fill="none" marker-end="url(#arr-c5)"/>
+  <text class="txt small c5 mid" x="350" y="30">offset = −3 instructions × 4 bytes = −12</text>
+  <text class="txt small mid" x="380" y="180">target = (PC after fetch) + offset × instruction size = 0x1004 − 12 = 0x0FF8</text>
+</svg>
+<figcaption><b>Figure 3.4</b> A MIPS-style branch stores its offset in instructions (words); the hardware shifts it left by 2 and adds it to PC + 4.</figcaption>
+</figure>
+
+<div class="formula">
+  <div class="f-name">PC-relative arithmetic</div>
+  <div class="f-expr">target = PC<sub>next</sub> + offset × unit &nbsp;·&nbsp; offset = (target − PC<sub>next</sub>) / unit</div>
+  <div class="f-where">PC<sub>next</sub> = address of the branch + its length. unit = 1 when offsets are in addressable units, 4 when they count 32-bit instructions on a byte-addressable
+  machine. An n-bit signed offset reaches PC<sub>next</sub> − 2ⁿ⁻¹·unit … PC<sub>next</sub> + (2ⁿ⁻¹ − 1)·unit.</div>
+</div>
+
+<div class="callout exam">
+  <div class="callout-title">PYQ pattern: legal PC values</div>
+  <p>A CPU has 24-bit (3-byte) instructions on a byte-addressable memory and a program starts at address 300. Every instruction starts at 300 + 3k, so a legal PC value
+  must differ from 300 by a multiple of 3. Among 400, 500, 600, 700 only <strong>600</strong> (= 300 + 3 × 100) is legal.</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="worked">
+<h2>Worked GATE-style problems</h2>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W1</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>(PYQ pattern) Match the C statements with the addressing mode most useful for them: X. <code>A[I] = B[J];</code> Y. <code>while (*A++);</code> Z. <code>int temp = *x;</code>
+  &nbsp; Modes: 1. Indirect 2. Indexed 3. Auto-increment.</p>
+  <ol class="opts"><li>X-3, Y-2, Z-1</li><li>X-2, Y-3, Z-1</li><li>X-1, Y-3, Z-2</li><li>X-2, Y-1, Z-3</li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Array element with an index → indexed; use-then-advance pointer → auto-increment; dereference of a pointer variable → indirect. <span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="325">
+  <div class="q-head"><span class="q-num">W2</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>In the Mano setting (two-word instruction at 200–201, address field 500, M[702] = 325, M[500] = 800, M[600] = 900), what value is loaded into AC in relative mode?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>PC after fetching both words = 202. EA = 202 + 500 = 702. AC = M[702] = <span class="ans">325</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="300">
+  <div class="q-head"><span class="q-num">W3</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Same setting with M[800] = 300. What value is loaded in indirect mode?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>EA = M[500] = 800; AC = M[800] = <span class="ans">300</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">W4</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>Memory holds M[2000] = 7, M[2001] = 3, M[2025] = 9 before the code below runs. Which is true afterwards?</p>
+<pre><code>MOVI    Rs, 1          ; Rs ← 1
+LOAD    Rd, 2000(Rs)   ; Rd ← M[2000 + Rs]
+ADDI    Rd, 2000       ; Rd ← Rd + 2000
+STOREI  0(Rd), 50      ; M[Rd + 0] ← 50</code></pre>
+  <ol class="opts"><li>M[2000] = 50</li><li>M[2025] = 50</li><li>M[2003] = 50</li><li>M[2001] = 50</li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Rd = M[2001] = 3 → Rd = 2003 → M[2003] ← 50. <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">W5</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>(PYQ pattern) A CPU has 24-bit instructions and byte-addressable memory. A program starts at address 300 (decimal). Which is a legal value of the program counter?</p>
+  <ol class="opts"><li>400</li><li>500</li><li>600</li><li>700</li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Instructions start at 300 + 3k. 600 − 300 = 300 = 3 × 100; the other differences (100, 200, 400) are not multiples of 3. <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="4088">
+  <div class="q-head"><span class="q-num">W6</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>A byte-addressable machine has 4-byte instructions. A branch at address 0x1000 has a signed offset field of −3, counted in instructions and added to the address of the next instruction.
+  What is the target address in decimal?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>PC<sub>next</sub> = 0x1004 = 4100. Target = 4100 + (−3 × 4) = <span class="ans">4088</span> (= 0x0FF8).</p></div></details>
+</div>
+
+<div class="q nat" data-answer="-92">
+  <div class="q-head"><span class="q-num">W7</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>A word-addressable machine has a two-word relative-mode branch instruction stored at locations 620–621. The branch target is location 530. What value must the address field hold?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>PC after fetch = 622. Offset = 530 − 622 = <span class="ans">−92</span> (stored in two's complement).</p></div></details>
+</div>
+
+<div class="q nat" data-answer="4">
+  <div class="q-head"><span class="q-num">W8</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>A two-word instruction <code>ADD R1, @X</code> adds to R1 the operand whose address is stored at memory location X. How many memory accesses does the instruction make in total, including its fetch?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>2 words fetched + read M[X] (the pointer) + read M[M[X]] (the operand) = <span class="ans">4</span>. The result goes to a register: no write.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A,C">
+  <div class="q-head"><span class="q-num">W9</span><span class="q-tag msq">MSQ</span><span class="q-marks">1 mark</span></div>
+  <p>In which modes is the operand obtained without any memory access beyond the instruction fetch?</p>
+  <ol class="opts"><li>Immediate</li><li>Direct</li><li>Register</li><li>Register indirect</li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Immediate: operand in the instruction. Register: operand in a register. Direct and register indirect read memory once. <span class="ans">A, C</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="16484">
+  <div class="q-head"><span class="q-num">W10</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>An array of 4-byte integers starts at 0x4000 on a byte-addressable machine. Scaled-index mode with index register = 25 and scale 4 is used to access an element. EA in decimal?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>0x4000 = 16384; EA = 16384 + 25 × 4 = <span class="ans">16484</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">W11</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Which addressing mode makes it possible to write code that runs correctly wherever it is loaded in memory, without any relocation by the loader?</p>
+  <ol class="opts"><li>Direct</li><li>Indirect</li><li>Immediate</li><li>PC-relative</li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Offsets relative to the PC do not depend on the load address. <span class="ans">D</span>. (Base-register addressing also supports relocation but needs the OS to load the base register.)</p></div></details>
+</div>
+
+<div class="q nat" data-answer="24">
+  <div class="q-head"><span class="q-num">W12</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>On a word-addressable machine, R0 = 0, R1 = 1000, and M[1000 … 1004] = 3, 5, 7, 9, 11. The instruction <code>ADD R0, (R1)+</code> (R0 ← R0 + M[R1], then R1 ← R1 + 1)
+  is executed 4 times. Final R0?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>It adds M[1000], M[1001], M[1002], M[1003] = 3 + 5 + 7 + 9 = <span class="ans">24</span>; R1 ends at 1004.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="33">
+  <div class="q-head"><span class="q-num">W13</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>Practice setting: two-word instruction at 1000–1001, address field 20, and M[1022] = 33, M[20] = 40, M[40] = 90. Value loaded in relative mode?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>PC after fetch = 1002; EA = 1002 + 20 = 1022; operand = M[1022] = <span class="ans">33</span>. (Check it in the second explorer above.)</p></div></details>
+</div>
+
+<div class="q nat" data-answer="629">
+  <div class="q-head"><span class="q-num">W14</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>A byte-addressable machine has 2-byte branch instructions with an 8-bit signed (two's complement) PC-relative byte offset. A branch is stored at address 500. What is the highest address it can jump to?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>PC<sub>next</sub> = 502. Offset range −128 … +127. Highest target = 502 + 127 = <span class="ans">629</span> (lowest = 374).</p></div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="practice">
+<h2>Practice set</h2>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P1</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Which mode is best for loading a constant into a register?</p>
+  <ol class="opts"><li>Immediate</li><li>Direct</li><li>Indexed</li><li>Indirect</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">A</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P2</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>A pointer held in a register is dereferenced most naturally with</p>
+  <ol class="opts"><li>immediate mode</li><li>direct mode</li><li>register indirect mode</li><li>PC-relative mode</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P3</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Which mode lets the operating system move a program in memory by changing a single register?</p>
+  <ol class="opts"><li>Immediate</li><li>Base register</li><li>Direct</li><li>Auto-decrement</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="900">
+  <div class="q-head"><span class="q-num">P4</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Mano setting: XR = 100, address field 500, M[600] = 900. Value loaded in indexed mode?</p>
+  <details class="solution"><summary>Solution</summary><div><p>EA = 600, AC = <span class="ans">900</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="399">
+  <div class="q-head"><span class="q-num">P5</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Mano setting: R1 = 400. Effective address in auto-decrement mode?</p>
+  <details class="solution"><summary>Solution</summary><div><p>R1 is decremented first: EA = <span class="ans">399</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="2">
+  <div class="q-head"><span class="q-num">P6</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>How many memory accesses (excluding the instruction fetch) does memory-indirect mode need to obtain one operand?</p>
+  <details class="solution"><summary>Solution</summary><div><p>One for the address, one for the operand: <span class="ans">2</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">P7</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>On a stack that grows toward lower addresses with SP pointing at the top element, PUSH is naturally implemented with</p>
+  <ol class="opts"><li>auto-increment on SP</li><li>immediate mode</li><li>memory indirect through SP</li><li>auto-decrement on SP</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Pre-decrement, then store: −(SP). <span class="ans">D</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="2040">
+  <div class="q-head"><span class="q-num">P8</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Scaled mode with base register = 2000, index register = 7, scale = 4, displacement = 12. EA?</p>
+  <details class="solution"><summary>Solution</summary><div><p>2000 + 28 + 12 = <span class="ans">2040</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P9</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>The instruction CMA (complement the accumulator) uses which addressing mode?</p>
+  <ol class="opts"><li>Immediate</li><li>Implied</li><li>Direct</li><li>Register indirect</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>The operand (AC) is implied by the opcode. <span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="3">
+  <div class="q-head"><span class="q-num">P10</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>A two-word instruction loads AC using direct mode. Total memory accesses, including the fetch?</p>
+  <details class="solution"><summary>Solution</summary><div><p>2 fetch + 1 operand = <span class="ans">3</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A,B,C">
+  <div class="q-head"><span class="q-num">P11</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>Which statements about immediate addressing are true?</p>
+  <ol class="opts">
+    <li>No memory access is needed to get the operand after the instruction is fetched.</li>
+    <li>The range of the operand is limited by the width of the field.</li>
+    <li>It cannot be used for the destination operand.</li>
+    <li>The operand value can be changed by the program at run time without modifying code.</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div><p>The constant is part of the code; changing it means changing the instruction. <span class="ans">A, B, C</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="2024">
+  <div class="q-head"><span class="q-num">P12</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>A 4-byte branch at byte address 2000 has offset +5 counted in instructions, relative to the next instruction. Target?</p>
+  <details class="solution"><summary>Solution</summary><div><p>2004 + 5 × 4 = <span class="ans">2024</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="90">
+  <div class="q-head"><span class="q-num">P13</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Practice setting: address field 20, M[20] = 40, M[40] = 90. Value loaded in indirect mode?</p>
+  <details class="solution"><summary>Solution</summary><div><p>EA = M[20] = 40; operand = M[40] = <span class="ans">90</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P14</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Accessing <code>p-&gt;salary</code> where p is in register R5 and salary is at offset 16 in the structure uses</p>
+  <ol class="opts"><li>immediate</li><li>memory indirect</li><li>base (register + displacement)</li><li>auto-increment</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>EA = R5 + 16. <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="100">
+  <div class="q-head"><span class="q-num">P15</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>A program of 3-byte instructions starts at byte address 0 and fills addresses 0 … 299 exactly. How many distinct values can PC legally hold within that range?</p>
+  <details class="solution"><summary>Solution</summary><div><p>0, 3, 6, …, 297: <span class="ans">100</span> values.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="401">
+  <div class="q-head"><span class="q-num">P16</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Mano setting (word-addressable, R1 = 400). What is R1 after one auto-increment access?</p>
+  <details class="solution"><summary>Solution</summary><div><p>EA = 400, then R1 = <span class="ans">401</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">P17</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>The element B[i] of an array of records, where the record base is in R2 and the byte offset of element i is in R3, is best reached with</p>
+  <ol class="opts"><li>direct</li><li>immediate</li><li>PC-relative</li><li>base + index</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>EA = R2 + R3. <span class="ans">D</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="31">
+  <div class="q-head"><span class="q-num">P18</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>100 opcodes, 8 addressing modes, 32 registers; a one-operand instruction carries opcode, mode, register and a 16-bit displacement. Minimum bits?</p>
+  <details class="solution"><summary>Solution</summary><div><p>7 + 3 + 5 + 16 = <span class="ans">31</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="374">
+  <div class="q-head"><span class="q-num">P19</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>A 2-byte branch at byte address 500 has an 8-bit signed byte offset relative to the next instruction. Lowest reachable address?</p>
+  <details class="solution"><summary>Solution</summary><div><p>502 − 128 = <span class="ans">374</span>.</p></div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="revision">
+<h2>Traps and quick revision</h2>
+
+<div class="callout trap">
+  <div class="callout-title">Mistakes that cost marks</div>
+  <ul>
+    <li>Using the address of the branch (not PC after fetch) as the base of relative addressing.</li>
+    <li>Forgetting to multiply a word offset by the instruction size on byte-addressable machines.</li>
+    <li>Swapping auto-increment (post) and auto-decrement (pre) order.</li>
+    <li>Counting only one memory access for memory-indirect operands (it is two).</li>
+    <li>Confusing "indirect" (operand address stored in memory) with "register indirect" (address in a register).</li>
+    <li>Reading the value at the address field when the mode is immediate (the field <em>is</em> the operand).</li>
+    <li>Treating base and indexed as different arithmetic: both are register + constant; only the roles differ.</li>
+  </ul>
+</div>
+
+<div class="quick-rev">
+  <ul>
+    <li>Immediate: operand = A; 0 refs.</li>
+    <li>Register: operand = R; 0 refs. Register indirect: EA = R; 1 ref.</li>
+    <li>Direct: EA = A; 1 ref. Indirect: EA = M[A]; 2 refs.</li>
+    <li>Relative: EA = PC(next) + A — branches, position-independent code.</li>
+    <li>Base: EA = BR + A — relocation, fields, stack frames.</li>
+    <li>Indexed: EA = A + XR — arrays. Scaled: Rb + Ri·s + d.</li>
+    <li>Auto-increment (R)+: use then add. Auto-decrement −(R): subtract then use.</li>
+    <li>PUSH = −(SP), POP = (SP)+ for a downward stack.</li>
+    <li>Implied: CMA, CLC, stack arithmetic.</li>
+    <li>A[I] → indexed; *A++ → auto-increment; *x (x in memory) → indirect; *p (p in register) → register indirect.</li>
+    <li>Mano table: direct 800, immediate 500, indirect 300, relative 325, indexed 900, register 400, reg-indirect 700, autoinc 700, autodec 450.</li>
+    <li>target = PC_next + offset × unit; n-bit signed offset range −2ⁿ⁻¹ … 2ⁿ⁻¹ − 1 units.</li>
+    <li>Legal PC with k-byte instructions: start + multiple of k.</li>
+    <li>Total accesses = fetch words + operand refs + memory result write.</li>
+  </ul>
+</div>
+</section>
+
+</main>
+
+<aside id="toc" aria-label="On this page"></aside>
+</div>
+<script src="assets/coa.js"></script>
+</body>
+</html>

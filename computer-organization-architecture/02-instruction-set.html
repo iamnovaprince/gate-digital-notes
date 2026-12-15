@@ -1,0 +1,761 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>02 · Instruction Set Architecture — GATE CSE Computer Organization & Architecture</title>
+<script>(function(){try{var t=localStorage.getItem('coa-theme');if(!t)t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.setAttribute('data-theme',t);}catch(e){}})();</script>
+<link rel="stylesheet" href="assets/coa.css">
+</head>
+<body data-page="02">
+<svg class="svg-defs" aria-hidden="true" focusable="false"><defs>
+  <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c1" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c2" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c3" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c4" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c5" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c6" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c6" d="M0,0 L10,5 L0,10 z"/></marker>
+</defs></svg>
+
+<div class="app">
+<nav id="sidebar" aria-label="Chapters"></nav>
+
+<main class="content">
+
+<header class="chapter-hero">
+  <div class="eyebrow">Chapter 02 · Instructions</div>
+  <h1>Instruction Set Architecture</h1>
+  <p class="lede">The instruction set is the contract between hardware and software: what operations exist, where their operands live,
+  how each instruction is encoded in bits, and how control moves between instructions. This chapter covers instruction types and flags,
+  3-, 2-, 1- and 0-address formats (with the same expression coded in each), instruction-length arithmetic, the expanding-opcode
+  counting that GATE asks almost every few years, RISC vs CISC, subroutine call and return through the stack, and program-tracing questions.</p>
+  <div class="meta-row">
+    <span class="chip c1"><b>Syllabus</b> instruction set</span>
+    <span class="chip c4"><b>GATE weight</b> ≈ 1 question / year (encoding, expanding opcode, tracing, stack)</span>
+    <span class="chip c2"><b>Reading</b> ~2 h</span>
+  </div>
+</header>
+
+<div class="radar">
+  <div class="radar-title">🎯 Exam radar: how GATE tests this chapter</div>
+  <ul>
+    <li><span class="r-topic">Instruction encoding / field sizes</span><span class="r-bar" style="--v:85%"></span><span class="r-note">Opcode bits from #instructions, register bits from #registers, the remaining immediate / address field; program size with byte alignment.</span></li>
+    <li><span class="r-topic">Expanding opcode counts</span><span class="r-bar" style="--v:70%"></span><span class="r-note">"Given n two-address instructions, how many one-address (or zero-address) instructions are possible at most?"</span></li>
+    <li><span class="r-topic">Program tracing</span><span class="r-bar" style="--v:65%"></span><span class="r-note">Final register / memory value after a loop, number of data memory references, return address pushed on an interrupt.</span></li>
+    <li><span class="r-topic">Stack, CALL / RET</span><span class="r-bar" style="--v:45%"></span><span class="r-note">SP and top-of-stack after CALL; zero-address code for an expression; maximum stack depth.</span></li>
+    <li><span class="r-topic">Flags &amp; shifts</span><span class="r-bar" style="--v:35%"></span><span class="r-note">Carry vs overflow after an 8-bit add; arithmetic vs logical shift; signed vs unsigned branch conditions.</span></li>
+    <li><span class="r-topic">RISC vs CISC</span><span class="r-bar" style="--v:25%"></span><span class="r-note">Statement-type MSQs: fixed length, load–store, register count, microcode.</span></li>
+  </ul>
+</div>
+
+<!-- ============================================================ -->
+<section id="isa">
+<h2>What an instruction set architecture fixes</h2>
+
+<div class="callout def">
+  <div class="callout-title">Instruction set architecture (ISA)</div>
+  <p>The part of the machine visible to the programmer and compiler: the <strong>operations</strong>, the <strong>operand locations</strong> (registers, memory,
+  stack, immediate), the <strong>data types and sizes</strong>, the <strong>addressing modes</strong> (Chapter 3), the <strong>instruction formats</strong> (how fields are
+  laid out in bits), the <strong>registers</strong> and condition codes, and the rules for <strong>control flow</strong> (branches, calls, interrupts).
+  Everything below that line (pipelining, caches, control-unit design) is organisation.</p>
+</div>
+
+<p>An instruction is a bit string split into <strong>fields</strong>. Every instruction has an <strong>opcode</strong> (what to do). Most also have
+<strong>operand specifiers</strong>: register numbers, a memory address, an immediate constant, or a mode field that says how to interpret another field.</p>
+
+<div class="bitfield"><span class="bf c4" style="--w:6">OPCODE<small>what to do</small></span><span class="bf c2" style="--w:4">MODE<small>how to read the operand</small></span><span class="bf c1" style="--w:4">REG<small>register number</small></span><span class="bf c3" style="--w:10">ADDRESS / IMMEDIATE<small>memory address or constant</small></span></div>
+<div class="bitfield-cap">A generic instruction format. Real ISAs choose which fields exist and how wide each one is.</div>
+
+<div class="formula">
+  <div class="f-name">Field widths</div>
+  <div class="f-expr">opcode bits = ⌈log₂(#operations)⌉ &nbsp;·&nbsp; register field = ⌈log₂(#registers)⌉ &nbsp;·&nbsp; address field = log₂(#addressable units)</div>
+  <div class="f-where">64 operations, 32 registers, 1 M-word memory: one register–memory instruction needs 6 + 5 + 20 = 31 bits → a 32-bit format fits with one spare bit.</div>
+</div>
+
+<div class="callout exam">
+  <div class="callout-title">PYQ pattern: "byte-aligned program size"</div>
+  <p>12 instruction types, 64 registers, each instruction has an opcode, two source registers, one destination register and a 12-bit immediate. Every
+  instruction is stored byte-aligned. Bits = ⌈log₂ 12⌉ + 3·⌈log₂ 64⌉ + 12 = 4 + 18 + 12 = 34 bits → rounded up to 5 bytes. A program of 100 such
+  instructions occupies <strong>500 bytes</strong>. The rounding to whole bytes is the part people forget.</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="types">
+<h2>Instruction types</h2>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Category</th><th>Typical instructions</th><th>Notes</th></tr></thead>
+<tbody>
+<tr><td>Data transfer</td><td>MOV, LOAD / LD, STORE / ST, PUSH, POP, XCHG, IN / OUT (isolated I/O)</td><td>Copy without changing the value; usually do not change arithmetic flags.</td></tr>
+<tr><td>Arithmetic</td><td>ADD, ADC (with carry), SUB, SBB, MUL, DIV, INC, DEC, NEG, CMP</td><td>Set Z, N, C, V. CMP is a SUB that keeps only the flags.</td></tr>
+<tr><td>Logical</td><td>AND, OR, XOR, NOT (complement), TEST</td><td>Bit masking: AND clears bits, OR sets bits, XOR toggles bits. C and V usually cleared.</td></tr>
+<tr><td>Shift and rotate</td><td>SHL / SAL, SHR, SAR, ROL, ROR, RCL, RCR</td><td>See the shift table below.</td></tr>
+<tr><td>Control transfer</td><td>JMP, conditional branch (BZ, BNZ, BEQ, JC, JG …), CALL, RET, skip (SKZ: skip next if zero)</td><td>Change PC. Conditional branches test flags or compare registers.</td></tr>
+<tr><td>Input / output</td><td>IN, OUT (isolated I/O); ordinary LOAD / STORE for memory-mapped I/O</td><td>Chapter 11.</td></tr>
+<tr><td>Program / system control</td><td>HALT, NOP, EI / DI (enable / disable interrupts), TRAP / SVC, IRET, WAIT</td><td>Many are privileged (kernel mode only).</td></tr>
+</tbody></table></div>
+
+<h3>Condition flags (status bits)</h3>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Flag</th><th>Set when</th><th>Used for</th></tr></thead>
+<tbody>
+<tr><td><strong>Z</strong> (zero)</td><td>result is all zeros</td><td>equality (CMP a, b then BZ / BEQ)</td></tr>
+<tr><td><strong>N / S</strong> (negative, sign)</td><td>MSB of the result is 1</td><td>signed tests</td></tr>
+<tr><td><strong>C</strong> (carry / borrow)</td><td>carry out of the MSB on add; borrow on subtract (x86 convention: C = 1 when a &lt; b unsigned)</td><td>unsigned comparison, multi-word arithmetic (ADC / SBB)</td></tr>
+<tr><td><strong>V / O</strong> (overflow)</td><td>signed result does not fit: carry into MSB ≠ carry out of MSB</td><td>signed comparison</td></tr>
+<tr><td><strong>P</strong> (parity)</td><td>x86: the low byte has an even number of 1s</td><td>error checks (rare in GATE)</td></tr>
+<tr><td><strong>AC / H</strong> (auxiliary / half carry)</td><td>carry out of bit 3 into bit 4</td><td>BCD adjust (DAA)</td></tr>
+</tbody></table></div>
+
+<div class="callout exam">
+  <div class="callout-title">Worked: flags after 8-bit additions</div>
+  <ul>
+    <li><code>0x7F + 0x01 = 0x80</code>: Z = 0, N = 1, C = 0 (no carry out of bit 7), <strong>V = 1</strong> (127 + 1 = 128 does not fit: two positives gave a negative),
+    AC = 1 (F + 1 carries out of the low nibble), P = 0 (0x80 has one 1-bit, odd parity).</li>
+    <li><code>0xFF + 0x01 = 0x00</code>: Z = 1, N = 0, <strong>C = 1</strong>, V = 0 (as signed: −1 + 1 = 0, fine; as unsigned: 255 + 1 overflowed).</li>
+    <li><code>0x80 + 0x80 = 0x00</code>: Z = 1, C = 1, <strong>V = 1</strong> (−128 + −128 = −256 does not fit).</li>
+    <li><code>CMP 5, 7</code> (computes 5 − 7 = 0xFE): Z = 0, N = 1, C = 1 (borrow: 5 &lt; 7 unsigned), V = 0.</li>
+  </ul>
+  <p>Carry is about <em>unsigned</em> overflow, V about <em>signed</em> overflow. The hardware sets both; the program decides which one it cares about.</p>
+</div>
+
+<h3>Signed vs unsigned branches after CMP a, b</h3>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Condition</th><th>Unsigned (x86 name)</th><th>Signed (x86 name)</th></tr></thead>
+<tbody>
+<tr><td>a = b</td><td colspan="2">Z = 1 (JE)</td></tr>
+<tr><td>a &lt; b</td><td>C = 1 (JB, "below")</td><td>N ⊕ V = 1 (JL, "less")</td></tr>
+<tr><td>a ≥ b</td><td>C = 0 (JAE)</td><td>N ⊕ V = 0 (JGE)</td></tr>
+<tr><td>a &gt; b</td><td>C = 0 and Z = 0 (JA, "above")</td><td>Z = 0 and N = V (JG, "greater")</td></tr>
+</tbody></table></div>
+<p>Example: <code>CMP 0x80, 0x01</code> gives 0x7F with C = 0, N = 0, V = 1. Unsigned: 128 is above 1 (C = 0, Z = 0). Signed: −128 is less than 1 (N ⊕ V = 1).
+The same bit patterns compare differently, which is why ISAs have two families of branches.</p>
+
+<h3>Shifts and rotates</h3>
+<figure class="diagram">
+<svg viewBox="0 0 760 300" role="img" aria-label="Shift and rotate operations on 10110110">
+  <text class="txt small bold" x="20" y="24">Start: 1011 0110 (0xB6), carry C shown on the right</text>
+  <text class="txt small" x="20" y="60">SHL / SAL (×2)</text><text class="txt mono" x="210" y="60">0110 1100</text><text class="txt small c3" x="330" y="60">C = 1 (old MSB), 0 enters at LSB</text>
+  <text class="txt small" x="20" y="92">SHR (logical)</text><text class="txt mono" x="210" y="92">0101 1011</text><text class="txt small c3" x="330" y="92">C = 0 (old LSB), 0 enters at MSB</text>
+  <text class="txt small" x="20" y="124">SAR (arithmetic)</text><text class="txt mono" x="210" y="124">1101 1011</text><text class="txt small c3" x="330" y="124">sign bit copied → value −74 becomes −37</text>
+  <text class="txt small" x="20" y="156">ROL</text><text class="txt mono" x="210" y="156">0110 1101</text><text class="txt small c3" x="330" y="156">old MSB re-enters at LSB (and copied to C = 1)</text>
+  <text class="txt small" x="20" y="188">ROR</text><text class="txt mono" x="210" y="188">0101 1011</text><text class="txt small c3" x="330" y="188">old LSB 0 re-enters at MSB</text>
+  <text class="txt small" x="20" y="220">RCL (C was 0)</text><text class="txt mono" x="210" y="220">0110 1100</text><text class="txt small c3" x="330" y="220">old C enters LSB, old MSB → C = 1 (9-bit rotate)</text>
+  <text class="txt small" x="20" y="252">RCR (C was 1)</text><text class="txt mono" x="210" y="252">1101 1011</text><text class="txt small c3" x="330" y="252">old C enters MSB, old LSB → C = 0</text>
+  <rect class="box c1" x="560" y="200" width="150" height="70" rx="8"/>
+  <text class="txt tiny mid" x="635" y="222">rotate through carry</text>
+  <text class="txt tiny mid" x="635" y="240">= rotate of the 9-bit</text>
+  <text class="txt tiny mid" x="635" y="258">string C : register</text>
+  <line class="ln dash thin" x1="20" y1="36" x2="740" y2="36"/>
+</svg>
+<figcaption><b>Figure 2.1</b> One-bit shifts and rotates of 0xB6. Arithmetic right shift keeps the sign; logical shift fills with 0; rotates lose no bits.</figcaption>
+</figure>
+
+<ul>
+  <li>Arithmetic left shift by k multiplies by 2ᵏ (signed overflow if the sign bit changes). Arithmetic right shift by k divides by 2ᵏ rounding toward −∞:
+  <code>−5 SAR 1 = −3</code> (1111 1011 → 1111 1101), not −2.</li>
+  <li>Logical right shift treats the value as unsigned: <code>0xB6 SHR 1 = 0x5B = 91</code> = ⌊182 / 2⌋.</li>
+</ul>
+</section>
+
+<!-- ============================================================ -->
+<section id="formats">
+<h2>Instruction formats: 3-, 2-, 1- and 0-address machines</h2>
+
+<p>"Number of addresses" = how many operands an arithmetic instruction names explicitly. Fewer addresses → shorter instructions but more instructions per job.</p>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Format</th><th>ADD written as</th><th>Meaning</th><th>Machine style</th></tr></thead>
+<tbody>
+<tr><td>3-address</td><td><code>ADD X, A, B</code></td><td>X ← A + B</td><td>RISC register form (ADD R1, R2, R3), old memory–memory machines</td></tr>
+<tr><td>2-address</td><td><code>ADD A, B</code></td><td>A ← A + B (first operand is also the destination)</td><td>x86, PDP-11, register–memory machines</td></tr>
+<tr><td>1-address</td><td><code>ADD B</code></td><td>AC ← AC + B (accumulator is implied)</td><td>accumulator machines (early micros, Mano's basic computer)</td></tr>
+<tr><td>0-address</td><td><code>ADD</code></td><td>pop two, push the sum</td><td>stack machines (JVM bytecode, HP calculators, Burroughs B5000)</td></tr>
+</tbody></table></div>
+
+<h3>One expression in every format: X = (A + B) × (C − D)</h3>
+<div class="grid-2">
+<div class="card c1"><h4>3-address (memory operands)</h4>
+<pre><code>ADD  T1, A, B     ; T1 ← A + B
+SUB  T2, C, D     ; T2 ← C − D
+MUL  X, T1, T2    ; X  ← T1 × T2</code></pre>
+<p>3 instructions. Each reads 2 and writes 1 memory word → 9 data references. With registers (ADD R1, A, B …) the temporaries leave memory: 5 data references.</p></div>
+<div class="card c2"><h4>2-address</h4>
+<pre><code>MOV  R1, A        ; R1 ← A
+ADD  R1, B        ; R1 ← R1 + B
+MOV  R2, C        ; R2 ← C
+SUB  R2, D        ; R2 ← R2 − D
+MUL  R1, R2       ; R1 ← R1 × R2
+MOV  X, R1        ; X  ← R1</code></pre>
+<p>6 instructions, 5 data references (A, B, C, D read; X written).</p></div>
+<div class="card c3"><h4>1-address (accumulator)</h4>
+<pre><code>LOAD  A           ; AC ← A
+ADD   B           ; AC ← AC + B
+STORE T           ; T  ← AC
+LOAD  C           ; AC ← C
+SUB   D           ; AC ← AC − D
+MUL   T           ; AC ← AC × T
+STORE X           ; X  ← AC</code></pre>
+<p>7 instructions, 7 data references (the temporary T is written and read).</p></div>
+<div class="card c4"><h4>0-address (stack)</h4>
+<pre><code>PUSH A
+PUSH B
+ADD               ; A+B
+PUSH C
+PUSH D
+SUB               ; C−D
+MUL               ; (A+B)(C−D)
+POP  X</code></pre>
+<p>8 instructions; this is the postfix form <code>A B + C D − ×</code>. Only PUSH / POP carry an address.</p></div>
+</div>
+
+<div class="card c6"><h4>Load–store (RISC) version</h4>
+<pre><code>LOAD  R1, A   ;  LOAD R2, B   ;  ADD R3, R1, R2
+LOAD  R4, C   ;  LOAD R5, D   ;  SUB R6, R4, R5
+MUL   R7, R3, R6               ;  STORE R7, X</code></pre>
+<p>8 instructions, but each is short and simple, and only LOAD/STORE touch memory. This is exactly the trade RISC makes.</p></div>
+
+<h3>Stack (0-address) evaluation</h3>
+<figure class="diagram">
+<svg viewBox="0 0 760 230" role="img" aria-label="Stack contents while evaluating A B + C D - *">
+  <text class="txt small bold" x="20" y="22">Postfix A B + C D − × : stack after each instruction (top drawn highest)</text>
+  <g>
+    <rect class="box c1" x="20" y="170" width="76" height="30"/><text class="txt small mid" x="58" y="190">A</text>
+    <text class="txt tiny mid" x="58" y="218">PUSH A</text>
+    <rect class="box c1" x="110" y="170" width="76" height="30"/><text class="txt small mid" x="148" y="190">A</text>
+    <rect class="box c1" x="110" y="140" width="76" height="30"/><text class="txt small mid" x="148" y="160">B</text>
+    <text class="txt tiny mid" x="148" y="218">PUSH B</text>
+    <rect class="box c2" x="200" y="170" width="76" height="30"/><text class="txt small mid" x="238" y="190">A+B</text>
+    <text class="txt tiny mid" x="238" y="218">ADD</text>
+    <rect class="box c2" x="290" y="170" width="76" height="30"/><text class="txt small mid" x="328" y="190">A+B</text>
+    <rect class="box c1" x="290" y="140" width="76" height="30"/><text class="txt small mid" x="328" y="160">C</text>
+    <text class="txt tiny mid" x="328" y="218">PUSH C</text>
+    <rect class="box c2" x="380" y="170" width="76" height="30"/><text class="txt small mid" x="418" y="190">A+B</text>
+    <rect class="box c1" x="380" y="140" width="76" height="30"/><text class="txt small mid" x="418" y="160">C</text>
+    <rect class="box c1" x="380" y="110" width="76" height="30"/><text class="txt small mid" x="418" y="130">D</text>
+    <text class="txt tiny mid" x="418" y="218">PUSH D</text>
+    <text class="txt tiny c5 mid" x="418" y="100">depth 3 (max)</text>
+    <rect class="box c2" x="470" y="170" width="76" height="30"/><text class="txt small mid" x="508" y="190">A+B</text>
+    <rect class="box c3" x="470" y="140" width="76" height="30"/><text class="txt small mid" x="508" y="160">C−D</text>
+    <text class="txt tiny mid" x="508" y="218">SUB</text>
+    <rect class="box c4" x="560" y="170" width="90" height="30"/><text class="txt small mid" x="605" y="190">(A+B)(C−D)</text>
+    <text class="txt tiny mid" x="605" y="218">MUL</text>
+    <rect class="box plain" x="670" y="170" width="76" height="30"/><text class="txt small mid muted" x="708" y="190">empty</text>
+    <text class="txt tiny mid" x="708" y="218">POP X</text>
+  </g>
+</svg>
+<figcaption><b>Figure 2.2</b> A binary operator pops the top two items (second-from-top is the <em>left</em> operand: SUB computes C − D, not D − C) and pushes the result.</figcaption>
+</figure>
+
+<div class="callout tip">
+  <div class="callout-title">Counting for stack code</div>
+  <p>Convert the expression to postfix. #PUSH = number of operand occurrences, #operations = number of operators, plus one POP for the result. The maximum
+  stack depth is the largest count reached while scanning the postfix string (+1 for an operand, −1 for a binary operator).</p>
+</div>
+
+<h3>Accumulator, register–memory, load–store and stack machines compared</h3>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Style</th><th>Operands of ALU instructions</th><th>Code size</th><th>Example</th></tr></thead>
+<tbody>
+<tr><td>Stack</td><td>implicit top of stack</td><td>shortest instructions, most instructions</td><td>JVM</td></tr>
+<tr><td>Accumulator</td><td>AC + one memory operand</td><td>short</td><td>8085 (partly), Mano basic computer</td></tr>
+<tr><td>Register–memory</td><td>a register and a memory operand</td><td>compact</td><td>x86, IBM 360</td></tr>
+<tr><td>Memory–memory</td><td>all operands may be in memory</td><td>compact, slow</td><td>VAX</td></tr>
+<tr><td>Load–store (register–register)</td><td>registers only; memory only via LOAD / STORE</td><td>more instructions, simple fixed format</td><td>MIPS, RISC-V, ARM</td></tr>
+</tbody></table></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="expanding-opcode">
+<h2>Expanding opcodes</h2>
+
+<p>With a fixed instruction length, instructions that need fewer address fields have spare bits. An <strong>expanding opcode</strong> reuses those bits as
+extra opcode bits: some patterns of the short opcode are kept "unused" by the long-address class, and each unused pattern becomes the prefix of a whole
+family of longer opcodes for the next class.</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 250" role="img" aria-label="Expanding opcode for a 16-bit instruction with 4-bit fields">
+  <text class="txt small bold" x="20" y="22">16-bit instruction, 4-bit address fields</text>
+  <rect class="box c4" x="20" y="40" width="90" height="34"/><text class="txt small mid" x="65" y="62">0000…1110</text>
+  <rect class="box c1" x="110" y="40" width="90" height="34"/><text class="txt small mid" x="155" y="62">addr 1</text>
+  <rect class="box c1" x="200" y="40" width="90" height="34"/><text class="txt small mid" x="245" y="62">addr 2</text>
+  <rect class="box c1" x="290" y="40" width="90" height="34"/><text class="txt small mid" x="335" y="62">addr 3</text>
+  <text class="txt small" x="400" y="62">15 three-address (pattern 1111 kept free)</text>
+  <rect class="box c4" x="20" y="90" width="90" height="34"/><text class="txt small mid" x="65" y="112">1111</text>
+  <rect class="box c4" x="110" y="90" width="90" height="34"/><text class="txt small mid" x="155" y="112">0000…1101</text>
+  <rect class="box c1" x="200" y="90" width="90" height="34"/><text class="txt small mid" x="245" y="112">addr 1</text>
+  <rect class="box c1" x="290" y="90" width="90" height="34"/><text class="txt small mid" x="335" y="112">addr 2</text>
+  <text class="txt small" x="400" y="112">14 two-address (1111 1110, 1111 1111 free)</text>
+  <rect class="box c4" x="20" y="140" width="180" height="34"/><text class="txt small mid" x="110" y="162">1111 1110 / 1111 1111</text>
+  <rect class="box c4" x="200" y="140" width="90" height="34"/><text class="txt small mid" x="245" y="162">xxxx</text>
+  <rect class="box c1" x="290" y="140" width="90" height="34"/><text class="txt small mid" x="335" y="162">addr 1</text>
+  <text class="txt small" x="400" y="162">2 × 16 = 32 patterns: 31 one-address</text>
+  <rect class="box c4" x="20" y="190" width="360" height="34"/><text class="txt small mid" x="200" y="212">1111 1111 1111 xxxx</text>
+  <text class="txt small" x="400" y="212">1 × 16 = 16 zero-address</text>
+</svg>
+<figcaption><b>Figure 2.3</b> The classic expanding-opcode scheme: 15 + 14 + 31 + 16 instructions in a 16-bit word.</figcaption>
+</figure>
+
+<div class="formula">
+  <div class="f-name">Counting rule</div>
+  <div class="f-expr">available(next class) = (available − used)(this class) × 2^(address bits freed)</div>
+  <div class="f-where">Start with 2^(opcode bits of the first class). Each class uses some patterns; every leftover pattern is extended by the address bits the next class
+  no longer needs. Example: 16-bit, 6-bit addresses, 15 two-address: opcode = 4 bits → 16 patterns, 1 left → 1 × 2⁶ = 64 one-address instructions at most.</div>
+</div>
+
+<div class="opcode-calc" data-len="16" data-title="Expanding-opcode calculator (the Figure 2.3 scheme; edit the classes)">
+3-address 12 15
+2-address 8 14
+1-address 4 31
+0-address 0 max
+</div>
+
+<div class="callout trap">
+  <div class="callout-title">Trap: you must leave at least one pattern free to expand</div>
+  <p>If the first class uses all 2ᵏ patterns, no instruction of any shorter class can exist. "Maximum number of two-address instructions such that
+  one-address instructions are also possible" is 2ᵏ − 1, not 2ᵏ. Also, when a question asks for the <em>minimum</em> number of one-address
+  instructions, the leftovers of the previous class may all go to the next class instead.</p>
+</div>
+
+<h3>Fixed vs variable length</h3>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th></th><th>Fixed length (MIPS, RISC-V base, ARM A32)</th><th>Variable length (x86: 1–15 bytes, VAX)</th></tr></thead>
+<tbody>
+<tr><td>Decode</td><td>simple, fields in fixed positions, parallel decode</td><td>must find the length first; complex</td></tr>
+<tr><td>Code density</td><td>lower (wasted bits in short instructions)</td><td>higher</td></tr>
+<tr><td>Pipelining</td><td>easy: PC + 4 is the next instruction</td><td>harder (x86 cracks instructions into micro-ops)</td></tr>
+<tr><td>Expanding opcode</td><td>used to fit more instructions into the fixed word</td><td>length itself encodes the class</td></tr>
+</tbody></table></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="risc-cisc">
+<h2>RISC vs CISC</h2>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Feature</th><th>RISC</th><th>CISC</th></tr></thead>
+<tbody>
+<tr><td>Instruction count</td><td>small, simple operations</td><td>large, includes complex operations (string move, polynomial evaluate)</td></tr>
+<tr><td>Instruction length</td><td>fixed (usually 32 bits)</td><td>variable</td></tr>
+<tr><td>Memory access</td><td>only LOAD / STORE (load–store architecture)</td><td>most instructions may use memory operands</td></tr>
+<tr><td>Addressing modes</td><td>few (register, immediate, base + displacement, PC-relative)</td><td>many (indirect, auto-increment, scaled index …)</td></tr>
+<tr><td>Registers</td><td>many general-purpose (32+), register windows on SPARC</td><td>fewer, some special-purpose</td></tr>
+<tr><td>CPI</td><td>≈ 1 with pipelining</td><td>several cycles per instruction</td></tr>
+<tr><td>Control unit</td><td>hardwired</td><td>usually microprogrammed (Chapter 7)</td></tr>
+<tr><td>Who does the work</td><td>compiler (scheduling, register allocation)</td><td>hardware / microcode</td></tr>
+<tr><td>Program size</td><td>larger (more instructions)</td><td>smaller</td></tr>
+<tr><td>Examples</td><td>MIPS, RISC-V, ARM, SPARC, PowerPC</td><td>x86, VAX, IBM 360/370, Motorola 68000</td></tr>
+</tbody></table></div>
+
+<div class="drill" data-options="RISC|CISC" data-title="Drill: RISC or CISC feature?">
+  <div class="drill-item" data-a="RISC" data-why="Fixed-length instructions make fetch and decode simple and pipelining easy.">All instructions are 32 bits long.</div>
+  <div class="drill-item" data-a="CISC" data-why="Arithmetic with a memory operand is a register–memory (CISC) feature.">ADD R1, [R2 + 8] adds a memory word directly.</div>
+  <div class="drill-item" data-a="RISC" data-why="Load–store: only LOAD and STORE reach memory.">Only two instructions may access memory.</div>
+  <div class="drill-item" data-a="CISC" data-why="Complex multi-cycle instructions are typically implemented in microcode.">Control unit implemented with a microprogram ROM.</div>
+  <div class="drill-item" data-a="RISC" data-why="Many registers reduce memory traffic; the compiler allocates them.">32 general-purpose registers and a compiler that does heavy register allocation.</div>
+  <div class="drill-item" data-a="CISC" data-why="x86 instructions range from 1 to 15 bytes.">Instructions from 1 to 15 bytes long.</div>
+  <div class="drill-item" data-a="CISC" data-why="Rich addressing modes such as auto-increment and memory-indirect are CISC traits.">Memory-indirect and auto-decrement deferred addressing modes.</div>
+  <div class="drill-item" data-a="RISC" data-why="Simple single-cycle instructions aim for CPI near 1 in a pipeline.">Most instructions finish one per cycle in a pipeline.</div>
+  <div class="drill-item" data-a="CISC" data-why="A single instruction that copies a whole string is a complex instruction.">A single instruction copies a whole block of memory (REP MOVSB).</div>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="subroutines">
+<h2>Subroutines: CALL, RETURN and the stack</h2>
+
+<p>A subroutine call must remember where to come back. Two mechanisms exist:</p>
+<div class="grid-2">
+  <div class="card c1"><h4>Stack (x86, 8085, most CISC)</h4>
+  <p><code>CALL target</code>: SP ← SP − w; M[SP] ← PC (already the address of the next instruction); PC ← target.<br>
+  <code>RET</code>: PC ← M[SP]; SP ← SP + w. (w = size of a return address in addressable units.) Nested and recursive calls work automatically: each call pushes its own return address.</p></div>
+  <div class="card c2"><h4>Link register (MIPS <code>jal</code>, ARM <code>BL</code>)</h4>
+  <p>The return address goes into a register (MIPS $ra = R31, ARM LR = R14); return is <code>jr $ra</code> / <code>BX LR</code>. Fast for leaf procedures; a procedure that calls another
+  must save the link register on the stack first, or the second call overwrites it.</p></div>
+</div>
+
+<div class="callout note">
+  <div class="callout-title">Stack conventions (always read the question)</div>
+  <p><strong>Full descending</strong> (most common: x86, ARM default): SP points to the last item pushed; PUSH = pre-decrement then store; POP = load then post-increment.
+  <strong>Empty descending</strong>: SP points to the next free slot; PUSH = store then decrement. Ascending stacks grow toward higher addresses. GATE questions state the
+  convention, or say "the stack grows downward and SP points to the top element".</p>
+</div>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 270" role="img" aria-label="Stack frames during nested calls">
+  <text class="txt small bold" x="20" y="22">main calls f, f calls g (stack grows downward)</text>
+  <rect class="box c1" x="60" y="40" width="220" height="40"/><text class="txt small mid" x="170" y="64">main's frame (locals)</text>
+  <rect class="box c2" x="60" y="80" width="220" height="30"/><text class="txt small mid" x="170" y="100">arguments for f</text>
+  <rect class="box c2" x="60" y="110" width="220" height="30"/><text class="txt small mid" x="170" y="130">return address into main</text>
+  <rect class="box c2" x="60" y="140" width="220" height="30"/><text class="txt small mid" x="170" y="160">saved FP of main · f's locals</text>
+  <rect class="box c3" x="60" y="170" width="220" height="30"/><text class="txt small mid" x="170" y="190">return address into f</text>
+  <rect class="box c3" x="60" y="200" width="220" height="30"/><text class="txt small mid" x="170" y="220">saved FP of f · g's locals</text>
+  <line class="ln c5" x1="320" y1="230" x2="284" y2="230" marker-end="url(#arr-c5)"/><text class="txt small c5" x="326" y="234">SP (top of stack)</text>
+  <line class="ln c4" x1="320" y1="200" x2="284" y2="200" marker-end="url(#arr-c4)"/><text class="txt small c4" x="326" y="204">FP of g (frame pointer)</text>
+  <text class="txt tiny muted" x="20" y="258">higher addresses at the top · each call pushes a new frame · RET pops back to the caller's frame</text>
+  <rect class="box plain" x="470" y="50" width="270" height="170" rx="8"/>
+  <text class="txt small bold" x="485" y="74">CALL at address 0x2000 (3-byte),</text>
+  <text class="txt small bold" x="485" y="94">SP = 0x1000, 2-byte return address</text>
+  <text class="txt small mono" x="485" y="124">SP ← 0x1000 − 2 = 0x0FFE</text>
+  <text class="txt small mono" x="485" y="148">M[0x0FFE..0x0FFF] ← 0x2003</text>
+  <text class="txt small mono" x="485" y="172">PC ← target</text>
+  <text class="txt small mono" x="485" y="200">RET: PC ← 0x2003, SP ← 0x1000</text>
+</svg>
+<figcaption><b>Figure 2.4</b> Activation records on the stack, and the exact register changes of one CALL / RET pair.</figcaption>
+</figure>
+
+<h3>Parameter passing</h3>
+<ul>
+  <li><strong>In registers</strong>: fastest; RISC calling conventions pass the first few arguments in registers (MIPS $a0–$a3).</li>
+  <li><strong>On the stack</strong>: the caller pushes arguments before CALL; the callee reaches them at fixed offsets from FP (e.g. [FP + 8]). Handles any number and recursion.</li>
+  <li><strong>In a memory block</strong> after the CALL instruction or at an address passed in a register (old machines; not reentrant).</li>
+</ul>
+<p>Recursion needs a stack (or equivalent): each activation needs its own return address, parameters and locals. Depth-d recursion with a frame of k words uses d·k words of stack.</p>
+
+<div class="callout trap">
+  <div class="callout-title">Trap: the return address is the address of the instruction after CALL</div>
+  <p>PC has already been advanced past the CALL during fetch, so the value pushed is (address of CALL) + (length of CALL). The same holds for interrupts: the address pushed
+  is that of the next instruction to execute, i.e. the instruction after the one that was completing when the interrupt was recognised.</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="tracing">
+<h2>Program tracing</h2>
+
+<p>Tracing questions give a short assembly program with RTL comments, initial register and memory values, and ask for a final value, a loop count, the number of
+memory references, or an address pushed on the stack. Work in a table, one row per loop iteration.</p>
+
+<h3>Example 1: a counting loop</h3>
+<pre><code>      MOV  R1, #0        ; R1 ← 0
+      MOV  R2, #10       ; R2 ← 10
+LOOP: ADD  R1, R1, R2    ; R1 ← R1 + R2
+      SUB  R2, R2, #2    ; R2 ← R2 − 2
+      BNZ  R2, LOOP      ; if R2 ≠ 0 goto LOOP</code></pre>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Iteration</th><th>R2 before ADD</th><th>R1 after ADD</th><th>R2 after SUB</th><th>Branch</th></tr></thead>
+<tbody>
+<tr><td>1</td><td>10</td><td>10</td><td>8</td><td>taken</td></tr>
+<tr><td>2</td><td>8</td><td>18</td><td>6</td><td>taken</td></tr>
+<tr><td>3</td><td>6</td><td>24</td><td>4</td><td>taken</td></tr>
+<tr><td>4</td><td>4</td><td>28</td><td>2</td><td>taken</td></tr>
+<tr><td>5</td><td>2</td><td>30</td><td>0</td><td>not taken</td></tr>
+</tbody></table></div>
+<p>The body runs <strong>5</strong> times, R1 = <strong>30</strong>, and the branch is taken 4 times. (If the initial R2 were odd, R2 would skip 0 and the loop would never end: check for this.)</p>
+
+<h3>Example 2 (PYQ pattern): memory references and a pushed return address</h3>
+<p>A word-sized machine runs the program below. Instruction sizes (in words) are on the right. Initially M[3000] = 10, R3 = 2000, and every other memory word holds 100.</p>
+<pre><code>      MOV  R1, (3000)    ; R1 ← M[3000]         2 words
+LOOP: MOV  R2, (R3)      ; R2 ← M[R3]           1
+      ADD  R2, R1        ; R2 ← R1 + R2         1
+      MOV  (R3), R2      ; M[R3] ← R2           1
+      INC  R3            ; R3 ← R3 + 1          1
+      DEC  R1            ; R1 ← R1 − 1          1
+      BNZ  LOOP          ; branch if R1 ≠ 0     2
+      HALT               ;                      1</code></pre>
+<ol class="steps">
+  <li><strong>Data memory references</strong>: the first MOV reads M[3000] once; R1 = 10 so the loop runs 10 times, each with one read (MOV R2, (R3)) and one write (MOV (R3), R2):
+  1 + 10 × 2 = <strong>21</strong>.</li>
+  <li><strong>Final memory</strong>: iteration k (k = 0 … 9) adds R1 = 10 − k to M[2000 + k]: M[2000] = 110, M[2001] = 109, …, M[2009] = 101. M[2010] is untouched: <strong>100</strong>.</li>
+  <li><strong>Byte-addressable variant</strong>: words are 32 bits (4 bytes) and the program starts at byte 1000. Addresses: MOV 1000–1007, LOOP 1008, ADD 1012, MOV 1016, INC 1020,
+  DEC 1024, BNZ 1028–1035, HALT 1036–1039. An interrupt during HALT pushes the address of the next instruction: <strong>1040</strong>.</li>
+</ol>
+</section>
+
+<!-- ============================================================ -->
+<section id="worked">
+<h2>Worked GATE-style problems</h2>
+
+<div class="q nat" data-answer="16">
+  <div class="q-head"><span class="q-num">W1</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>(PYQ pattern) A processor has 40 distinct instructions and 24 general-purpose registers. A 32-bit instruction word has an opcode, two register operands and an
+  immediate operand. The number of bits available for the immediate field is ________.</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Opcode: ⌈log₂ 40⌉ = 6 bits. Register field: ⌈log₂ 24⌉ = 5 bits, two of them = 10. Immediate = 32 − 6 − 10 = <span class="ans">16</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="500">
+  <div class="q-head"><span class="q-num">W2</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>(PYQ pattern) A processor has 64 registers and 12 instruction types. Each instruction has an opcode, two source register identifiers, one destination register identifier
+  and a 12-bit immediate. Instructions are stored byte-aligned. A program of 100 instructions occupies how many bytes?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Opcode ⌈log₂ 12⌉ = 4; registers 3 × 6 = 18; immediate 12. Total 34 bits → 5 bytes (byte-aligned). 100 × 5 = <span class="ans">500</span> bytes.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="48">
+  <div class="q-head"><span class="q-num">W3</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>A machine has 11-bit instructions and 4-bit address fields. It has 5 two-address instructions. What is the maximum number of one-address instructions?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Two-address: opcode = 11 − 8 = 3 bits → 8 patterns, 5 used, 3 left. Each leftover is extended by the 4 freed bits: 3 × 2⁴ = <span class="ans">48</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="128">
+  <div class="q-head"><span class="q-num">W4</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>A 12-bit instruction format has 4-bit address fields. There are 13 two-address and 40 one-address instructions. What is the maximum number of zero-address instructions?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <ol class="steps">
+      <li>Two-address: opcode 4 bits → 16 patterns, 13 used, 3 left.</li>
+      <li>One-address: 3 × 2⁴ = 48 patterns, 40 used, 8 left.</li>
+      <li>Zero-address: 8 × 2⁴ = <span class="ans">128</span>.</li>
+    </ol></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">W5</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>A 16-bit instruction format has 6-bit address fields. If there are n two-address instructions, the maximum number of one-address instructions is</p>
+  <ol class="opts"><li>(2⁴ − n) × 2⁴</li><li>2⁶ − n</li><li>(2⁴ − n) × 2⁶</li><li>2¹⁰ − n</li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Two-address opcode = 16 − 12 = 4 bits: 2⁴ patterns, n used. Each leftover gains one 6-bit freed field: (2⁴ − n) × 2⁶. <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="8">
+  <div class="q-head"><span class="q-num">W6</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>How many instructions does a pure stack (0-address) machine need to compute X = (A + B) × (C − D), counting PUSH, POP and arithmetic instructions?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Postfix A B + C D − ×: 4 PUSH + 3 operations + 1 POP X = <span class="ans">8</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="4">
+  <div class="q-head"><span class="q-num">W7</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>On a stack machine, X = (A − B) × (C + D × E) is evaluated left to right in postfix form with PUSH / POP. What is the maximum number of items on the stack at any time?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Postfix: A B − C D E × + ×. Depth after each symbol: A 1, B 2, − 1, C 2, D 3, E <strong>4</strong>, × 3, + 2, × 1. Maximum = <span class="ans">4</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W8</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>The 8-bit addition 0x7F + 0x01 is performed. Which flag values are correct?</p>
+  <ol class="opts"><li>C = 1, V = 1</li><li>C = 0, V = 1</li><li>C = 1, V = 0</li><li>C = 0, V = 0</li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>0111 1111 + 0000 0001 = 1000 0000. No carry out of bit 7 (C = 0). Carry into bit 7 is 1, carry out is 0, so V = 1 (127 + 1 overflows the signed range). <span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="30">
+  <div class="q-head"><span class="q-num">W9</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Final value of R1?</p>
+<pre><code>      MOV  R1, #0
+      MOV  R2, #10
+LOOP: ADD  R1, R1, R2
+      SUB  R2, R2, #2
+      BNZ  R2, LOOP</code></pre>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>R1 = 10 + 8 + 6 + 4 + 2 = <span class="ans">30</span> (five iterations; the branch falls through when R2 becomes 0).</p></div></details>
+</div>
+
+<div class="q nat" data-answer="21">
+  <div class="q-head"><span class="q-num">W10</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>For the program in the "Program tracing, Example 2" section (M[3000] = 10, R3 = 2000), how many memory references are made for accessing <em>data</em> during the complete execution?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>1 read of M[3000]; 10 iterations × (1 read + 1 write) = 20. Total <span class="ans">21</span>. Instruction fetches are not data references.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="1040">
+  <div class="q-head"><span class="q-num">W11</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>Same program, now on a byte-addressable machine with 32-bit words, loaded from address 1000 (decimal). An interrupt occurs during the execution of HALT. What return address is pushed on the stack?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Sizes in bytes: 8, 4, 4, 4, 4, 4, 8, 4. HALT starts at 1000 + 8 + 5·4 + 8 = 1036 and ends at 1039. The next instruction address, <span class="ans">1040</span>, is pushed.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">W12</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>A word-addressable machine has SP = 3000; the stack grows toward lower addresses and SP points to the top element (pre-decrement push). A 2-word CALL instruction is stored at
+  locations 1000–1001. After the CALL executes, SP and the value at the top of the stack are</p>
+  <ol class="opts"><li>SP = 2999, M[2999] = 1002</li><li>SP = 3001, M[3001] = 1002</li><li>SP = 2999, M[2999] = 1000</li><li>SP = 2998, M[2998] = 1002</li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>The return address is the instruction after CALL: 1000 + 2 = 1002. Pre-decrement push of one word: SP = 2999, M[2999] = 1002. <span class="ans">A</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A,C">
+  <div class="q-head"><span class="q-num">W13</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>Which statements about RISC processors are true?</p>
+  <ol class="opts">
+    <li>Only load and store instructions access memory.</li>
+    <li>They typically use a microprogrammed control unit to implement complex instructions.</li>
+    <li>Fixed-length instructions simplify decoding and pipelining.</li>
+    <li>They need fewer instructions than CISC to implement the same program.</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>RISC uses hardwired control (B false) and needs <em>more</em> instructions (D false). <span class="ans">A, C</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="7">
+  <div class="q-head"><span class="q-num">W14</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>On a one-address (accumulator) machine, how many instructions are needed to compute X = (A + B) × (C − D) if the only instructions are LOAD, STORE, ADD, SUB and MUL, each with one memory operand?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>LOAD A, ADD B, STORE T, LOAD C, SUB D, MUL T, STORE X = <span class="ans">7</span>. The temporary is needed because C − D must be computed in the accumulator while A + B is saved.</p></div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="practice">
+<h2>Practice set</h2>
+
+<div class="q nat" data-answer="31">
+  <div class="q-head"><span class="q-num">P1</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>An instruction set has 64 operations and 32 registers; a register–memory instruction carries one register and a 20-bit memory address. Minimum instruction length in bits?</p>
+  <details class="solution"><summary>Solution</summary><div><p>6 + 5 + 20 = <span class="ans">31</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="64">
+  <div class="q-head"><span class="q-num">P2</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>16-bit instructions, 6-bit address fields, 15 two-address instructions. Maximum one-address instructions?</p>
+  <details class="solution"><summary>Solution</summary><div><p>16 − 15 = 1 left; 1 × 2⁶ = <span class="ans">64</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="16">
+  <div class="q-head"><span class="q-num">P3</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>A 16-bit machine with 4-bit address fields has 15 three-address, 14 two-address and 31 one-address instructions. Maximum zero-address instructions?</p>
+  <details class="solution"><summary>Solution</summary><div><p>16 − 15 = 1 → 16, 16 − 14 = 2 → 32, 32 − 31 = 1 → 1 × 16 = <span class="ans">16</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="512">
+  <div class="q-head"><span class="q-num">P4</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>A 20-bit instruction has 7-bit address fields. There are 60 two-address instructions. Maximum one-address instructions?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Opcode 20 − 14 = 6 bits → 64, 4 left; 4 × 2⁷ = <span class="ans">512</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="1536">
+  <div class="q-head"><span class="q-num">P5</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>A 32-bit instruction format has 8-bit operand fields. There are 250 three-operand instructions. Maximum two-operand instructions?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Opcode 8 bits → 256, 6 left; 6 × 2⁸ = <span class="ans">1536</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">P6</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>After CMP A, B on two unsigned 8-bit values, which flag condition means A &lt; B?</p>
+  <ol class="opts"><li>Z = 1</li><li>N ⊕ V = 1</li><li>V = 1</li><li>C = 1 (borrow)</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Unsigned less-than is the borrow. N ⊕ V is the signed test. <span class="ans">D</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P7</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>An 8-bit register holds 1001 0110 (−106). An arithmetic shift right by one gives</p>
+  <ol class="opts"><li>0100 1011</li><li>0010 1101</li><li>1100 1011</li><li>1001 0110</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>The sign bit is copied in: 1100 1011 = −53. <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="-3">
+  <div class="q-head"><span class="q-num">P8</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>−5 is stored in 8-bit two's complement and shifted right arithmetically by one bit. What signed value results?</p>
+  <details class="solution"><summary>Solution</summary><div><p>1111 1011 → 1111 1101 = <span class="ans">−3</span> (rounding toward −∞, unlike C's −5 / 2 = −2).</p></div></details>
+</div>
+
+<div class="q nat" data-answer="6">
+  <div class="q-head"><span class="q-num">P9</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>How many instructions does a 2-address machine (with registers, MOV allowed) need for X = (A + B) × (C − D) without changing A, B, C, D?</p>
+  <details class="solution"><summary>Solution</summary><div><p>MOV R1, A; ADD R1, B; MOV R2, C; SUB R2, D; MUL R1, R2; MOV X, R1 = <span class="ans">6</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="9">
+  <div class="q-head"><span class="q-num">P10</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>A memory–memory 3-address machine (no registers) computes X = (A + B) × (C − D) with temporaries T1, T2 in memory. How many data memory references are made?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Each of the 3 instructions reads 2 and writes 1 memory word: 3 × 3 = <span class="ans">9</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P11</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>A procedure that calls another procedure, on a machine that stores the return address in a link register, must</p>
+  <ol class="opts"><li>disable interrupts</li><li>save the link register before the inner call</li><li>use only absolute addressing</li><li>avoid passing parameters in registers</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>The inner call overwrites the link register. <span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="8190">
+  <div class="q-head"><span class="q-num">P12</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>A byte-addressable machine has 16-bit addresses; SP = 0x2000 and the stack is full-descending. A CALL pushes a 2-byte return address. What is SP after the CALL (in decimal)?</p>
+  <details class="solution"><summary>Solution</summary><div><p>0x2000 − 2 = 0x1FFE = <span class="ans">8190</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="100">
+  <div class="q-head"><span class="q-num">P13</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>In the tracing program of Example 2 (all other words initially 100), what is M[2010] after the program halts?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Only M[2000] … M[2009] are written. M[2010] = <span class="ans">100</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="101">
+  <div class="q-head"><span class="q-num">P14</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>In the same program, what is M[2009] after the program halts?</p>
+  <details class="solution"><summary>Solution</summary><div><p>The tenth iteration (R3 = 2009) adds R1 = 1: 100 + 1 = <span class="ans">101</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A,B,D">
+  <div class="q-head"><span class="q-num">P15</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>Which are true of a 0-address (stack) instruction set?</p>
+  <ol class="opts">
+    <li>Arithmetic instructions take their operands from the top of the stack.</li>
+    <li>PUSH and POP still need a memory address.</li>
+    <li>Programs are shorter in instruction count than for 3-address machines.</li>
+    <li>An expression is evaluated in postfix order.</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div><p>Stack code has the <em>most</em> instructions; individual instructions are short. <span class="ans">A, B, D</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="3">
+  <div class="q-head"><span class="q-num">P16</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>A loop starts with R2 = 7 and executes <code>LOOP: ... ; SUB R2, R2, #2 ; BGT R2, #0, LOOP</code> (branch if R2 &gt; 0). How many times is the branch taken?</p>
+  <details class="solution"><summary>Solution</summary><div><p>R2 after each SUB: 5, 3, 1, −1. Taken for 5, 3, 1: <span class="ans">3</span> times (the body runs 4 times).</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P17</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Which instruction is most useful to clear selected bits of a register while leaving the rest unchanged?</p>
+  <ol class="opts"><li>OR with a mask of 1s in those bits</li><li>XOR with a mask of 1s in those bits</li><li>AND with a mask of 0s in those bits and 1s elsewhere</li><li>Rotate right</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>AND with 0 clears, AND with 1 keeps. <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="15">
+  <div class="q-head"><span class="q-num">P18</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>A recursive function has a 3-word activation record (return address, argument, saved frame pointer) and is called as f(5), which calls f(4), …, down to f(1) (which does not recurse).
+  What is the maximum number of stack words used by these frames?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Five activations f(5) … f(1) are alive together: 5 × 3 = <span class="ans">15</span> words.</p></div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="revision">
+<h2>Traps and quick revision</h2>
+
+<div class="callout trap">
+  <div class="callout-title">Mistakes that cost marks</div>
+  <ul>
+    <li>Forgetting byte alignment: 34-bit instructions occupy 5 bytes, not 4.25.</li>
+    <li>Using ⌊log₂ n⌋ for field widths; it is ⌈log₂ n⌉ (24 registers need 5 bits).</li>
+    <li>In expanding opcodes, multiplying the <em>total</em> instead of the <em>leftover</em> patterns by 2^(freed bits).</li>
+    <li>Leaving no free pattern: if all 2ᵏ codes of the first class are used, no shorter class exists.</li>
+    <li>Pushing the address of the CALL itself instead of the next instruction.</li>
+    <li>Getting the operand order wrong in stack code: SUB computes (second-from-top) − (top).</li>
+    <li>Confusing carry (unsigned) with overflow (signed); confusing logical and arithmetic right shift.</li>
+    <li>Counting instruction fetches as data references when the question asks for data accesses.</li>
+  </ul>
+</div>
+
+<div class="quick-rev">
+  <ul>
+    <li>Opcode bits = ⌈log₂ #ops⌉; register bits = ⌈log₂ #regs⌉.</li>
+    <li>Program size with byte alignment: round each instruction up to whole bytes.</li>
+    <li>Expanding opcode: next available = leftover × 2^(freed bits).</li>
+    <li>3-address: X ← A op B. 2-address: A ← A op B. 1-address: AC ← AC op B. 0-address: stack.</li>
+    <li>X = (A+B)(C−D): 3 (3-addr), 6 (2-addr), 7 (1-addr), 8 (stack), 8 (load–store).</li>
+    <li>Stack code = postfix; max depth = max running count.</li>
+    <li>Z: zero; N: MSB; C: unsigned carry/borrow; V: signed overflow (c_in(MSB) ≠ c_out(MSB)).</li>
+    <li>Unsigned less: C = 1. Signed less: N ⊕ V = 1.</li>
+    <li>SHL ×2; SAR ÷2 toward −∞ (keeps sign); SHR fills 0; rotates lose no bits.</li>
+    <li>RISC: load–store, fixed length, many registers, hardwired, CPI ≈ 1.</li>
+    <li>CISC: memory operands, variable length, many modes, microcoded.</li>
+    <li>CALL: SP ← SP − w; M[SP] ← PC(next); PC ← target. RET reverses it.</li>
+    <li>Link register: leaf procedures fast; non-leaf must save LR.</li>
+    <li>Return address = address of CALL + length of CALL.</li>
+    <li>Recursion depth d × frame size = stack used.</li>
+    <li>Trace loops in a table; watch for counters that skip the exit value.</li>
+  </ul>
+</div>
+</section>
+
+</main>
+
+<aside id="toc" aria-label="On this page"></aside>
+</div>
+<script src="assets/coa.js"></script>
+</body>
+</html>

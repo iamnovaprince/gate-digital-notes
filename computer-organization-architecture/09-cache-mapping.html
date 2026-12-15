@@ -1,0 +1,761 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>09 · Cache Mapping — GATE CSE Computer Organization & Architecture</title>
+<script>(function(){try{var t=localStorage.getItem('coa-theme');if(!t)t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.setAttribute('data-theme',t);}catch(e){}})();</script>
+<link rel="stylesheet" href="assets/coa.css">
+</head>
+<body data-page="09">
+<svg class="svg-defs" aria-hidden="true" focusable="false"><defs>
+  <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c1" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c2" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c3" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c4" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c5" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c6" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c6" d="M0,0 L10,5 L0,10 z"/></marker>
+</defs></svg>
+
+<div class="app">
+<nav id="sidebar" aria-label="Chapters"></nav>
+
+<main class="content">
+
+<header class="chapter-hero">
+  <div class="eyebrow">Chapter 09 · Memory</div>
+  <h1>Cache Memory: Mapping, Tags &amp; Replacement</h1>
+  <p class="lede">The single most-asked COA topic. A cache can hold only a few of the memory's blocks, so every design must answer three
+  questions: where may a block go (mapping), how do we know it is there (tags), and what leaves when the place is full (replacement).
+  This chapter turns each mapping into an address split you can compute in seconds, sizes the tag directory and comparators,
+  simulates reference strings by hand and with a simulator, and classifies misses into the three Cs.</p>
+  <div class="meta-row">
+    <span class="chip c1"><b>Syllabus</b> cache memory mapping</span>
+    <span class="chip c4"><b>GATE weight</b> ≈ 1–2 questions / year (address split, tag memory, miss counting)</span>
+    <span class="chip c2"><b>Reading</b> ~2.5 h</span>
+  </div>
+</header>
+
+<div class="radar">
+  <div class="radar-title">🎯 Exam radar: how GATE tests this chapter</div>
+  <ul>
+    <li><span class="r-topic">Address split (tag / index / offset)</span><span class="r-bar" style="--v:95%"></span><span class="r-note">Given address bits, cache size, block size and associativity: tag bits, set bits, number of sets. Almost every year.</span></li>
+    <li><span class="r-topic">Tag directory / metadata size</span><span class="r-bar" style="--v:70%"></span><span class="r-note">Lines × (tag + valid + dirty + LRU bits): count exactly the bits the question lists.</span></li>
+    <li><span class="r-topic">Miss counting for a reference string</span><span class="r-bar" style="--v:70%"></span><span class="r-note">Direct-mapped / set-associative / fully associative with LRU or FIFO; number of misses, final contents.</span></li>
+    <li><span class="r-topic">Where does block / address X go?</span><span class="r-bar" style="--v:55%"></span><span class="r-note">Set = block mod #sets; which blocks conflict; line number of a hex address.</span></li>
+    <li><span class="r-topic">Hardware: comparators, muxes, hit latency</span><span class="r-bar" style="--v:35%"></span><span class="r-note">How many comparators of how many bits; latency with comparator and mux delays.</span></li>
+    <li><span class="r-topic">Three Cs</span><span class="r-bar" style="--v:30%"></span><span class="r-note">Compulsory / capacity / conflict and what reduces each.</span></li>
+  </ul>
+</div>
+
+<!-- ============================================================ -->
+<section id="cache-basics">
+<h2>Cache basics</h2>
+
+<div class="callout def">
+  <div class="callout-title">Vocabulary</div>
+  <p>Main memory is divided into fixed-size <strong>blocks</strong> of B bytes (block number = address div B). The cache is divided into <strong>lines</strong>
+  (also called frames or slots) of the same size; each line holds one block plus bookkeeping: a <strong>tag</strong> that identifies which block is there,
+  a <strong>valid</strong> bit, and for write-back caches a <strong>dirty</strong> (modified) bit. A reference is a <strong>hit</strong> if its block is in the cache,
+  otherwise a <strong>miss</strong>: the whole block is fetched from memory into a line. Hit ratio h = hits / references.</p>
+</div>
+
+<p>Every address is read as <strong>block number</strong> + <strong>offset within the block</strong>. The offset has log₂ B bits (in addressable units).
+The mapping function decides which lines the block number may use; part of the block number then becomes the index (line or set), and the rest is the tag.</p>
+
+<div class="formula">
+  <div class="f-name">The three numbers every question starts with</div>
+  <div class="f-expr">offset bits = log₂(block size) &nbsp;·&nbsp; #lines = cache size / block size &nbsp;·&nbsp; #sets = #lines / k</div>
+  <div class="f-where">k = associativity (ways). k = 1: direct-mapped (#sets = #lines). k = #lines: fully associative (one set, no index bits).
+  "Cache size" means the data capacity only; tags are extra.</div>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="direct-mapped">
+<h2>Direct mapping</h2>
+
+<p>Each memory block can go into exactly one line:</p>
+<div class="formula">
+  <div class="f-name">Direct-mapped placement</div>
+  <div class="f-expr">line = (block number) mod (#lines)</div>
+  <div class="f-where">Address = TAG | LINE | OFFSET with log₂(#lines) line bits; tag = the remaining high bits = block number div #lines.</div>
+</div>
+
+<div class="bitfield"><span class="bf c1" style="--w:16">TAG<small>16 bits</small></span><span class="bf c2" style="--w:11">LINE<small>11 bits</small></span><span class="bf c3" style="--w:5">OFFSET<small>5 bits</small></span></div>
+<div class="bitfield-cap">32-bit address, 64 KB direct-mapped cache, 32-byte blocks: 2048 lines</div>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 300" role="img" aria-label="Direct mapping of memory blocks to cache lines">
+  <text class="txt small bold" x="40" y="22">Main memory (blocks)</text>
+  <text class="txt small bold" x="520" y="22">Cache: 4 lines</text>
+  <g>
+    <rect class="box c1" x="40" y="32" width="150" height="26"/><text class="txt small mid" x="115" y="50">block 0</text>
+    <rect class="box c2" x="40" y="58" width="150" height="26"/><text class="txt small mid" x="115" y="76">block 1</text>
+    <rect class="box c3" x="40" y="84" width="150" height="26"/><text class="txt small mid" x="115" y="102">block 2</text>
+    <rect class="box c4" x="40" y="110" width="150" height="26"/><text class="txt small mid" x="115" y="128">block 3</text>
+    <rect class="box c1" x="40" y="136" width="150" height="26"/><text class="txt small mid" x="115" y="154">block 4</text>
+    <rect class="box c2" x="40" y="162" width="150" height="26"/><text class="txt small mid" x="115" y="180">block 5</text>
+    <rect class="box c3" x="40" y="188" width="150" height="26"/><text class="txt small mid" x="115" y="206">block 6</text>
+    <rect class="box c4" x="40" y="214" width="150" height="26"/><text class="txt small mid" x="115" y="232">block 7</text>
+    <rect class="box c1" x="40" y="240" width="150" height="26"/><text class="txt small mid" x="115" y="258">block 8</text>
+    <text class="txt small mid muted" x="115" y="286">…</text>
+  </g>
+  <g>
+    <rect class="box c1" x="520" y="60" width="90" height="40"/><text class="txt small mid" x="565" y="85">line 0</text><rect class="box plain" x="610" y="60" width="110" height="40"/><text class="txt tiny mid" x="665" y="85">tag | data</text>
+    <rect class="box c2" x="520" y="100" width="90" height="40"/><text class="txt small mid" x="565" y="125">line 1</text><rect class="box plain" x="610" y="100" width="110" height="40"/>
+    <rect class="box c3" x="520" y="140" width="90" height="40"/><text class="txt small mid" x="565" y="165">line 2</text><rect class="box plain" x="610" y="140" width="110" height="40"/>
+    <rect class="box c4" x="520" y="180" width="90" height="40"/><text class="txt small mid" x="565" y="205">line 3</text><rect class="box plain" x="610" y="180" width="110" height="40"/>
+  </g>
+  <line class="ln c1" x1="190" y1="45" x2="518" y2="75" marker-end="url(#arr-c1)"/>
+  <line class="ln c1 dash" x1="190" y1="149" x2="518" y2="80" marker-end="url(#arr-c1)"/>
+  <line class="ln c1 dash" x1="190" y1="253" x2="518" y2="85" marker-end="url(#arr-c1)"/>
+  <line class="ln c3" x1="190" y1="97" x2="518" y2="160" marker-end="url(#arr-c3)"/>
+  <line class="ln c3 dash" x1="190" y1="201" x2="518" y2="165" marker-end="url(#arr-c3)"/>
+  <text class="txt tiny c1" x="250" y="40">blocks 0, 4, 8, … compete for line 0</text>
+  <text class="txt tiny c3" x="250" y="230">blocks 2, 6, 10, … compete for line 2</text>
+</svg>
+<figcaption><b>Figure 9.1</b> Direct mapping with 4 lines: block j goes to line j mod 4. Blocks with the same remainder evict each other even when other lines are empty.</figcaption>
+</figure>
+
+<div class="grid-2">
+  <div class="card c2"><h4>Advantages</h4><p>Simplest and fastest: the index selects one line, a single comparator checks its tag, and no replacement decision is needed.</p></div>
+  <div class="card c5"><h4>Disadvantage</h4><p><strong>Conflict misses</strong>: two frequently used blocks with the same index thrash (repeatedly evict each other) even if the rest of the cache is empty.</p></div>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="fully-associative">
+<h2>Fully associative mapping</h2>
+
+<p>A block may be placed in <strong>any</strong> line. There is no index: the whole block number is the tag, and on every access the tag is compared with the tags of
+<em>all</em> lines at once (associative / content-addressable search).</p>
+
+<div class="bitfield"><span class="bf c1" style="--w:27">TAG = block number<small>27 bits</small></span><span class="bf c3" style="--w:5">OFFSET<small>5 bits</small></span></div>
+<div class="bitfield-cap">32-bit address, 32-byte blocks, fully associative (any cache size)</div>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 250" role="img" aria-label="Fully associative search over all tags">
+  <rect class="box c1" x="20" y="20" width="200" height="34"/><text class="txt mid small bold" x="120" y="42">TAG (block number)</text>
+  <rect class="box c3" x="220" y="20" width="70" height="34"/><text class="txt mid small bold" x="255" y="42">OFF</text>
+  <g>
+    <rect class="box c6" x="360" y="20" width="110" height="34"/><text class="txt mid small" x="415" y="42">tag 0</text><rect class="box plain" x="470" y="20" width="150" height="34"/><text class="txt mid tiny" x="545" y="42">block data</text>
+    <rect class="box c6" x="360" y="64" width="110" height="34"/><text class="txt mid small" x="415" y="86">tag 1</text><rect class="box plain" x="470" y="64" width="150" height="34"/>
+    <rect class="box c6" x="360" y="108" width="110" height="34"/><text class="txt mid small" x="415" y="130">tag 2</text><rect class="box plain" x="470" y="108" width="150" height="34"/>
+    <text class="txt mid small muted" x="415" y="166">⋮</text>
+    <rect class="box c6" x="360" y="180" width="110" height="34"/><text class="txt mid small" x="415" y="202">tag n−1</text><rect class="box plain" x="470" y="180" width="150" height="34"/>
+  </g>
+  <circle class="box c4" cx="320" cy="37" r="12"/><text class="txt mid tiny bold" x="320" y="41">=</text>
+  <circle class="box c4" cx="320" cy="81" r="12"/><text class="txt mid tiny bold" x="320" y="85">=</text>
+  <circle class="box c4" cx="320" cy="125" r="12"/><text class="txt mid tiny bold" x="320" y="129">=</text>
+  <circle class="box c4" cx="320" cy="197" r="12"/><text class="txt mid tiny bold" x="320" y="201">=</text>
+  <path class="ln c1" d="M120,54 L120,230 L300,230" fill="none"/>
+  <line class="ln c1" x1="300" y1="230" x2="300" y2="44"/>
+  <line class="ln c4" x1="358" y1="37" x2="332" y2="37"/><line class="ln c4" x1="358" y1="81" x2="332" y2="81"/><line class="ln c4" x1="358" y1="125" x2="332" y2="125"/><line class="ln c4" x1="358" y1="197" x2="332" y2="197"/>
+  <line class="ln c5" x1="620" y1="120" x2="700" y2="120" marker-end="url(#arr-c5)"/><text class="txt tiny c5" x="630" y="110">matching line's data</text>
+  <text class="txt tiny c1" x="130" y="246">the incoming tag is compared with every stored tag at once: n comparators</text>
+</svg>
+<figcaption><b>Figure 9.2a</b> Fully associative lookup: no index, so the tag must be compared with all n lines in parallel (a content-addressable memory).</figcaption>
+</figure>
+
+<div class="grid-2">
+  <div class="card c2"><h4>Advantages</h4><p>No conflict misses: a block is evicted only when the whole cache is full. Most flexible use of the lines; best hit ratio for a given size (with a good replacement policy).</p></div>
+  <div class="card c5"><h4>Disadvantages</h4><p>One comparator per line (expensive, power hungry, slower for large caches); a replacement policy over all lines; widest tags. Used for small structures: TLBs, victim caches.</p></div>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="set-associative">
+<h2>k-way set-associative mapping</h2>
+
+<p>The lines are grouped into <strong>sets</strong> of k lines. A block maps to exactly one set (like direct mapping) but may occupy any of the k lines in that set
+(like associative mapping).</p>
+
+<div class="formula">
+  <div class="f-name">Set-associative placement</div>
+  <div class="f-expr">set = (block number) mod (#sets), &nbsp; #sets = #lines / k</div>
+  <div class="f-where">Address = TAG | SET | OFFSET with log₂(#sets) set bits. Doubling k halves #sets: one bit moves from the index to the tag.</div>
+</div>
+
+<div class="bitfield"><span class="bf c1" style="--w:18">TAG<small>18 bits</small></span><span class="bf c2" style="--w:9">SET<small>9 bits</small></span><span class="bf c3" style="--w:5">OFFSET<small>5 bits</small></span></div>
+<div class="bitfield-cap">32-bit address, 64 KB 4-way cache, 32-byte blocks: 2048 lines, 512 sets</div>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 330" role="img" aria-label="Two-way set associative lookup hardware">
+  <rect class="box plain" x="20" y="14" width="300" height="34"/>
+  <rect class="box c1" x="20" y="14" width="150" height="34"/><text class="txt mid small bold" x="95" y="36">TAG</text>
+  <rect class="box c2" x="170" y="14" width="90" height="34"/><text class="txt mid small bold" x="215" y="36">SET</text>
+  <rect class="box c3" x="260" y="14" width="60" height="34"/><text class="txt mid small bold" x="290" y="36">OFF</text>
+  <text class="txt small bold" x="250" y="80">way 0</text><text class="txt small bold" x="520" y="80">way 1</text>
+  <g>
+    <rect class="box c6" x="180" y="90" width="40" height="150"/><text class="txt tiny mid" x="200" y="104">V</text>
+    <rect class="box c6" x="220" y="90" width="90" height="150"/><text class="txt tiny mid" x="265" y="104">tag</text>
+    <rect class="box c6" x="310" y="90" width="110" height="150"/><text class="txt tiny mid" x="365" y="104">data block</text>
+    <rect class="box c6" x="450" y="90" width="40" height="150"/><text class="txt tiny mid" x="470" y="104">V</text>
+    <rect class="box c6" x="490" y="90" width="90" height="150"/><text class="txt tiny mid" x="535" y="104">tag</text>
+    <rect class="box c6" x="580" y="90" width="110" height="150"/><text class="txt tiny mid" x="635" y="104">data block</text>
+    <rect class="box c3" x="180" y="150" width="240" height="22"/><rect class="box c3" x="450" y="150" width="240" height="22"/>
+    <text class="txt tiny mid" x="300" y="165">selected set s</text><text class="txt tiny mid" x="570" y="165">selected set s</text>
+  </g>
+  <path class="ln c2" d="M215,48 L215,60 L140,60 L140,161 L178,161" fill="none" marker-end="url(#arr-c2)"/>
+  <text class="txt tiny c2" x="60" y="120">index selects</text><text class="txt tiny c2" x="60" y="133">one set in</text><text class="txt tiny c2" x="60" y="146">every way</text>
+  <circle class="box c4" cx="265" cy="275" r="18"/><text class="txt mid small bold" x="265" y="280">=</text>
+  <circle class="box c4" cx="535" cy="275" r="18"/><text class="txt mid small bold" x="535" y="280">=</text>
+  <line class="ln" x1="265" y1="172" x2="265" y2="255" marker-end="url(#arr)"/><line class="ln" x1="535" y1="172" x2="535" y2="255" marker-end="url(#arr)"/>
+  <path class="ln c1" d="M95,48 L95,300 L240,300 L252,288" fill="none" marker-end="url(#arr-c1)"/>
+  <path class="ln c1" d="M95,300 L95,318 L520,318 L524,292" fill="none" marker-end="url(#arr-c1)"/>
+  <rect class="box c5" x="630" y="262" width="110" height="30" rx="6"/><text class="txt mid small bold" x="685" y="282">2-to-1 mux</text>
+  <line class="ln" x1="365" y1="240" x2="650" y2="262" marker-end="url(#arr)"/><line class="ln" x1="635" y1="240" x2="680" y2="260" marker-end="url(#arr)"/>
+  <line class="ln c4" x1="283" y1="275" x2="628" y2="282" marker-end="url(#arr-c4)"/><line class="ln c4" x1="553" y1="275" x2="628" y2="272" marker-end="url(#arr-c4)"/>
+  <text class="txt tiny c4" x="380" y="300">match signals (AND valid) → hit = OR, select = which way</text>
+  <line class="ln" x1="685" y1="292" x2="685" y2="318" marker-end="url(#arr)"/><text class="txt tiny" x="692" y="318">word</text>
+</svg>
+<figcaption><b>Figure 9.2</b> 2-way set-associative lookup: the set field picks one line in each way, two comparators check the tags in parallel, and a 2-to-1 multiplexer
+passes the data of the matching way. A direct-mapped cache is the same picture with one way and no multiplexer.</figcaption>
+</figure>
+
+<h3>One spectrum, three names</h3>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Organisation</th><th>Ways k</th><th>Sets</th><th>Index bits</th><th>Comparators</th><th>Replacement choice</th><th>Conflict misses</th></tr></thead>
+<tbody>
+<tr><td>Direct-mapped</td><td>1</td><td>#lines</td><td>log₂ #lines</td><td>1</td><td>none (forced)</td><td>most</td></tr>
+<tr><td>k-way set-associative</td><td>k</td><td>#lines / k</td><td>log₂(#lines / k)</td><td>k (one per way)</td><td>among k lines</td><td>fewer as k grows</td></tr>
+<tr><td>Fully associative</td><td>#lines</td><td>1</td><td>0</td><td>#lines</td><td>among all lines</td><td>none</td></tr>
+</tbody></table></div>
+
+<div class="callout remember">
+  <div class="callout-title">Tag bits grow with associativity</div>
+  <p>For a fixed cache and block size, each doubling of k removes one index bit and adds one tag bit. 64 KB, 32 B blocks, 32-bit address:
+  direct 16 tag bits, 2-way 17, 4-way 18, 8-way 19, …, fully associative 27.</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="address-split">
+<h2>Address-split arithmetic</h2>
+
+<ol class="steps">
+  <li>Convert everything to the <strong>addressable unit</strong> (bytes unless the memory is word-addressable).</li>
+  <li>offset = log₂(block size in units).</li>
+  <li>#lines = cache size / block size; #sets = #lines / k; index = log₂(#sets) (0 for fully associative).</li>
+  <li>tag = address bits − index − offset.</li>
+  <li>Check: 2<sup>tag</sup> = (number of memory blocks) / #sets = memory size / (#sets × block size): that many distinct blocks compete for each set.</li>
+</ol>
+
+<div class="cache-calc" data-addr="32" data-size="64K" data-block="32" data-ways="4" data-extra="valid" data-title="Cache address split (change the associativity and watch the tag grow)"></div>
+
+<h3>Word-addressable memories</h3>
+<p>If each address names a w-byte word, divide sizes by w before taking logs. Example: 16M words of 32 bits (24-bit word address), 64K-word (256 KB) direct-mapped cache with
+16-word blocks: offset = log₂ 16 = 4, lines = 64K / 16 = 4096 → 12 index bits, tag = 24 − 12 − 4 = 8.</p>
+
+<div class="cache-calc" data-addr="24" data-size="256K" data-block="64" data-ways="1" data-word="4" data-title="Word-addressable example (4-byte words): sizes in bytes, unit = 4"></div>
+
+<div class="callout trap">
+  <div class="callout-title">Traps in the split</div>
+  <ul>
+    <li><strong>Block size in words</strong>: "block of 8 words, 4-byte words, byte-addressable" → offset = log₂ 32 = 5, not 3.</li>
+    <li><strong>Physical vs virtual address</strong>: physically addressed caches split the <em>physical</em> address. Use the bit width the question gives for the cache.</li>
+    <li><strong>Cache size includes only data</strong>: never subtract tag storage from "a 32 KB cache".</li>
+    <li><strong>Non-power-of-two associativity</strong>: a 48 KB 3-way cache with 64 B blocks has 768 lines and 256 sets (still a power of two), so 8 index bits. The number of
+    <em>sets</em> must be a power of two for bit-field indexing; k need not be.</li>
+  </ul>
+</div>
+
+<h3>Locating a hex address</h3>
+<p>64 KB direct-mapped, 32 B blocks, 32-bit address 0x12345678:</p>
+<ol class="steps">
+  <li>offset = low 5 bits: 0x78 = 0111 1000 → low 5 bits 11000 = <strong>24</strong>.</li>
+  <li>line = next 11 bits = (0x12345678 ≫ 5) mod 2048 = 0x91A2B3 mod 0x800 = 0x2B3 = <strong>691</strong>.</li>
+  <li>tag = top 16 bits = <strong>0x1234</strong>.</li>
+</ol>
+<p>Shortcut: with an offset of 5 and an index of 11, offset + index = 16 bits, so the tag is simply the upper four hex digits.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="tag-directory">
+<h2>Tag directory and lookup hardware</h2>
+
+<div class="formula">
+  <div class="f-name">Tag directory (metadata) size</div>
+  <div class="f-expr">#lines × (tag bits + valid + dirty + replacement bits)</div>
+  <div class="f-where">Count exactly what the question lists. Valid: 1 bit per line. Dirty / modified: 1 bit per line for write-back caches. Replacement: often given as log₂ k bits per line (an LRU counter).
+  Total cache storage = data + tag directory.</div>
+</div>
+
+<h3>Worked example</h3>
+<p>8 KB direct-mapped write-back cache, 32-byte blocks, 32-bit addresses; each line keeps a valid bit, a modified bit and the minimum tag.</p>
+<ol class="steps">
+  <li>Lines = 8K / 32 = 256 → index 8 bits; offset 5 bits; tag = 32 − 8 − 5 = 19.</li>
+  <li>Per line: 19 + 1 + 1 = 21 bits. Directory = 256 × 21 = <strong>5376 bits</strong>.</li>
+</ol>
+
+<h3>Comparators, multiplexers and hit latency</h3>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Organisation</th><th>Comparators (each tag-width bits)</th><th>Data multiplexer</th><th>Critical path of a hit</th></tr></thead>
+<tbody>
+<tr><td>Direct-mapped</td><td>1</td><td>none (only block-offset word select)</td><td>index decode → read tag → compare → AND valid</td></tr>
+<tr><td>k-way</td><td>k</td><td>k-to-1 (per output bit)</td><td>… → k compares in parallel → AND valid → k-to-1 mux select</td></tr>
+<tr><td>Fully associative (n lines)</td><td>n</td><td>n-to-1 (or match lines drive the data out)</td><td>associative search over all lines</td></tr>
+</tbody></table></div>
+
+<div class="callout exam">
+  <div class="callout-title">GATE pattern: hit latency from gate delays</div>
+  <p>Suppose a k-bit comparator takes k/10 ns, an AND gate 0.4 ns and a 2-to-1 multiplexer 0.6 ns. 32 KB cache, 32 B blocks, 32-bit address.
+  Direct-mapped: tag 17 bits → 1.7 + 0.4 = <strong>2.1 ns</strong>. 2-way: tag 18 bits → 1.8 + 0.4 + 0.6 = <strong>2.8 ns</strong>.
+  Associativity lowers the miss rate but lengthens the hit time: a wider comparator and an extra multiplexer.</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="mapping-blocks">
+<h2>Which blocks share a line or set?</h2>
+
+<p>Blocks b and b′ compete for the same line (direct) or set (associative) exactly when b ≡ b′ (mod #sets). For a byte address A: block = A div B, set = block mod #sets.
+Equivalently, two addresses conflict if they agree in the index bits but differ in the tag bits.</p>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Cache (8 lines)</th><th>Block 13 goes to</th><th>Also competing for that place</th></tr></thead>
+<tbody>
+<tr><td>Direct-mapped</td><td>line 13 mod 8 = 5</td><td>5, 21, 29, … (one line)</td></tr>
+<tr><td>2-way (4 sets)</td><td>set 13 mod 4 = 1 (either line of it)</td><td>1, 5, 9, 17, 21, … (two lines)</td></tr>
+<tr><td>4-way (2 sets)</td><td>set 13 mod 2 = 1</td><td>all odd blocks (four lines)</td></tr>
+<tr><td>Fully associative</td><td>any of the 8 lines</td><td>every block</td></tr>
+</tbody></table></div>
+
+<div class="callout trap">
+  <div class="callout-title">Trap: power-of-two strides</div>
+  <p>Arrays whose sizes are multiples of the cache size map element i of each array to the same line: A[i] and B[i] conflict on every iteration of
+  <code>for i: C[i] = A[i] + B[i]</code> in a direct-mapped cache. Padding one array by a block or using 2-way associativity removes the thrashing (Chapter 10 counts such misses).</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="replacement">
+<h2>Replacement policies</h2>
+
+<p>Direct-mapped caches have no choice. For k-way and fully associative caches, on a miss into a full set one of the k blocks must go:</p>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Policy</th><th>Evicts</th><th>Notes</th></tr></thead>
+<tbody>
+<tr><td><strong>LRU</strong></td><td>the block not used for the longest time</td><td>Best practical policy; exploits temporal locality. Hits update the order.</td></tr>
+<tr><td><strong>FIFO</strong></td><td>the block loaded earliest</td><td>Hits do <em>not</em> update the order. Can show Belady's anomaly.</td></tr>
+<tr><td>Random</td><td>a random block</td><td>Cheap; surprisingly close to LRU for large k.</td></tr>
+<tr><td>LFU</td><td>the least frequently used block</td><td>Needs counters; old popular blocks can linger.</td></tr>
+<tr><td>Optimal (Belady / MIN)</td><td>the block whose next use is farthest in the future</td><td>Not implementable; the lower bound to compare against.</td></tr>
+<tr><td>Pseudo-LRU (tree)</td><td>approximately LRU using k − 1 bits per set</td><td>Used in real 4-, 8-, 16-way caches.</td></tr>
+</tbody></table></div>
+
+<div class="callout note">
+  <div class="callout-title">How many bits does LRU need?</div>
+  <p>Exact LRU must remember an ordering of k blocks: ⌈log₂(k!)⌉ bits per set (2-way: 1 bit; 4-way: 5 bits). A counter per line needs log₂ k bits per line, k·log₂ k per set
+  (4-way: 8 bits). Tree pseudo-LRU needs k − 1 bits per set. GATE questions state which one they want; "log₂ k bits per line" is the most common.</p>
+</div>
+
+<h3>Worked example: OPT, LRU and FIFO on one string</h3>
+<p>Fully associative cache with 3 lines, block references 1 2 3 4 1 2 5 1 2 3 4 5:</p>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Policy</th><th>Decisions on the misses after the first three cold misses</th><th>Misses</th></tr></thead>
+<tbody>
+<tr><td>OPT</td><td>4 evicts 3 (used farthest away); 1, 2 hit; 5 evicts 4; 1, 2 hit; 3 evicts 1; 4 evicts 2 (or 3); 5 hits</td><td><b>7</b></td></tr>
+<tr><td>FIFO</td><td>evicts in load order: 4 evicts 1, 1 evicts 2, 2 evicts 3, 5 evicts 4; then 1, 2 hit; 3 evicts 1, 4 evicts 2; the final 5 hits</td><td><b>9</b></td></tr>
+<tr><td>LRU</td><td>the string cycles through 4–5 distinct blocks with only 3 lines; only 1, 2 after 5 hit</td><td><b>10</b></td></tr>
+</tbody></table></div>
+<p>With 4 lines FIFO gives 10 misses (W7 below), more than with 3: Belady's anomaly. LRU with 4 lines gives 8, never more than with 3.</p>
+
+<div class="callout trap">
+  <div class="callout-title">Trap: FIFO vs LRU on a hit</div>
+  <p>Reference string 1 2 3 1 4 1, fully associative with 3 lines. LRU: the hit on 1 makes 2 the oldest, so 4 evicts 2 and the last 1 hits → 4 misses.
+  FIFO: 1 is still the oldest load, so 4 evicts 1 and the last 1 misses → 5 misses.</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="simulation">
+<h2>Simulating a reference string</h2>
+
+<p>Procedure: for each reference compute the block number and its set; if the block is in the set it is a hit (update LRU order); otherwise it is a miss — fill an empty line if there is one,
+else evict by the policy. Keep a small table per set.</p>
+
+<h3>Same string, three organisations</h3>
+<p>Cache of 4 one-block lines, block references <strong>0 8 0 6 8</strong> (all even, so all compete in direct-mapped line 0 or 2):</p>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Ref</th><th>Direct-mapped (line = b mod 4)</th><th>2-way LRU (set = b mod 2)</th><th>Fully associative LRU</th></tr></thead>
+<tbody>
+<tr><td>0</td><td>miss, line 0 = {0}</td><td>miss, set 0 = {0}</td><td>miss {0}</td></tr>
+<tr><td>8</td><td>miss, evicts 0, line 0 = {8}</td><td>miss, set 0 = {0, 8}</td><td>miss {0, 8}</td></tr>
+<tr><td>0</td><td>miss, evicts 8</td><td><span class="yes">hit</span></td><td><span class="yes">hit</span></td></tr>
+<tr><td>6</td><td>miss, line 2 = {6}</td><td>miss, evicts 8 (LRU), set 0 = {0, 6}</td><td>miss {0, 8, 6}</td></tr>
+<tr><td>8</td><td>miss, evicts 0</td><td>miss, evicts 0 (LRU)</td><td><span class="yes">hit</span></td></tr>
+<tr><td><b>misses</b></td><td><b>5</b></td><td><b>4</b></td><td><b>3</b></td></tr>
+</tbody></table></div>
+
+<div class="cache-sim" data-lines="4" data-ways="1" data-policy="lru" data-refs="0 8 0 6 8" data-title="Direct-mapped, 4 lines"></div>
+<div class="cache-sim" data-lines="4" data-ways="2" data-policy="lru" data-refs="0 8 0 6 8" data-title="2-way set-associative, 4 lines, LRU"></div>
+<div class="cache-sim" data-lines="4" data-ways="full" data-policy="lru" data-refs="0 8 0 6 8" data-title="Fully associative, 4 lines, LRU"></div>
+
+<div class="callout trap">
+  <div class="callout-title">Higher associativity is not always better</div>
+  <p>Blocks 0 1 2 3 4 0 1 2 3 4 on 4 lines: direct-mapped 7 misses, 2-way LRU 8, fully associative LRU 10. A cyclic pattern one block larger than the cache defeats LRU
+  completely, while direct mapping keeps blocks 1, 2, 3 resident. Try it in the simulators above (edit the sequence).</p>
+</div>
+
+<h3>Worked example: hex addresses on a 2-way cache</h3>
+<p>8 lines of 16 bytes, 2-way set-associative (4 sets), LRU. Byte addresses 0x000, 0x010, 0x040, 0x004, 0x080, 0x014, 0x040, 0x0C0, 0x000.
+Block = address ≫ 4; set = block mod 4.</p>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Address</th><th>Block</th><th>Set</th><th>Result</th><th>Set contents after (LRU first)</th></tr></thead>
+<tbody>
+<tr><td>0x000</td><td>0</td><td>0</td><td>miss</td><td>0</td></tr>
+<tr><td>0x010</td><td>1</td><td>1</td><td>miss</td><td>set 1: 1</td></tr>
+<tr><td>0x040</td><td>4</td><td>0</td><td>miss</td><td>0, 4</td></tr>
+<tr><td>0x004</td><td>0</td><td>0</td><td><span class="yes">hit</span></td><td>4, 0</td></tr>
+<tr><td>0x080</td><td>8</td><td>0</td><td>miss, evicts 4</td><td>0, 8</td></tr>
+<tr><td>0x014</td><td>1</td><td>1</td><td><span class="yes">hit</span></td><td>set 1: 1</td></tr>
+<tr><td>0x040</td><td>4</td><td>0</td><td>miss, evicts 0</td><td>8, 4</td></tr>
+<tr><td>0x0C0</td><td>12</td><td>0</td><td>miss, evicts 8</td><td>4, 12</td></tr>
+<tr><td>0x000</td><td>0</td><td>0</td><td>miss, evicts 4</td><td>12, 0</td></tr>
+</tbody></table></div>
+<p><strong>7 misses</strong>. The same 8 lines direct-mapped (line = block mod 8) give 6 misses, and fully associative LRU gives 5: blocks 0, 4, 8, 12 all collide in set 0 of the 2-way
+cache but spread over lines 0 and 4 of the direct-mapped one. Associativity helps only if it does not concentrate the hot blocks into fewer sets.</p>
+
+<div class="cache-sim" data-lines="8" data-ways="2" data-policy="lru" data-block="16" data-refs="0x000 0x010 0x040 0x004 0x080 0x014 0x040 0x0C0 0x000" data-title="The hex example (byte addresses, 16-byte blocks)"></div>
+
+<h3>Byte addresses instead of block numbers</h3>
+<p>Divide by the block size first. 16-byte blocks, direct-mapped 4 lines, byte addresses 0, 4, 16, 68, 132, 0, 20 → blocks 0, 0, 1, 4, 8, 0, 1 → lines 0, 0, 1, 0, 0, 0, 1:
+miss, hit (same block), miss, miss (evicts 0), miss (evicts 4), miss (evicts 8), hit → <strong>5 misses</strong>. Addresses 0 and 4 share a block: spatial locality turns the second into a hit.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="three-cs">
+<h2>The three Cs of cache misses</h2>
+
+<div class="grid-3">
+  <div class="card c1"><h4>Compulsory (cold)</h4><p>First reference to a block: it was never in the cache. Occurs even in an infinite cache. Reduced by larger blocks and prefetching.</p></div>
+  <div class="card c3"><h4>Capacity</h4><p>The working set does not fit: the block was evicted because the cache is too small, and it would miss even in a fully associative cache of the same size.
+  Reduced by a larger cache.</p></div>
+  <div class="card c5"><h4>Conflict (collision)</h4><p>Extra misses because too many blocks map to one set, although the cache as a whole has room. Zero in a fully associative cache.
+  Reduced by higher associativity, victim caches, better index functions.</p></div>
+</div>
+
+<div class="formula">
+  <div class="f-name">Counting the three Cs</div>
+  <div class="f-expr">compulsory = distinct blocks referenced · capacity = misses(fully assoc, same size, LRU) − compulsory · conflict = misses(actual) − misses(fully assoc)</div>
+  <div class="f-where">Conflict misses can come out negative when LRU behaves badly (the 0 1 2 3 4 cycle above); the simulator then reports the extra misses of the fully associative cache as capacity.
+  Some books add a fourth C, coherence misses, for multiprocessors.</div>
+</div>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 260" role="img" aria-label="Miss rate versus block size">
+  <line class="ln" x1="80" y1="220" x2="700" y2="220"/><line class="ln" x1="80" y1="220" x2="80" y2="20"/>
+  <text class="txt small mid" x="390" y="252">block size (16 B → 256 B), cache size fixed</text>
+  <text class="txt small" x="14" y="40">miss</text><text class="txt small" x="14" y="56">rate</text>
+  <path class="ln c1 thick" d="M100,60 C220,150 320,185 400,185 C480,185 560,160 680,70" fill="none"/>
+  <text class="txt tiny c1" x="110" y="52">small blocks: little spatial locality used,</text><text class="txt tiny c1" x="110" y="66">many compulsory misses</text>
+  <text class="txt tiny c5" x="520" y="52">large blocks: few blocks fit,</text><text class="txt tiny c5" x="520" y="66">more conflict / capacity misses</text>
+  <circle class="box c2" cx="400" cy="185" r="6"/><text class="txt tiny mid c2" x="400" y="208">sweet spot</text>
+</svg>
+<figcaption><b>Figure 9.3</b> Miss rate against block size: the U-curve. Larger blocks also raise the miss penalty, so average access time bottoms out at an even smaller block size.</figcaption>
+</figure>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Change (others fixed)</th><th>Compulsory</th><th>Capacity</th><th>Conflict</th><th>Side effect</th></tr></thead>
+<tbody>
+<tr><td>Larger cache</td><td>—</td><td>↓</td><td>↓ (usually)</td><td>longer hit time, cost</td></tr>
+<tr><td>Higher associativity</td><td>—</td><td>—</td><td>↓</td><td>longer hit time (comparators + mux)</td></tr>
+<tr><td>Larger block</td><td>↓</td><td>↑ for small caches</td><td>↑ (fewer lines)</td><td>larger miss penalty</td></tr>
+<tr><td>Prefetching</td><td>↓</td><td>—</td><td>—</td><td>may pollute the cache</td></tr>
+<tr><td>Victim cache</td><td>—</td><td>—</td><td>↓</td><td>small extra fully associative buffer</td></tr>
+</tbody></table></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="worked">
+<h2>Worked GATE-style problems</h2>
+
+<div class="q nat" data-answer="18">
+  <div class="q-head"><span class="q-num">W1</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>A 4-way set-associative cache holds 64 KB of data in 32-byte blocks. The processor issues 32-bit byte addresses. How many bits are in the tag field?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Offset = log₂ 32 = 5. Lines = 64K / 32 = 2048; sets = 2048 / 4 = 512 → 9 set bits. Tag = 32 − 9 − 5 = <span class="ans">18</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="5376">
+  <div class="q-head"><span class="q-num">W2</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>An 8 KB direct-mapped write-back cache has 32-byte blocks; addresses are 32 bits. For each block the controller stores 1 valid bit, 1 modified bit and the minimum number of tag bits.
+  Total metadata size in bits?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Lines = 256 → 8 index bits; offset 5; tag = 32 − 8 − 5 = 19. Per line 19 + 2 = 21 bits. Total 256 × 21 = <span class="ans">5376</span> bits.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="24">
+  <div class="q-head"><span class="q-num">W3</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>A 1 MB 16-way set-associative cache uses 64-byte blocks and 40-bit physical addresses. Number of tag bits?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Lines = 2²⁰ / 2⁶ = 2¹⁴; sets = 2¹⁴ / 2⁴ = 2¹⁰ → 10 set bits; offset 6. Tag = 40 − 10 − 6 = <span class="ans">24</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">W4</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>A 64 KB direct-mapped cache has 32-byte blocks and 32-bit byte addresses. For address 0x12345678, the (tag, line, offset) in hex are</p>
+  <ol class="opts"><li>(0x123, 0x456, 0x18)</li><li>(0x1234, 0x567, 0x08)</li><li>(0x1234, 0x2B3, 0x18)</li><li>(0x12345, 0x33, 0x18)</li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Split 16 | 11 | 5. Tag = top 16 bits = 0x1234. Offset = 0x78 & 0x1F = 0x18. Line = (0x12345678 ≫ 5) & 0x7FF = 0x91A2B3 & 0x7FF = 0x2B3 (= 691). <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="7">
+  <div class="q-head"><span class="q-num">W5</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>A direct-mapped cache has 4 lines, initially empty. The block references are 0, 1, 2, 3, 4, 0, 1, 2, 3, 4. How many misses occur?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Lines (b mod 4): 0 1 2 3 0 0 1 2 3 0. References 0–3 miss (cold). 4 → line 0 evicts 0 (miss). 0 → evicts 4 (miss). 1, 2, 3 hit. 4 → evicts 0 (miss).
+    Misses = 4 + 1 + 1 + 1 = <span class="ans">7</span>. (A fully associative LRU cache of the same size would miss all 10.)</p></div></details>
+</div>
+
+<div class="q nat" data-answer="4">
+  <div class="q-head"><span class="q-num">W6</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>A 2-way set-associative cache with 4 one-block lines (2 sets) uses LRU. Block references: 0, 8, 0, 6, 8. Number of misses?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>All blocks are even → set 0. 0 miss {0}; 8 miss {0, 8}; 0 hit (8 is now LRU); 6 miss evicts 8 {0, 6}; 8 miss evicts 0. Misses = <span class="ans">4</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="10">
+  <div class="q-head"><span class="q-num">W7</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>A fully associative cache with 4 lines uses FIFO replacement. Block references: 1 2 3 4 1 2 5 1 2 3 4 5. How many misses? (With 3 lines the same string gives 9.)</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>1 2 3 4 miss (4). 1, 2 hit. 5 miss evicts 1 → {2 3 4 5}. 1 miss evicts 2 → {3 4 5 1}. 2 miss evicts 3 → {4 5 1 2}. 3 miss evicts 4 → {5 1 2 3}. 4 miss evicts 5 → {1 2 3 4}.
+    5 miss evicts 1. Misses = 4 + 6 = <span class="ans">10</span>: more lines, more misses — Belady's anomaly, possible with FIFO but never with LRU.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="512">
+  <div class="q-head"><span class="q-num">W8</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>A 32 KB fully associative cache has 64-byte blocks (32-bit addresses). How many tag comparators does it need?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>One per line: 32K / 64 = <span class="ans">512</span> comparators, each 32 − 6 = 26 bits wide.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="2.8">
+  <div class="q-head"><span class="q-num">W9</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>A k-bit comparator has latency k/10 ns, an AND gate 0.4 ns and a 2-to-1 multiplexer 0.6 ns. For a 32 KB 2-way set-associative cache with 32-byte blocks and 32-bit addresses,
+  the hit latency is the comparator delay + AND (valid) + multiplexer. Hit latency in ns?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Lines 1024, sets 512 → 9 set bits, 5 offset → tag 18 bits → 1.8 ns. Latency = 1.8 + 0.4 + 0.6 = <span class="ans">2.8</span> ns (the direct-mapped version: 1.7 + 0.4 = 2.1 ns).</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A,D">
+  <div class="q-head"><span class="q-num">W10</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>Which statements about the three Cs are correct?</p>
+  <ol class="opts">
+    <li>Compulsory misses occur even in an infinitely large cache.</li>
+    <li>Increasing associativity reduces compulsory misses.</li>
+    <li>A fully associative cache has no capacity misses.</li>
+    <li>Conflict misses do not occur in a fully associative cache.</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>(B) associativity reduces conflict misses only. (C) capacity misses are defined with respect to a fully associative cache, so it has them. <span class="ans">A, D</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="8">
+  <div class="q-head"><span class="q-num">W11</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>Main memory is word-addressable with 16M words (32-bit words). A direct-mapped cache holds 64K words in blocks of 16 words. How many tag bits?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Word address = log₂ 16M = 24 bits. Offset = log₂ 16 = 4. Lines = 64K / 16 = 4096 → 12. Tag = 24 − 12 − 4 = <span class="ans">8</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="18">
+  <div class="q-head"><span class="q-num">W12</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>A 2-way set-associative cache has 128 lines. Sets are numbered from 0. Into which set does main-memory block 1234 go?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Sets = 128 / 2 = 64. 1234 mod 64 = 1234 − 19 × 64 = 1234 − 1216 = <span class="ans">18</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="86016">
+  <div class="q-head"><span class="q-num">W13</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>A 256 KB 8-way set-associative cache uses 64-byte blocks and 32-bit addresses. Each line stores its tag, 1 valid bit and log₂ 8 LRU bits. Total tag-directory size in bits?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Lines = 256K / 64 = 4096; sets = 512 → 9 bits; offset 6; tag = 32 − 9 − 6 = 17. Per line 17 + 1 + 3 = 21. Total 4096 × 21 = <span class="ans">86016</span> bits (10.5 KB).</p></div></details>
+</div>
+
+<div class="q nat" data-answer="5">
+  <div class="q-head"><span class="q-num">W14</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>A direct-mapped cache has 4 lines of 16 bytes and is initially empty. The CPU reads byte addresses 0, 4, 16, 68, 132, 0, 20. How many misses?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Blocks (A div 16): 0, 0, 1, 4, 8, 0, 1; lines (mod 4): 0, 0, 1, 0, 0, 0, 1. Sequence: miss, hit, miss, miss (4 evicts 0), miss (8 evicts 4), miss (0 evicts 8), hit (block 1 still in line 1).
+    Misses = <span class="ans">5</span>.</p></div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="practice">
+<h2>Practice set</h2>
+
+<div class="q nat" data-answer="6">
+  <div class="q-head"><span class="q-num">P1</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Block size 64 bytes, byte-addressable memory. Offset bits?</p>
+  <details class="solution"><summary>Solution</summary><div><p>log₂ 64 = <span class="ans">6</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="1024">
+  <div class="q-head"><span class="q-num">P2</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Number of lines in a 32 KB cache with 32-byte blocks?</p>
+  <details class="solution"><summary>Solution</summary><div><p>32K / 32 = <span class="ans">1024</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="8">
+  <div class="q-head"><span class="q-num">P3</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>The cache of P2 is made 4-way set-associative. Number of set-index bits?</p>
+  <details class="solution"><summary>Solution</summary><div><p>1024 / 4 = 256 sets → <span class="ans">8</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="28">
+  <div class="q-head"><span class="q-num">P4</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Fully associative cache, 16-byte blocks, 32-bit addresses. Tag bits?</p>
+  <details class="solution"><summary>Solution</summary><div><p>32 − 4 = <span class="ans">28</span> (no index).</p></div></details>
+</div>
+
+<div class="q nat" data-answer="17">
+  <div class="q-head"><span class="q-num">P5</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>512 KB direct-mapped cache, 64-byte blocks, 36-bit physical address. Tag bits?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Offset 6; lines 2¹⁹ / 2⁶ = 2¹³ → 13; tag = 36 − 13 − 6 = <span class="ans">17</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P6</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>An n-line cache organised as n-way set-associative is the same as</p>
+  <ol class="opts"><li>a direct-mapped cache</li><li>a fully associative cache</li><li>a 2-way set-associative cache</li><li>a cache with no tags</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>One set containing all lines: <span class="ans">B</span>. (1-way is direct-mapped.)</p></div></details>
+</div>
+
+<div class="q nat" data-answer="44">
+  <div class="q-head"><span class="q-num">P7</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Direct-mapped cache with 64 lines. Which line receives memory block 300?</p>
+  <details class="solution"><summary>Solution</summary><div><p>300 mod 64 = <span class="ans">44</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="12">
+  <div class="q-head"><span class="q-num">P8</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>The same 64 lines organised 4-way set-associative. Which set receives block 300?</p>
+  <details class="solution"><summary>Solution</summary><div><p>16 sets; 300 mod 16 = <span class="ans">12</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="65536">
+  <div class="q-head"><span class="q-num">P9</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>In a direct-mapped cache the tag is 16 bits. How many distinct memory blocks can map to any one line?</p>
+  <details class="solution"><summary>Solution</summary><div><p>The tag distinguishes them: 2¹⁶ = <span class="ans">65536</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="5">
+  <div class="q-head"><span class="q-num">P10</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Direct-mapped cache, 4 one-block lines, references 0 8 0 6 8. Misses?</p>
+  <details class="solution"><summary>Solution</summary><div><p>0, 8, 0, 8 all use line 0 and alternate; 6 is cold. All <span class="ans">5</span> miss.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="3">
+  <div class="q-head"><span class="q-num">P11</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Same string on a fully associative 4-line LRU cache. Misses?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Only the three cold misses (0, 8, 6): <span class="ans">3</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A,C">
+  <div class="q-head"><span class="q-num">P12</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>Which techniques mainly reduce <em>conflict</em> misses?</p>
+  <ol class="opts"><li>Increasing associativity</li><li>Increasing block size with the cache size fixed</li><li>Adding a small victim cache</li><li>Hardware prefetching of the next block</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Larger blocks and prefetching attack compulsory misses (larger blocks can even add conflicts). <span class="ans">A, C</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="4">
+  <div class="q-head"><span class="q-num">P13</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>How many tag comparators does a 4-way set-associative cache with 256 sets need?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Only the selected set is searched: <span class="ans">4</span> comparators (one per way).</p></div></details>
+</div>
+
+<div class="q nat" data-answer="19456">
+  <div class="q-head"><span class="q-num">P14</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>16 KB direct-mapped cache, 16-byte blocks, 32-bit addresses, one valid bit per line. Tag-directory size in bits?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Lines 1024 → 10 bits; offset 4; tag 18; per line 19. 1024 × 19 = <span class="ans">19456</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P15</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>The data-selection multiplexer of an 8-way set-associative cache is</p>
+  <ol class="opts"><li>2-to-1</li><li>4-to-1</li><li>8-to-1</li><li>not needed</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>One input per way: <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="5">
+  <div class="q-head"><span class="q-num">P16</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Fully associative, 3 lines, FIFO, block references 1 2 3 1 4 1. Misses?</p>
+  <details class="solution"><summary>Solution</summary><div><p>1 2 3 miss; 1 hit; 4 evicts 1 (oldest load); 1 misses. Total <span class="ans">5</span> (LRU would give 4).</p></div></details>
+</div>
+
+<div class="q nat" data-answer="4">
+  <div class="q-head"><span class="q-num">P17</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>2-way set-associative cache with 8 lines (4 sets), LRU. Block references 0 4 0 8 0 4. Misses?</p>
+  <details class="solution"><summary>Solution</summary><div><p>All map to set 0. 0 m, 4 m, 0 h (4 is LRU), 8 m evicts 4 → {0, 8}, 0 h (8 is LRU), 4 m evicts 8. Misses = <span class="ans">4</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="350">
+  <div class="q-head"><span class="q-num">P18</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>16 KB direct-mapped cache, 32-byte blocks, 32-bit addresses. In which line (decimal, from 0) is address 0x0000ABCD cached?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Lines 512 → 9 bits. 0xABCD = 43981; block = 43981 div 32 = 1374; line = 1374 mod 512 = <span class="ans">350</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">P19</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>A program touches 1000 distinct blocks. In any cache that starts empty, the number of misses is at least</p>
+  <ol class="opts"><li>0</li><li>the number of lines</li><li>1000 minus the number of lines</li><li>1000</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Every distinct block causes one compulsory miss: <span class="ans">D</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="256">
+  <div class="q-head"><span class="q-num">P20</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>A 48 KB 3-way set-associative cache has 64-byte blocks. Number of sets?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Lines = 48K / 64 = 768; sets = 768 / 3 = <span class="ans">256</span>.</p></div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="revision">
+<h2>Traps and quick revision</h2>
+
+<div class="callout trap">
+  <div class="callout-title">Mistakes that cost marks</div>
+  <ul>
+    <li>Index from #lines in a set-associative cache: use #sets = #lines / k.</li>
+    <li>Block size given in words but memory byte-addressable: offset = log₂(words × bytes per word).</li>
+    <li>Word-addressable memory: divide all sizes by the word size before taking logs.</li>
+    <li>Adding dirty or LRU bits the question did not mention (or forgetting the valid bit it did mention).</li>
+    <li>FIFO order is not refreshed by hits; LRU order is.</li>
+    <li>Forgetting that two byte addresses in the same block hit after the first miss.</li>
+    <li>Assuming more associativity always means fewer misses (cyclic strings defeat LRU).</li>
+    <li>Counting comparators for all lines of a set-associative cache: only k.</li>
+  </ul>
+</div>
+
+<div class="quick-rev">
+  <ul>
+    <li>offset = log₂ B; lines = C / B; sets = lines / k; tag = address − index − offset.</li>
+    <li>Direct: line = block mod lines. Set-assoc: set = block mod sets. Fully: anywhere.</li>
+    <li>Direct = 1-way; fully associative = (#lines)-way.</li>
+    <li>Doubling k: −1 index bit, +1 tag bit.</li>
+    <li>2^tag memory blocks compete for each set.</li>
+    <li>Tag directory = lines × (tag + valid [+ dirty] [+ replacement]).</li>
+    <li>Comparators: direct 1, k-way k, fully #lines; data mux k-to-1.</li>
+    <li>Higher associativity: fewer conflict misses, longer hit time.</li>
+    <li>LRU exact: ⌈log₂ k!⌉ bits per set; counters log₂ k per line; tree PLRU k − 1 per set.</li>
+    <li>FIFO can show Belady's anomaly; LRU and OPT cannot.</li>
+    <li>OPT/MIN evicts the block used farthest in the future (lower bound).</li>
+    <li>Compulsory: first touch. Capacity: misses also in fully assoc. Conflict: the rest.</li>
+    <li>Larger blocks: fewer compulsory, more conflict, bigger penalty (U-curve).</li>
+    <li>Address → block = A div B → set = block mod sets → tag = block div sets.</li>
+    <li>Fully associative caches suit small structures (TLB, victim cache).</li>
+  </ul>
+</div>
+</section>
+
+</main>
+
+<aside id="toc" aria-label="On this page"></aside>
+</div>
+<script src="assets/coa.js"></script>
+</body>
+</html>

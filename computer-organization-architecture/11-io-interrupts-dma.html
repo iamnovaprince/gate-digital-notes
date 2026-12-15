@@ -1,0 +1,816 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>11 · I/O, Interrupts & DMA — GATE CSE Computer Organization & Architecture</title>
+<script>(function(){try{var t=localStorage.getItem('coa-theme');if(!t)t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.setAttribute('data-theme',t);}catch(e){}})();</script>
+<link rel="stylesheet" href="assets/coa.css">
+</head>
+<body data-page="11">
+<svg class="svg-defs" aria-hidden="true" focusable="false"><defs>
+  <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c1" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c2" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c3" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c4" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c5" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c6" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c6" d="M0,0 L10,5 L0,10 z"/></marker>
+</defs></svg>
+
+<div class="app">
+<nav id="sidebar" aria-label="Chapters"></nav>
+
+<main class="content">
+
+<header class="chapter-hero">
+  <div class="eyebrow">Chapter 11 · I/O</div>
+  <h1>I/O Interface: Interrupts &amp; DMA</h1>
+  <p class="lede">A processor talks to devices through I/O interfaces: a few registers (ports) that the CPU reads and writes either as memory locations or with special
+  I/O instructions. The interesting part is <em>who</em> moves the data and <em>who waits</em>: the CPU itself (programmed I/O, polling), the CPU only when the device asks
+  (interrupts), or a separate controller that borrows the bus (DMA). This chapter covers the interface, the three transfer modes with their CPU-overhead arithmetic,
+  the interrupt mechanism and priority schemes, DMA modes and timing, I/O processors, and bus arbitration.</p>
+  <div class="meta-row">
+    <span class="chip c1"><b>Syllabus</b> I/O interface (interrupt and DMA)</span>
+    <span class="chip c4"><b>GATE weight</b> ≈ 1 question / year (DMA or interrupt overhead %, concepts)</span>
+    <span class="chip c2"><b>Reading</b> ~1.5 h</span>
+  </div>
+</header>
+
+<div class="radar">
+  <div class="radar-title">🎯 Exam radar: how GATE tests this chapter</div>
+  <ul>
+    <li><span class="r-topic">DMA overhead / % CPU time</span><span class="r-bar" style="--v:85%"></span><span class="r-note">Initiation + completion cycles per block vs block transfer time; cycle stealing slow-down; burst blocking time.</span></li>
+    <li><span class="r-topic">Interrupt vs programmed I/O</span><span class="r-bar" style="--v:65%"></span><span class="r-note">"Performance gain of interrupt mode over program-controlled mode", % CPU time for polling or interrupts at a given data rate.</span></li>
+    <li><span class="r-topic">Interrupt concepts</span><span class="r-bar" style="--v:50%"></span><span class="r-note">When interrupts are recognised, what is saved, vectored vs non-vectored, daisy chaining, masking, nesting.</span></li>
+    <li><span class="r-topic">Memory-mapped vs isolated I/O</span><span class="r-bar" style="--v:40%"></span><span class="r-note">Which instructions access devices, address-space consequences, control lines.</span></li>
+    <li><span class="r-topic">Bus arbitration &amp; I/O processors</span><span class="r-bar" style="--v:20%"></span><span class="r-note">Daisy chain vs polling vs independent requests; selector vs multiplexer channels. One-line facts.</span></li>
+  </ul>
+</div>
+
+<!-- ============================================================ -->
+<section id="io-module">
+<h2>The I/O interface (I/O module)</h2>
+
+<p>Devices differ wildly in speed, data format and signalling, so they never connect to the system bus directly. An <strong>I/O interface</strong> (I/O module, device controller)
+sits between them. Its functions:</p>
+<ul>
+  <li><strong>Control and timing</strong>: coordinates traffic between the device and the bus.</li>
+  <li><strong>Processor communication</strong>: decodes commands and addresses, exchanges data, reports status.</li>
+  <li><strong>Device communication</strong>: commands, status and data in the device's own format.</li>
+  <li><strong>Data buffering</strong>: absorbs the speed mismatch between a fast bus and a slow device (or the reverse).</li>
+  <li><strong>Error detection</strong>: parity, device malfunctions.</li>
+</ul>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 260" role="img" aria-label="I/O interface with data, status and control registers">
+  <rect class="box c4" x="20" y="60" width="140" height="140" rx="10"/><text class="txt mid bold" x="90" y="120">CPU</text><text class="txt mid tiny" x="90" y="140">(+ memory on</text><text class="txt mid tiny" x="90" y="154">the same bus)</text>
+  <line class="ln thick" x1="160" y1="80" x2="250" y2="80"/><text class="txt tiny mid" x="205" y="72">data lines</text>
+  <line class="ln thick" x1="160" y1="130" x2="250" y2="130"/><text class="txt tiny mid" x="205" y="122">address lines</text>
+  <line class="ln thick" x1="160" y1="180" x2="250" y2="180"/><text class="txt tiny mid" x="205" y="172">control lines</text>
+  <rect class="box c6" x="250" y="30" width="300" height="200" rx="10"/><text class="txt mid bold c6" x="400" y="52">I/O interface</text>
+  <rect class="box c1" x="270" y="66" width="160" height="30" rx="4"/><text class="txt mid small" x="350" y="86">Data register (buffer)</text>
+  <rect class="box c2" x="270" y="104" width="160" height="30" rx="4"/><text class="txt mid small" x="350" y="124">Status register</text>
+  <rect class="box c3" x="270" y="142" width="160" height="30" rx="4"/><text class="txt mid small" x="350" y="162">Control / command reg.</text>
+  <rect class="box plain" x="270" y="182" width="160" height="34" rx="4"/><text class="txt mid tiny" x="350" y="197">address decoder +</text><text class="txt mid tiny" x="350" y="210">control logic</text>
+  <rect class="box plain" x="445" y="80" width="90" height="120" rx="6"/><text class="txt mid tiny" x="490" y="132">device</text><text class="txt mid tiny" x="490" y="146">interface</text><text class="txt mid tiny" x="490" y="160">logic</text>
+  <line class="ln thick" x1="550" y1="140" x2="620" y2="140"/>
+  <rect class="box c5" x="620" y="95" width="120" height="90" rx="10"/><text class="txt mid bold" x="680" y="135">Device</text><text class="txt mid tiny" x="680" y="153">disk, keyboard…</text>
+  <text class="txt tiny muted" x="560" y="128">data, status,</text><text class="txt tiny muted" x="560" y="160">control signals</text>
+  <text class="txt tiny" x="270" y="248">each register = one <tspan class="bold">port</tspan> with its own address</text>
+</svg>
+<figcaption><b>Figure 11.1</b> The CPU sees a device as a few registers: data (in/out buffer), status (ready, busy, error bits) and control (commands, interrupt enable).</figcaption>
+</figure>
+
+<p>A program reads the <strong>status</strong> register to learn whether the device is ready, writes the <strong>control</strong> register to give commands (start, read, enable
+interrupts) and moves data through the <strong>data</strong> register. The interface also holds the device's interrupt-request logic.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="io-addressing">
+<h2>Memory-mapped vs isolated I/O</h2>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 240" role="img" aria-label="Memory-mapped versus isolated I/O address spaces">
+  <text class="txt bold mid c1" x="190" y="22">Memory-mapped I/O</text>
+  <rect class="box c1" x="110" y="34" width="160" height="150" rx="4"/>
+  <text class="txt mid small" x="190" y="90">memory</text><text class="txt mid tiny" x="190" y="106">0000 … EFFF</text>
+  <rect class="box c5" x="110" y="150" width="160" height="34" rx="2"/><text class="txt mid small" x="190" y="172">I/O ports F000 … FFFF</text>
+  <text class="txt tiny mid" x="190" y="206">one address space · MOV/LOAD/STORE reach devices</text>
+  <text class="txt tiny mid muted" x="190" y="222">signals: MEMRD / MEMWR only</text>
+
+  <text class="txt bold mid c3" x="560" y="22">Isolated (port-mapped) I/O</text>
+  <rect class="box c3" x="430" y="34" width="140" height="150" rx="4"/><text class="txt mid small" x="500" y="100">memory</text><text class="txt mid tiny" x="500" y="116">0000 … FFFF</text>
+  <rect class="box c5" x="600" y="110" width="120" height="74" rx="4"/><text class="txt mid small" x="660" y="140">I/O space</text><text class="txt mid tiny" x="660" y="156">ports 00 … FF</text>
+  <text class="txt tiny mid" x="575" y="206">two address spaces · IN / OUT reach devices</text>
+  <text class="txt tiny mid muted" x="575" y="222">signals: MEMRD/MEMWR and IORD/IOWR (or an M/IO line)</text>
+</svg>
+<figcaption><b>Figure 11.2</b> Memory-mapped I/O carves device registers out of the memory address space; isolated I/O gives them a separate space selected by separate control signals.</figcaption>
+</figure>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th></th><th>Memory-mapped I/O</th><th>Isolated (I/O-mapped) I/O</th></tr></thead>
+<tbody>
+<tr><td>Address space</td><td>Shared with memory; some addresses are device registers</td><td>Separate I/O address space</td></tr>
+<tr><td>Instructions</td><td>Any memory-reference instruction (load, store, add-to-memory, test bits)</td><td>Special instructions only (IN, OUT)</td></tr>
+<tr><td>Control lines</td><td>Memory read / write</td><td>Separate I/O read / write (IORD, IOWR) or an M/IO̅ line</td></tr>
+<tr><td>Memory available</td><td>Reduced by the I/O region</td><td>Full memory space</td></tr>
+<tr><td>Protection</td><td>Through the MMU (pages of device registers)</td><td>IN/OUT are privileged</td></tr>
+<tr><td>Caching</td><td>Device regions must be marked uncacheable</td><td>Not an issue</td></tr>
+<tr><td>Examples</td><td>ARM, MIPS, most RISC machines, Motorola 68k</td><td>x86 (IN/OUT with 8- or 16-bit port numbers), 8085</td></tr>
+</tbody></table></div>
+
+<div class="callout trap">
+  <div class="callout-title">Trap: "I/O instructions" exist only with isolated I/O</div>
+  <p>With memory-mapped I/O there is no special instruction: a store to the device's address is the output operation. Isolated I/O does not save address lines (the same address bus
+  carries port numbers); it saves memory addresses. With an 8-bit port field there are 2⁸ = 256 input and 256 output ports.</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="transfer-sync">
+<h2>Synchronous and asynchronous transfer</h2>
+
+<p>A <strong>synchronous</strong> bus uses a common clock: every transfer takes a fixed number of clock cycles, simple and fast, but all devices must keep up with the clock
+and the bus must be short (clock skew). An <strong>asynchronous</strong> bus has no common clock; each transfer is coordinated by control signals, so slow and fast devices
+coexist.</p>
+
+<ul>
+  <li><strong>Strobe</strong>: one control line. The source puts data on the bus and raises <em>strobe</em>; the destination latches it. No confirmation that the data was taken.</li>
+  <li><strong>Handshaking</strong> (two-wire): the source raises <em>data valid</em>; the destination takes the data and raises <em>data accepted</em>; the source drops data valid; the
+  destination drops data accepted. Each signal change answers the previous one, so the protocol works at any speed and detects a dead partner by timeout.</li>
+</ul>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 220" role="img" aria-label="Two-wire handshake timing">
+  <text class="txt small" x="20" y="54">Data bus</text>
+  <text class="txt small" x="20" y="114">Data valid (source)</text>
+  <text class="txt small" x="20" y="174">Data accepted (dest.)</text>
+  <polyline class="ln" fill="none" points="170,56 230,56 245,40 520,40 535,56 720,56"/>
+  <polyline class="ln" fill="none" points="170,56 230,56 245,72 520,72 535,56"/>
+  <text class="txt tiny mid" x="380" y="60">valid data</text>
+  <polyline class="ln c1 thick" fill="none" points="170,124 280,124 280,98 450,98 450,124 720,124"/>
+  <polyline class="ln c3 thick" fill="none" points="170,184 360,184 360,158 560,158 560,184 720,184"/>
+  <line class="ln c5" x1="282" y1="110" x2="356" y2="170" marker-end="url(#arr-c5)"/>
+  <line class="ln c5" x1="362" y1="160" x2="446" y2="110" marker-end="url(#arr-c5)"/>
+  <line class="ln c5" x1="452" y1="120" x2="556" y2="176" marker-end="url(#arr-c5)"/>
+  <text class="txt tiny c5" x="270" y="90">①</text><text class="txt tiny c5" x="364" y="150">②</text><text class="txt tiny c5" x="454" y="92">③</text><text class="txt tiny c5" x="564" y="150">④</text>
+  <text class="txt tiny" x="170" y="210">① source: data on bus, raise valid · ② dest: latch, raise accepted · ③ source: drop valid, remove data · ④ dest: drop accepted</text>
+</svg>
+<figcaption><b>Figure 11.3</b> Fully interlocked two-wire handshake: every edge is caused by the previous edge of the other party.</figcaption>
+</figure>
+
+<p>Serial vs parallel transfer: parallel sends a word over many wires at once (short distances); serial sends one bit at a time (long distances, fewer wires). Asynchronous serial
+links frame each character with a start bit and stop bit(s): sending 8 data bits with 1 start and 1 stop bit takes 10 bit times, so a 9600 bit/s line carries 960 characters/s.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="modes">
+<h2>Three modes of transfer</h2>
+
+<div class="grid-3">
+  <div class="card c1"><h4>Programmed I/O</h4><p>The CPU executes a loop: read status, if not ready read it again (<strong>busy waiting / polling</strong>), then move one word. The CPU does all the work and
+  wastes time spinning while the device is slow.</p></div>
+  <div class="card c3"><h4>Interrupt-driven I/O</h4><p>The CPU issues a command and goes on with other work; when the device is ready it raises an <strong>interrupt</strong> and an ISR moves the word.
+  No busy waiting, but every word (or small unit) still costs an interrupt and CPU instructions.</p></div>
+  <div class="card c2"><h4>DMA</h4><p>A DMA controller moves a whole block between device and memory without the CPU; the CPU only sets it up and handles one completion interrupt per block.
+  Best for fast block devices (disk, network).</p></div>
+</div>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 210" role="img" aria-label="Programmed I/O polling loop">
+  <rect class="box c1" x="40" y="20" width="200" height="40" rx="6"/><text class="txt mid small" x="140" y="45">issue read command to device</text>
+  <rect class="box c1" x="40" y="85" width="200" height="40" rx="6"/><text class="txt mid small" x="140" y="110">read status register</text>
+  <polygon class="box c3" points="320,105 400,75 480,105 400,135"/><text class="txt mid small" x="400" y="109">ready?</text>
+  <rect class="box c1" x="540" y="85" width="190" height="40" rx="6"/><text class="txt mid small" x="635" y="104">read data register,</text><text class="txt mid tiny" x="635" y="118">store word in memory</text>
+  <line class="ln" x1="140" y1="60" x2="140" y2="83" marker-end="url(#arr)"/>
+  <line class="ln" x1="240" y1="105" x2="318" y2="105" marker-end="url(#arr)"/>
+  <line class="ln" x1="480" y1="105" x2="538" y2="105" marker-end="url(#arr)"/><text class="txt tiny" x="495" y="98">yes</text>
+  <path class="ln c5" d="M400,135 L400,170 L140,170 L140,127" fill="none" marker-end="url(#arr-c5)"/><text class="txt tiny c5" x="270" y="164">no → busy wait (this loop is the CPU overhead)</text>
+  <path class="ln" d="M635,125 L635,195 L20,195 L20,40 L38,40" fill="none" marker-end="url(#arr)"/><text class="txt tiny" x="450" y="190">more words? repeat</text>
+</svg>
+<figcaption><b>Figure 11.4</b> Programmed I/O: the CPU itself waits for the device and moves every word.</figcaption>
+</figure>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th></th><th>Programmed I/O</th><th>Interrupt-driven</th><th>DMA</th></tr></thead>
+<tbody>
+<tr><td>Who moves the data</td><td>CPU</td><td>CPU (in the ISR)</td><td>DMA controller</td></tr>
+<tr><td>CPU waits for device?</td><td>Yes (busy wait)</td><td>No</td><td>No</td></tr>
+<tr><td>CPU involvement per</td><td>word (+ all waiting)</td><td>word / small unit</td><td>block (setup + completion interrupt)</td></tr>
+<tr><td>Overhead</td><td>Highest</td><td>Interrupt cost per unit</td><td>Lowest; bus cycles are borrowed</td></tr>
+<tr><td>Hardware</td><td>Simplest</td><td>Interrupt logic</td><td>DMA controller, bus arbitration</td></tr>
+<tr><td>Suits</td><td>Very slow or very simple devices, embedded loops</td><td>Keyboard, mouse, slow character devices</td><td>Disk, network, high-speed block devices</td></tr>
+</tbody></table></div>
+
+<h3>Overhead arithmetic</h3>
+<div class="formula">
+  <div class="f-name">Fraction of CPU time spent on I/O</div>
+  <div class="f-expr">fraction = (events per second × CPU cycles per event) / clock rate</div>
+  <div class="f-where">Polling: events = polls per second (at least data rate / bytes per poll, so no data is lost). Interrupts: events = interrupts per second.
+  DMA: events = blocks per second, cycles per event = setup + completion-interrupt cycles. Data rates in these problems are decimal (1 MB/s = 10⁶ B/s, 1 KB = 10³ B) unless the question says otherwise.</div>
+</div>
+
+<p>Example (decimal units throughout): 500 MHz CPU; a disk transfers 4 MB/s = 4 × 10⁶ B/s in 16-byte units; a poll costs 400 cycles, an interrupt 500 cycles; DMA costs 1000 cycles to set
+up plus 500 for the completion interrupt per 8 KB (8000 B) block.</p>
+<ol class="steps">
+  <li>Polling: 4×10⁶ / 16 = 250 000 polls/s × 400 = 10⁸ cycles/s → 10⁸ / 5×10⁸ = <strong>20 %</strong> of the CPU, even when the disk is the only thing happening.</li>
+  <li>Interrupts (disk busy all the time): 250 000 × 500 = 1.25×10⁸ → <strong>25 %</strong>. Interrupts beat polling only when the device is idle much of the time.</li>
+  <li>DMA: 4×10⁶ / 8000 = 500 blocks/s × 1500 = 7.5×10⁵ → <strong>0.15 %</strong>.</li>
+</ol>
+
+<div class="io-calc" data-f="500MHz" data-rate="4000000" data-unit="16" data-poll="400" data-intr="500" data-dma="1500" data-block="8000" data-title="Polling vs interrupt vs DMA overhead (example loaded, decimal units)"></div>
+
+<div class="callout exam">
+  <div class="callout-title">GATE pattern: gain of interrupt mode over program-controlled mode</div>
+  <p>A device delivers 10 KB/s, one byte at a time; interrupt overhead is 4 µs per byte; byte-transfer time itself is negligible. In program-controlled mode the CPU is tied up waiting for the
+  whole inter-byte gap: 1 / 10⁴ s = 100 µs per byte. In interrupt mode it spends only 4 µs per byte. Gain = 100 / 4 = <strong>25</strong>.
+  (Taking 1 KB = 1024 B gives 97.66 / 4 ≈ 24.4; the intended answer uses decimal K.)</p>
+</div>
+
+<div class="drill" data-options="Programmed I/O|Interrupt-driven|DMA" data-title="Drill: which transfer mode?">
+  <div class="drill-item" data-a="Programmed I/O" data-why="The CPU spins on the status register: busy waiting is programmed I/O.">The CPU repeatedly reads a status register until the ready bit is set.</div>
+  <div class="drill-item" data-a="DMA" data-why="Only DMA moves data without executing CPU instructions per word.">A 4 KB disk block reaches memory while the CPU executes another process; the CPU is told once at the end.</div>
+  <div class="drill-item" data-a="Interrupt-driven" data-why="One interrupt per keystroke, handled by an ISR.">Each keystroke causes the CPU to run a short routine that copies one character.</div>
+  <div class="drill-item" data-a="DMA" data-why="Bus request / bus grant is the DMA handshake.">The controller asserts bus request and waits for bus grant before every transfer.</div>
+  <div class="drill-item" data-a="Programmed I/O" data-why="The simplest scheme needs no interrupt or DMA hardware at all.">Needs no extra hardware beyond the device's status and data registers.</div>
+  <div class="drill-item" data-a="Interrupt-driven" data-why="No busy waiting, but every word still passes through the CPU.">The CPU does useful work between words, but every word passes through a CPU register.</div>
+  <div class="drill-item" data-a="DMA" data-why="Cycle stealing is a DMA mode.">The CPU is slowed by "cycle stealing".</div>
+  <div class="drill-item" data-a="Programmed I/O" data-why="Its CPU overhead does not shrink when the device is idle; the CPU keeps polling.">Has the highest CPU overhead for a slow device.</div>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="interrupts">
+<h2>Interrupts</h2>
+
+<div class="callout def">
+  <div class="callout-title">Interrupt</div>
+  <p>A signal that makes the CPU suspend the running program, execute an <strong>interrupt service routine (ISR)</strong>, and later resume the program exactly where it stopped.
+  Kinds: <strong>hardware / external</strong> (I/O completion, timer, power failure — asynchronous), <strong>internal exceptions</strong> (divide by zero, overflow, illegal opcode, page fault —
+  synchronous, caused by the instruction) and <strong>software interrupts</strong> (trap / system-call instructions).</p>
+</div>
+
+<h3>The interrupt cycle step by step</h3>
+<ol class="steps">
+  <li>The device asserts <strong>INTR</strong> (interrupt request).</li>
+  <li>The CPU finishes the <strong>current instruction</strong> (it checks INTR at the end of each instruction cycle, Chapter 1) and, if interrupts are enabled, acknowledges with <strong>INTA</strong>.</li>
+  <li>Hardware saves the minimum state: the <strong>PC</strong> (return address) and the <strong>PSW/flags</strong>, usually on the stack; it disables further interrupts (or raises the priority level).</li>
+  <li>The CPU finds the ISR address: from a fixed location (non-vectored) or from the vector supplied by the device (vectored).</li>
+  <li>The ISR saves any general registers it will use, services the device (which drops its request), restores the registers.</li>
+  <li>A return-from-interrupt instruction (IRET / RTI) restores PSW and PC; the program continues.</li>
+</ol>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 200" role="img" aria-label="Timeline of interrupt servicing">
+  <rect class="box c2" x="30" y="60" width="210" height="34" rx="4"/><text class="txt mid small" x="135" y="82">program: instruction i</text>
+  <rect class="box c5" x="240" y="60" width="90" height="34" rx="4"/><text class="txt mid tiny" x="285" y="76">save PC, PSW</text><text class="txt mid tiny" x="285" y="88">get vector</text>
+  <rect class="box c4" x="330" y="60" width="90" height="34" rx="4"/><text class="txt mid tiny" x="375" y="82">save regs</text>
+  <rect class="box c3" x="420" y="60" width="150" height="34" rx="4"/><text class="txt mid small" x="495" y="82">service device</text>
+  <rect class="box c4" x="570" y="60" width="70" height="34" rx="4"/><text class="txt mid tiny" x="605" y="82">restore</text>
+  <rect class="box c2" x="640" y="60" width="100" height="34" rx="4"/><text class="txt mid tiny" x="690" y="82">instr. i + 1</text>
+  <line class="ln c5" x1="150" y1="30" x2="150" y2="58" marker-end="url(#arr-c5)"/><text class="txt tiny c5" x="110" y="24">INTR arrives</text>
+  <line class="ln c1 dash" x1="240" y1="40" x2="240" y2="130"/>
+  <text class="txt tiny c1" x="160" y="146">latency: rest of instruction i</text>
+  <text class="txt tiny c1" x="160" y="160">+ recognise + save + vector</text>
+  <line class="ln c1" x1="150" y1="120" x2="328" y2="120" marker-end="url(#arr-c1)"/>
+  <text class="txt tiny mid muted" x="465" y="130">overhead = everything that is not "service device"</text>
+  <line class="ln thin" x1="240" y1="110" x2="640" y2="110"/>
+  <text class="txt tiny mid" x="440" y="185">hardware does PC/PSW save; the ISR (software) saves the other registers it uses</text>
+</svg>
+<figcaption><b>Figure 11.5</b> Interrupt latency runs from the request to the first ISR instruction; interrupt overhead is the time the CPU spends on entry, register saving and exit.</figcaption>
+</figure>
+
+<div class="grid-2">
+  <div class="card c1"><h4>Vectored</h4><p>The interrupting device (or the interrupt controller) places a <strong>vector</strong> (an ISR address, or an index into the interrupt-vector table) on the data bus during
+  INTA. The CPU jumps straight to the right ISR. Fast.</p></div>
+  <div class="card c3"><h4>Non-vectored</h4><p>All interrupts go to one fixed address; that routine must find out which device interrupted (by polling the status registers). Slower but simpler hardware.</p></div>
+</div>
+
+<h3>Enabling, masking and nesting</h3>
+<ul>
+  <li>An <strong>interrupt-enable flag</strong> (IF / IE in the PSW) turns maskable interrupts on and off (e.g. STI / CLI). <strong>Non-maskable</strong> interrupts (NMI: power failure, memory parity) cannot be disabled.</li>
+  <li>A <strong>mask register</strong> can disable individual sources.</li>
+  <li><strong>Nested interrupts</strong>: if the ISR re-enables interrupts, a <em>higher-priority</em> request may interrupt it; its own and lower-priority requests wait. Without nesting, all requests wait until the ISR returns.</li>
+  <li><strong>Interrupt latency</strong> is increased by long instructions, by code that disables interrupts, and by higher-priority ISRs running.</li>
+</ul>
+
+<h3>Interrupt overhead examples</h3>
+<ol class="steps">
+  <li>A device interrupts 1000 times per second and each interrupt costs 2000 cycles on a 100 MHz CPU: 2×10⁶ / 10⁸ = <strong>2 %</strong>.</li>
+  <li>Each byte costs 5 µs of interrupt handling (entry, transfer, exit). The CPU can sustain at most 1 / 5 µs = 200 000 bytes/s = <strong>200 KB/s</strong> (decimal), and then does nothing else.</li>
+  <li>Interrupts arrive every 100 µs and each takes 2 µs of overhead plus 18 µs of service: CPU fraction = 20 / 100 = <strong>20 %</strong>.</li>
+</ol>
+
+<div class="callout trap">
+  <div class="callout-title">Trap: interrupts vs exceptions in the middle of an instruction</div>
+  <p>External interrupts are recognised only between instructions. A page fault or other exception is raised <em>during</em> the instruction, which is then aborted and restarted after the handler.
+  Software interrupts (traps) are just instructions and are always "recognised".</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="priority">
+<h2>Priority among several devices</h2>
+
+<p>When several devices can interrupt, the system must decide which one to serve first and identify it. Three schemes:</p>
+
+<h3>1. Software polling</h3>
+<p>One common interrupt line; the ISR checks the devices' status registers in a fixed order. The order of polling <em>is</em> the priority. Flexible and cheap, but slow when many devices exist.</p>
+
+<h3>2. Daisy chaining (serial, hardware)</h3>
+<figure class="diagram">
+<svg viewBox="0 0 760 220" role="img" aria-label="Daisy-chained interrupt acknowledge">
+  <rect class="box c4" x="20" y="70" width="110" height="80" rx="8"/><text class="txt mid bold" x="75" y="105">CPU</text><text class="txt mid tiny" x="75" y="125">INTR · INTA</text>
+  <rect class="box c1" x="200" y="80" width="120" height="60" rx="6"/><text class="txt mid small" x="260" y="106">Device 1</text><text class="txt mid tiny" x="260" y="122">highest priority</text>
+  <rect class="box c2" x="390" y="80" width="120" height="60" rx="6"/><text class="txt mid small" x="450" y="114">Device 2</text>
+  <rect class="box c3" x="580" y="80" width="120" height="60" rx="6"/><text class="txt mid small" x="640" y="106">Device 3</text><text class="txt mid tiny" x="640" y="122">lowest priority</text>
+  <line class="ln c5 thick" x1="130" y1="125" x2="198" y2="125" marker-end="url(#arr-c5)"/><text class="txt tiny c5" x="140" y="140">INTA</text>
+  <line class="ln c5 thick" x1="320" y1="125" x2="388" y2="125" marker-end="url(#arr-c5)"/><text class="txt tiny c5" x="326" y="140">PO→PI</text>
+  <line class="ln c5 thick" x1="510" y1="125" x2="578" y2="125" marker-end="url(#arr-c5)"/><text class="txt tiny c5" x="516" y="140">PO→PI</text>
+  <line class="ln c1" x1="130" y1="40" x2="700" y2="40"/>
+  <line class="ln c1" x1="260" y1="40" x2="260" y2="78"/><line class="ln c1" x1="450" y1="40" x2="450" y2="78"/><line class="ln c1" x1="640" y1="40" x2="640" y2="78"/>
+  <line class="ln c1" x1="130" y1="40" x2="130" y2="85" marker-end="url(#arr-c1)"/>
+  <text class="txt tiny c1" x="300" y="32">common (wired-OR) INTR line: any device can request</text>
+  <line class="ln thin" x1="130" y1="160" x2="700" y2="160"/><text class="txt tiny muted" x="300" y="176">data bus: the acknowledged device puts its vector here</text>
+  <text class="txt tiny" x="20" y="205">A requesting device that receives the acknowledge (PI = 1) keeps it (PO = 0) and supplies its vector; a non-requesting device passes it on (PO = PI).</text>
+</svg>
+<figcaption><b>Figure 11.6</b> Daisy chain: priority is fixed by position along the acknowledge chain; the device nearest the CPU wins.</figcaption>
+</figure>
+<p>Advantages: few wires, any number of devices, the vector comes from the winning device. Disadvantages: fixed priority, <strong>far devices can starve</strong>, propagation delay grows with
+the chain, and a failed device can break the chain for all devices behind it.</p>
+
+<h3>3. Parallel priority (priority encoder + mask register)</h3>
+<figure class="diagram">
+<svg viewBox="0 0 760 230" role="img" aria-label="Parallel priority interrupt with mask register and priority encoder">
+  <text class="txt small bold" x="20" y="26">Interrupt register (requests)</text>
+  <rect class="box c1" x="20" y="36" width="40" height="30"/><text class="txt mid mono" x="40" y="56">0</text>
+  <rect class="box c1" x="60" y="36" width="40" height="30"/><text class="txt mid mono" x="80" y="56">1</text>
+  <rect class="box c1" x="100" y="36" width="40" height="30"/><text class="txt mid mono" x="120" y="56">1</text>
+  <rect class="box c1" x="140" y="36" width="40" height="30"/><text class="txt mid mono" x="160" y="56">1</text>
+  <text class="txt tiny mid" x="40" y="80">I0</text><text class="txt tiny mid" x="80" y="80">I1</text><text class="txt tiny mid" x="120" y="80">I2</text><text class="txt tiny mid" x="160" y="80">I3</text>
+  <text class="txt small bold" x="20" y="116">Mask register</text>
+  <rect class="box c3" x="20" y="126" width="40" height="30"/><text class="txt mid mono" x="40" y="146">1</text>
+  <rect class="box c3" x="60" y="126" width="40" height="30"/><text class="txt mid mono" x="80" y="146">0</text>
+  <rect class="box c3" x="100" y="126" width="40" height="30"/><text class="txt mid mono" x="120" y="146">1</text>
+  <rect class="box c3" x="140" y="126" width="40" height="30"/><text class="txt mid mono" x="160" y="146">1</text>
+  <rect class="box plain" x="230" y="70" width="90" height="70" rx="6"/><text class="txt mid small" x="275" y="100">AND</text><text class="txt mid tiny" x="275" y="118">per bit</text>
+  <line class="ln" x1="180" y1="51" x2="228" y2="90" marker-end="url(#arr)"/><line class="ln" x1="180" y1="141" x2="228" y2="120" marker-end="url(#arr)"/>
+  <rect class="box c4" x="370" y="60" width="160" height="90" rx="8"/><text class="txt mid bold" x="450" y="90">Priority encoder</text><text class="txt mid tiny" x="450" y="110">I0 highest … I3 lowest</text><text class="txt mid tiny" x="450" y="126">enabled: I2, I3</text>
+  <line class="ln" x1="320" y1="105" x2="368" y2="105" marker-end="url(#arr)"/><text class="txt tiny mid" x="344" y="96">0011</text>
+  <line class="ln c5" x1="530" y1="85" x2="610" y2="85" marker-end="url(#arr-c5)"/><text class="txt tiny c5" x="540" y="78">x y = 1 0 (I2)</text>
+  <line class="ln c5" x1="530" y1="125" x2="610" y2="125" marker-end="url(#arr-c5)"/><text class="txt tiny c5" x="540" y="118">IST = 1 → INTR</text>
+  <rect class="box c6" x="612" y="65" width="130" height="80" rx="8"/><text class="txt mid small" x="677" y="95">vector address</text><text class="txt mid tiny" x="677" y="113">= base + xy·k</text><text class="txt mid tiny" x="677" y="129">to CPU on INTA</text>
+  <text class="txt tiny" x="20" y="200">I1 requests but is masked (0), so the highest enabled request I2 wins; its 2-bit code forms part of the vector address.</text>
+</svg>
+<figcaption><b>Figure 11.7</b> Parallel priority: requests AND mask → priority encoder → code of the highest enabled request becomes part of the vector.</figcaption>
+</figure>
+<p>The encoder's output selects the ISR; the <strong>IST</strong> (interrupt status) output is 1 if any enabled request exists. The mask register lets software disable sources, and can be
+loaded so that while serving level k only levels above k are enabled (nesting). Fast and flexible, but needs one request line per device (or per priority level).
+The 8259 programmable interrupt controller is the classic real-world example.</p>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Scheme</th><th>Priority decided by</th><th>Speed</th><th>Wires</th><th>Change priority?</th></tr></thead>
+<tbody>
+<tr><td>Software polling</td><td>Order of checks in the ISR</td><td>Slow</td><td>1 INTR</td><td>Yes (software)</td></tr>
+<tr><td>Daisy chain</td><td>Position on the INTA chain</td><td>Medium</td><td>INTR + chained INTA</td><td>No (rewire)</td></tr>
+<tr><td>Parallel / encoder</td><td>Encoder input order + mask</td><td>Fast</td><td>1 per device/level</td><td>Via mask</td></tr>
+</tbody></table></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="dma">
+<h2>Direct memory access (DMA)</h2>
+
+<p>The <strong>DMA controller</strong> (DMAC) is a small processor that can become bus master and move data between a device and memory. The CPU programs it with:</p>
+<ul>
+  <li><strong>Address register</strong>: starting memory address (incremented after each word).</li>
+  <li><strong>Word count register</strong>: number of words to move (decremented; transfer ends at 0). A 16-bit count allows at most 2¹⁶ = 65 536 words per transfer.</li>
+  <li><strong>Control register</strong>: direction (read / write memory), mode (burst / cycle stealing), interrupt-on-completion enable.</li>
+</ul>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 250" role="img" aria-label="DMA bus request and bus grant handshake">
+  <rect class="box c4" x="30" y="40" width="150" height="110" rx="8"/><text class="txt mid bold" x="105" y="80">CPU</text><text class="txt mid tiny" x="105" y="100">bus master normally</text>
+  <rect class="box c2" x="300" y="40" width="170" height="110" rx="8"/><text class="txt mid bold" x="385" y="66">DMA controller</text>
+  <text class="txt mid tiny" x="385" y="86">address register</text><text class="txt mid tiny" x="385" y="101">word count register</text><text class="txt mid tiny" x="385" y="116">control register</text>
+  <rect class="box c5" x="600" y="55" width="130" height="80" rx="8"/><text class="txt mid bold" x="665" y="100">I/O device</text>
+  <rect class="box c6" x="300" y="190" width="170" height="40" rx="6"/><text class="txt mid bold" x="385" y="215">Memory</text>
+  <line class="ln c3 thick" x1="298" y1="62" x2="182" y2="62" marker-end="url(#arr-c3)"/><text class="txt tiny c3" x="200" y="56">BR (bus request) / HOLD</text>
+  <line class="ln c1 thick" x1="182" y1="92" x2="298" y2="92" marker-end="url(#arr-c1)"/><text class="txt tiny c1" x="200" y="86">BG (bus grant) / HLDA</text>
+  <line class="ln c5" x1="598" y1="80" x2="472" y2="80" marker-end="url(#arr-c5)"/><text class="txt tiny c5" x="490" y="74">DMA request</text>
+  <line class="ln c5" x1="472" y1="110" x2="598" y2="110" marker-end="url(#arr-c5)"/><text class="txt tiny c5" x="490" y="124">DMA acknowledge</text>
+  <line class="ln thick" x1="20" y1="170" x2="740" y2="170"/><text class="txt tiny" x="560" y="164">system bus (address, data, control)</text>
+  <line class="ln" x1="105" y1="150" x2="105" y2="170"/><line class="ln" x1="385" y1="150" x2="385" y2="170"/><line class="ln" x1="385" y1="170" x2="385" y2="190"/><line class="ln" x1="665" y1="135" x2="665" y2="170"/>
+  <text class="txt tiny" x="20" y="245">CPU gives up the bus (its address/data drivers go high-impedance) at the end of the current bus cycle, not the current instruction.</text>
+</svg>
+<figcaption><b>Figure 11.8</b> DMA handshake: the controller asks for the bus with BR, the CPU releases it and answers BG, the controller drives address and control lines itself.</figcaption>
+</figure>
+
+<h3>Sequence of a DMA transfer</h3>
+<ol class="steps">
+  <li>CPU (driver code) loads address, count and control registers, and starts the device. Cost: the <strong>initiation</strong> cycles.</li>
+  <li>When the device has a word, the DMAC raises BR; the CPU finishes its current <strong>bus cycle</strong> (it can suspend in the middle of an instruction) and answers BG.</li>
+  <li>The DMAC puts the address on the bus, asserts read/write, the word moves between device and memory directly; address +1, count −1.</li>
+  <li>Depending on the mode, the DMAC releases the bus after one word or keeps it for the whole block.</li>
+  <li>When the count reaches 0 the DMAC raises an interrupt; the <strong>completion</strong> ISR checks status and starts the next transfer.</li>
+</ol>
+
+<h3>DMA modes</h3>
+<figure class="diagram">
+<svg viewBox="0 0 760 230" role="img" aria-label="Bus timelines for burst, cycle stealing and transparent DMA">
+  <text class="txt small bold" x="20" y="40">Burst</text>
+  <rect class="box c4" x="150" y="24" width="120" height="26"/><text class="txt tiny mid" x="210" y="41">CPU</text>
+  <rect class="box c2" x="270" y="24" width="260" height="26"/><text class="txt tiny mid" x="400" y="41">DMA: whole block (CPU blocked from the bus)</text>
+  <rect class="box c4" x="530" y="24" width="210" height="26"/><text class="txt tiny mid" x="635" y="41">CPU</text>
+  <text class="txt small bold" x="20" y="100">Cycle stealing</text>
+  <rect class="box c4" x="150" y="84" width="70" height="26"/><rect class="box c2" x="220" y="84" width="22" height="26"/>
+  <rect class="box c4" x="242" y="84" width="70" height="26"/><rect class="box c2" x="312" y="84" width="22" height="26"/>
+  <rect class="box c4" x="334" y="84" width="70" height="26"/><rect class="box c2" x="404" y="84" width="22" height="26"/>
+  <rect class="box c4" x="426" y="84" width="70" height="26"/><rect class="box c2" x="496" y="84" width="22" height="26"/>
+  <rect class="box c4" x="518" y="84" width="222" height="26"/>
+  <text class="txt tiny" x="150" y="126">one bus cycle stolen per word; the CPU is delayed one cycle each time it needs the bus</text>
+  <text class="txt small bold" x="20" y="170">Transparent</text>
+  <rect class="box c4" x="150" y="154" width="60" height="26"/><rect class="box plain" x="210" y="154" width="40" height="26"/><text class="txt tiny mid" x="230" y="171">DMA</text>
+  <rect class="box c4" x="250" y="154" width="80" height="26"/><rect class="box plain" x="330" y="154" width="40" height="26"/><text class="txt tiny mid" x="350" y="171">DMA</text>
+  <rect class="box c4" x="370" y="154" width="70" height="26"/><rect class="box plain" x="440" y="154" width="40" height="26"/><text class="txt tiny mid" x="460" y="171">DMA</text>
+  <rect class="box c4" x="480" y="154" width="260" height="26"/>
+  <text class="txt tiny" x="150" y="198">DMA uses only cycles in which the CPU does not need the bus (e.g. internal decode / ALU work): no slow-down, slowest transfer</text>
+</svg>
+<figcaption><b>Figure 11.9</b> Who owns the bus over time in the three DMA modes (purple = CPU, green = DMA).</figcaption>
+</figure>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Mode</th><th>Bus held for</th><th>CPU impact</th><th>Transfer speed</th></tr></thead>
+<tbody>
+<tr><td>Burst (block)</td><td>Whole block</td><td>Cannot use the bus for the block time (can still run from cache)</td><td>Fastest</td></tr>
+<tr><td>Cycle stealing</td><td>One bus cycle per word</td><td>Slowed by one cycle per word (interleaved)</td><td>Medium; matches slow devices</td></tr>
+<tr><td>Transparent (hidden)</td><td>Only cycles the CPU leaves idle</td><td>None</td><td>Slowest; needs logic to detect free cycles</td></tr>
+</tbody></table></div>
+
+<h3>DMA arithmetic</h3>
+<div class="formula">
+  <div class="f-name">% CPU time consumed by DMA overhead (CPU only sets up and finishes)</div>
+  <div class="f-expr">% = (initiation + completion time) / (time to transfer one block at the device rate) × 100</div>
+  <div class="f-where">Example: 10 MB/s disk, 20 KB transfers, 600 MHz CPU, 300 + 900 cycles per transfer. Block time = 20×10³ / 10×10⁶ = 2 ms. Overhead = 1200 / 600 MHz = 2 µs.
+  % = 2 µs / 2 ms = 0.1 %. (Decimal K and M in both places, so the ratio is the same as with binary units.)</div>
+</div>
+<div class="formula">
+  <div class="f-name">Cycle stealing slow-down</div>
+  <div class="f-expr">fraction of bus time stolen = words per second × bus-cycle time</div>
+  <div class="f-where">Device at 2×10⁶ B/s, 4-byte words → 5×10⁵ words/s; each steals one 50 ns cycle → 5×10⁵ × 50 ns = 0.025 = 2.5 % (upper bound on the CPU slow-down, reached when the CPU needs the bus every cycle).</div>
+</div>
+<div class="formula">
+  <div class="f-name">Burst blocking time</div>
+  <div class="f-expr">CPU blocked per block = words per block × bus cycle time</div>
+  <div class="f-where">4 KB block of 4-byte words = 1024 words × 50 ns = 51.2 µs. One such block every 1 ms → the bus is unavailable 5.12 % of the time.</div>
+</div>
+
+<div class="callout trap">
+  <div class="callout-title">Trap: DMA and the CPU's instruction boundary</div>
+  <p>The CPU can grant the bus at the end of any <strong>bus cycle</strong>, even in the middle of an instruction (it only needs to stop using the bus); an interrupt waits for the end of the
+  instruction. Also, DMA writes memory behind the cache's back: the OS must invalidate (or the hardware must snoop) cached copies of the buffer (cache coherence, Chapter 10).</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="channels-arbitration">
+<h2>I/O processors and bus arbitration</h2>
+
+<h3>I/O channels (I/O processors)</h3>
+<p>An <strong>I/O channel</strong> is a DMA controller that executes its own <em>channel program</em> (a list of I/O commands in memory), so the CPU starts a whole sequence of transfers with one
+instruction. Types:</p>
+<ul>
+  <li><strong>Selector channel</strong>: serves one high-speed device at a time (a disk) for a whole block.</li>
+  <li><strong>Multiplexer (byte multiplexer) channel</strong>: interleaves many slow devices byte by byte (terminals, printers).</li>
+  <li><strong>Block multiplexer channel</strong>: interleaves several high-speed devices block by block.</li>
+</ul>
+<p>Evolution: programmed I/O → interrupt I/O → DMA → I/O channel (DMAC with a program) → I/O processor with its own local memory (a full computer for I/O).</p>
+
+<h3>Bus arbitration</h3>
+<p>When several masters (CPU, DMA controllers, other processors) want the bus, an <strong>arbiter</strong> chooses one.</p>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Method</th><th>How</th><th>Pros / cons</th></tr></thead>
+<tbody>
+<tr><td>Daisy chain (centralised)</td><td>Common bus-request line; bus-grant passed from master to master in a fixed order</td><td>Few lines; fixed priority, starvation of far masters, slow propagation</td></tr>
+<tr><td>Polling (centralised)</td><td>Arbiter counts through master addresses on log₂ n poll lines; the requester whose address appears takes the bus</td><td>Priority changeable by changing the count sequence; poll time</td></tr>
+<tr><td>Independent requests (centralised)</td><td>Each master has its own BR and BG lines to the arbiter (priority encoder)</td><td>Fastest, flexible; 2n lines</td></tr>
+<tr><td>Distributed</td><td>No central arbiter; masters compare priority codes on the bus (self-selection) or use collision detection</td><td>No single point of failure; more logic per master</td></tr>
+</tbody></table></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="worked">
+<h2>Worked GATE-style problems</h2>
+
+<div class="q nat" data-answer="20">
+  <div class="q-head"><span class="q-num">W1</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>A 500 MHz processor polls a disk that transfers data at 4 MB/s in 16-byte units (1 MB = 10⁶ bytes). Each poll costs 400 clock cycles and the disk must be polled often enough that no data
+  is lost. What percentage of the processor time is spent polling?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Polls per second = 4×10⁶ / 16 = 2.5×10⁵. Cycles per second = 2.5×10⁵ × 400 = 10⁸. Fraction = 10⁸ / 5×10⁸ = 0.2 = <span class="ans">20</span> %.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="25">
+  <div class="q-head"><span class="q-num">W2</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>The disk of W1 is now interrupt-driven: one interrupt per 16-byte unit, 500 cycles per interrupt (including the transfer). If the disk transfers continuously, what percentage of processor time is
+  spent on it?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>2.5×10⁵ interrupts/s × 500 = 1.25×10⁸ cycles/s; 1.25×10⁸ / 5×10⁸ = <span class="ans">25</span> %. When the disk is busy all the time, interrupts are no better than polling.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="0.15">
+  <div class="q-head"><span class="q-num">W3</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>The same disk (4 MB/s, decimal) now uses DMA with 8 KB (8000-byte) transfers. Setting up a transfer costs 1000 cycles and the completion interrupt 500 cycles; the DMA itself does not slow the CPU.
+  Percentage of the 500 MHz processor's time used?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Transfers per second = 4×10⁶ / 8000 = 500. Cycles = 500 × 1500 = 7.5×10⁵. Fraction = 7.5×10⁵ / 5×10⁸ = 0.0015 = <span class="ans">0.15</span> %.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="0.0024">
+  <div class="q-head"><span class="q-num">W4</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>A mouse must be polled 30 times per second; each poll costs 400 cycles on a 500 MHz processor. Percentage of processor time spent polling?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>30 × 400 = 12 000 cycles/s; 12 000 / 5×10⁸ = 2.4×10⁻⁵ = <span class="ans">0.0024</span> %. Polling a slow device at a low rate is harmless.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="24.4,25">
+  <div class="q-head"><span class="q-num">W5</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>A device with data-transfer rate 10 KB/s is connected to a CPU; data are transferred byte-wise. The interrupt overhead is 4 µs; the byte-transfer time between the interface register and the CPU or
+  memory is negligible. What is the minimum performance gain of operating the device under interrupt mode over program-controlled mode?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Program-controlled: the CPU waits for each byte, i.e. it is occupied for the whole byte time 1 / (10×10³) s = 100 µs per byte.</p>
+    <p>Interrupt mode: the CPU spends only the 4 µs overhead per byte. Gain = 100 / 4 = <span class="ans">25</span>. (With 1 KB = 1024 B: 97.66 / 4 ≈ 24.4; both are accepted here, 25 is the intended value.)</p></div></details>
+</div>
+
+<div class="q nat" data-answer="0.1">
+  <div class="q-head"><span class="q-num">W6</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>A hard disk with transfer rate 10 MB/s constantly transfers data to memory using DMA. The processor runs at 600 MHz and takes 300 cycles to initiate and 900 cycles to complete each DMA transfer.
+  Each transfer is 20 KB. What percentage of processor time is consumed by the transfers? (Use the same K/M convention for the size and the rate.)</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Time per transfer = 20 KB / 10 MB/s = 2 ms. CPU time per transfer = 1200 cycles / 600×10⁶ Hz = 2 µs. Fraction = 2 µs / 2 ms = 0.001 = <span class="ans">0.1</span> %.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="2.5">
+  <div class="q-head"><span class="q-num">W7</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>A device delivers 2×10⁶ bytes/s to memory through a DMA controller in cycle-stealing mode, one 4-byte word per stolen bus cycle. A bus cycle is 50 ns. Assuming the CPU would otherwise use the bus
+  in every cycle, by what percentage is the CPU slowed down?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Words per second = 2×10⁶ / 4 = 5×10⁵. Stolen time = 5×10⁵ × 50×10⁻⁹ s = 0.025 s per second = <span class="ans">2.5</span> %.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="5.12">
+  <div class="q-head"><span class="q-num">W8</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>A DMA controller in burst mode moves a 4 KB block (4-byte words) in one burst, one word per 50 ns bus cycle. The device produces one such block every millisecond. For what percentage of the
+  time is the CPU denied the bus?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Words = 4096 / 4 = 1024. Burst = 1024 × 50 ns = 51.2 µs per 1000 µs = <span class="ans">5.12</span> %.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">W9</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>In a daisy-chained interrupt system, devices D1, D2, D3 are connected in that order starting nearest the CPU. D2 and D3 request simultaneously while D1 is idle. Which is correct?</p>
+  <ol class="opts">
+    <li>D2 is serviced first because the acknowledge reaches it before D3.</li>
+    <li>D3 is serviced first because it is at the end of the chain.</li>
+    <li>Both are serviced together; the CPU reads both vectors.</li>
+    <li>Neither is serviced until D1 also requests.</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>D1 passes the acknowledge on (PO = PI); D2, which is requesting, keeps it and puts its vector on the bus. D3 waits. <span class="ans">A</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">W10</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>A parallel-priority interrupt unit has four sources I0 (highest) to I3 (lowest), a mask register M0…M3 (1 = enabled) and a priority encoder. Requests are I1, I2 and I3; the mask register is
+  M0 M1 M2 M3 = 1 0 1 1. Which source is serviced and what is the encoder output (two bits)?</p>
+  <ol class="opts"><li>I1, 01</li><li>I3, 11</li><li>I2, 10</li><li>none, because I1 is masked</li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Enabled requests = requests AND mask = I2, I3. The encoder picks the highest, I2, output 10. <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="200">
+  <div class="q-head"><span class="q-num">W11</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Handling one interrupt (entry, moving one byte, exit) takes 5 µs. What is the maximum data rate, in KB/s with 1 KB = 1000 bytes, that interrupt-driven byte-by-byte transfer can sustain?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>At most 1 / 5 µs = 2×10⁵ interrupts per second, one byte each: 2×10⁵ B/s = <span class="ans">200</span> KB/s (with the CPU doing nothing else).</p></div></details>
+</div>
+
+<div class="q nat" data-answer="100">
+  <div class="q-head"><span class="q-num">W12</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>A 100 MHz processor may spend at most 10 % of its time polling. Each poll of a device costs 100 cycles, and each device must be polled 1000 times per second. What is the maximum number of devices?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Budget = 0.1 × 10⁸ = 10⁷ cycles/s. One device needs 1000 × 100 = 10⁵ cycles/s. n = 10⁷ / 10⁵ = <span class="ans">100</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A,D">
+  <div class="q-head"><span class="q-num">W13</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>Which statements are correct?</p>
+  <ol class="opts">
+    <li>With memory-mapped I/O, a device register can be tested with any memory-reference instruction.</li>
+    <li>Isolated I/O reduces the number of address lines needed on the system bus.</li>
+    <li>Memory-mapped I/O needs separate IORD / IOWR control lines.</li>
+    <li>Isolated I/O leaves the whole memory address space available for memory.</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>(B) false: the same address lines carry port numbers. (C) false: that is isolated I/O. <span class="ans">A, D</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="20">
+  <div class="q-head"><span class="q-num">W14</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>A timer interrupts every 100 µs. Each interrupt costs 2 µs of entry/exit overhead and 18 µs inside the service routine. What percentage of CPU time goes to this interrupt?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>(2 + 18) / 100 = 0.2 = <span class="ans">20</span> %.</p></div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="practice">
+<h2>Practice set</h2>
+
+<div class="q nat" data-answer="20">
+  <div class="q-head"><span class="q-num">P1</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>1 GHz CPU, device rate 2×10⁶ B/s, 4 bytes per poll, 400 cycles per poll. Percentage of CPU time spent polling?</p>
+  <details class="solution"><summary>Solution</summary><div><p>5×10⁵ polls/s × 400 = 2×10⁸ cycles/s → 2×10⁸ / 10⁹ = <span class="ans">20</span> %.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="25">
+  <div class="q-head"><span class="q-num">P2</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Same device, interrupt-driven, 500 cycles per 4-byte interrupt, device always busy. Percentage?</p>
+  <details class="solution"><summary>Solution</summary><div><p>5×10⁵ × 500 = 2.5×10⁸ → <span class="ans">25</span> %.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="0.05">
+  <div class="q-head"><span class="q-num">P3</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Same device with DMA: 4000-byte blocks, 1000 cycles of CPU work per block. Percentage?</p>
+  <details class="solution"><summary>Solution</summary><div><p>2×10⁶ / 4000 = 500 blocks/s × 1000 = 5×10⁵ cycles/s → 5×10⁵ / 10⁹ = 0.0005 = <span class="ans">0.05</span> %.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P4</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>In memory-mapped I/O, data is sent to an output device by</p>
+  <ol class="opts"><li>an OUT instruction with a port number</li><li>an ordinary store instruction to the device's address</li><li>a DMA request only</li><li>a software interrupt</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P5</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>A system has separate control lines IORD and IOWR in addition to MEMRD and MEMWR. It uses</p>
+  <ol class="opts"><li>memory-mapped I/O</li><li>DMA only</li><li>isolated (I/O-mapped) I/O</li><li>no I/O interface</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">P6</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>A device raises an interrupt request in the middle of a multi-cycle ADD instruction. The CPU normally responds</p>
+  <ol class="opts"><li>immediately, aborting the ADD</li><li>after the next instruction</li><li>at the end of the current bus cycle</li><li>at the end of the current instruction cycle</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Interrupts are checked at instruction boundaries. (A DMA bus request is the one honoured at the end of a bus cycle.) <span class="ans">D</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A,C">
+  <div class="q-head"><span class="q-num">P7</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>Which statements about DMA modes are correct?</p>
+  <ol class="opts">
+    <li>In burst mode the DMA controller keeps the bus until the whole block is transferred.</li>
+    <li>In cycle-stealing mode the CPU is blocked from the bus for the whole block.</li>
+    <li>Transparent DMA uses only bus cycles in which the CPU does not need the bus.</li>
+    <li>Cycle stealing is faster than burst mode for the same block.</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div><p>(B) describes burst mode; (D) is reversed. <span class="ans">A, C</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="5">
+  <div class="q-head"><span class="q-num">P8</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>DMA cycle stealing moves 250 000 words per second; each stolen bus cycle is 0.2 µs. Maximum percentage slow-down of the CPU?</p>
+  <details class="solution"><summary>Solution</summary><div><p>2.5×10⁵ × 0.2 µs = 0.05 s per second = <span class="ans">5</span> %.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="10">
+  <div class="q-head"><span class="q-num">P9</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>A device sends 20 KB/s (1 KB = 1000 B) byte by byte; interrupt overhead is 5 µs per byte, transfer time negligible. Performance gain of interrupt mode over program-controlled mode?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Byte time = 1 / (2×10⁴) = 50 µs; gain = 50 / 5 = <span class="ans">10</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P10</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>The main drawback of daisy-chain priority is that</p>
+  <ol class="opts"><li>it needs one request line per device</li><li>devices far from the CPU may starve and priorities are fixed by wiring</li><li>it cannot supply a vector</li><li>it requires software polling</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="500">
+  <div class="q-head"><span class="q-num">P11</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>A 1 GHz CPU may spend at most 5 % of its time polling. Each poll costs 200 cycles and each device needs 500 polls per second. Maximum number of devices?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Budget 5×10⁷ cycles/s; per device 10⁵. n = <span class="ans">500</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P12</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>In a vectored interrupt scheme, the address of the ISR is obtained</p>
+  <ol class="opts"><li>from information supplied by the interrupting device (or controller) during acknowledge</li><li>by polling every device's status register</li><li>from a fixed memory location for all devices</li><li>from the stack pointer</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">A</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P13</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Which centralised bus-arbitration method is fastest but needs a separate request and grant line for every master?</p>
+  <ol class="opts"><li>Daisy chaining</li><li>Polling</li><li>Independent requests</li><li>Collision detection</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="51.2">
+  <div class="q-head"><span class="q-num">P14</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>A burst-mode DMA moves 1024 words at one word per 50 ns. For how many µs is the CPU kept off the bus?</p>
+  <details class="solution"><summary>Solution</summary><div><p>1024 × 50 ns = 51 200 ns = <span class="ans">51.2</span> µs.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P15</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>On a typical CPU, which state is saved automatically by hardware when an interrupt is accepted?</p>
+  <ol class="opts"><li>All general-purpose registers</li><li>Program counter and processor status word</li><li>Only the accumulator</li><li>Nothing; the ISR saves everything</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Hardware saves PC and PSW; the ISR saves the registers it uses. <span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">P16</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>In two-wire handshaking, the source removes the data from the bus</p>
+  <ol class="opts"><li>a fixed time after raising data valid</li><li>when the clock edge arrives</li><li>before the destination responds</li><li>after the destination raises data accepted</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Each step answers the previous edge. <span class="ans">D</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="256">
+  <div class="q-head"><span class="q-num">P17</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>An isolated-I/O processor's IN instruction carries an 8-bit port number. How many input ports can it address?</p>
+  <details class="solution"><summary>Solution</summary><div><p>2⁸ = <span class="ans">256</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="65536">
+  <div class="q-head"><span class="q-num">P18</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>A DMA controller has a 16-bit word-count register. What is the largest number of words one programmed transfer can move?</p>
+  <details class="solution"><summary>Solution</summary><div><p>2¹⁶ = <span class="ans">65536</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="960">
+  <div class="q-head"><span class="q-num">P19</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>An asynchronous serial line runs at 9600 bit/s; each character has 1 start bit, 8 data bits and 1 stop bit. How many characters per second?</p>
+  <details class="solution"><summary>Solution</summary><div><p>10 bits per character: 9600 / 10 = <span class="ans">960</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P20</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>An I/O channel that serves many slow devices by interleaving their transfers byte by byte is a</p>
+  <ol class="opts"><li>multiplexer channel</li><li>selector channel</li><li>DMA controller in burst mode</li><li>bus arbiter</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">A</span>.</p></div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="revision">
+<h2>Traps and quick revision</h2>
+
+<div class="callout trap">
+  <div class="callout-title">Mistakes that cost marks</div>
+  <ul>
+    <li>Mixing decimal and binary K/M inside one ratio. Use one convention for both the size and the rate (questions usually intend decimal for rates).</li>
+    <li>Computing polling overhead from the device's busy fraction: polls must happen at the required rate whether data is waiting or not.</li>
+    <li>Forgetting the completion interrupt in DMA overhead (setup + completion per block).</li>
+    <li>In "interrupt vs program-controlled gain", the program-controlled cost per byte is the whole byte time, not the transfer time.</li>
+    <li>Saying interrupts are taken mid-instruction (that is DMA bus grant, or an exception).</li>
+    <li>Assigning IN/OUT instructions to memory-mapped I/O.</li>
+    <li>Daisy chain: the device <em>nearest</em> the CPU on the acknowledge chain has the highest priority.</li>
+    <li>Cycle stealing slows the CPU only when the CPU needs the bus in that cycle; the computed percentage is an upper bound.</li>
+  </ul>
+</div>
+
+<div class="quick-rev">
+  <ul>
+    <li>I/O interface registers: data, status, control; each is a port.</li>
+    <li>Memory-mapped: one address space, ordinary loads/stores, MEMRD/MEMWR. Isolated: IN/OUT, IORD/IOWR, full memory space.</li>
+    <li>Strobe: one signal, no confirmation. Handshake: valid / accepted, works at any speed.</li>
+    <li>Programmed I/O = busy waiting; interrupts = CPU per word, no waiting; DMA = CPU per block.</li>
+    <li>CPU fraction = events/s × cycles/event ÷ clock rate.</li>
+    <li>Interrupt gain over program-controlled = byte time / interrupt overhead.</li>
+    <li>Interrupts recognised at the end of an instruction; DMA bus grant at the end of a bus cycle.</li>
+    <li>Hardware saves PC + PSW; the ISR saves other registers; IRET restores.</li>
+    <li>Vectored: device supplies ISR address; non-vectored: fixed address + polling.</li>
+    <li>NMI cannot be masked; mask register disables individual sources.</li>
+    <li>Nested: higher priority can interrupt an ISR if interrupts are re-enabled.</li>
+    <li>Daisy chain: position = priority, few wires, starvation of far devices.</li>
+    <li>Parallel priority: requests AND mask → priority encoder → vector code.</li>
+    <li>DMAC registers: address, word count, control. BR/HOLD and BG/HLDA.</li>
+    <li>Burst: whole block, fastest. Cycle stealing: one cycle per word. Transparent: idle cycles only.</li>
+    <li>DMA % = (setup + completion time) / block transfer time.</li>
+    <li>Cycle-stealing slow-down = words/s × bus-cycle time.</li>
+    <li>Selector channel: one fast device; multiplexer: many slow devices byte-interleaved.</li>
+    <li>Arbitration: daisy chain (cheap), polling (programmable), independent requests (fast, 2n lines), distributed.</li>
+  </ul>
+</div>
+</section>
+
+</main>
+
+<aside id="toc" aria-label="On this page"></aside>
+</div>
+<script src="assets/coa.js"></script>
+</body>
+</html>

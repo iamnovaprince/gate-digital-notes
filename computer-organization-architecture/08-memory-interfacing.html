@@ -1,0 +1,727 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>08 · Memory Interfacing & Hierarchy — GATE CSE Computer Organization & Architecture</title>
+<script>(function(){try{var t=localStorage.getItem('coa-theme');if(!t)t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.setAttribute('data-theme',t);}catch(e){}})();</script>
+<link rel="stylesheet" href="assets/coa.css">
+</head>
+<body data-page="08">
+<svg class="svg-defs" aria-hidden="true" focusable="false"><defs>
+  <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c1" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c2" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c3" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c4" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c5" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c6" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c6" d="M0,0 L10,5 L0,10 z"/></marker>
+</defs></svg>
+
+<div class="app">
+<nav id="sidebar" aria-label="Chapters"></nav>
+
+<main class="content">
+
+<header class="chapter-hero">
+  <div class="eyebrow">Chapter 08 · Memory</div>
+  <h1>Memory Organisation, Interfacing &amp; the Memory Hierarchy</h1>
+  <p class="lede">Before caches make sense you need the memory they sit in front of: what RAM and ROM chips look like from the outside,
+  how many chips build a memory of a given size and how a decoder selects them, how interleaving lets several modules work at once,
+  and why a hierarchy of small-fast and large-slow memories behaves almost like one large fast memory. The chapter ends with the
+  average-access-time formulas (hierarchical and simultaneous) that every cache question reuses.</p>
+  <div class="meta-row">
+    <span class="chip c1"><b>Syllabus</b> memory interfacing and hierarchy: performance</span>
+    <span class="chip c4"><b>GATE weight</b> ≈ 1 question / year (chip counting, decoding, hierarchy timing), plus support for every cache question</span>
+    <span class="chip c2"><b>Reading</b> ~2 h</span>
+  </div>
+</header>
+
+<div class="radar">
+  <div class="radar-title">🎯 Exam radar: how GATE tests this chapter</div>
+  <ul>
+    <li><span class="r-topic">Average access time</span><span class="r-bar" style="--v:85%"></span><span class="r-note">Two- and three-level hierarchies, hierarchical vs simultaneous access, required hit ratio for a target time.</span></li>
+    <li><span class="r-topic">Building memory from chips</span><span class="r-bar" style="--v:65%"></span><span class="r-note">Number of chips, rows × columns, decoder size, address lines to chips vs decoder.</span></li>
+    <li><span class="r-topic">Address decoding / memory map</span><span class="r-bar" style="--v:45%"></span><span class="r-note">Which chip an address selects, the hex range of each chip, aliasing under partial decoding.</span></li>
+    <li><span class="r-topic">Interleaving &amp; block transfer</span><span class="r-bar" style="--v:40%"></span><span class="r-note">Low- vs high-order interleaving, which module holds an address, time to fetch a block.</span></li>
+    <li><span class="r-topic">DRAM / SRAM / ROM facts</span><span class="r-bar" style="--v:35%"></span><span class="r-note">Refresh overhead, multiplexed RAS/CAS address pins, which ROM is erased how.</span></li>
+  </ul>
+</div>
+
+<!-- ============================================================ -->
+<section id="characteristics">
+<h2>Characteristics of memory</h2>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Characteristic</th><th>Meaning</th></tr></thead>
+<tbody>
+<tr><td>Capacity</td><td>Number of words × bits per word (e.g. 64K × 16). For main memory usually quoted in bytes.</td></tr>
+<tr><td>Unit of transfer</td><td>Bits moved per access: a word for main memory ↔ CPU, a <strong>block</strong> (line) for memory ↔ cache, a page / sector for disk.</td></tr>
+<tr><td>Access method</td><td><strong>Sequential</strong> (tape: time depends on position), <strong>direct</strong> (disk: jump to the track, then wait sequentially),
+<strong>random</strong> (RAM: same time for every address), <strong>associative</strong> (search by content: cache tags, TLB).</td></tr>
+<tr><td>Access time (latency)</td><td>Time from presenting the address until the data is available.</td></tr>
+<tr><td>Memory cycle time</td><td>Access time + recovery time before the next access can start (DRAM needs it because reads are destructive and must be written back). Cycle time ≥ access time.</td></tr>
+<tr><td>Transfer rate (bandwidth)</td><td>For random access memory: 1 / cycle time words per second (× word size for bytes per second).</td></tr>
+<tr><td>Volatility</td><td>Volatile (RAM) loses contents without power; non-volatile (ROM, flash, disk) does not.</td></tr>
+</tbody></table></div>
+
+<div class="formula">
+  <div class="f-name">Bandwidth of one memory module</div>
+  <div class="f-expr">bandwidth = word size / cycle time</div>
+  <div class="f-where">A module with 50 ns cycle time and 8-byte words delivers 8 B / 50 ns = 160 MB/s (decimal megabytes). Use the <em>cycle</em> time, not the access time.</div>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="ram-rom">
+<h2>RAM and ROM technologies</h2>
+
+<h3>SRAM vs DRAM</h3>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Property</th><th>SRAM (static)</th><th>DRAM (dynamic)</th></tr></thead>
+<tbody>
+<tr><td>Storage cell</td><td>Flip-flop: 6 transistors (6T)</td><td>1 transistor + 1 capacitor (1T1C)</td></tr>
+<tr><td>Refresh</td><td>Not needed while powered</td><td>Needed: the capacitor leaks, every row is rewritten every few ms</td></tr>
+<tr><td>Speed</td><td>Fast (ns, close to CPU)</td><td>Slower (tens of ns)</td></tr>
+<tr><td>Density / cost per bit</td><td>Low density, expensive</td><td>High density, cheap</td></tr>
+<tr><td>Read</td><td>Non-destructive</td><td>Destructive (row is sensed, then written back)</td></tr>
+<tr><td>Used for</td><td>Caches, register files</td><td>Main memory</td></tr>
+<tr><td>Volatile?</td><td>Yes</td><td>Yes</td></tr>
+</tbody></table></div>
+
+<h3>DRAM organisation and refresh</h3>
+<p>A DRAM chip stores its cells in a square-ish 2-D array of rows × columns. To save pins, the row address and the column address share
+the same pins and are sent one after the other, latched by <strong>RAS</strong> (row address strobe) and <strong>CAS</strong> (column address strobe).
+Opening a row copies it into the sense amplifiers (the row buffer); the column address then picks bits from it.</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 270" role="img" aria-label="DRAM chip with multiplexed row and column address">
+  <rect class="box c6" x="250" y="30" width="230" height="160" rx="6"/>
+  <text class="txt mid bold" x="365" y="100">cell array</text><text class="txt mid small" x="365" y="122">2ʳ rows × 2ᶜ columns</text>
+  <rect class="box c2" x="130" y="30" width="100" height="160" rx="6"/><text class="txt mid bold" x="180" y="105">row</text><text class="txt mid bold" x="180" y="123">decoder</text>
+  <rect class="box c3" x="250" y="200" width="230" height="30" rx="4"/><text class="txt mid small" x="365" y="220">sense amplifiers / row buffer</text>
+  <rect class="box c4" x="500" y="200" width="120" height="30" rx="4"/><text class="txt mid small" x="560" y="220">column mux</text>
+  <rect class="box c1" x="10" y="90" width="90" height="40" rx="4"/><text class="txt mid small" x="55" y="107">address pins</text><text class="txt mid tiny" x="55" y="122">(shared)</text>
+  <line class="ln" x1="100" y1="110" x2="128" y2="110" marker-end="url(#arr)"/>
+  <path class="ln c4" d="M55,130 L55,250 L560,250 L560,232" fill="none" marker-end="url(#arr-c4)"/>
+  <line class="ln" x1="480" y1="215" x2="498" y2="215" marker-end="url(#arr)"/>
+  <line class="ln" x1="620" y1="215" x2="700" y2="215" marker-end="url(#arr)"/><text class="txt small" x="640" y="205">data out</text>
+  <text class="txt tiny c2" x="110" y="22">RAS: latch row address</text>
+  <text class="txt tiny c4" x="200" y="264">CAS: same pins now carry the column address</text>
+</svg>
+<figcaption><b>Figure 8.1</b> Multiplexed addressing: an N-bit address is sent as two halves on N/2 pins. A 2²⁴ × 1 chip arranged 4096 × 4096 needs only 12 address pins.</figcaption>
+</figure>
+
+<div class="formula-grid">
+<div class="formula">
+  <div class="f-name">Multiplexed address pins</div>
+  <div class="f-expr">pins = max(row bits, column bits) = ⌈(address bits) / 2⌉ for a square array</div>
+  <div class="f-where">64M × 1 = 2²⁶ cells → 2¹³ × 2¹³ → 13 pins.</div>
+</div>
+<div class="formula">
+  <div class="f-name">Refresh overhead</div>
+  <div class="f-expr">fraction = (rows × time to refresh one row) / refresh interval</div>
+  <div class="f-where">8192 rows, 60 ns per row, every row within 64 ms: 8192 × 60 ns = 491.52 µs; 491.52 µs / 64 ms = 0.768 % of the time the chip is busy refreshing.</div>
+</div>
+</div>
+
+<p><strong>Burst / distributed refresh</strong>: refresh all rows back-to-back once per interval (memory unavailable for one long stretch) or spread the row refreshes evenly
+(one row every interval / rows: 64 ms / 8192 = 7.8 µs). The total overhead is the same. <strong>SDRAM</strong> is synchronised with the bus clock and
+supports burst transfers of consecutive columns; <strong>DDR</strong> SDRAM transfers on both clock edges (double data rate). One line each is all GATE needs.</p>
+
+<h3>ROM family</h3>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Type</th><th>Written by</th><th>Erased by</th><th>Notes</th></tr></thead>
+<tbody>
+<tr><td>Mask ROM</td><td>Manufacturer (mask during fabrication)</td><td>Never</td><td>Cheapest in large volume</td></tr>
+<tr><td>PROM</td><td>User, once (blowing fuses)</td><td>Never</td><td>One-time programmable</td></tr>
+<tr><td>EPROM</td><td>User, electrically</td><td>Ultraviolet light, whole chip, out of circuit</td><td>Quartz window on the package</td></tr>
+<tr><td>EEPROM</td><td>User, electrically</td><td>Electrically, byte by byte, in circuit</td><td>Slow writes, limited write cycles</td></tr>
+<tr><td>Flash</td><td>User, electrically</td><td>Electrically, a block at a time</td><td>Dense EEPROM variant: SSDs, USB drives</td></tr>
+</tbody></table></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="chip-organisation">
+<h2>Memory chip organisation</h2>
+
+<p>A chip described as <strong>N × w</strong> holds N words of w bits. From the outside it has:</p>
+<ul>
+  <li><strong>log₂ N address lines</strong> (e.g. 4K × 8 → 12 address lines);</li>
+  <li><strong>w data lines</strong> (8 for a × 8 chip);</li>
+  <li>control lines: <strong>chip select (CS)</strong> or chip enable, read / write (R/W̄), output enable.</li>
+</ul>
+<p>Internally the N × w bits form a 2-D array; part of the address selects a row and the rest a column (Figure 8.1). For a 1K × 1 chip stored as 32 × 32,
+5 address bits pick the row and 5 pick the column. A chip whose CS is inactive ignores the bus and puts its data pins in high-impedance state, so many chips can share
+the data lines.</p>
+
+<div class="callout trap">
+  <div class="callout-title">Trap: "bits" vs "words" in chip size</div>
+  <p>A "64 Kbit chip organised as 8K × 8" has 8K addresses (13 lines), not 64K. Always convert the chip to N × w before counting address lines or chips.</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="interfacing">
+<h2>Building a memory from chips</h2>
+
+<p>A required memory M<sub>words</sub> × M<sub>width</sub> is built from chips C<sub>words</sub> × C<sub>width</sub> by expanding in two directions:</p>
+<div class="grid-2">
+  <div class="card c1"><h4>Width (word-length) expansion</h4><p>Put chips side by side, sharing all address lines and the chip select; each chip supplies different data bits.
+  M<sub>width</sub> / C<sub>width</sub> chips form one <strong>row</strong> (bank). Two 4K × 8 chips make a 4K × 16 row.</p></div>
+  <div class="card c3"><h4>Depth (capacity) expansion</h4><p>Stack rows, each holding a different address range. M<sub>words</sub> / C<sub>words</sub> rows are needed;
+  a <strong>decoder</strong> on the high-order address lines activates exactly one row's chip-select.</p></div>
+</div>
+
+<div class="formula">
+  <div class="f-name">Chip count and decoder</div>
+  <div class="f-expr">chips = (M<sub>words</sub> / C<sub>words</sub>) × (M<sub>width</sub> / C<sub>width</sub>) &nbsp;·&nbsp; decoder = k × 2ᵏ with k = log₂(M<sub>words</sub> / C<sub>words</sub>)</div>
+  <div class="f-where">Address lines: log₂ M<sub>words</sub> in total; the low log₂ C<sub>words</sub> go to every chip in parallel; the remaining high k lines go to the decoder.</div>
+</div>
+
+<h3>Worked example: 4K × 8 from 1K × 8 chips</h3>
+<ol class="steps">
+  <li>Chips = (4K / 1K) × (8 / 8) = 4 rows × 1 = <strong>4 chips</strong>.</li>
+  <li>Address lines: 4K = 2¹² → A11…A0. Each chip takes A9…A0 (1K = 2¹⁰).</li>
+  <li>A11, A10 feed a <strong>2 × 4 decoder</strong>; its outputs drive CS of chips 0–3.</li>
+  <li>Memory map: chip 0 → 000–3FF, chip 1 → 400–7FF, chip 2 → 800–BFF, chip 3 → C00–FFF (hex).</li>
+</ol>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 320" role="img" aria-label="Four 1K by 8 chips with a 2 to 4 decoder">
+  <rect class="box c1" x="20" y="120" width="110" height="80" rx="6"/><text class="txt mid bold" x="75" y="150">CPU</text><text class="txt mid tiny" x="75" y="170">A11…A0</text><text class="txt mid tiny" x="75" y="185">D7…D0</text>
+  <rect class="box c4" x="190" y="20" width="110" height="90" rx="6"/><text class="txt mid bold" x="245" y="55">2 × 4</text><text class="txt mid bold" x="245" y="75">decoder</text>
+  <text class="txt tiny" x="140" y="45">A11</text><text class="txt tiny" x="140" y="75">A10</text>
+  <line class="ln c4" x1="130" y1="135" x2="160" y2="135"/><line class="ln c4" x1="160" y1="135" x2="160" y2="50"/><line class="ln c4" x1="160" y1="50" x2="188" y2="50" marker-end="url(#arr-c4)"/>
+  <line class="ln c4" x1="160" y1="80" x2="188" y2="80" marker-end="url(#arr-c4)"/>
+  <g>
+    <rect class="box c6" x="360" y="20" width="150" height="56" rx="5"/><text class="txt mid bold" x="435" y="44">chip 0 · 1K×8</text><text class="txt mid tiny" x="435" y="62">000–3FF</text>
+    <rect class="box c6" x="360" y="90" width="150" height="56" rx="5"/><text class="txt mid bold" x="435" y="114">chip 1 · 1K×8</text><text class="txt mid tiny" x="435" y="132">400–7FF</text>
+    <rect class="box c6" x="360" y="160" width="150" height="56" rx="5"/><text class="txt mid bold" x="435" y="184">chip 2 · 1K×8</text><text class="txt mid tiny" x="435" y="202">800–BFF</text>
+    <rect class="box c6" x="360" y="230" width="150" height="56" rx="5"/><text class="txt mid bold" x="435" y="254">chip 3 · 1K×8</text><text class="txt mid tiny" x="435" y="272">C00–FFF</text>
+  </g>
+  <line class="ln c4" x1="300" y1="35" x2="358" y2="35" marker-end="url(#arr-c4)"/>
+  <path class="ln c4" d="M300,55 L330,55 L330,105 L358,105" fill="none" marker-end="url(#arr-c4)"/>
+  <path class="ln c4" d="M300,75 L320,75 L320,175 L358,175" fill="none" marker-end="url(#arr-c4)"/>
+  <path class="ln c4" d="M300,95 L310,95 L310,245 L358,245" fill="none" marker-end="url(#arr-c4)"/>
+  <text class="txt tiny c4" x="316" y="18">CS lines</text>
+  <line class="ln c2 thick" x1="130" y1="170" x2="560" y2="170"/>
+  <line class="ln c2 thick" x1="560" y1="40" x2="560" y2="300"/>
+  <line class="ln c2" x1="510" y1="48" x2="560" y2="48"/><line class="ln c2" x1="510" y1="118" x2="560" y2="118"/><line class="ln c2" x1="510" y1="188" x2="560" y2="188"/><line class="ln c2" x1="510" y1="258" x2="560" y2="258"/>
+  <text class="txt small c2" x="575" y="110">A9…A0 to every chip</text>
+  <line class="ln c3 thick" x1="130" y1="190" x2="140" y2="190"/><path class="ln c3 thick" d="M140,190 L140,305 L620,305 L620,40" fill="none"/>
+  <line class="ln c3" x1="510" y1="62" x2="620" y2="62"/><line class="ln c3" x1="510" y1="132" x2="620" y2="132"/><line class="ln c3" x1="510" y1="202" x2="620" y2="202"/><line class="ln c3" x1="510" y1="272" x2="620" y2="272"/>
+  <text class="txt small c3" x="630" y="160">D7…D0</text><text class="txt small c3" x="630" y="178">shared data bus</text>
+</svg>
+<figcaption><b>Figure 8.2</b> Depth expansion: the low 10 address lines go to every chip; A11 A10 pick one chip through the decoder; all chips share the data bus.</figcaption>
+</figure>
+
+<h3>Worked example: 64K × 16 from 4K × 8 chips</h3>
+<ol class="steps">
+  <li>Rows = 64K / 4K = 16; chips per row = 16 / 8 = 2 → <strong>32 chips</strong>.</li>
+  <li>Address lines = log₂ 64K = 16; chip lines = log₂ 4K = 12; decoder gets 16 − 12 = 4 lines → <strong>4 × 16 decoder</strong>.</li>
+  <li>Each decoder output drives the CS of the two chips of one row: one chip gives D15–D8, the other D7–D0.</li>
+</ol>
+
+<div class="mem-chip" data-mem="64K x 16" data-chip="4K x 8" data-title="Memory interfacing calculator (try 1M x 8 from 256K x 1)"></div>
+
+<h3>Which chip does an address select?</h3>
+<p>Write the address in binary, drop the chip-internal bits, read the decoder bits. With the 4K × 8 example placed at 4000–4FFF (16-bit bus, A15–A12 = 0100 enable the decoder):
+address 4A32 = 0100 <u>10</u>10 0011 0010 → A11 A10 = 10 → <strong>chip 2</strong>, internal address 0x232.</p>
+
+<h3>Worked example: ROM and RAM in one address space</h3>
+<p>An 8-bit processor with a 16-bit address bus needs 8 KB of ROM at the bottom of memory and 16 KB of RAM directly above it. Available chips: 4K × 8 ROM and 8K × 8 RAM.</p>
+<ol class="steps">
+  <li>ROM: 8K / 4K = 2 chips; RAM: 16K / 8K = 2 chips.</li>
+  <li>Memory map (hex): ROM0 0000–0FFF, ROM1 1000–1FFF, RAM0 2000–3FFF, RAM1 4000–5FFF.</li>
+  <li>Chip-internal lines: ROM uses A11–A0, RAM uses A12–A0. The chips have different sizes, so decode on the coarsest boundary (4K): a 3 × 8 decoder on A14–A12 (enabled when A15 = 0)
+  gives outputs Y0 → ROM0, Y1 → ROM1, Y2 + Y3 → RAM0 (OR the two outputs), Y4 + Y5 → RAM1; Y6, Y7 unused.</li>
+  <li>Check an address: 0x4A10 = 0100 1010 0001 0000 → A15 = 0, A14–A12 = 100 = 4 → RAM1, internal address A12–A0 = 0 1010 0001 0000 = 0x0A10.</li>
+</ol>
+
+<div class="callout tip">
+  <div class="callout-title">Reverse problems: from a memory map to the hardware</div>
+  <p>Given a chip's range, its size is (end − start + 1); its internal lines are log₂(size); the address bits that are constant over the whole range are the ones the
+  decoder (or gate) must check. Range 0x8000–0x9FFF: size 0x2000 = 8K → internal A12–A0; constant bits A15–A13 = 100 select the chip.</p>
+</div>
+
+<h3>Full vs partial decoding</h3>
+<div class="grid-2">
+  <div class="card c2"><h4>Full (absolute) decoding</h4><p>Every address line takes part: the unused high lines must have fixed values (gated into the decoder enable). Each memory word has exactly one address.</p></div>
+  <div class="card c5"><h4>Partial decoding</h4><p>Some high address lines are ignored. Cheaper logic, but each word answers to several addresses: <strong>aliasing (foldback)</strong>.
+  With u ignored lines every location appears 2ᵘ times in the address space.</p></div>
+</div>
+
+<div class="callout exam">
+  <div class="callout-title">GATE pattern: aliasing count</div>
+  <p>A 16-bit address bus, 8K × 8 memory built from four 2K × 8 chips; A10–A0 go to the chips, A12 A11 to a 2 × 4 decoder, A15–A13 are not connected.
+  Each byte responds to 2³ = <strong>8</strong> different addresses (for example 0x0123, 0x2123, 0x4123, … 0xE123).</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="interleaving">
+<h2>Memory interleaving</h2>
+
+<p>Main memory is split into m <strong>modules</strong> (banks), each with its own address and data buffer, so several modules can be busy at once.
+How addresses are spread over modules decides whether consecutive words can be fetched in parallel.</p>
+
+<div class="grid-2">
+  <div class="card c1"><h4>High-order interleaving</h4>
+  <div class="bitfield"><span class="bf c1" style="--w:2">module<small>log₂ m</small></span><span class="bf c2" style="--w:5">word within module</span></div>
+  <p>Module = address div (module size). Consecutive addresses lie in the <em>same</em> module, so a block is read one word at a time. Easy expansion (add a module), allows
+  different devices / DMA to use different modules.</p></div>
+  <div class="card c3"><h4>Low-order interleaving</h4>
+  <div class="bitfield"><span class="bf c2" style="--w:5">word within module</span><span class="bf c3" style="--w:2">module<small>log₂ m</small></span></div>
+  <p>Module = address mod m. Consecutive addresses are in <em>different</em> modules, so m consecutive words can be accessed in parallel. This is what speeds up cache-block transfers.</p></div>
+</div>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 230" role="img" aria-label="High and low order interleaving of 16 words over 4 modules">
+  <text class="txt small bold c1" x="20" y="22">High-order: module = addr div 4</text>
+  <text class="txt small bold c3" x="400" y="22">Low-order: module = addr mod 4</text>
+  <g>
+    <rect class="box c1" x="20" y="35" width="80" height="170" rx="5"/><rect class="box c1" x="110" y="35" width="80" height="170" rx="5"/><rect class="box c1" x="200" y="35" width="80" height="170" rx="5"/><rect class="box c1" x="290" y="35" width="80" height="170" rx="5"/>
+    <text class="txt mid tiny bold" x="60" y="52">M0</text><text class="txt mid tiny bold" x="150" y="52">M1</text><text class="txt mid tiny bold" x="240" y="52">M2</text><text class="txt mid tiny bold" x="330" y="52">M3</text>
+    <text class="txt mid mono small" x="60" y="85">0</text><text class="txt mid mono small" x="60" y="115">1</text><text class="txt mid mono small" x="60" y="145">2</text><text class="txt mid mono small" x="60" y="175">3</text>
+    <text class="txt mid mono small" x="150" y="85">4</text><text class="txt mid mono small" x="150" y="115">5</text><text class="txt mid mono small" x="150" y="145">6</text><text class="txt mid mono small" x="150" y="175">7</text>
+    <text class="txt mid mono small" x="240" y="85">8</text><text class="txt mid mono small" x="240" y="115">9</text><text class="txt mid mono small" x="240" y="145">10</text><text class="txt mid mono small" x="240" y="175">11</text>
+    <text class="txt mid mono small" x="330" y="85">12</text><text class="txt mid mono small" x="330" y="115">13</text><text class="txt mid mono small" x="330" y="145">14</text><text class="txt mid mono small" x="330" y="175">15</text>
+  </g>
+  <g>
+    <rect class="box c3" x="400" y="35" width="80" height="170" rx="5"/><rect class="box c3" x="490" y="35" width="80" height="170" rx="5"/><rect class="box c3" x="580" y="35" width="80" height="170" rx="5"/><rect class="box c3" x="670" y="35" width="80" height="170" rx="5"/>
+    <text class="txt mid tiny bold" x="440" y="52">M0</text><text class="txt mid tiny bold" x="530" y="52">M1</text><text class="txt mid tiny bold" x="620" y="52">M2</text><text class="txt mid tiny bold" x="710" y="52">M3</text>
+    <text class="txt mid mono small" x="440" y="85">0</text><text class="txt mid mono small" x="440" y="115">4</text><text class="txt mid mono small" x="440" y="145">8</text><text class="txt mid mono small" x="440" y="175">12</text>
+    <text class="txt mid mono small" x="530" y="85">1</text><text class="txt mid mono small" x="530" y="115">5</text><text class="txt mid mono small" x="530" y="145">9</text><text class="txt mid mono small" x="530" y="175">13</text>
+    <text class="txt mid mono small" x="620" y="85">2</text><text class="txt mid mono small" x="620" y="115">6</text><text class="txt mid mono small" x="620" y="145">10</text><text class="txt mid mono small" x="620" y="175">14</text>
+    <text class="txt mid mono small" x="710" y="85">3</text><text class="txt mid mono small" x="710" y="115">7</text><text class="txt mid mono small" x="710" y="145">11</text><text class="txt mid mono small" x="710" y="175">15</text>
+  </g>
+  <text class="txt tiny muted" x="20" y="222">block 0–3 sits in one module: 4 sequential accesses</text>
+  <text class="txt tiny muted" x="400" y="222">block 0–3 is spread over 4 modules: accessed in parallel</text>
+</svg>
+<figcaption><b>Figure 8.3</b> Sixteen words over four modules. Low-order interleaving places consecutive words in different modules.</figcaption>
+</figure>
+
+<h3>Worked example: time to fetch a cache block</h3>
+<p>A cache block has 8 words. Sending the address to memory takes 1 cycle; DRAM delivers the first word of an access in 8 cycles and each further word from an open row in 4 cycles;
+sending one word to the cache takes 1 cycle.</p>
+<ol class="steps">
+  <li><strong>One module (no interleaving)</strong>: 1 (address) + 8 (first word) + 7 × 4 (other words) + 1 (last word transfer) = <strong>38 cycles</strong>.</li>
+  <li><strong>Four-way low-order interleaving</strong>: all four modules start together: words 0–3 ready after 8 cycles; while they are sent one per cycle (4 cycles), each module
+  fetches its second word (4 cycles); those four are sent in the next 4 cycles: 1 + 8 + 4 + 4 = <strong>17 cycles</strong>.</li>
+</ol>
+
+<div class="callout tip">
+  <div class="callout-title">Simple model often used in questions</div>
+  <p>If each module needs a full access time T for every word and the bus transfer is negligible, a block of m words from m low-order interleaved modules takes ≈ T
+  (all in parallel) instead of m·T. If the question gives a per-word bus time, add it for each word that must cross the bus.</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="hierarchy">
+<h2>The memory hierarchy</h2>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 300" role="img" aria-label="Memory hierarchy pyramid">
+  <polygon class="box c5" points="380,20 430,70 330,70"/><text class="txt mid small bold" x="380" y="60">Registers</text>
+  <polygon class="box c3" points="330,74 430,74 480,124 280,124"/><text class="txt mid small bold" x="380" y="104">Cache L1 / L2 / L3 (SRAM)</text>
+  <polygon class="box c4" points="276,128 484,128 534,178 226,178"/><text class="txt mid small bold" x="380" y="158">Main memory (DRAM)</text>
+  <polygon class="box c1" points="222,182 538,182 588,232 172,232"/><text class="txt mid small bold" x="380" y="212">Secondary: SSD / magnetic disk</text>
+  <polygon class="box c6" points="168,236 592,236 642,286 118,286"/><text class="txt mid small bold" x="380" y="266">Tertiary: tape, optical (archival)</text>
+  <line class="ln c2" x1="690" y1="280" x2="690" y2="30" marker-end="url(#arr-c2)"/><text class="txt tiny c2" x="700" y="60">faster</text><text class="txt tiny c2" x="700" y="74">costlier / bit</text><text class="txt tiny c2" x="700" y="88">closer to CPU</text>
+  <line class="ln c5" x1="70" y1="30" x2="70" y2="280" marker-end="url(#arr-c5)"/><text class="txt tiny c5" x="10" y="230">larger</text><text class="txt tiny c5" x="10" y="244">cheaper / bit</text><text class="txt tiny c5" x="10" y="258">slower</text>
+</svg>
+<figcaption><b>Figure 8.4</b> The hierarchy: each level is a cache for the level below. Speed and cost per bit rise upward; capacity and access time rise downward.</figcaption>
+</figure>
+
+<p>The hierarchy works because programs show <strong>locality of reference</strong>:</p>
+<ul>
+  <li><strong>Temporal locality</strong>: a recently used item is likely to be used again soon (loop instructions, loop counters, stack top). Exploited by keeping recently used data in the faster level.</li>
+  <li><strong>Spatial locality</strong>: items near a recently used one are likely to be used soon (sequential code, array traversal). Exploited by moving whole <strong>blocks</strong>.</li>
+</ul>
+<p><strong>Inclusion</strong>: in an inclusive hierarchy every item in level i is also present in level i + 1 (the cache holds a subset of memory, memory a subset of disk).
+<strong>Hit ratio</strong> h of a level = fraction of accesses found there; miss ratio = 1 − h.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="hierarchy-performance">
+<h2>Performance of a memory hierarchy</h2>
+
+<p>Two access models appear in questions. Read the wording carefully, and state the model you use.</p>
+
+<div class="grid-2">
+  <div class="card c1"><h4>Hierarchical (look-through, sequential)</h4><p>The CPU looks in level 1 first; only on a miss does it go to level 2. A miss therefore costs t₁ + t₂.
+  Default in Hamacher and in most answer keys; the same as "hit time + miss rate × miss penalty".</p></div>
+  <div class="card c3"><h4>Simultaneous (look-aside, parallel)</h4><p>The request goes to all levels at once; a hit in level 1 returns after t₁, a miss returns after t₂ (level 1's time is hidden).
+  Use it when the question says "accessed simultaneously / in parallel".</p></div>
+</div>
+
+<div class="formula-grid">
+<div class="formula">
+  <div class="f-name">Two levels, hierarchical</div>
+  <div class="f-expr">T = h·t₁ + (1 − h)(t₁ + t₂) = t₁ + (1 − h)·t₂</div>
+  <div class="f-where">t₁ = 10 ns, h = 0.9, t₂ = 100 ns → T = 10 + 0.1 × 100 = 20 ns.</div>
+</div>
+<div class="formula">
+  <div class="f-name">Two levels, simultaneous</div>
+  <div class="f-expr">T = h·t₁ + (1 − h)·t₂</div>
+  <div class="f-where">Same numbers → T = 9 + 10 = 19 ns.</div>
+</div>
+<div class="formula">
+  <div class="f-name">Three levels (local hit ratios h₁, h₂)</div>
+  <div class="f-expr">hierarchical: T = t₁ + (1 − h₁)[t₂ + (1 − h₂)·t₃] <br>simultaneous: T = h₁t₁ + (1 − h₁)h₂t₂ + (1 − h₁)(1 − h₂)t₃</div>
+  <div class="f-where">t = 2, 10, 100 ns, h₁ = 0.8, h₂ = 0.9 → hierarchical 2 + 0.2(10 + 10) = 6 ns; simultaneous 1.6 + 1.8 + 2 = 5.4 ns.</div>
+</div>
+<div class="formula">
+  <div class="f-name">Cost per bit and efficiency</div>
+  <div class="f-expr">C = (c₁S₁ + c₂S₂) / (S₁ + S₂) &nbsp;·&nbsp; efficiency E = t₁ / T</div>
+  <div class="f-where">c = cost per bit (or per byte), S = size. E = 1 means the hierarchy is as fast as level 1. Hierarchical, two levels: E = t₁ / (t₁ + (1 − h)t₂).</div>
+</div>
+</div>
+
+<div class="amat-calc" data-levels="Cache 10 0.9; Main 100" data-mode="hier" data-title="Average access time (switch the model to compare)"></div>
+
+<h3>Required hit ratio</h3>
+<p>Solve the formula for h. Cache 20 ns, memory 150 ns, target 30 ns:</p>
+<ul>
+  <li>hierarchical: 20 + (1 − h)·150 = 30 → 1 − h = 1/15 → h = 0.9333;</li>
+  <li>simultaneous: 20h + 150(1 − h) = 30 → 130h = 120 → h = 0.9231.</li>
+</ul>
+
+<div class="callout trap">
+  <div class="callout-title">Trap: local vs global hit ratio</div>
+  <p>"L2 hit ratio 0.9" is normally the <em>local</em> ratio (of the accesses that reach L2). The fraction of <em>all</em> accesses served by L2 is (1 − h₁)·h₂.
+  If a question gives global ratios (fractions of all CPU accesses served by each level), use them directly as weights: T = Σ (fraction served by level i) × (time to be served there).</p>
+</div>
+
+<h3>Worked example: including the block transfer</h3>
+<p>Cache access 5 ns, hit ratio 0.95. On a miss a 4-word block is brought from main memory, which needs 50 ns per word (one module, no interleaving), and then the word is
+read from the cache. In the hierarchical model a miss costs the look-up plus the block fill (5 + 4 × 50 = 205 ns); some questions also add a final cache read, so follow the wording:</p>
+<ol class="steps">
+  <li>T = 0.95 × 5 + 0.05 × (5 + 4 × 50) = 4.75 + 0.05 × 205 = 4.75 + 10.25 = <strong>15 ns</strong>.</li>
+  <li>With 4-way low-order interleaving the four words arrive in one access: miss time 5 + 50 = 55 → T = 4.75 + 2.75 = <strong>7.5 ns</strong>.</li>
+</ol>
+<p>Always follow the question's wording about what a miss costs; when it gives a "miss penalty", use T = hit time + miss ratio × miss penalty.</p>
+
+<div class="callout trap">
+  <div class="callout-title">Trap: block transfer time on a miss</div>
+  <p>When the miss penalty includes bringing a whole block (e.g. "on a miss the block of 4 words is transferred from memory, 100 ns per word"), the time to the
+  lower level is the block time (400 ns, or less with interleaving), not one word time. Chapter 10 handles these miss-penalty variants in detail.</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="secondary">
+<h2>Secondary storage quick math</h2>
+
+<p>The level below main memory is disk (or SSD). A magnetic-disk access has three parts:</p>
+<div class="formula">
+  <div class="f-name">Disk access time</div>
+  <div class="f-expr">T<sub>access</sub> = seek time + rotational latency + transfer time</div>
+  <div class="f-where">Average rotational latency = half a rotation = ½ × 60/RPM s. Transfer time = bytes / transfer rate, or (sectors read / sectors per track) × rotation time.
+  Example: 4 ms average seek, 6000 RPM (10 ms per rotation → 5 ms average latency), 500 sectors per track, read one sector (10/500 = 0.02 ms): 4 + 5 + 0.02 = 9.02 ms.</div>
+</div>
+<p>A page fault therefore costs millions of CPU cycles, which is why the hit ratio of main memory (with respect to disk) must be extremely close to 1.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="worked">
+<h2>Worked GATE-style problems</h2>
+
+<div class="q nat" data-answer="32">
+  <div class="q-head"><span class="q-num">W1</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>A 64K × 16 memory is to be built from 4K × 8 RAM chips. How many chips are needed?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Rows = 64K / 4K = 16 (depth); chips per row = 16 / 8 = 2 (width). Total = 16 × 2 = <span class="ans">32</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W2</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>For the memory of W1, the address decoder that generates the chip-select signals and the number of address lines connected to every chip are</p>
+  <ol class="opts"><li>3 × 8 decoder, 13 lines</li><li>4 × 16 decoder, 12 lines</li><li>5 × 32 decoder, 11 lines</li><li>4 × 16 decoder, 16 lines</li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Total address lines = log₂ 64K = 16; each 4K chip uses 12; the remaining 4 select one of 16 rows → 4 × 16 decoder. <span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="2">
+  <div class="q-head"><span class="q-num">W3</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>A 4K × 8 memory made of four 1K × 8 chips (numbered 0–3) occupies addresses 0x4000–0x4FFF of a 16-bit address space. A9–A0 go to every chip; A11 A10 drive a 2 × 4 decoder
+  whose output i selects chip i, and the decoder is enabled only when A15–A12 = 0100. Which chip responds to address 0x4A32?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>0x4A32 = 0100 1010 0011 0010. A15–A12 = 0100 → decoder enabled. A11 A10 = 1 0 → output 2 → chip <span class="ans">2</span> (internal address A9–A0 = 10 0011 0010 = 0x232).</p></div></details>
+</div>
+
+<div class="q nat" data-answer="8">
+  <div class="q-head"><span class="q-num">W4</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>A processor has a 16-bit address bus. An 8K × 8 memory is built from 2K × 8 chips; A10–A0 go to the chips, A12 A11 drive a 2 × 4 decoder, and A15–A13 are left unconnected.
+  At how many distinct addresses does each memory byte appear?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Three address lines are ignored, so they can take any of 2³ values without changing which byte is selected → <span class="ans">8</span> aliases per byte.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="0.76,0.78">
+  <div class="q-head"><span class="q-num">W5</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>A DRAM has 8192 rows. Refreshing one row takes 60 ns, and every row must be refreshed once every 64 ms. What percentage of time is the memory busy with refresh? (two decimals)</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Refresh time per interval = 8192 × 60 ns = 491 520 ns = 491.52 µs. Fraction = 491.52 µs / 64 000 µs = 0.00768 → <span class="ans">0.77 %</span> (0.768).</p></div></details>
+</div>
+
+<div class="q nat" data-answer="13">
+  <div class="q-head"><span class="q-num">W6</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>A 64M × 1 DRAM chip has its cells in a square array and uses multiplexed row/column addressing (RAS/CAS). How many address pins does it need?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>64M = 2²⁶ cells → 2¹³ rows × 2¹³ columns. Row and column addresses share pins → <span class="ans">13</span> pins.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="20">
+  <div class="q-head"><span class="q-num">W7</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>A cache has access time 10 ns and hit ratio 0.9; main memory has access time 100 ns. On a miss the cache is searched first and then memory is accessed (hierarchical access).
+  Average access time in ns?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>T = 0.9 × 10 + 0.1 × (10 + 100) = 9 + 11 = <span class="ans">20</span> ns (= t₁ + (1 − h)t₂).</p></div></details>
+</div>
+
+<div class="q nat" data-answer="0.93,0.94">
+  <div class="q-head"><span class="q-num">W8</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>Cache access time is 20 ns and main memory access time is 150 ns (hierarchical access). What minimum hit ratio gives an average access time of 30 ns? (two decimals)</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>20 + (1 − h) × 150 = 30 → 1 − h = 10/150 = 0.0667 → h = <span class="ans">0.9333 ≈ 0.93</span>. (With simultaneous access it would be 120/130 = 0.923.)</p></div></details>
+</div>
+
+<div class="q nat" data-answer="6">
+  <div class="q-head"><span class="q-num">W9</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>A three-level hierarchy: L1 2 ns with hit ratio 0.8; L2 10 ns with local hit ratio 0.9; main memory 100 ns. Accesses are hierarchical. Average access time (ns)?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>T = t₁ + (1 − h₁)[t₂ + (1 − h₂)t₃] = 2 + 0.2 × (10 + 0.1 × 100) = 2 + 0.2 × 20 = <span class="ans">6</span> ns.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="17">
+  <div class="q-head"><span class="q-num">W10</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>A cache block holds 8 words. It takes 1 clock cycle to send an address to memory, 8 cycles to access the first word, 4 cycles for each later word from the same module,
+  and 1 cycle to send a word to the cache. Memory is 4-way low-order interleaved and all modules start together. How many cycles does a block fill take?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>1 (address) + 8 (words 0–3 ready in parallel) + 4 (words 0–3 sent one per cycle while each module fetches its second word in 4 cycles) + 4 (words 4–7 sent)
+    = <span class="ans">17</span> cycles. Without interleaving: 1 + 8 + 7 × 4 + 1 = 38 cycles.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="1.99">
+  <div class="q-head"><span class="q-num">W11</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>A two-level memory has M1 of 1 MB costing 100 units per MB and M2 of 99 MB costing 1 unit per MB. The average cost per MB of the whole memory is ________.</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>C = (100 × 1 + 1 × 99) / (1 + 99) = 199 / 100 = <span class="ans">1.99</span> units per MB. The hierarchy costs almost as little as the cheap level.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A,C">
+  <div class="q-head"><span class="q-num">W12</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>Which statements are correct?</p>
+  <ol class="opts">
+    <li>A DRAM cell needs periodic refresh because its capacitor leaks charge.</li>
+    <li>SRAM is denser than DRAM, which is why main memory is built from SRAM.</li>
+    <li>Reading a DRAM row is destructive, so the row is written back after it is sensed.</li>
+    <li>EPROM can be erased byte by byte while the chip stays on the board.</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>(B) DRAM is denser and cheaper and is used for main memory. (D) describes EEPROM; EPROM is erased whole, by UV light. <span class="ans">A, C</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">W13</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>A 1024-word memory is divided into 4 modules of 256 words. Under low-order interleaving and under high-order interleaving, word 517 lies in modules</p>
+  <ol class="opts"><li>2 and 1</li><li>1 and 1</li><li>2 and 2</li><li>1 and 2</li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Low-order: 517 mod 4 = 1. High-order: 517 div 256 = 2. <span class="ans">D</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="0.5">
+  <div class="q-head"><span class="q-num">W14</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>For the hierarchy of W7 (t₁ = 10 ns, average access time 20 ns), what is the access efficiency t₁ / T?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>E = 10 / 20 = <span class="ans">0.5</span>.</p></div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="practice">
+<h2>Practice set</h2>
+
+<div class="q nat" data-answer="4">
+  <div class="q-head"><span class="q-num">P1</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>How many 1K × 4 chips are needed for a 2K × 8 memory?</p>
+  <details class="solution"><summary>Solution</summary><div><p>(2K/1K) × (8/4) = 2 × 2 = <span class="ans">4</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="11">
+  <div class="q-head"><span class="q-num">P2</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>How many address lines does a 2K × 8 memory chip have?</p>
+  <details class="solution"><summary>Solution</summary><div><p>2K = 2¹¹ → <span class="ans">11</span>. The 8 is the number of data lines.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="19">
+  <div class="q-head"><span class="q-num">P3</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Cache 10 ns, hit ratio 0.9, main memory 100 ns, both accessed simultaneously. Average access time (ns)?</p>
+  <details class="solution"><summary>Solution</summary><div><p>0.9 × 10 + 0.1 × 100 = <span class="ans">19</span> ns.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P4</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>A ROM that is erased by exposing the whole chip to ultraviolet light is</p>
+  <ol class="opts"><li>mask ROM</li><li>PROM</li><li>EPROM</li><li>EEPROM</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="32">
+  <div class="q-head"><span class="q-num">P5</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>A 1M × 8 memory is built from 256K × 1 chips. Number of chips?</p>
+  <details class="solution"><summary>Solution</summary><div><p>(1M / 256K) × (8 / 1) = 4 × 8 = <span class="ans">32</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="2">
+  <div class="q-head"><span class="q-num">P6</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>For P5, how many address lines go to the decoder that selects a row of chips?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Total lines 20 (1M), chip lines 18 (256K) → <span class="ans">2</span> lines (a 2 × 4 decoder).</p></div></details>
+</div>
+
+<div class="q nat" data-answer="2">
+  <div class="q-head"><span class="q-num">P7</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Memory of 1024 words, 4 modules, high-order interleaving. Which module (0–3) holds word 600?</p>
+  <details class="solution"><summary>Solution</summary><div><p>600 div 256 = <span class="ans">2</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="0">
+  <div class="q-head"><span class="q-num">P8</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Same memory with low-order interleaving. Which module holds word 600?</p>
+  <details class="solution"><summary>Solution</summary><div><p>600 mod 4 = <span class="ans">0</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="0.92,0.93">
+  <div class="q-head"><span class="q-num">P9</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>Cache 20 ns, memory 150 ns, accessed simultaneously. Minimum hit ratio for a 30 ns average? (two decimals, truncate)</p>
+  <details class="solution"><summary>Solution</summary><div><p>20h + 150(1 − h) = 30 → 150 − 130h = 30 → h = 120/130 = <span class="ans">0.923</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P10</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>The instructions of a loop body are fetched again on every iteration. This is an example of</p>
+  <ol class="opts"><li>temporal locality</li><li>spatial locality only</li><li>no locality</li><li>sequential access method</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>The same addresses are reused soon: <span class="ans">A</span>. (Consecutive instructions in the body also give spatial locality.)</p></div></details>
+</div>
+
+<div class="q nat" data-answer="9.02">
+  <div class="q-head"><span class="q-num">P11</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>A disk has 4 ms average seek time, rotates at 6000 RPM and has 500 sectors per track. Average time (ms) to read one sector?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Rotation = 60/6000 s = 10 ms; latency = 5 ms; transfer = 10/500 = 0.02 ms. Total = 4 + 5 + 0.02 = <span class="ans">9.02</span> ms.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A,B,D">
+  <div class="q-head"><span class="q-num">P12</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>Which are true of a memory hierarchy?</p>
+  <ol class="opts">
+    <li>Cost per bit decreases as we move away from the CPU.</li>
+    <li>Access time increases as we move away from the CPU.</li>
+    <li>Capacity decreases as we move away from the CPU.</li>
+    <li>It is effective because programs exhibit locality of reference.</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div><p>Capacity increases downward. <span class="ans">A, B, D</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="14">
+  <div class="q-head"><span class="q-num">P13</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>A 256M × 1 DRAM with a square cell array uses multiplexed addressing. Number of address pins?</p>
+  <details class="solution"><summary>Solution</summary><div><p>2²⁸ = 2¹⁴ × 2¹⁴ → <span class="ans">14</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="5.4">
+  <div class="q-head"><span class="q-num">P14</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>Hierarchy of W9 (2 ns / 0.8, 10 ns / 0.9 local, 100 ns) but with all levels accessed simultaneously. Average access time (ns)?</p>
+  <details class="solution"><summary>Solution</summary><div><p>0.8 × 2 + 0.2 × 0.9 × 10 + 0.2 × 0.1 × 100 = 1.6 + 1.8 + 2 = <span class="ans">5.4</span> ns.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="15">
+  <div class="q-head"><span class="q-num">P15</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>A word-addressable memory holds 32K words of 16 bits. How many address bits?</p>
+  <details class="solution"><summary>Solution</summary><div><p>32K = 2¹⁵ words → <span class="ans">15</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P16</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Compared with full address decoding, partial decoding</p>
+  <ol class="opts"><li>needs more decoding logic and removes aliasing</li><li>needs less logic but makes each location respond to several addresses</li>
+  <li>increases the number of chips needed</li><li>changes the data-bus width</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="160">
+  <div class="q-head"><span class="q-num">P17</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>A memory module has an access time of 40 ns and a cycle time of 50 ns and delivers 8-byte words. What is its maximum bandwidth in MB/s (1 MB = 10⁶ B)?</p>
+  <details class="solution"><summary>Solution</summary><div><p>8 B / 50 ns = 1.6 × 10⁸ B/s = <span class="ans">160</span> MB/s. Use the cycle time, not the access time.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="15">
+  <div class="q-head"><span class="q-num">P18</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>Cache: 5 ns, hit ratio 0.95. On a miss the cache is searched (5 ns) and then a 4-word block is loaded from memory at 50 ns per word; the cost of the miss is the search plus the block load.
+  Average access time (ns)?</p>
+  <details class="solution"><summary>Solution</summary><div><p>0.95 × 5 + 0.05 × (5 + 200) = 4.75 + 10.25 = <span class="ans">15</span> ns.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="3">
+  <div class="q-head"><span class="q-num">P19</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>A chip occupies addresses 0x8000–0x9FFF of a 16-bit address space and the system uses full decoding. How many address lines must the chip-select logic examine?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Size = 0x2000 = 8K → the chip uses A12–A0; the remaining A15–A13 (fixed at 100) are decoded → <span class="ans">3</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="0.18">
+  <div class="q-head"><span class="q-num">P20</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>In W9, what fraction of all CPU accesses is served by L2?</p>
+  <details class="solution"><summary>Solution</summary><div><p>(1 − 0.8) × 0.9 = <span class="ans">0.18</span> (the global fraction served by L2).</p></div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="revision">
+<h2>Traps and quick revision</h2>
+
+<div class="callout trap">
+  <div class="callout-title">Mistakes that cost marks</div>
+  <ul>
+    <li>Using the hierarchical formula when the question says levels are accessed simultaneously, or vice versa.</li>
+    <li>Treating an L2 local hit ratio as a global one (multiply by L1's miss ratio first).</li>
+    <li>Counting only depth or only width when counting chips: it is rows × chips-per-row.</li>
+    <li>Counting address lines from the bit capacity of a chip instead of its number of words.</li>
+    <li>Forgetting aliases (2ᵘ copies) when u address lines are left undecoded.</li>
+    <li>Using access time instead of cycle time for bandwidth.</li>
+    <li>Assuming high-order interleaving lets a block be fetched in parallel: only low-order does.</li>
+    <li>Forgetting that a miss may fetch a whole block, not a single word.</li>
+  </ul>
+</div>
+
+<div class="quick-rev">
+  <ul>
+    <li>Access methods: sequential (tape), direct (disk), random (RAM), associative (cache tags, TLB).</li>
+    <li>Cycle time = access time + recovery; bandwidth = word / cycle time.</li>
+    <li>SRAM: 6T, fast, no refresh, caches. DRAM: 1T1C, dense, refresh, main memory.</li>
+    <li>DRAM refresh overhead = rows × row-refresh time / refresh interval.</li>
+    <li>RAS/CAS multiplexing halves the address pins: 2²ⁿ cells square → n pins.</li>
+    <li>ROM family: mask, PROM (once), EPROM (UV, whole chip), EEPROM (electrical, byte), flash (electrical, block).</li>
+    <li>N × w chip: log₂ N address lines, w data lines, CS, R/W.</li>
+    <li>Chips = (M words / C words) × (M width / C width).</li>
+    <li>Decoder: k × 2ᵏ with k = log₂(rows); low address bits go to every chip.</li>
+    <li>u undecoded lines → each byte appears 2ᵘ times.</li>
+    <li>Low-order interleaving: module = addr mod m (parallel block access). High-order: module = addr div size.</li>
+    <li>Temporal locality → keep recent data; spatial locality → fetch blocks.</li>
+    <li>Hierarchical: T = t₁ + (1 − h)t₂. Simultaneous: T = h t₁ + (1 − h)t₂.</li>
+    <li>Three-level hierarchical: t₁ + m₁(t₂ + m₂ t₃).</li>
+    <li>Global fraction served by L2 = (1 − h₁)h₂.</li>
+    <li>Average cost = Σ cᵢSᵢ / Σ Sᵢ; efficiency = t₁ / T.</li>
+    <li>Disk: seek + ½ rotation + transfer.</li>
+  </ul>
+</div>
+</section>
+
+</main>
+
+<aside id="toc" aria-label="On this page"></aside>
+</div>
+<script src="assets/coa.js"></script>
+</body>
+</html>

@@ -1,0 +1,822 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>12 · Instruction Pipelining — GATE CSE Computer Organization & Architecture</title>
+<script>(function(){try{var t=localStorage.getItem('coa-theme');if(!t)t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.setAttribute('data-theme',t);}catch(e){}})();</script>
+<link rel="stylesheet" href="assets/coa.css">
+</head>
+<body data-page="12">
+<svg class="svg-defs" aria-hidden="true" focusable="false"><defs>
+  <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c1" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c2" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c3" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c4" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c5" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c6" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c6" d="M0,0 L10,5 L0,10 z"/></marker>
+</defs></svg>
+
+<div class="app">
+<nav id="sidebar" aria-label="Chapters"></nav>
+
+<main class="content">
+
+<header class="chapter-hero">
+  <div class="eyebrow">Chapter 12 · Pipelining</div>
+  <h1>Instruction Pipelining</h1>
+  <p class="lede">Pipelining is the single most tested idea in GATE COA. A pipeline does not make any one instruction faster; it overlaps
+  the steps of many instructions so that, once full, one instruction finishes every clock. This chapter derives the timing formulas
+  (k + n − 1 cycles, speed-up, efficiency, throughput), shows why unequal stages and latch delays set the clock, turns stalls into CPI,
+  walks through the classic five-stage RISC pipeline, and finishes with superscalar / VLIW machines and the reservation-table theory of
+  non-linear pipelines. Hazards, the reason real pipelines stall, are the subject of Chapter 13.</p>
+  <div class="meta-row">
+    <span class="chip c1"><b>Syllabus</b> instruction pipelining</span>
+    <span class="chip c4"><b>GATE weight</b> ≈ 1–2 questions / year (with hazards)</span>
+    <span class="chip c2"><b>Reading</b> ~2 h</span>
+  </div>
+</header>
+
+<div class="radar">
+  <div class="radar-title">🎯 Exam radar: how GATE tests this chapter</div>
+  <ul>
+    <li><span class="r-topic">Time for n instructions</span><span class="r-bar" style="--v:90%"></span><span class="r-note">Clock = slowest stage + latch; total = (k + n − 1) × clock; "approximately how long for 1000 items".</span></li>
+    <li><span class="r-topic">Speed-up vs non-pipelined</span><span class="r-bar" style="--v:85%"></span><span class="r-note">Σ stage delays vs (max + latch); with stall cycles per instruction; with different clocks / CPIs.</span></li>
+    <li><span class="r-topic">Throughput of design variants</span><span class="r-bar" style="--v:60%"></span><span class="r-note">Split a stage, merge stages, add stages: which pipeline has the highest throughput and by what ratio.</span></li>
+    <li><span class="r-topic">Five-stage pipeline facts</span><span class="r-bar" style="--v:45%"></span><span class="r-note">What each stage does; pipeline registers; ideal CPI = 1; latency vs throughput.</span></li>
+    <li><span class="r-topic">Superscalar / VLIW / reservation tables</span><span class="r-bar" style="--v:20%"></span><span class="r-note">Definitions (MSQ); forbidden latencies, collision vector and MAL in older-style questions.</span></li>
+  </ul>
+</div>
+
+<!-- ============================================================ -->
+<section id="idea">
+<h2>The idea: overlap the steps</h2>
+
+<div class="callout def">
+  <div class="callout-title">Pipeline</div>
+  <p>An implementation technique that splits instruction execution into k <strong>stages</strong> separated by <strong>pipeline registers (latches)</strong>,
+  so that k different instructions can be in k different stages at the same time. Each stage takes one <strong>pipeline cycle</strong> (clock);
+  in every cycle every instruction moves one stage forward.</p>
+</div>
+
+<p>The laundry analogy: washing, drying and folding one load takes 3 hours if done one after the other, and so do the stages of the next load.
+If the washer starts load 2 while load 1 is in the dryer, a load finishes every hour once the line is full. Each load still takes 3 hours
+(<strong>latency</strong> is unchanged or worse); loads per hour (<strong>throughput</strong>) triple.</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 710 154" role="img" aria-label="non-pipelined execution">
+<text class="txt tiny muted" x="10" y="22">cycle →</text>
+<text class="txt small mid mono muted" x="192" y="22">1</text>
+<text class="txt small mid mono muted" x="236" y="22">2</text>
+<text class="txt small mid mono muted" x="280" y="22">3</text>
+<text class="txt small mid mono muted" x="324" y="22">4</text>
+<text class="txt small mid mono muted" x="368" y="22">5</text>
+<text class="txt small mid mono muted" x="412" y="22">6</text>
+<text class="txt small mid mono muted" x="456" y="22">7</text>
+<text class="txt small mid mono muted" x="500" y="22">8</text>
+<text class="txt small mid mono muted" x="544" y="22">9</text>
+<text class="txt small mid mono muted" x="588" y="22">10</text>
+<text class="txt small mid mono muted" x="632" y="22">11</text>
+<text class="txt small mid mono muted" x="676" y="22">12</text>
+<text class="txt small mono bold" x="10" y="53">I1</text>
+<rect class="box c1" x="171" y="36" width="42" height="26" rx="3"/><text class="txt small mid bold c1" x="192" y="53">S1</text>
+<rect class="box c2" x="215" y="36" width="42" height="26" rx="3"/><text class="txt small mid bold c2" x="236" y="53">S2</text>
+<rect class="box c3" x="259" y="36" width="42" height="26" rx="3"/><text class="txt small mid bold c3" x="280" y="53">S3</text>
+<rect class="box c4" x="303" y="36" width="42" height="26" rx="3"/><text class="txt small mid bold c4" x="324" y="53">S4</text>
+<text class="txt small mono bold" x="10" y="83">I2</text>
+<rect class="box c1" x="347" y="66" width="42" height="26" rx="3"/><text class="txt small mid bold c1" x="368" y="83">S1</text>
+<rect class="box c2" x="391" y="66" width="42" height="26" rx="3"/><text class="txt small mid bold c2" x="412" y="83">S2</text>
+<rect class="box c3" x="435" y="66" width="42" height="26" rx="3"/><text class="txt small mid bold c3" x="456" y="83">S3</text>
+<rect class="box c4" x="479" y="66" width="42" height="26" rx="3"/><text class="txt small mid bold c4" x="500" y="83">S4</text>
+<text class="txt small mono bold" x="10" y="113">I3</text>
+<rect class="box c1" x="523" y="96" width="42" height="26" rx="3"/><text class="txt small mid bold c1" x="544" y="113">S1</text>
+<rect class="box c2" x="567" y="96" width="42" height="26" rx="3"/><text class="txt small mid bold c2" x="588" y="113">S2</text>
+<rect class="box c3" x="611" y="96" width="42" height="26" rx="3"/><text class="txt small mid bold c3" x="632" y="113">S3</text>
+<rect class="box c4" x="655" y="96" width="42" height="26" rx="3"/><text class="txt small mid bold c4" x="676" y="113">S4</text>
+<text class="txt tiny muted" x="10" y="144">non-pipelined: each instruction uses the whole unit, 3 × 4 = 12 cycles</text>
+</svg>
+<svg viewBox="0 0 710 154" role="img" aria-label="pipelined execution">
+<text class="txt tiny muted" x="10" y="22">cycle →</text>
+<text class="txt small mid mono muted" x="192" y="22">1</text>
+<text class="txt small mid mono muted" x="236" y="22">2</text>
+<text class="txt small mid mono muted" x="280" y="22">3</text>
+<text class="txt small mid mono muted" x="324" y="22">4</text>
+<text class="txt small mid mono muted" x="368" y="22">5</text>
+<text class="txt small mid mono muted" x="412" y="22">6</text>
+<text class="txt small mid mono muted" x="456" y="22">7</text>
+<text class="txt small mid mono muted" x="500" y="22">8</text>
+<text class="txt small mid mono muted" x="544" y="22">9</text>
+<text class="txt small mid mono muted" x="588" y="22">10</text>
+<text class="txt small mid mono muted" x="632" y="22">11</text>
+<text class="txt small mid mono muted" x="676" y="22">12</text>
+<text class="txt small mono bold" x="10" y="53">I1</text>
+<rect class="box c1" x="171" y="36" width="42" height="26" rx="3"/><text class="txt small mid bold c1" x="192" y="53">S1</text>
+<rect class="box c2" x="215" y="36" width="42" height="26" rx="3"/><text class="txt small mid bold c2" x="236" y="53">S2</text>
+<rect class="box c3" x="259" y="36" width="42" height="26" rx="3"/><text class="txt small mid bold c3" x="280" y="53">S3</text>
+<rect class="box c4" x="303" y="36" width="42" height="26" rx="3"/><text class="txt small mid bold c4" x="324" y="53">S4</text>
+<text class="txt small mono bold" x="10" y="83">I2</text>
+<rect class="box c1" x="215" y="66" width="42" height="26" rx="3"/><text class="txt small mid bold c1" x="236" y="83">S1</text>
+<rect class="box c2" x="259" y="66" width="42" height="26" rx="3"/><text class="txt small mid bold c2" x="280" y="83">S2</text>
+<rect class="box c3" x="303" y="66" width="42" height="26" rx="3"/><text class="txt small mid bold c3" x="324" y="83">S3</text>
+<rect class="box c4" x="347" y="66" width="42" height="26" rx="3"/><text class="txt small mid bold c4" x="368" y="83">S4</text>
+<text class="txt small mono bold" x="10" y="113">I3</text>
+<rect class="box c1" x="259" y="96" width="42" height="26" rx="3"/><text class="txt small mid bold c1" x="280" y="113">S1</text>
+<rect class="box c2" x="303" y="96" width="42" height="26" rx="3"/><text class="txt small mid bold c2" x="324" y="113">S2</text>
+<rect class="box c3" x="347" y="96" width="42" height="26" rx="3"/><text class="txt small mid bold c3" x="368" y="113">S3</text>
+<rect class="box c4" x="391" y="96" width="42" height="26" rx="3"/><text class="txt small mid bold c4" x="412" y="113">S4</text>
+<text class="txt tiny muted" x="10" y="144">pipelined: a new instruction enters every cycle, k + n − 1 = 4 + 3 − 1 = 6 cycles</text>
+</svg>
+<figcaption><b>Figure 12.1</b> The same three instructions on a 4-stage unit. Without pipelining they take 12 cycles; with pipelining 6. The first instruction
+still needs 4 cycles (fill time); after that one instruction completes every cycle.</figcaption>
+</figure>
+
+<div class="grid-2">
+  <div class="card c1"><h4>What pipelining improves</h4><p>Throughput (instructions completed per unit time) and, through it, total program time. Ideal CPI becomes 1.</p></div>
+  <div class="card c5"><h4>What it does not improve</h4><p>Latency of a single instruction: it stays k cycles, and with latch overhead and the clock set by the slowest stage it
+  usually <em>increases</em>. Pipelining also adds hazards (Chapter 13).</p></div>
+</div>
+
+<div class="callout note">
+  <div class="callout-title">Requirements for a good pipeline</div>
+  <ul>
+    <li>Stages of nearly <strong>equal delay</strong> (the slowest stage sets the clock).</li>
+    <li>A steady stream of <strong>independent</strong> instructions (dependences and branches cause stalls).</li>
+    <li>Separate hardware for each stage (otherwise stages compete: structural hazard), e.g. separate instruction and data caches.</li>
+    <li>Fixed-length, simply encoded instructions with few formats: one reason RISC ISAs pipeline so well.</li>
+  </ul>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="timing">
+<h2>Timing formulas for a k-stage pipeline</h2>
+
+<p>Let k = number of stages, τ = pipeline clock period, n = number of instructions (or tasks), and assume no stalls.</p>
+
+<ol class="steps">
+  <li>The first instruction needs k cycles to pass through all stages (pipeline <strong>fill</strong>).</li>
+  <li>Each of the remaining n − 1 instructions completes one cycle after the previous one.</li>
+  <li>Total = k + (n − 1) cycles.</li>
+</ol>
+
+<div class="formula-grid">
+<div class="formula">
+  <div class="f-name">Pipelined time</div>
+  <div class="f-expr">T<sub>p</sub> = (k + n − 1) · τ</div>
+  <div class="f-where">k cycles for the first result, then one result per cycle.</div>
+</div>
+<div class="formula">
+  <div class="f-name">Non-pipelined time (balanced stages)</div>
+  <div class="f-expr">T<sub>np</sub> = n · k · τ</div>
+  <div class="f-where">Each instruction uses all k stage-times one after the other. In general T<sub>np</sub> = n · t<sub>n</sub> with t<sub>n</sub> the time of one instruction.</div>
+</div>
+<div class="formula">
+  <div class="f-name">Speed-up</div>
+  <div class="f-expr">S = T<sub>np</sub> / T<sub>p</sub> = nk / (k + n − 1) → k as n → ∞</div>
+  <div class="f-where">Ideal maximum speed-up equals the number of stages. With n = 1, S = 1.</div>
+</div>
+<div class="formula">
+  <div class="f-name">Efficiency and throughput</div>
+  <div class="f-expr">η = S / k = n / (k + n − 1) &nbsp;·&nbsp; W = n / ((k + n − 1)τ) → 1/τ</div>
+  <div class="f-where">Efficiency = fraction of stage-slots doing useful work in the space-time diagram. Throughput tends to one result per clock.</div>
+</div>
+</div>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 280" role="img" aria-label="speed-up versus number of instructions">
+  <line class="ln" x1="70" y1="240" x2="730" y2="240"/><line class="ln" x1="70" y1="240" x2="70" y2="20"/>
+  <text class="txt small mid" x="400" y="272">number of instructions n (log scale)</text>
+  <text class="txt small" x="14" y="30">S</text>
+<text class="txt tiny end" x="64" y="244">1</text><text class="txt tiny end" x="64" y="194">2</text><text class="txt tiny end" x="64" y="144">3</text><text class="txt tiny end" x="64" y="94">4</text><text class="txt tiny end" x="64" y="44">5</text><text class="txt tiny mid" x="70" y="256">1</text><text class="txt tiny mid" x="162" y="256">2</text><text class="txt tiny mid" x="255" y="256">4</text><text class="txt tiny mid" x="348" y="256">8</text><text class="txt tiny mid" x="441" y="256">16</text><text class="txt tiny mid" x="534" y="256">32</text><text class="txt tiny mid" x="627" y="256">64</text><text class="txt tiny mid" x="720" y="256">128</text>
+  <line class="ln c5 dash" x1="70" y1="40" x2="730" y2="40"/><text class="txt tiny c5" x="560" y="34">k = 5: the ceiling S → k</text>
+  <polyline class="ln c1 thick" fill="none" points="70,240 162,206 255,165 348,123 441,90 534,67 627,54 720,47"/>
+  <text class="txt tiny c1" x="250" y="150">S(n) = 5n / (n + 4)</text>
+  <text class="txt tiny muted" x="90" y="225">n = 1: S = 1 (one instruction gains nothing)</text>
+</svg>
+<figcaption><b>Figure 12.2</b> Speed-up of a balanced 5-stage pipeline as a function of n. The fill time matters for small n; for long programs S approaches k.</figcaption>
+</figure>
+
+<div class="callout exam">
+  <div class="callout-title">Example</div>
+  <p>k = 5, n = 100, equal stages of 2 ns. T<sub>p</sub> = (5 + 99) × 2 = 208 ns. T<sub>np</sub> = 100 × 10 = 1000 ns. S = 1000 / 208 = 500 / 104 = 4.81 (close to 5).
+  Efficiency = 4.81 / 5 = 0.96. Throughput = 100 / 208 ns ≈ 0.48 instructions / ns.</p>
+</div>
+
+<div class="callout trap">
+  <div class="callout-title">Trap: counting cycles in the space-time diagram</div>
+  <p>The last instruction finishes in cycle k + n − 1, not k·n and not k + n. For 6 stages and 10 instructions: 6 + 10 − 1 = 15 cycles. Draw two or three rows if unsure.</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="nonuniform">
+<h2>Unequal stages, latch delay and the clock</h2>
+
+<p>Real stages do not take equal time, and each pipeline register adds a setup / propagation delay d. Every stage is clocked by the same clock, so</p>
+
+<div class="formula">
+  <div class="f-name">Pipeline clock period</div>
+  <div class="f-expr">τ = max(τ₁, τ₂, …, τ<sub>k</sub>) + d</div>
+  <div class="f-where">τᵢ = delay of stage i, d = latch (buffer, interface register) delay. Faster stages sit idle for part of each cycle.</div>
+</div>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 210" role="img" aria-label="non-uniform stage delays">
+  <text class="txt small bold" x="20" y="24">Stage delays (ns) and the clock they force</text>
+  <rect class="box c1" x="20" y="40" width="100" height="40"/><text class="txt mid bold" x="70" y="65">S1 · 5</text>
+  <rect class="box c2" x="120" y="40" width="140" height="40"/><text class="txt mid bold" x="190" y="65">S2 · 7</text>
+  <rect class="box c3" x="260" y="40" width="200" height="40"/><text class="txt mid bold" x="360" y="65">S3 · 10</text>
+  <rect class="box c4" x="460" y="40" width="160" height="40"/><text class="txt mid bold" x="540" y="65">S4 · 8</text>
+  <rect class="box c6" x="620" y="40" width="120" height="40"/><text class="txt mid bold" x="680" y="65">S5 · 6</text>
+  <text class="txt small muted" x="20" y="100">non-pipelined: one instruction = 5 + 7 + 10 + 8 + 6 = 36 ns (no latches)</text>
+  <text class="txt small bold" x="20" y="135">pipelined: every stage gets one clock = slowest stage + latch = 10 + 1 = 11 ns</text>
+<rect class="box c1" x="20" y="148" width="130" height="34"/><rect class="box solid c5" x="137" y="148" width="13" height="34"/><text class="txt small mid bold" x="85" y="170">S1 5 + idle 5</text><rect class="box c2" x="165" y="148" width="130" height="34"/><rect class="box solid c5" x="282" y="148" width="13" height="34"/><text class="txt small mid bold" x="230" y="170">S2 7 + idle 3</text><rect class="box c3" x="310" y="148" width="130" height="34"/><rect class="box solid c5" x="427" y="148" width="13" height="34"/><text class="txt small mid bold" x="375" y="170">S3 10</text><rect class="box c4" x="455" y="148" width="130" height="34"/><rect class="box solid c5" x="572" y="148" width="13" height="34"/><text class="txt small mid bold" x="520" y="170">S4 8 + idle 2</text><rect class="box c6" x="600" y="148" width="130" height="34"/><rect class="box solid c5" x="717" y="148" width="13" height="34"/><text class="txt small mid bold" x="665" y="170">S5 6 + idle 4</text>
+  <text class="txt tiny c5" x="20" y="200">red sliver = 1 ns latch (pipeline register) delay added to every stage; one instruction now takes 5 × 11 = 55 ns (latency grows)</text>
+</svg>
+<figcaption><b>Figure 12.3</b> The 10 ns stage and the 1 ns latch set an 11 ns clock for all five stages. Balancing the stages would recover the idle time.</figcaption>
+</figure>
+
+<div class="callout remember">
+  <div class="callout-title">Convention used in these notes (and most GATE keys)</div>
+  <p>The <strong>non-pipelined</strong> processor executes an instruction in Σ τᵢ, with <strong>no</strong> latch delay. The pipelined one uses
+  τ = max τᵢ + d per stage. If a question says the non-pipelined machine also pays the latch or uses a single-cycle clock of some other length, follow the question.</p>
+</div>
+
+<h3>Worked example</h3>
+<p>Stage delays 5, 7, 10, 8, 6 ns; latch 1 ns; 100 instructions.</p>
+<ol class="steps">
+  <li>τ = 10 + 1 = 11 ns.</li>
+  <li>T<sub>p</sub> = (5 + 100 − 1) × 11 = 104 × 11 = 1144 ns.</li>
+  <li>T<sub>np</sub> = 100 × (5 + 7 + 10 + 8 + 6) = 100 × 36 = 3600 ns.</li>
+  <li>S = 3600 / 1144 = 3.147. Limit for n → ∞: 36 / 11 = 3.27, well below k = 5 because the stages are unbalanced.</li>
+</ol>
+
+<div class="pipe-calc" data-stages="5 7 10 8 6" data-latch="1" data-n="100" data-title="Pipeline performance calculator (edit the delays)"></div>
+
+<h3>Balancing: split or merge stages</h3>
+<p>Throughput is 1 / τ, so the only thing that matters for throughput is the slowest stage (plus latch). Splitting the slowest stage helps; splitting any other stage does not.
+Merging two fast stages saves a latch and shortens latency but cannot raise throughput beyond 1 / (max stage + d).</p>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Design</th><th>Stage delays (ns)</th><th>Clock (latch 0)</th><th>Throughput (n → ∞)</th></tr></thead>
+<tbody>
+<tr><td>P1</td><td>3, 5, 8, 4</td><td>8 ns</td><td>1/8 per ns</td></tr>
+<tr><td>P2: split the 8 ns stage into 4 + 4</td><td>3, 5, 4, 4, 4</td><td>5 ns</td><td>1/5 per ns → 8/5 = <strong>1.6×</strong> P1</td></tr>
+<tr><td>P3: also split the 5 ns stage</td><td>3, 2.5, 2.5, 4, 4, 4</td><td>4 ns</td><td>1/4 per ns → 2× P1</td></tr>
+</tbody></table></div>
+
+<h3>Deeper pipelines: diminishing returns</h3>
+<p>Suppose the logic of one instruction takes L = 100 ns and can be cut into k equal pieces, each latch costing d = 2 ns. Then τ = L/k + d.</p>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>k</th><th>τ = 100/k + 2</th><th>Throughput gain over k = 1 (τ = 102)</th><th>Latency of one instruction kτ</th></tr></thead>
+<tbody>
+<tr><td>1</td><td>102 ns</td><td>1.00</td><td>102 ns</td></tr>
+<tr><td>5</td><td>22 ns</td><td>4.64</td><td>110 ns</td></tr>
+<tr><td>10</td><td>12 ns</td><td>8.50</td><td>120 ns</td></tr>
+<tr><td>20</td><td>7 ns</td><td>14.57</td><td>140 ns</td></tr>
+<tr><td>50</td><td>4 ns</td><td>25.5</td><td>200 ns</td></tr>
+</tbody></table></div>
+<p>Throughput can never exceed 1/d, latency keeps growing, and deeper pipelines pay larger branch and load penalties (more stages to flush). This is why real
+designs stop at roughly 10–20 stages.</p>
+
+<div class="callout trap">
+  <div class="callout-title">Trap: latency of one instruction goes up</div>
+  <p>With delays 20, 30, 40, 30, 20 ns and a 5 ns latch, one instruction takes 140 ns unpipelined but 5 × (40 + 5) = 225 ns pipelined. If a question asks for the
+  time of a <em>single</em> instruction, the pipeline is slower.</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="cpi-stalls">
+<h2>Stalls, CPI and the general speed-up formula</h2>
+
+<p>An ideal pipeline completes one instruction per cycle: CPI = 1. Hazards insert <strong>stall cycles</strong> (bubbles), during which no instruction completes.
+For long programs the fill time k − 1 is negligible, so</p>
+
+<div class="formula-grid">
+<div class="formula">
+  <div class="f-name">Pipelined CPI</div>
+  <div class="f-expr">CPI<sub>pipe</sub> = 1 + (stall cycles per instruction)</div>
+  <div class="f-where">Stall cycles per instruction = Σ (frequency of an event × cycles it costs), e.g. 0.2 × 2 for branches with a 2-cycle penalty.</div>
+</div>
+<div class="formula">
+  <div class="f-name">General speed-up</div>
+  <div class="f-expr">S = (CPI<sub>np</sub> × T<sub>np</sub>) / (CPI<sub>p</sub> × T<sub>p</sub>)</div>
+  <div class="f-where">Compare time per instruction of the two machines. Use this whenever clocks or CPIs are given directly.</div>
+</div>
+<div class="formula">
+  <div class="f-name">Balanced stages, no latch overhead</div>
+  <div class="f-expr">S = k / (1 + stall cycles per instruction)</div>
+  <div class="f-where">Non-pipelined time per instruction = k·τ (or CPI = k at the same clock). Pipelined = (1 + s)·τ.</div>
+</div>
+</div>
+
+<h3>Two worked patterns</h3>
+<ol class="steps">
+  <li><strong>Different clocks.</strong> A non-pipelined processor runs at 2.5 GHz with CPI 4. A 5-stage pipelined version runs at 2 GHz (latches lengthen the cycle) with CPI 1.
+  Time per instruction: 4 / 2.5 GHz = 1.6 ns vs 1 / 2 GHz = 0.5 ns. Speed-up = 1.6 / 0.5 = <strong>3.2</strong>.</li>
+  <li><strong>Stalls on balanced stages.</strong> A 5-stage pipeline with 0.4 stall cycles per instruction: S = 5 / 1.4 = <strong>3.57</strong>.</li>
+</ol>
+
+<div class="callout tip">
+  <div class="callout-title">Pipeline time with stalls for a fixed program</div>
+  <p>Total cycles = k + n − 1 + (total stall cycles). For n = 10⁹, the "+ k − 1" is irrelevant: cycles ≈ n × CPI<sub>pipe</sub>.</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="five-stage">
+<h2>The classic five-stage RISC pipeline</h2>
+
+<p>The MIPS-style pipeline in Patterson–Hennessy (and in most GATE questions that do not name their stages) has five stages:</p>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Stage</th><th>ALU op <code>ADD R1, R2, R3</code></th><th>Load <code>LW R1, 8(R2)</code></th><th>Store <code>SW R1, 8(R2)</code></th><th>Branch <code>BEQ R1, R2, L</code></th></tr></thead>
+<tbody>
+<tr><td><b>IF</b> instruction fetch</td><td colspan="4">IR ← M[PC]; PC ← PC + 4 (all instructions)</td></tr>
+<tr><td><b>ID</b> decode / register read</td><td>read R2, R3</td><td>read R2; sign-extend 8</td><td>read R2 and R1</td><td>read R1, R2 (target / compare may be done here in optimised designs)</td></tr>
+<tr><td><b>EX</b> execute / address</td><td>R2 + R3</td><td>address = R2 + 8</td><td>address = R2 + 8</td><td>compare R1, R2; target = PC + 4 + offset×4</td></tr>
+<tr><td><b>MEM</b> memory access</td><td>—</td><td>read M[address]</td><td>write R1 to M[address]</td><td>(PC updated here in the original unoptimised design)</td></tr>
+<tr><td><b>WB</b> write back</td><td>R1 ← sum</td><td>R1 ← loaded word</td><td>—</td><td>—</td></tr>
+</tbody></table></div>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 300" role="img" aria-label="five-stage pipelined datapath">
+  <text class="txt small bold c1 mid" x="90" y="20">IF</text><text class="txt small bold c2 mid" x="250" y="20">ID</text><text class="txt small bold c3 mid" x="420" y="20">EX</text><text class="txt small bold c4 mid" x="570" y="20">MEM</text><text class="txt small bold c6 mid" x="705" y="20">WB</text>
+  <rect class="box c1" x="20" y="120" width="40" height="50" rx="4"/><text class="txt small mid bold" x="40" y="150">PC</text>
+  <rect class="box c1" x="80" y="100" width="80" height="90" rx="4"/><text class="txt small mid" x="120" y="140">Instruction</text><text class="txt small mid" x="120" y="156">memory</text>
+  <rect class="box c5" x="172" y="40" width="16" height="220"/><text class="txt tiny mid c5" x="180" y="276">IF/ID</text>
+  <rect class="box c2" x="205" y="100" width="90" height="90" rx="4"/><text class="txt small mid" x="250" y="140">Register</text><text class="txt small mid" x="250" y="156">file (read)</text>
+  <rect class="box c2" x="215" y="210" width="70" height="30" rx="4"/><text class="txt tiny mid" x="250" y="229">sign-extend</text>
+  <rect class="box c5" x="310" y="40" width="16" height="220"/><text class="txt tiny mid c5" x="318" y="276">ID/EX</text>
+  <polygon class="box c3" points="370,95 440,120 440,170 370,195 370,160 385,145 370,130"/><text class="txt small mid bold" x="415" y="150">ALU</text>
+  <rect class="box c3" x="360" y="50" width="80" height="30" rx="4"/><text class="txt tiny mid" x="400" y="69">branch target</text>
+  <rect class="box c5" x="460" y="40" width="16" height="220"/><text class="txt tiny mid c5" x="468" y="276">EX/MEM</text>
+  <rect class="box c4" x="500" y="100" width="90" height="90" rx="4"/><text class="txt small mid" x="545" y="140">Data</text><text class="txt small mid" x="545" y="156">memory</text>
+  <rect class="box c5" x="610" y="40" width="16" height="220"/><text class="txt tiny mid c5" x="618" y="276">MEM/WB</text>
+  <polygon class="box c6" points="650,115 680,125 680,175 650,185"/><text class="txt tiny mid" x="665" y="154">mux</text>
+  <line class="ln" x1="60" y1="145" x2="80" y2="145" marker-end="url(#arr)"/>
+  <line class="ln" x1="160" y1="145" x2="172" y2="145" marker-end="url(#arr)"/>
+  <line class="ln" x1="188" y1="145" x2="205" y2="145" marker-end="url(#arr)"/>
+  <line class="ln" x1="295" y1="130" x2="310" y2="130" marker-end="url(#arr)"/><line class="ln" x1="295" y1="160" x2="310" y2="160" marker-end="url(#arr)"/>
+  <line class="ln" x1="285" y1="225" x2="310" y2="225" marker-end="url(#arr)"/>
+  <line class="ln" x1="326" y1="125" x2="370" y2="115" marker-end="url(#arr)"/><line class="ln" x1="326" y1="170" x2="370" y2="180" marker-end="url(#arr)"/>
+  <line class="ln" x1="440" y1="145" x2="460" y2="145" marker-end="url(#arr)"/>
+  <line class="ln" x1="476" y1="145" x2="500" y2="145" marker-end="url(#arr)"/>
+  <line class="ln" x1="590" y1="145" x2="610" y2="145" marker-end="url(#arr)"/>
+  <line class="ln" x1="626" y1="140" x2="650" y2="140" marker-end="url(#arr)"/>
+  <line class="ln" x1="476" y1="215" x2="600" y2="215"/><line class="ln" x1="600" y1="215" x2="610" y2="215" marker-end="url(#arr)"/>
+  <line class="ln" x1="626" y1="170" x2="650" y2="170" marker-end="url(#arr)"/>
+  <path class="ln c6 dash" d="M680,150 L735,150 L735,290 L250,290 L250,192" fill="none" marker-end="url(#arr-c6)"/>
+  <text class="txt tiny c6" x="440" y="286">write-back: result returns to the register file (written in the first half of the cycle)</text>
+  <path class="ln c1 dash" d="M120,100 L120,70 L40,70 L40,118" fill="none" marker-end="url(#arr-c1)"/><text class="txt tiny c1" x="48" y="64">PC + 4</text>
+</svg>
+<figcaption><b>Figure 12.4</b> Five-stage datapath. The four pipeline registers (IF/ID, ID/EX, EX/MEM, MEM/WB) carry each instruction's data and control signals to the next stage.</figcaption>
+</figure>
+
+<ul>
+  <li><strong>Pipeline registers</strong>: a k-stage pipeline has k − 1 of them between stages (4 here). IF/ID holds the fetched instruction and PC + 4; ID/EX holds register values,
+  the sign-extended immediate, the destination register number and control bits for EX, MEM, WB; and so on. Control signals travel with the instruction.</li>
+  <li>Every instruction passes through all five stages even if a stage does nothing for it (a store does nothing in WB): this keeps the timing uniform.</li>
+  <li>The register file is accessed in two stages (read in ID, write in WB). It is written in the <strong>first half</strong> of a cycle and read in the <strong>second half</strong>,
+  so an instruction in ID can read a value written in the same cycle by an instruction in WB (used heavily in Chapter 13).</li>
+  <li>Instruction memory (IF) and data memory (MEM) are separate (split L1 caches); otherwise a load in MEM and a fetch in IF would collide in the same cycle.</li>
+</ul>
+
+<h3>Stage names you will meet in questions</h3>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Pipeline</th><th>Stages</th><th>Maps to the 5-stage roles</th></tr></thead>
+<tbody>
+<tr><td>Classic RISC</td><td>IF, ID, EX, MEM, WB</td><td>—</td></tr>
+<tr><td>Operand-fetch style</td><td>IF, ID, OF, PO (perform operation), WO (write operand)</td><td>OF = register read, PO = EX, WO = WB; no separate memory stage</td></tr>
+<tr><td>Four-stage textbook</td><td>FI (fetch), DI (decode), FO (fetch operands), EI (execute) [, WO]</td><td>FO = register / memory operand read, EI = EX</td></tr>
+<tr><td>Arithmetic (FP add)</td><td>compare exponents, align, add, normalise</td><td>not an instruction pipeline: every task goes through all four</td></tr>
+</tbody></table></div>
+<p>Whatever the names, the timing formulas are identical: k stages, one clock per stage, k + n − 1 cycles without stalls. What changes between questions is
+which stage reads operands, which produces results, and whether a stage can take several cycles for some instructions (Chapter 13).</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 612 214" role="img" aria-label="five-stage pipeline">
+<text class="txt tiny muted" x="10" y="22">cycle →</text>
+<text class="txt small mid mono muted" x="90" y="22">1</text>
+<text class="txt small mid mono muted" x="150" y="22">2</text>
+<text class="txt small mid mono muted" x="210" y="22">3</text>
+<text class="txt small mid mono muted" x="270" y="22">4</text>
+<text class="txt small mid mono muted" x="330" y="22">5</text>
+<text class="txt small mid mono muted" x="390" y="22">6</text>
+<text class="txt small mid mono muted" x="450" y="22">7</text>
+<text class="txt small mid mono muted" x="510" y="22">8</text>
+<text class="txt small mid mono muted" x="570" y="22">9</text>
+<text class="txt small mono bold" x="10" y="53">I1</text>
+<rect class="box c1" x="61" y="36" width="58" height="26" rx="3"/><text class="txt small mid bold c1" x="90" y="53">IF</text>
+<rect class="box c2" x="121" y="36" width="58" height="26" rx="3"/><text class="txt small mid bold c2" x="150" y="53">ID</text>
+<rect class="box c3" x="181" y="36" width="58" height="26" rx="3"/><text class="txt small mid bold c3" x="210" y="53">EX</text>
+<rect class="box c4" x="241" y="36" width="58" height="26" rx="3"/><text class="txt small mid bold c4" x="270" y="53">MEM</text>
+<rect class="box c6" x="301" y="36" width="58" height="26" rx="3"/><text class="txt small mid bold c6" x="330" y="53">WB</text>
+<text class="txt small mono bold" x="10" y="83">I2</text>
+<rect class="box c1" x="121" y="66" width="58" height="26" rx="3"/><text class="txt small mid bold c1" x="150" y="83">IF</text>
+<rect class="box c2" x="181" y="66" width="58" height="26" rx="3"/><text class="txt small mid bold c2" x="210" y="83">ID</text>
+<rect class="box c3" x="241" y="66" width="58" height="26" rx="3"/><text class="txt small mid bold c3" x="270" y="83">EX</text>
+<rect class="box c4" x="301" y="66" width="58" height="26" rx="3"/><text class="txt small mid bold c4" x="330" y="83">MEM</text>
+<rect class="box c6" x="361" y="66" width="58" height="26" rx="3"/><text class="txt small mid bold c6" x="390" y="83">WB</text>
+<text class="txt small mono bold" x="10" y="113">I3</text>
+<rect class="box c1" x="181" y="96" width="58" height="26" rx="3"/><text class="txt small mid bold c1" x="210" y="113">IF</text>
+<rect class="box c2" x="241" y="96" width="58" height="26" rx="3"/><text class="txt small mid bold c2" x="270" y="113">ID</text>
+<rect class="box c3" x="301" y="96" width="58" height="26" rx="3"/><text class="txt small mid bold c3" x="330" y="113">EX</text>
+<rect class="box c4" x="361" y="96" width="58" height="26" rx="3"/><text class="txt small mid bold c4" x="390" y="113">MEM</text>
+<rect class="box c6" x="421" y="96" width="58" height="26" rx="3"/><text class="txt small mid bold c6" x="450" y="113">WB</text>
+<text class="txt small mono bold" x="10" y="143">I4</text>
+<rect class="box c1" x="241" y="126" width="58" height="26" rx="3"/><text class="txt small mid bold c1" x="270" y="143">IF</text>
+<rect class="box c2" x="301" y="126" width="58" height="26" rx="3"/><text class="txt small mid bold c2" x="330" y="143">ID</text>
+<rect class="box c3" x="361" y="126" width="58" height="26" rx="3"/><text class="txt small mid bold c3" x="390" y="143">EX</text>
+<rect class="box c4" x="421" y="126" width="58" height="26" rx="3"/><text class="txt small mid bold c4" x="450" y="143">MEM</text>
+<rect class="box c6" x="481" y="126" width="58" height="26" rx="3"/><text class="txt small mid bold c6" x="510" y="143">WB</text>
+<text class="txt small mono bold" x="10" y="173">I5</text>
+<rect class="box c1" x="301" y="156" width="58" height="26" rx="3"/><text class="txt small mid bold c1" x="330" y="173">IF</text>
+<rect class="box c2" x="361" y="156" width="58" height="26" rx="3"/><text class="txt small mid bold c2" x="390" y="173">ID</text>
+<rect class="box c3" x="421" y="156" width="58" height="26" rx="3"/><text class="txt small mid bold c3" x="450" y="173">EX</text>
+<rect class="box c4" x="481" y="156" width="58" height="26" rx="3"/><text class="txt small mid bold c4" x="510" y="173">MEM</text>
+<rect class="box c6" x="541" y="156" width="58" height="26" rx="3"/><text class="txt small mid bold c6" x="570" y="173">WB</text>
+<text class="txt tiny muted" x="10" y="204">cycle 5: all five stages busy with five different instructions; one instruction completes per cycle from then on</text>
+</svg>
+<figcaption><b>Figure 12.5</b> Five independent instructions: 5 + 5 − 1 = 9 cycles, no stalls. From cycle 5 onward one instruction completes per cycle.</figcaption>
+</figure>
+
+<p>The simulator below runs the same independent instructions. Type your own; once an instruction reads a register written by an earlier one, hazards appear (that is Chapter 13).</p>
+
+<div class="pipe-sim" data-fwd="on" data-split="on" data-branch="none" data-title="Five-stage pipeline: independent instructions">
+ADD R1, R2, R3
+SUB R4, R5, R6
+AND R7, R8, R9
+OR R10, R11, R12
+LW R13, 0(R14)
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="beyond">
+<h2>Beyond one instruction per cycle</h2>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Technique</th><th>Idea</th><th>Ideal CPI / IPC</th><th>Who finds the parallelism</th></tr></thead>
+<tbody>
+<tr><td><strong>Superpipelining</strong></td><td>Split stages further (deeper pipeline), so the clock is shorter; still one instruction issued per (shorter) cycle.</td><td>CPI 1 at a faster clock</td><td>Hardware</td></tr>
+<tr><td><strong>Superscalar</strong></td><td>Several parallel pipelines; up to m instructions fetched, decoded and issued per cycle; dynamic scheduling checks dependences at run time.</td><td>CPI 1/m (IPC up to m)</td><td>Hardware</td></tr>
+<tr><td><strong>VLIW</strong></td><td>One very long instruction word holds several independent operations for different functional units; no run-time dependence checking.</td><td>IPC up to number of slots</td><td>Compiler (static scheduling); NOPs fill empty slots</td></tr>
+<tr><td>Vector / SIMD</td><td>One instruction operates on many data elements through a deep arithmetic pipeline.</td><td>—</td><td>Programmer / compiler</td></tr>
+</tbody></table></div>
+
+<p><strong>Arithmetic pipelines.</strong> Pipelining also applies inside a functional unit. A floating-point adder is a classic 4-stage pipeline: (1) compare exponents,
+(2) align the smaller significand, (3) add significands, (4) normalise and round. Successive additions overlap exactly as instructions do; a multiplier can be pipelined
+as a tree of carry-save adders.</p>
+
+<p><strong>Instruction vs arithmetic pipelines; linear vs non-linear.</strong> A <em>linear</em> pipeline passes each task through every stage once in order. A <em>non-linear</em>
+(dynamic) pipeline has feedback and feed-forward connections, so a task may use a stage more than once; its scheduling is described by a reservation table.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="reservation">
+<h2>Reservation tables, collision vectors and MAL</h2>
+
+<p>For a non-linear pipeline, a <strong>reservation table</strong> marks which stage is used in which cycle by one task. Starting a new task <em>p</em> cycles after the
+previous one is a <strong>latency</strong> p. If two tasks would need the same stage in the same cycle, that latency causes a <strong>collision</strong> and is <strong>forbidden</strong>.</p>
+
+<div class="tbl-wrap"><table class="tbl" style="max-width:520px;margin:auto">
+<thead><tr><th>stage \ time</th><th>0</th><th>1</th><th>2</th><th>3</th><th>4</th><th>5</th></tr></thead>
+<tbody>
+<tr><td>S1</td><td class="yes">X</td><td></td><td></td><td></td><td></td><td class="yes">X</td></tr>
+<tr><td>S2</td><td></td><td class="yes">X</td><td></td><td class="yes">X</td><td></td><td></td></tr>
+<tr><td>S3</td><td></td><td></td><td class="yes">X</td><td></td><td class="yes">X</td><td></td></tr>
+</tbody></table></div>
+
+<ol class="steps">
+  <li><strong>Forbidden latencies</strong> = all differences between two X's in the same row. S1: 5 − 0 = 5. S2: 3 − 1 = 2. S3: 4 − 2 = 2. F = {2, 5}.</li>
+  <li><strong>Collision vector</strong> C = (c<sub>m</sub> … c₂ c₁) with cᵢ = 1 if latency i is forbidden, m = largest forbidden latency: C = (c₅c₄c₃c₂c₁) = <code>10010</code>.
+  Permissible latencies: 1, 3, 4 and every latency ≥ 6.</li>
+  <li><strong>State diagram</strong>: the initial state is C. From state s, a permissible latency p (bit p of s is 0, or p &gt; m) leads to (s shifted right by p) OR C.
+  From 10010: p = 1 → 01001 | 10010 = 11011; p = 3 → 00010 | 10010 = 10010; p = 4 → 00001 | 10010 = 10011.</li>
+  <li><strong>Cycles</strong> in the diagram give repeating latency sequences: (3) average 3; (4, 3) average 3.5; (1, 3, 3) average 7/3 ≈ 2.33; (4) at state 10011 average 4.</li>
+  <li><strong>Greedy cycle</strong>: always take the smallest permissible latency: 1, 3, 3. <strong>MAL</strong> (minimum average latency) = 2.33 here. Throughput = 1/MAL tasks per cycle.</li>
+  <li>Bounds: MAL ≥ maximum number of X's in any row (here 2). MAL ≤ average latency of any greedy cycle ≤ number of 1s in C + 1.</li>
+</ol>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 230" role="img" aria-label="collision-vector state diagram">
+  <rect class="box c1" x="40" y="90" width="130" height="50" rx="25"/><text class="txt mid mono bold" x="105" y="112">10010</text><text class="txt tiny mid muted" x="105" y="128">initial = C</text>
+  <rect class="box c3" x="315" y="20" width="130" height="50" rx="25"/><text class="txt mid mono bold" x="380" y="50">11011</text>
+  <rect class="box c4" x="590" y="90" width="130" height="50" rx="25"/><text class="txt mid mono bold" x="655" y="120">10011</text>
+  <line class="ln c3" x1="160" y1="96" x2="318" y2="55" marker-end="url(#arr-c3)"/><text class="txt small c3 bold" x="225" y="66">1</text>
+  <line class="ln c3" x1="442" y1="55" x2="600" y2="96" marker-end="url(#arr-c3)"/><text class="txt small c3 bold" x="528" y="66">3</text>
+  <path class="ln c1" d="M595,125 C450,175 300,175 168,125" fill="none" marker-end="url(#arr-c1)"/><text class="txt small c1 bold" x="380" y="168">3</text>
+  <path class="ln c4" d="M168,108 C300,90 450,90 592,108" fill="none" marker-end="url(#arr-c4)"/><text class="txt small c4 bold" x="380" y="88">4</text>
+  <path class="ln c1" d="M70,140 C40,210 150,210 130,142" fill="none" marker-end="url(#arr-c1)"/><text class="txt small c1 bold" x="95" y="200">3</text>
+  <path class="ln c4" d="M640,140 C610,210 720,210 700,142" fill="none" marker-end="url(#arr-c4)"/><text class="txt small c4 bold" x="665" y="200">4</text>
+  <text class="txt tiny muted" x="40" y="224">every state also returns to the initial state with any latency ≥ 6 (not drawn). Greedy cycle: 1, 3, 3 → average 7/3 ≈ 2.33 = MAL</text>
+</svg>
+<figcaption><b>Figure 12.6</b> State diagram for collision vector 10010. Edge labels are latencies.</figcaption>
+</figure>
+</section>
+
+<!-- ============================================================ -->
+<section id="worked">
+<h2>Worked GATE-style problems</h2>
+
+<div class="q nat" data-answer="165.4,165.6">
+  <div class="q-head"><span class="q-num">W1</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>A 4-stage pipeline has stage delays 150, 120, 160 and 140 ns. Pipeline registers add 5 ns per stage. Approximately how many microseconds does it take to process 1000 data items?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Clock τ = max(150, 120, 160, 140) + 5 = 165 ns. Cycles = k + n − 1 = 4 + 1000 − 1 = 1003.</p>
+    <p>Time = 1003 × 165 = 165 495 ns ≈ <span class="ans">165.5 µs</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="4.80,4.81">
+  <div class="q-head"><span class="q-num">W2</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>A 5-stage pipeline has equal stage delays and no latch overhead. What is its speed-up over the equivalent non-pipelined unit for 100 instructions? (two decimals)</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>S = nk / (k + n − 1) = 100 × 5 / 104 = 500 / 104 = <span class="ans">4.81</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="3.14,3.15">
+  <div class="q-head"><span class="q-num">W3</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>A five-stage pipeline has stage delays 5, 7, 10, 8 and 6 ns, and each pipeline register adds 1 ns. The non-pipelined version executes an instruction in the sum of the stage
+  delays. What is the speed-up for 100 instructions? (two decimals)</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>τ = 10 + 1 = 11 ns; T<sub>p</sub> = (5 + 99) × 11 = 1144 ns. T<sub>np</sub> = 100 × 36 = 3600 ns. S = 3600 / 1144 = <span class="ans">3.147</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="1.6">
+  <div class="q-head"><span class="q-num">W4</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>Pipeline P1 has four stages with delays 3, 5, 8 and 4 ns. In P2 the 8 ns stage is split into two stages of 4 ns each; nothing else changes. Ignore latch delay.
+  For a very large number of instructions, throughput(P2) / throughput(P1) = ________.</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>P1 clock = 8 ns. P2 stages 3, 5, 4, 4, 4 → clock = 5 ns. Throughput ∝ 1 / clock: 8 / 5 = <span class="ans">1.6</span>. (The extra stage only adds one cycle of fill time, negligible for large n.)</p></div></details>
+</div>
+
+<div class="q nat" data-answer="3.2">
+  <div class="q-head"><span class="q-num">W5</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>A non-pipelined processor has a 2.5 GHz clock and an average CPI of 4. Its pipelined successor has 5 stages; because of latch delays its clock is 2 GHz. Ignoring stalls,
+  the speed-up of the pipelined processor is ________.</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Old: 4 cycles × 0.4 ns = 1.6 ns per instruction. New: CPI 1 × 0.5 ns = 0.5 ns. Speed-up = 1.6 / 0.5 = <span class="ans">3.2</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="3.57,3.58">
+  <div class="q-head"><span class="q-num">W6</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>A 5-stage pipeline with balanced stages and no latch overhead suffers 0.4 stall cycles per instruction on average. Its speed-up over the non-pipelined machine (for a long program) is ________ (two decimals).</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>S = k / (1 + stalls) = 5 / 1.4 = <span class="ans">3.57</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="225">
+  <div class="q-head"><span class="q-num">W7</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Stage delays are 20, 30, 40, 30 and 20 ns and each pipeline register adds 5 ns. What is the latency (ns) of one instruction in the pipelined processor?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Every stage takes one clock τ = 40 + 5 = 45 ns. Latency = 5 × 45 = <span class="ans">225</span> ns, more than the 140 ns of the non-pipelined unit.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">W8</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>How many clock cycles does a 6-stage pipeline need to execute 10 independent instructions?</p>
+  <ol class="opts"><li>15</li><li>16</li><li>60</li><li>10</li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>k + n − 1 = 6 + 10 − 1 = 15. <span class="ans">A</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="0.86,0.87">
+  <div class="q-head"><span class="q-num">W9</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>What is the efficiency of a 4-stage balanced pipeline processing 20 tasks? (two decimals)</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>S = 20 × 4 / (4 + 19) = 80 / 23 = 3.478. η = S / k = 3.478 / 4 = 20 / 23 = <span class="ans">0.87</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="1.83,1.84">
+  <div class="q-head"><span class="q-num">W10</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>The logic of an instruction takes 100 ns and can be divided into any number of equal stages; each pipeline register adds 2 ns. For a very long instruction stream,
+  by what factor is the throughput of a 10-stage design higher than that of a 5-stage design? (two decimals)</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>5 stages: τ = 20 + 2 = 22 ns. 10 stages: τ = 10 + 2 = 12 ns. Ratio = 22 / 12 = <span class="ans">1.83</span>, not 2: the fixed latch delay eats part of the gain.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="6.0,6.1">
+  <div class="q-head"><span class="q-num">W11</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>In the pipeline of W1 (clock 165 ns), what is the maximum throughput in millions of results per second for a very long stream? (one decimal)</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>One result per clock: 1 / 165 ns = 6.06 × 10⁶ per second → <span class="ans">6.1</span> million per second.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="2.33,2.34">
+  <div class="q-head"><span class="q-num">W12</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>A three-stage non-linear pipeline has the reservation table: S1 used at times 0 and 5, S2 at times 1 and 3, S3 at times 2 and 4. Its minimum average latency (MAL) is ________ (two decimals).</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Forbidden latencies {5, 2, 2} → F = {2, 5}; C = 10010. From 10010 the greedy choice is latency 1 → 11011; only latency 3 is permitted → 10011; smallest permitted latency 3 → back to 10010.
+    Greedy cycle (1, 3, 3): average 7/3 = <span class="ans">2.33</span>. No cycle does better (the others are (3) = 3, (4, 3) = 3.5, (4) = 4), and the lower bound is 2 (two X's per row).</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A,C,D">
+  <div class="q-head"><span class="q-num">W13</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>Which statements are correct?</p>
+  <ol class="opts">
+    <li>A superscalar processor can complete more than one instruction per clock cycle.</li>
+    <li>A VLIW processor relies on hardware to detect dependences between the operations in one instruction word at run time.</li>
+    <li>Superpipelining increases the number of stages to shorten the clock period.</li>
+    <li>Pipelining reduces the average time per instruction but not the latency of an individual instruction.</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>(B) is false: VLIW moves dependence checking and scheduling to the compiler. The other three are standard definitions. <span class="ans">A, C, D</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="3.02,3.04">
+  <div class="q-head"><span class="q-num">W14</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>A processor's five stages take 300, 400, 350, 500 and 450 ps. The pipelined version adds a 50 ps latch per stage and, because of hazards, stalls on average 0.2 cycles per instruction.
+  The non-pipelined version runs each instruction in the sum of the stage delays. For a long program, the speed-up is ________ (two decimals).</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Non-pipelined: 300 + 400 + 350 + 500 + 450 = 2000 ps per instruction. Pipelined clock = 500 + 50 = 550 ps; CPI = 1.2 → 660 ps per instruction.
+    S = 2000 / 660 = <span class="ans">3.03</span>.</p></div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="practice">
+<h2>Practice set</h2>
+
+<div class="q nat" data-answer="15">
+  <div class="q-head"><span class="q-num">P1</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Cycles for 12 independent instructions on a 4-stage pipeline?</p>
+  <details class="solution"><summary>Solution</summary><div><p>4 + 12 − 1 = <span class="ans">15</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="8">
+  <div class="q-head"><span class="q-num">P2</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>The maximum (asymptotic) speed-up of a balanced 8-stage pipeline with no overhead and no stalls is ________.</p>
+  <details class="solution"><summary>Solution</summary><div><p>S → k = <span class="ans">8</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="14">
+  <div class="q-head"><span class="q-num">P3</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Stage delays 10, 8, 12, 9 ns; latch delay 2 ns. Clock period in ns?</p>
+  <details class="solution"><summary>Solution</summary><div><p>12 + 2 = <span class="ans">14</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="742">
+  <div class="q-head"><span class="q-num">P4</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>With the pipeline of P3, how many ns do 50 instructions take?</p>
+  <details class="solution"><summary>Solution</summary><div><p>(4 + 49) × 14 = 53 × 14 = <span class="ans">742</span> ns.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="2.62,2.63">
+  <div class="q-head"><span class="q-num">P5</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>For P3/P4, what is the speed-up over the non-pipelined unit that takes the sum of the stage delays per instruction? (two decimals)</p>
+  <details class="solution"><summary>Solution</summary><div><p>Non-pipelined: 50 × (10 + 8 + 12 + 9) = 50 × 39 = 1950 ns. S = 1950 / 742 = <span class="ans">2.63</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="800">
+  <div class="q-head"><span class="q-num">P6</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>A pipelined processor runs at 1 GHz with an effective CPI of 1.25. What is its MIPS rating?</p>
+  <details class="solution"><summary>Solution</summary><div><p>1000 / 1.25 = <span class="ans">800</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="0.55,0.56">
+  <div class="q-head"><span class="q-num">P7</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Efficiency of a balanced 5-stage pipeline executing only 5 instructions? (two decimals)</p>
+  <details class="solution"><summary>Solution</summary><div><p>η = n / (k + n − 1) = 5 / 9 = <span class="ans">0.56</span>. Short programs waste the fill and drain time.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P8</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Instruction pipelining primarily improves</p>
+  <ol class="opts"><li>the latency of each instruction</li><li>the size of the instruction set</li><li>instruction throughput</li><li>the number of registers</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">C</span>. Latency is unchanged or longer.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P9</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>In the five-stage pipeline, the IF/ID pipeline register holds</p>
+  <ol class="opts"><li>the ALU result and the destination register number</li><li>the fetched instruction and the incremented PC</li><li>the word read from data memory</li><li>only control signals for the WB stage</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">B</span>. The ALU result is in EX/MEM; the loaded word in MEM/WB.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="4">
+  <div class="q-head"><span class="q-num">P10</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>How many pipeline registers sit between the stages of a 5-stage pipeline?</p>
+  <details class="solution"><summary>Solution</summary><div><p>k − 1 = <span class="ans">4</span> (IF/ID, ID/EX, EX/MEM, MEM/WB).</p></div></details>
+</div>
+
+<div class="q nat" data-answer="16">
+  <div class="q-head"><span class="q-num">P11</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>A balanced 5-stage pipeline (no overhead) must achieve a speed-up of at least 4. What is the minimum number of instructions n?</p>
+  <details class="solution"><summary>Solution</summary><div><p>5n / (n + 4) ≥ 4 → 5n ≥ 4n + 16 → n ≥ <span class="ans">16</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="1.2">
+  <div class="q-head"><span class="q-num">P12</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>Pipeline P1 has stage delays 2, 4, 3, 6, 5 ns (latch 0). P2 splits the 6 ns stage into two stages of 3 ns. Throughput(P2) / throughput(P1) for large n?</p>
+  <details class="solution"><summary>Solution</summary><div><p>P1 clock 6 ns; P2 stages 2, 4, 3, 3, 3, 5 → clock 5 ns. Ratio 6 / 5 = <span class="ans">1.2</span> (the 5 ns stage now limits).</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">P13</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Dividing each pipeline stage into two shorter stages so that the clock rate can be doubled is called</p>
+  <ol class="opts"><li>superscalar execution</li><li>VLIW</li><li>vector processing</li><li>superpipelining</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">D</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="4.8">
+  <div class="q-head"><span class="q-num">P14</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>A balanced 6-stage pipeline averages 0.25 stall cycles per instruction. Speed-up over non-pipelined execution?</p>
+  <details class="solution"><summary>Solution</summary><div><p>6 / 1.25 = <span class="ans">4.8</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="4.58,4.59">
+  <div class="q-head"><span class="q-num">P15</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>A non-pipelined processor has CPI 5 and a 2.2 ns clock. The pipelined version has CPI 1.2 and a 2 ns clock. Speed-up? (two decimals)</p>
+  <details class="solution"><summary>Solution</summary><div><p>(5 × 2.2) / (1.2 × 2) = 11 / 2.4 = <span class="ans">4.58</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A,B">
+  <div class="q-head"><span class="q-num">P16</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>Which statements about a k-stage pipeline are correct?</p>
+  <ol class="opts">
+    <li>Its clock period is at least the delay of its slowest stage.</li>
+    <li>Balancing the stage delays raises the achievable throughput.</li>
+    <li>Splitting the fastest stage into two raises throughput.</li>
+    <li>Its speed-up over a non-pipelined unit can exceed k when stages are unbalanced.</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div><p>(C) leaves the slowest stage, so the clock, unchanged. (D): S ≤ Σ τᵢ / max τᵢ ≤ k. <span class="ans">A, B</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="4">
+  <div class="q-head"><span class="q-num">P17</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>A one-stage unit is used by a task at times 0, 2 and 3 (its reservation table has one row with X's at 0, 2, 3). What is the MAL?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Forbidden latencies: 2, 3, 1 → {1, 2, 3}; C = 111. Only latencies ≥ 4 are allowed, each returning to the initial state, so MAL = <span class="ans">4</span>
+  (above the lower bound 3: bounds are not always reached).</p></div></details>
+</div>
+
+<div class="q nat" data-answer="0.75">
+  <div class="q-head"><span class="q-num">P18</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>A 5-stage pipeline at 2 GHz executes 10⁹ instructions with 0.5 stall cycles per instruction on average. Approximate execution time in seconds?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Cycles ≈ 10⁹ × 1.5 = 1.5 × 10⁹ (the 4 fill cycles are negligible). Time = 1.5 × 10⁹ × 0.5 ns = <span class="ans">0.75</span> s.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P19</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>In a VLIW processor, a slot of the long instruction word that has no independent operation available is filled by</p>
+  <ol class="opts"><li>hardware renaming at run time</li><li>a NOP placed by the compiler</li><li>an interrupt</li><li>a speculatively fetched branch target</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">B</span>. Scheduling is static, so empty slots hold NOPs (code-size cost of VLIW).</p></div></details>
+</div>
+
+<div class="q nat" data-answer="5">
+  <div class="q-head"><span class="q-num">P20</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>A stall-free pipeline takes 104 cycles to execute 100 instructions. How many stages does it have?</p>
+  <details class="solution"><summary>Solution</summary><div><p>k + 100 − 1 = 104 → k = <span class="ans">5</span>.</p></div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="revision">
+<h2>Traps and quick revision</h2>
+
+<div class="callout trap">
+  <div class="callout-title">Mistakes that cost marks</div>
+  <ul>
+    <li>Using k·n or k + n instead of k + n − 1 cycles.</li>
+    <li>Forgetting the latch delay in the pipelined clock, or adding it to the non-pipelined time (unless the question says so).</li>
+    <li>Taking the average stage delay as the clock: the clock is the <strong>maximum</strong> stage delay (+ latch).</li>
+    <li>Claiming pipelining reduces the latency of one instruction.</li>
+    <li>Splitting a stage that is not the slowest and expecting more throughput.</li>
+    <li>Applying S = k / (1 + stalls) when the stages are unbalanced or the clocks differ: then use time-per-instruction ratios.</li>
+    <li>Reservation tables: forbidden latencies come from X's in the <em>same row</em> only; the collision vector is written c<sub>m</sub> … c₁ (largest latency on the left).</li>
+  </ul>
+</div>
+
+<div class="quick-rev">
+  <ul>
+    <li>k stages, n instructions: (k + n − 1) cycles.</li>
+    <li>τ = max stage delay + latch delay.</li>
+    <li>Non-pipelined time per instruction = Σ stage delays (no latch) unless stated.</li>
+    <li>S = nk / (k + n − 1) → k; η = S/k = n / (k + n − 1); throughput → 1/τ.</li>
+    <li>Latency of one instruction pipelined = k·τ ≥ Σ stage delays.</li>
+    <li>Ideal CPI = 1; CPI = 1 + stall cycles per instruction.</li>
+    <li>Balanced, no overhead: S = k / (1 + stalls).</li>
+    <li>General: S = (CPI<sub>np</sub>·T<sub>np</sub>) / (CPI<sub>p</sub>·T<sub>p</sub>).</li>
+    <li>Throughput depends only on the slowest stage; split it to gain.</li>
+    <li>Deeper pipeline: τ = L/k + d, gain bounded by L/d, bigger hazard penalties.</li>
+    <li>5 stages: IF, ID, EX, MEM, WB; 4 pipeline registers; control travels with the instruction.</li>
+    <li>Register file: write first half, read second half of a cycle.</li>
+    <li>Split I-cache / D-cache avoid the IF–MEM structural conflict.</li>
+    <li>Superscalar: m issues per cycle, hardware scheduling. VLIW: compiler scheduling, NOPs in empty slots. Superpipelining: more, shorter stages.</li>
+    <li>FP adder pipeline: compare exponents, align, add, normalise.</li>
+    <li>Forbidden latency = distance between two X's in one row; collision vector bit cᵢ = 1 if i forbidden.</li>
+    <li>Next state = (state ≫ p) OR C; greedy cycle takes the smallest permitted latency each time.</li>
+    <li>MAL ≥ max X's in a row; MAL ≤ greedy-cycle average ≤ (number of 1s in C) + 1.</li>
+  </ul>
+</div>
+</section>
+
+</main>
+
+<aside id="toc" aria-label="On this page"></aside>
+</div>
+<script src="assets/coa.js"></script>
+</body>
+</html>

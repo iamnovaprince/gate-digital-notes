@@ -1,0 +1,788 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>06 · Datapath & Hardwired Control — GATE CSE Computer Organization & Architecture</title>
+<script>(function(){try{var t=localStorage.getItem('coa-theme');if(!t)t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.setAttribute('data-theme',t);}catch(e){}})();</script>
+<link rel="stylesheet" href="assets/coa.css">
+</head>
+<body data-page="06">
+<svg class="svg-defs" aria-hidden="true" focusable="false"><defs>
+  <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c1" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c2" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c3" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c4" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c5" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c6" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c6" d="M0,0 L10,5 L0,10 z"/></marker>
+</defs></svg>
+
+<div class="app">
+<nav id="sidebar" aria-label="Chapters"></nav>
+
+<main class="content">
+
+<header class="chapter-hero">
+  <div class="eyebrow">Chapter 06 · Control Unit</div>
+  <h1>Datapath, Micro-operations &amp; Hardwired Control</h1>
+  <p class="lede">The control unit is the part of the CPU that turns an opcode into a timed sequence of signals: "put R3 on the bus", "load MAR",
+  "start a memory read", "tell the ALU to add". This chapter builds the datapath those signals drive (single-bus, two-bus and three-bus
+  organisations), writes the classic control sequences step by step, counts control steps and clock cycles the way GATE does, and then
+  designs the <strong>hardwired</strong> control unit: step counter, decoders and the sum-of-products logic that generates each signal.
+  It closes with single-cycle vs multi-cycle datapaths and a preview of microprogrammed control (Chapter 07).</p>
+  <div class="meta-row">
+    <span class="chip c1"><b>Syllabus</b> design of control unit – hardwired</span>
+    <span class="chip c4"><b>GATE weight</b> ≈ 0–1 question / year (control-step counting, datapath cycles, hardwired vs microprogrammed)</span>
+    <span class="chip c2"><b>Reading</b> ~2 h</span>
+  </div>
+</header>
+
+<div class="radar">
+  <div class="radar-title">🎯 Exam radar: how GATE tests this chapter</div>
+  <ul>
+    <li><span class="r-topic">Clock cycles on a given datapath</span><span class="r-bar" style="--v:80%"></span><span class="r-note">A figure of buses, temporary registers and an ALU is given; "minimum number of clock cycles for the execution of ADD R0, R1 / CALL / a memory-operand instruction".</span></li>
+    <li><span class="r-topic">Control sequences</span><span class="r-bar" style="--v:60%"></span><span class="r-note">Which signals are active in a step of fetch; how many steps an instruction needs; what WMFC, Yin, Zout do.</span></li>
+    <li><span class="r-topic">Hardwired vs microprogrammed</span><span class="r-bar" style="--v:55%"></span><span class="r-note">Speed, flexibility, cost, RISC/CISC usage. Often an MSQ of true statements.</span></li>
+    <li><span class="r-topic">Signal equations / FSM size</span><span class="r-bar" style="--v:35%"></span><span class="r-note">Zin = T1 + T6·ADD + …; number of states, flip-flops in the step counter.</span></li>
+    <li><span class="r-topic">Single-cycle vs multi-cycle</span><span class="r-bar" style="--v:35%"></span><span class="r-note">Clock period of each design from unit delays; CPI of the multi-cycle design from an instruction mix.</span></li>
+  </ul>
+</div>
+
+<!-- ============================================================ -->
+<section id="organisations">
+<h2>CPU organisations</h2>
+
+<p>Before looking at wires, classify a CPU by <em>where its operands live</em>. This decides the instruction format (Chapter 02) and
+the shape of the datapath.</p>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Organisation</th><th>Operands of an ALU instruction</th><th>Typical instruction</th><th>Notes</th></tr></thead>
+<tbody>
+<tr><td>Single-accumulator</td><td>One implicit operand in AC, the other in memory</td><td><code>ADD X</code> : AC ← AC + M[X]</td><td>1-address format; simple, many memory accesses; early machines, Mano's basic computer.</td></tr>
+<tr><td>General-register</td><td>Registers (and possibly memory)</td><td><code>ADD R1, R2, R3</code> : R1 ← R2 + R3</td><td>2- or 3-address format; fast register operands; nearly every modern CPU (load–store RISC is the extreme case).</td></tr>
+<tr><td>Stack</td><td>Top two elements of a stack</td><td><code>ADD</code> : push(pop + pop)</td><td>0-address format; compact code; JVM, old HP calculators, x87 FPU.</td></tr>
+</tbody></table></div>
+
+<div class="callout def">
+  <div class="callout-title">Datapath and control path</div>
+  <p>The <strong>datapath</strong> is the hardware that stores and transforms data: registers, ALU, shifter, buses, multiplexers, the paths to memory.
+  The <strong>control unit</strong> decides, in every clock cycle, which register drives the bus, which registers load, what the ALU does and whether memory is
+  read or written. A control signal is just one wire into the datapath (a register's load-enable, a tri-state enable, a mux select bit, an ALU function bit).</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="micro-operations">
+<h2>Micro-operations and register-transfer notation</h2>
+
+<p>A <strong>micro-operation</strong> is an elementary operation performed on data in registers in one clock cycle. A machine instruction is executed as a
+sequence of micro-operations. They are written in <strong>register-transfer language (RTL)</strong>.</p>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>RTL</th><th>Meaning</th></tr></thead>
+<tbody>
+<tr><td><code>R2 ← R1</code></td><td>Copy R1 into R2 (R1 unchanged). Takes effect at the clock edge.</td></tr>
+<tr><td><code>P: R2 ← R1</code></td><td>Conditional transfer: only when control condition P = 1 (P is often a timing signal ANDed with a decoded opcode, e.g. <code>T4·ADD</code>).</td></tr>
+<tr><td><code>R1 ← R2, R2 ← R1</code></td><td>The comma means <em>simultaneous</em>: both happen at the same clock edge, so this swaps R1 and R2 (master–slave / edge-triggered registers make it legal).</td></tr>
+<tr><td><code>MDR ← M[MAR]</code></td><td>Memory read: the word at the address held in MAR.</td></tr>
+<tr><td><code>M[MAR] ← MDR</code></td><td>Memory write.</td></tr>
+<tr><td><code>R1 ← R1 + R2'+ 1</code></td><td>Subtraction in 2's complement (R2' = 1's complement).</td></tr>
+</tbody></table></div>
+
+<h3>The four kinds of micro-operation</h3>
+<div class="grid-2">
+  <div class="card c1"><h4>Register transfer</h4><p>Move bits unchanged: <code>R2 ← R1</code>, <code>MAR ← PC</code>, <code>IR ← MDR</code>. Includes memory transfers.</p></div>
+  <div class="card c2"><h4>Arithmetic</h4><p>Add, subtract, increment (<code>R1 ← R1 + 1</code>), decrement, negate (2's complement), add with carry. Multiply and divide are <em>not</em> single micro-operations; they are sequences (Chapter 04).</p></div>
+  <div class="card c3"><h4>Logic</h4><p>Bitwise AND, OR, XOR, complement on whole registers: <code>R1 ← R1 ∧ R2</code>. Used to mask (selective clear), set (selective set), toggle (selective complement) bits.</p></div>
+  <div class="card c4"><h4>Shift</h4><p>Logical shift (fill 0), circular shift / rotate, arithmetic shift (keep the sign on right shift): <code>R ← shl R</code>, <code>R ← ashr R</code>, <code>R ← cir R</code>.</p></div>
+</div>
+
+<h3>Building a common bus</h3>
+<p>Registers must share wires to exchange data. Two standard ways:</p>
+<div class="grid-2">
+  <div class="card c6"><h4>Multiplexer bus</h4><p>k registers of n bits: <strong>n multiplexers, each k × 1</strong>; bit i of every register goes into multiplexer i. The <strong>select lines</strong>
+  (log₂ k of them, shared by all n multiplexers) choose the source register. Example: 8 registers × 16 bits → 16 MUXes of 8 × 1 with 3 select lines.</p></div>
+  <div class="card c5"><h4>Tri-state bus</h4><p>Each register drives the bus through n tri-state buffers whose enables are its <em>Rout</em> signal: k × n buffers in total. A decoder (or the control unit)
+  guarantees that only one Rout is active at a time. This is the bus used in the datapaths below.</p></div>
+</div>
+
+<div class="callout trap">
+  <div class="callout-title">Trap: count the multiplexers, not the registers</div>
+  <p>"Number of multiplexers" = width of the bus (n), "size of each multiplexer" = number of sources (k × 1), "select lines" = ⌈log₂ k⌉. The register-file
+  size never appears as the number of multiplexers.</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="single-bus">
+<h2>The single-bus datapath</h2>
+
+<p>The textbook datapath (Hamacher) connects every register and the ALU to one internal bus. Only <strong>one</strong> value can be on the bus in a clock
+cycle, so an ALU operation needs a place to hold its first operand (register <strong>Y</strong>) and a place to hold the result until the bus is free
+(register <strong>Z</strong>).</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 430" role="img" aria-label="Single-bus processor datapath">
+  <line class="ln thick" x1="380" y1="16" x2="380" y2="412"/>
+  <text class="txt small bold mid" x="380" y="426">internal processor bus</text>
+  <!-- left side -->
+  <rect class="box c1" x="230" y="24" width="110" height="34" rx="4"/><text class="txt mid bold" x="285" y="46">PC</text>
+  <line class="ln" x1="340" y1="41" x2="380" y2="41"/>
+  <rect class="box c6" x="230" y="84" width="110" height="34" rx="4"/><text class="txt mid bold" x="285" y="106">MAR</text>
+  <line class="ln" x1="380" y1="101" x2="342" y2="101" marker-end="url(#arr)"/>
+  <line class="ln c6" x1="230" y1="101" x2="120" y2="101" marker-end="url(#arr-c6)"/><text class="txt tiny c6" x="18" y="98">address lines</text><text class="txt tiny c6" x="18" y="110">to memory</text>
+  <rect class="box c6" x="230" y="144" width="110" height="34" rx="4"/><text class="txt mid bold" x="285" y="166">MDR</text>
+  <line class="ln" x1="340" y1="161" x2="380" y2="161" marker-start="url(#arr)" marker-end="url(#arr)"/>
+  <line class="ln c6" x1="228" y1="161" x2="120" y2="161" marker-start="url(#arr-c6)" marker-end="url(#arr-c6)"/><text class="txt tiny c6" x="18" y="158">data lines</text><text class="txt tiny c6" x="18" y="170">to memory</text>
+  <rect class="box c4" x="230" y="204" width="110" height="34" rx="4"/><text class="txt mid bold" x="285" y="226">IR</text>
+  <line class="ln" x1="380" y1="221" x2="342" y2="221" marker-end="url(#arr)"/>
+  <rect class="box c4" x="40" y="270" width="230" height="72" rx="8"/><text class="txt mid bold" x="155" y="296">Instruction decoder</text><text class="txt mid bold" x="155" y="314">&amp; control logic</text><text class="txt mid tiny muted" x="155" y="332">(hardwired or microprogrammed)</text>
+  <line class="ln c4" x1="285" y1="238" x2="200" y2="268" marker-end="url(#arr-c4)"/>
+  <line class="ln c4 dash" x1="155" y1="342" x2="155" y2="392" marker-end="url(#arr-c4)"/><text class="txt tiny c4 mid" x="155" y="406">control signals to every box</text>
+  <text class="txt tiny muted" x="40" y="262">MFC, flags, interrupts →</text>
+  <!-- right side -->
+  <rect class="box c2" x="420" y="24" width="150" height="34" rx="4"/><text class="txt mid bold" x="495" y="46">R0 … R(n−1)</text>
+  <line class="ln" x1="380" y1="41" x2="420" y2="41" marker-start="url(#arr)" marker-end="url(#arr)"/>
+  <rect class="box c2" x="420" y="74" width="150" height="30" rx="4"/><text class="txt mid bold" x="495" y="94">TEMP</text>
+  <line class="ln" x1="380" y1="89" x2="420" y2="89" marker-start="url(#arr)" marker-end="url(#arr)"/>
+  <rect class="box c3" x="420" y="124" width="110" height="34" rx="4"/><text class="txt mid bold" x="475" y="146">Y</text>
+  <line class="ln" x1="380" y1="141" x2="418" y2="141" marker-end="url(#arr)"/>
+  <rect class="box c3" x="600" y="178" width="70" height="30" rx="4"/><text class="txt mid bold" x="635" y="198">4</text><text class="txt tiny muted" x="676" y="198">constant</text>
+  <polygon class="box c3" points="440,180 580,180 560,214 460,214"/><text class="txt mid small bold" x="510" y="202">MUX</text>
+  <line class="ln" x1="475" y1="158" x2="475" y2="178" marker-end="url(#arr)"/>
+  <line class="ln" x1="600" y1="193" x2="572" y2="193" marker-end="url(#arr)"/>
+  <text class="txt tiny c3" x="586" y="230">Select (SelectY / Select4)</text>
+  <polygon class="box c5" points="430,250 620,250 590,310 460,310"/><text class="txt mid bold" x="525" y="285">ALU</text>
+  <text class="txt tiny" x="470" y="246">A</text><text class="txt tiny" x="400" y="276">B</text>
+  <line class="ln" x1="510" y1="214" x2="510" y2="248" marker-end="url(#arr)"/>
+  <line class="ln" x1="380" y1="270" x2="440" y2="270" marker-end="url(#arr)"/>
+  <text class="txt tiny c5" x="630" y="270">Add, Sub, XOR, …</text><text class="txt tiny c5" x="630" y="284">(ALU control lines)</text>
+  <line class="ln" x1="525" y1="310" x2="525" y2="338" marker-end="url(#arr)"/>
+  <rect class="box c5" x="470" y="340" width="110" height="34" rx="4"/><text class="txt mid bold" x="525" y="362">Z</text>
+  <line class="ln" x1="470" y1="357" x2="382" y2="357" marker-end="url(#arr)"/>
+  <text class="txt tiny muted" x="396" y="350">Zout</text><text class="txt tiny muted" x="392" y="133">Yin</text><text class="txt tiny muted" x="342" y="94">MARin</text>
+</svg>
+<figcaption><b>Figure 6.1</b> Single-bus datapath. Every register has an <em>in</em> signal (load from bus) and most have an <em>out</em> signal (drive the bus).
+MAR only receives from the bus; Y feeds the ALU's A input through a multiplexer that can instead select the constant 4 (to advance PC); Z holds the ALU result.</figcaption>
+</figure>
+
+<h3>The control signals</h3>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Signal</th><th>Effect</th></tr></thead>
+<tbody>
+<tr><td><code>Riin</code> / <code>Riout</code></td><td>Load Ri from the bus / put Ri on the bus (tri-state enable). Same for PC, Y, Z, TEMP, IR.</td></tr>
+<tr><td><code>MARin</code></td><td>Load MAR from the bus (MAR drives the memory address lines).</td></tr>
+<tr><td><code>MDRin</code> / <code>MDRout</code></td><td>Load MDR from the internal bus / put MDR on the internal bus. (MDRinE / MDRoutE are the external-side versions.)</td></tr>
+<tr><td><code>Read</code> / <code>Write</code></td><td>Start a memory read (MDR ← M[MAR]) / write (M[MAR] ← MDR).</td></tr>
+<tr><td><code>WMFC</code></td><td>"Wait for memory function completed": hold the control step counter until memory raises <strong>MFC</strong>. Memory is slower than one cycle and its time varies (cache hit or miss).</td></tr>
+<tr><td><code>Yin</code></td><td>Load Y (first ALU operand).</td></tr>
+<tr><td><code>SelectY</code> / <code>Select4</code></td><td>MUX select: ALU input A = Y, or the constant 4 (byte-addressed 32-bit words).</td></tr>
+<tr><td><code>Add</code>, <code>Sub</code>, …</td><td>ALU function select. ALU input B is always the bus.</td></tr>
+<tr><td><code>Zin</code> / <code>Zout</code></td><td>Latch the ALU output into Z / put Z on the bus.</td></tr>
+<tr><td><code>IRin</code>, <code>Offset-field-of-IRout</code></td><td>Load IR / put the (sign-extended) offset field of the instruction on the bus.</td></tr>
+<tr><td><code>End</code></td><td>Last step: reset the step counter so the next step is T1 (a new fetch).</td></tr>
+</tbody></table></div>
+
+<div class="callout remember">
+  <div class="callout-title">Rules that decide how many steps a sequence needs</div>
+  <ul>
+    <li>At most <strong>one</strong> "out" signal per step (one bus). Any number of "in" signals may load the same bus value.</li>
+    <li>An ALU result needs two steps on a single bus: compute into Z, then Zout to the destination. The first operand must already be in Y.</li>
+    <li>A register loaded in step k can be used from step k + 1 (loading happens at the end of the step).</li>
+    <li>A memory read started in step k delivers MDR only after a step containing WMFC; MDRout can appear in the step after the WMFC step.</li>
+  </ul>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="control-sequences">
+<h2>Control sequences, step by step</h2>
+
+<h3>Instruction fetch (common to every instruction)</h3>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Step</th><th>Active signals</th><th>RTL</th></tr></thead>
+<tbody>
+<tr><td>T1</td><td><code>PCout, MARin, Read, Select4, Add, Zin</code></td><td>MAR ← PC; start read; Z ← PC + 4</td></tr>
+<tr><td>T2</td><td><code>Zout, PCin, Yin, WMFC</code></td><td>PC ← PC + 4 (also copied into Y); wait for memory</td></tr>
+<tr><td>T3</td><td><code>MDRout, IRin</code></td><td>IR ← MDR</td></tr>
+</tbody></table></div>
+<p>The PC increment is overlapped with the memory read: the ALU is idle during T1 anyway. Y keeps the updated PC because a branch needs it in T4.</p>
+
+<h3>Add R1, (R3) — register + memory operand (R1 ← R1 + M[R3])</h3>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Step</th><th>Active signals</th><th>RTL</th></tr></thead>
+<tbody>
+<tr><td>T1–T3</td><td colspan="2">fetch</td></tr>
+<tr><td>T4</td><td><code>R3out, MARin, Read</code></td><td>MAR ← R3; start read of the operand</td></tr>
+<tr><td>T5</td><td><code>R1out, Yin, WMFC</code></td><td>Y ← R1 while waiting for memory</td></tr>
+<tr><td>T6</td><td><code>MDRout, SelectY, Add, Zin</code></td><td>Z ← Y + MDR</td></tr>
+<tr><td>T7</td><td><code>Zout, R1in, End</code></td><td>R1 ← Z; next step is T1</td></tr>
+</tbody></table></div>
+<p><strong>7 control steps.</strong> Notice the overlap in T5: moving R1 into Y costs nothing because it happens while memory is busy.</p>
+
+<h3>Register-only: Add R1, R2 (R1 ← R1 + R2)</h3>
+<p>Fetch T1–T3; T4: <code>R1out, Yin</code>; T5: <code>R2out, SelectY, Add, Zin</code>; T6: <code>Zout, R1in, End</code>. <strong>6 steps</strong> on a single bus.</p>
+
+<h3>Store: Move R2 → (R1) (M[R1] ← R2)</h3>
+<p>Fetch T1–T3; T4: <code>R1out, MARin</code>; T5: <code>R2out, MDRin, Write</code>; T6: <code>MDRoutE, WMFC, End</code>. <strong>6 steps</strong>.</p>
+
+<h3>Unconditional branch (PC ← PC + offset)</h3>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Step</th><th>Active signals</th><th>RTL</th></tr></thead>
+<tbody>
+<tr><td>T1–T3</td><td colspan="2">fetch (T2 left the updated PC in Y)</td></tr>
+<tr><td>T4</td><td><code>Offset-field-of-IRout, SelectY, Add, Zin</code></td><td>Z ← (PC + 4) + offset</td></tr>
+<tr><td>T5</td><td><code>Zout, PCin, End</code></td><td>PC ← Z</td></tr>
+</tbody></table></div>
+<p>The offset is added to the <em>updated</em> PC: this is why branch offsets are relative to the address of the next instruction (Chapter 03).</p>
+
+<h3>Conditional branch: Branch-if-negative (BRN)</h3>
+<p>Same as above, except T4 becomes <code>Offset-field-of-IRout, SelectY, Add, Zin, If N = 0 then End</code>. If the N flag is 0 the branch is not taken,
+the instruction ends after <strong>4</strong> steps and PC already holds the next sequential address. If N = 1 it takes <strong>5</strong> steps.</p>
+
+<h3>Memory-indirect operand: Add R1, @(R3) (R1 ← R1 + M[M[R3]])</h3>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Step</th><th>Active signals</th><th>RTL</th></tr></thead>
+<tbody>
+<tr><td>T1–T3</td><td colspan="2">fetch</td></tr>
+<tr><td>T4</td><td><code>R3out, MARin, Read</code></td><td>MAR ← R3; read the pointer</td></tr>
+<tr><td>T5</td><td><code>R1out, Yin, WMFC</code></td><td>Y ← R1; wait</td></tr>
+<tr><td>T6</td><td><code>MDRout, MARin, Read</code></td><td>MAR ← M[R3] (the pointer); read the operand</td></tr>
+<tr><td>T7</td><td><code>WMFC</code></td><td>wait (nothing else to overlap)</td></tr>
+<tr><td>T8</td><td><code>MDRout, SelectY, Add, Zin</code></td><td>Z ← R1 + M[M[R3]]</td></tr>
+<tr><td>T9</td><td><code>Zout, R1in, End</code></td><td>R1 ← Z</td></tr>
+</tbody></table></div>
+<p><strong>9 steps</strong>: indirection costs one extra memory access and, here, two extra steps.</p>
+
+<div class="callout exam">
+  <div class="callout-title">GATE pattern: steps are not always clock cycles</div>
+  <p>If a question says "each step takes one cycle except a step with WMFC, which takes m cycles" (or "memory read takes 2 cycles"), count steps first, then add the waiting.
+  Add R1,(R3) with WMFC steps taking 4 cycles: 5 ordinary steps + 2 WMFC steps × 4 = <strong>13 cycles</strong>.</p>
+</div>
+
+<div class="drill" data-options="Register transfer|Arithmetic|Logic|Shift" data-title="Drill: classify the micro-operation">
+  <div class="drill-item" data-a="Register transfer" data-why="Bits are copied unchanged.">MAR ← PC</div>
+  <div class="drill-item" data-a="Arithmetic" data-why="Increment is an arithmetic micro-operation.">PC ← PC + 4</div>
+  <div class="drill-item" data-a="Logic" data-why="Bitwise AND with a mask clears selected bits.">R1 ← R1 ∧ 0x00FF</div>
+  <div class="drill-item" data-a="Shift" data-why="Arithmetic shift right keeps the sign bit.">R2 ← ashr R2</div>
+  <div class="drill-item" data-a="Arithmetic" data-why="2's-complement subtraction is an add of the complement plus one.">R3 ← R1 + R2' + 1</div>
+  <div class="drill-item" data-a="Register transfer" data-why="A memory read is a transfer from memory into MDR.">MDR ← M[MAR]</div>
+  <div class="drill-item" data-a="Logic" data-why="XOR with a mask toggles bits (selective complement).">R4 ← R4 ⊕ R5</div>
+  <div class="drill-item" data-a="Shift" data-why="Circular shift (rotate).">R1 ← cir R1</div>
+  <div class="drill-item" data-a="Arithmetic" data-why="Negation is 2's complement: complement and add 1.">R6 ← R6' + 1</div>
+  <div class="drill-item" data-a="Register transfer" data-why="Loading IR from MDR copies bits.">IR ← MDR</div>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="multi-bus">
+<h2>Two-bus and three-bus organisations</h2>
+
+<p>Every extra bus lets more transfers happen in one step, removing temporary registers and steps.</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 330" role="img" aria-label="Three-bus processor datapath">
+  <line class="ln thick c1" x1="250" y1="20" x2="250" y2="300"/><text class="txt small bold c1 mid" x="250" y="318">bus A</text>
+  <line class="ln thick c2" x1="330" y1="20" x2="330" y2="300"/><text class="txt small bold c2 mid" x="330" y="318">bus B</text>
+  <line class="ln thick c3" x1="560" y1="20" x2="560" y2="300"/><text class="txt small bold c3 mid" x="560" y="318">bus C</text>
+  <rect class="box c4" x="40" y="30" width="150" height="110" rx="6"/><text class="txt mid bold" x="115" y="70">Register file</text><text class="txt mid tiny" x="115" y="90">2 read ports (A, B)</text><text class="txt mid tiny" x="115" y="106">1 write port (C)</text>
+  <line class="ln c1" x1="190" y1="60" x2="250" y2="60" marker-end="url(#arr-c1)"/><text class="txt tiny c1" x="196" y="54">out A</text>
+  <path class="ln c2" d="M190,100 L330,100" fill="none" marker-end="url(#arr-c2)"/><text class="txt tiny c2" x="196" y="94">out B</text>
+  <path class="ln c3" d="M560,40 L600,40 L600,10 L20,10 L20,120 L38,120" fill="none" marker-end="url(#arr-c3)"/><text class="txt tiny c3" x="24" y="24">in from C</text>
+  <polygon class="box c5" points="380,150 520,150 490,220 410,220"/><text class="txt mid bold" x="450" y="192">ALU</text>
+  <line class="ln c1" x1="250" y1="160" x2="388" y2="160" marker-end="url(#arr-c1)"/>
+  <line class="ln c2" x1="330" y1="140" x2="440" y2="140" marker-end="url(#arr-c2)"/><line class="ln c2" x1="440" y1="140" x2="440" y2="150"/>
+  <line class="ln c3" x1="450" y1="220" x2="450" y2="250"/><line class="ln c3" x1="450" y1="250" x2="558" y2="250" marker-end="url(#arr-c3)"/>
+  <rect class="box c6" x="620" y="40" width="110" height="34" rx="4"/><text class="txt mid bold" x="675" y="62">PC</text>
+  <rect class="box c6" x="620" y="95" width="110" height="34" rx="4"/><text class="txt mid bold" x="675" y="117">Incrementer</text>
+  <rect class="box c6" x="620" y="150" width="110" height="34" rx="4"/><text class="txt mid bold" x="675" y="172">MAR</text>
+  <rect class="box c6" x="620" y="205" width="110" height="34" rx="4"/><text class="txt mid bold" x="675" y="227">MDR</text>
+  <rect class="box c6" x="620" y="260" width="110" height="34" rx="4"/><text class="txt mid bold" x="675" y="282">IR</text>
+  <line class="ln" x1="560" y1="57" x2="618" y2="57"/><line class="ln" x1="560" y1="167" x2="618" y2="167"/><line class="ln" x1="560" y1="222" x2="618" y2="222"/><line class="ln" x1="560" y1="277" x2="618" y2="277"/>
+  <line class="ln" x1="675" y1="74" x2="675" y2="93"/>
+  <text class="txt tiny muted" x="380" y="290">R = A / R = B: ALU passes an input through unchanged</text>
+</svg>
+<figcaption><b>Figure 6.2</b> Three-bus organisation: two source buses feed the ALU and a destination bus carries the result back, so a register-to-register
+operation reads two registers and writes the result in one step. A separate incrementer advances PC without the ALU.</figcaption>
+</figure>
+
+<h3>Add R6, R4, R5 (R6 ← R4 + R5) on a three-bus datapath</h3>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Step</th><th>Active signals</th><th>Effect</th></tr></thead>
+<tbody>
+<tr><td>T1</td><td><code>PCout, R=B, MARin, Read, IncPC</code></td><td>MAR ← PC (through the ALU as a pass-through); PC ← PC + 4 by the incrementer</td></tr>
+<tr><td>T2</td><td><code>WMFC</code></td><td>wait for memory</td></tr>
+<tr><td>T3</td><td><code>MDRoutB, R=B, IRin</code></td><td>IR ← MDR</td></tr>
+<tr><td>T4</td><td><code>R4outA, R5outB, SelectA, Add, R6in, End</code></td><td>R6 ← R4 + R5 in one step</td></tr>
+</tbody></table></div>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Organisation</th><th>Steps to execute R6 ← R4 + R5 (after fetch)</th><th>Why</th></tr></thead>
+<tbody>
+<tr><td>Single bus</td><td>3 (R4 → Y; R5 + Y → Z; Z → R6)</td><td>One transfer per step; needs Y and Z.</td></tr>
+<tr><td>Two bus (one bus into the ALU, the other carries the result out)</td><td>2 (R4 → Y; R5 + Y → R6)</td><td>The result goes straight to the destination on the second bus; Z disappears.</td></tr>
+<tr><td>Three bus</td><td>1</td><td>Both operands and the result travel simultaneously.</td></tr>
+</tbody></table></div>
+
+<div class="callout trap">
+  <div class="callout-title">Trap: the given figure is the only truth</div>
+  <p>GATE datapath questions draw their own variant (temporary registers S and T at both ALU inputs, a separate PC incrementer or not, memory taking two cycles).
+  Re-derive the steps from the figure: list which transfers can share a cycle (different paths, no register written and read in the same cycle) and count. Do not reuse the
+  textbook numbers blindly.</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="hardwired">
+<h2>Hardwired control unit</h2>
+
+<p>A <strong>hardwired</strong> control unit generates the control signals with combinational logic driven by a counter. Each signal is a Boolean function of
+(i) the current control step, (ii) the decoded opcode, (iii) condition flags and external inputs (MFC, interrupt request).</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 330" role="img" aria-label="Hardwired control unit block diagram">
+  <rect class="box c1" x="30" y="30" width="80" height="34" rx="4"/><text class="txt mid bold" x="70" y="52">CLK</text>
+  <rect class="box c1" x="150" y="20" width="170" height="54" rx="6"/><text class="txt mid bold" x="235" y="44">Control step</text><text class="txt mid bold" x="235" y="62">counter</text>
+  <line class="ln" x1="110" y1="47" x2="148" y2="47" marker-end="url(#arr)"/>
+  <rect class="box c2" x="360" y="20" width="160" height="54" rx="6"/><text class="txt mid bold" x="440" y="44">Step decoder</text><text class="txt mid tiny" x="440" y="62">k-to-2ᵏ</text>
+  <line class="ln" x1="320" y1="47" x2="358" y2="47" marker-end="url(#arr)"/>
+  <text class="txt tiny" x="530" y="40">T1 T2 … Tn</text>
+  <line class="ln c2" x1="440" y1="74" x2="440" y2="128" marker-end="url(#arr-c2)"/>
+  <rect class="box c4" x="30" y="130" width="120" height="44" rx="6"/><text class="txt mid bold" x="90" y="157">IR</text>
+  <rect class="box c4" x="180" y="122" width="170" height="60" rx="6"/><text class="txt mid bold" x="265" y="148">Instruction</text><text class="txt mid bold" x="265" y="166">decoder</text>
+  <line class="ln" x1="150" y1="152" x2="178" y2="152" marker-end="url(#arr)"/>
+  <rect class="box c3" x="380" y="130" width="140" height="120" rx="8"/><text class="txt mid bold" x="450" y="186">Encoder</text><text class="txt mid tiny" x="450" y="204">(AND–OR logic)</text>
+  <line class="ln c4" x1="350" y1="152" x2="378" y2="152" marker-end="url(#arr-c4)"/><text class="txt tiny c4" x="292" y="196">INS1 … INSm</text>
+  <rect class="box c6" x="180" y="214" width="170" height="44" rx="6"/><text class="txt mid small bold" x="265" y="234">Condition codes</text><text class="txt mid tiny" x="265" y="250">N, Z, C, V</text>
+  <line class="ln c6" x1="350" y1="236" x2="378" y2="236" marker-end="url(#arr-c6)"/>
+  <rect class="box c6" x="180" y="272" width="170" height="40" rx="6"/><text class="txt mid small bold" x="265" y="296">External: MFC, IRQ</text>
+  <path class="ln c6" d="M350,292 L370,292 L370,246 L378,246" fill="none" marker-end="url(#arr-c6)"/>
+  <line class="ln c3 thick" x1="520" y1="190" x2="640" y2="190" marker-end="url(#arr-c3)"/>
+  <text class="txt small bold c3" x="560" y="180">control signals</text><text class="txt tiny" x="560" y="210">PCout, MARin, Read, Zin, …</text>
+  <path class="ln c5 dash" d="M450,250 L450,320 L235,320 L235,76" fill="none" marker-end="url(#arr-c5)"/>
+  <text class="txt tiny c5" x="244" y="316">End → reset counter</text>
+  <path class="ln c5 dash" d="M520,240 L600,240 L600,100 L280,100 L280,76" fill="none" marker-end="url(#arr-c5)"/>
+  <text class="txt tiny c5" x="470" y="96">Run (cleared by WMFC until MFC) → counter enable</text>
+</svg>
+<figcaption><b>Figure 6.3</b> Hardwired control unit. The step counter advances once per clock (unless WMFC stops it); the step decoder gives one-hot timing signals T1…Tn;
+the instruction decoder gives one line per opcode; the encoder ORs together the (step AND opcode AND condition) terms for each control signal.</figcaption>
+</figure>
+
+<h3>Signals as sums of products</h3>
+<p>Read each control sequence column-wise: a signal is active in step Ti of instruction INS → the term Ti·INS. Using the sequences above
+(ADD = Add R1,(R3), BR = unconditional branch, BRN = branch-if-negative):</p>
+<div class="formula">
+  <div class="f-name">Encoder equations (partial)</div>
+  <div class="f-expr">Zin = T1 + T6·ADD + T4·BR + T4·BRN + …</div>
+  <div class="f-expr">End = T7·ADD + T5·BR + (T5·N + T4·N̄)·BRN + …</div>
+  <div class="f-expr">Yin = T2 + T5·ADD + … &nbsp;&nbsp; MARin = T1 + T4·ADD + … &nbsp;&nbsp; Read = T1 + T4·ADD + …</div>
+  <div class="f-where">T1, T2, T3 appear without an opcode term because fetch is the same for all instructions. A flag (N) appears inside the term when the sequence depends on it.</div>
+</div>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 170" role="img" aria-label="Gate-level generation of Zin">
+  <text class="txt small" x="40" y="38">T1</text>
+  <text class="txt small" x="40" y="78">T6</text><text class="txt small" x="40" y="98">ADD</text>
+  <text class="txt small" x="40" y="128">T4</text><text class="txt small" x="40" y="148">BR</text>
+  <path class="box c2" d="M200,64 L230,64 A20,22 0 0 1 230,108 L200,108 Z"/><text class="txt tiny mid" x="222" y="90">AND</text>
+  <path class="box c2" d="M200,114 L230,114 A20,22 0 0 1 230,158 L200,158 Z"/><text class="txt tiny mid" x="222" y="140">AND</text>
+  <line class="ln" x1="70" y1="74" x2="200" y2="74"/><line class="ln" x1="80" y1="94" x2="200" y2="94"/>
+  <line class="ln" x1="70" y1="124" x2="200" y2="124"/><line class="ln" x1="70" y1="144" x2="200" y2="144"/>
+  <path class="box c3" d="M360,40 Q400,40 430,95 Q400,150 360,150 Q380,95 360,40 Z"/><text class="txt tiny mid" x="392" y="99">OR</text>
+  <line class="ln" x1="70" y1="34" x2="300" y2="34"/><line class="ln" x1="300" y1="34" x2="300" y2="62"/><line class="ln" x1="300" y1="62" x2="372" y2="62"/>
+  <line class="ln" x1="250" y1="86" x2="378" y2="86"/>
+  <line class="ln" x1="250" y1="136" x2="330" y2="136"/><line class="ln" x1="330" y1="136" x2="330" y2="122"/><line class="ln" x1="330" y1="122" x2="372" y2="122"/>
+  <line class="ln c3" x1="430" y1="95" x2="520" y2="95" marker-end="url(#arr-c3)"/><text class="txt bold c3" x="530" y="100">Zin</text>
+  <text class="txt tiny muted" x="440" y="140">one OR gate per control signal; one AND gate per (step, opcode, flag) term</text>
+</svg>
+<figcaption><b>Figure 6.4</b> Zin = T1 + T6·ADD + T4·BR built from gates. Changing the instruction set means redesigning this logic: the weakness of hardwired control.</figcaption>
+</figure>
+
+<h3>Sizing the hardwired unit</h3>
+<ul>
+  <li>The step counter must count to the longest sequence: n steps → ⌈log₂ n⌉ flip-flops (a 9-step longest instruction needs a 4-bit counter; the step decoder is 4-to-16 with 9 outputs used).</li>
+  <li>An instruction decoder for an m-bit opcode has 2ᵐ outputs.</li>
+  <li>The <strong>clock period</strong> must fit the slowest step (the longest register → bus → ALU → register path); memory waits are absorbed by WMFC, not by a longer clock.</li>
+</ul>
+
+<h3>Hardwired control as a finite-state machine</h3>
+<p>Equivalently the control unit is a Moore FSM: each state is one control step of one instruction (fetch states shared), its outputs are the control signals active in that step,
+and transitions depend on the opcode (after decode) and on flags or MFC. With S states, a binary-encoded state register needs ⌈log₂ S⌉ flip-flops; a
+<strong>one-hot</strong> encoding needs S flip-flops but simpler next-state logic. The counter-plus-decoder design above is a one-hot-timing variant of this FSM.</p>
+
+<div class="callout tip">
+  <div class="callout-title">Why RISC processors are hardwired</div>
+  <p>A small, regular instruction set means few states and simple equations, so the logic is small and fast and it can be pipelined. Large CISC instruction sets with many
+  addressing modes produce enormous, error-prone logic; that is where microprogramming (Chapter 07) wins.</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="single-multi-cycle">
+<h2>Single-cycle vs multi-cycle datapaths</h2>
+
+<p>The MIPS-style datapath of Patterson–Hennessy can be controlled in two ways.</p>
+<div class="grid-2">
+  <div class="card c1"><h4>Single-cycle</h4><p>Every instruction completes in exactly one (long) clock cycle: CPI = 1. Each unit can be used only once per instruction, so separate instruction and data
+  memories and extra adders are needed. The clock period must fit the <strong>slowest instruction</strong> (the load: fetch, register read, ALU, data memory, register write), so fast
+  instructions waste most of the cycle.</p></div>
+  <div class="card c2"><h4>Multi-cycle</h4><p>Each instruction takes several short cycles, one per step (IF, ID/register read, EX, MEM, WB). The clock period fits the <strong>slowest step</strong>; each instruction
+  uses only the steps it needs, so CPI depends on the instruction mix. Units can be reused across steps (one memory, one ALU). Control is an FSM (hardwired) or a microprogram.</p></div>
+</div>
+
+<p>Unit delays: instruction memory 200 ps, register read 100 ps, ALU 200 ps, data memory 200 ps, register write 100 ps (multiplexers, control and setup ignored).</p>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Class</th><th>Units used</th><th>Single-cycle path</th><th>Multi-cycle steps</th></tr></thead>
+<tbody>
+<tr><td>R-type</td><td>IM, RR, ALU, RW</td><td>200 + 100 + 200 + 100 = 600 ps</td><td>4</td></tr>
+<tr><td>Load</td><td>IM, RR, ALU, DM, RW</td><td>200 + 100 + 200 + 200 + 100 = <strong>800 ps</strong></td><td>5</td></tr>
+<tr><td>Store</td><td>IM, RR, ALU, DM</td><td>700 ps</td><td>4</td></tr>
+<tr><td>Branch (beq)</td><td>IM, RR, ALU</td><td>500 ps</td><td>3</td></tr>
+<tr><td>Jump</td><td>IM</td><td>200 ps</td><td>3</td></tr>
+</tbody></table></div>
+<ul>
+  <li>Single-cycle clock = 800 ps, CPI = 1 → <strong>800 ps per instruction</strong>, whatever the mix.</li>
+  <li>Multi-cycle clock = max step = 200 ps. Mix 25 % load, 10 % store, 45 % R-type, 15 % branch, 5 % jump: CPI = 0.25·5 + 0.10·4 + 0.45·4 + 0.15·3 + 0.05·3 = <strong>4.05</strong>
+  → 4.05 × 200 = <strong>810 ps per instruction</strong>.</li>
+  <li>Here the two are nearly equal; the multi-cycle design wins when step times are balanced and slow instructions are rare, and it saves hardware. Its real value is that it leads to
+  pipelining (Chapter 12), which overlaps the steps of different instructions.</li>
+</ul>
+
+<div class="perf-calc" data-f="5GHz" data-ic="1e9" data-amdahl="none" data-title="Multi-cycle CPI (clock 200 ps = 5 GHz; edit the mix)">
+Load 0.25 5
+Store 0.10 4
+Rtype 0.45 4
+Branch 0.15 3
+Jump 0.05 3
+</div>
+
+<div class="callout trap">
+  <div class="callout-title">Trap: single-cycle CPI is 1, but that does not make it fast</div>
+  <p>Compare <em>time per instruction</em> = CPI × clock period. A single-cycle machine with CPI 1 and an 800 ps clock and a multi-cycle machine with CPI 4.05 and a 200 ps clock
+  differ by only 10 ps per instruction.</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="hardwired-vs-micro">
+<h2>Preview: hardwired vs microprogrammed</h2>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Aspect</th><th>Hardwired</th><th>Microprogrammed</th></tr></thead>
+<tbody>
+<tr><td>Signal generation</td><td>Combinational logic (gates, decoders, FSM)</td><td>Control words read from a control memory (ROM)</td></tr>
+<tr><td>Speed</td><td class="yes">Faster</td><td class="no">Slower (a control-memory read per step)</td></tr>
+<tr><td>Changing / adding instructions</td><td class="no">Redesign the logic</td><td class="yes">Rewrite the microprogram</td></tr>
+<tr><td>Design and debugging of a large ISA</td><td class="no">Hard, error-prone</td><td class="yes">Systematic</td></tr>
+<tr><td>Typical use</td><td>RISC, pipelined processors</td><td>CISC (classic x86 microcode, IBM 360 family)</td></tr>
+</tbody></table></div>
+<p>Chapter 07 covers the microprogrammed design in detail.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="worked">
+<h2>Worked GATE-style problems</h2>
+
+<div class="q nat" data-answer="7">
+  <div class="q-head"><span class="q-num">W1</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>On the single-bus datapath of Figure 6.1 (Y at the ALU's A input, result latched in Z, PC incremented through the ALU with the constant 4),
+  how many control steps, including fetch, are needed for <code>Add R1, (R3)</code> (R1 ← R1 + M[R3])? Each memory read needs one WMFC step before MDR can be used.</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Fetch: T1 PCout, MARin, Read, Select4, Add, Zin · T2 Zout, PCin, Yin, WMFC · T3 MDRout, IRin.</p>
+    <p>Execute: T4 R3out, MARin, Read · T5 R1out, Yin, WMFC (overlaps the wait) · T6 MDRout, SelectY, Add, Zin · T7 Zout, R1in, End.</p>
+    <p>Total <span class="ans">7</span> steps.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="13">
+  <div class="q-head"><span class="q-num">W2</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>In the sequence of W1, every control step takes one clock cycle except a step containing WMFC, which takes 4 clock cycles (memory latency). How many clock cycles does
+  <code>Add R1, (R3)</code> take, fetch included?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>WMFC appears in T2 and T5. Ordinary steps: T1, T3, T4, T6, T7 = 5 cycles. WMFC steps: 2 × 4 = 8 cycles. Total = <span class="ans">13</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">W3</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>In the three-step fetch of the single-bus CPU, step T1 is <code>PCout, MARin, Read, Select4, Add, Zin</code>. Which signals form step T2?</p>
+  <ol class="opts">
+    <li><code>MDRout, IRin</code></li>
+    <li><code>PCout, Yin, WMFC</code></li>
+    <li><code>Zout, PCin, Yin, WMFC</code></li>
+    <li><code>Zout, MARin, Read</code></li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>T1 computed PC + 4 into Z. T2 must move it to PC (Zout, PCin), keep a copy in Y for a possible branch (Yin) and wait for the instruction word (WMFC). T3 is MDRout, IRin.
+    <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="9">
+  <div class="q-head"><span class="q-num">W4</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>On the same single-bus CPU, how many control steps (fetch included) are needed for <code>Add R1, @(R3)</code>, which means R1 ← R1 + M[M[R3]]? A read can be started only
+  after MAR is loaded, MDR is usable only in the step after a WMFC step, and only one value can be on the bus per step.</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>T1–T3 fetch. T4 R3out, MARin, Read. T5 R1out, Yin, WMFC. T6 MDRout, MARin, Read (the pointer becomes the address). T7 WMFC (nothing left to overlap; Y already holds R1).
+    T8 MDRout, SelectY, Add, Zin. T9 Zout, R1in, End. Total <span class="ans">9</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="2">
+  <div class="q-head"><span class="q-num">W5</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>For the register instruction R6 ← R4 + R5, the single-bus CPU needs 3 execute steps after a 3-step fetch, and the three-bus CPU of Figure 6.2 needs 1 execute step after
+  its 3-step fetch. How many fewer control steps does the three-bus CPU need for the whole instruction?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Single bus: 3 + 3 = 6. Three bus: 3 + 1 = 4. Difference = <span class="ans">2</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="32">
+  <div class="q-head"><span class="q-num">W6</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>A common bus for 16 registers of 32 bits each is built from multiplexers. How many multiplexers are needed? (Each multiplexer outputs one bus bit.)</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>One multiplexer per bus bit: <span class="ans">32</span> multiplexers, each 16 × 1, sharing log₂ 16 = 4 select lines.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W7</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>For the branch-if-negative instruction BRN, step T4 is <code>Offset-field-of-IRout, SelectY, Add, Zin, If N = 0 then End</code> and step T5 is <code>Zout, PCin, End</code>.
+  Which term of the hardwired equation for End comes from BRN?</p>
+  <ol class="opts">
+    <li>(T4 + T5)·BRN</li>
+    <li>(T4·N̄ + T5·N)·BRN</li>
+    <li>(T4·N + T5·N̄)·BRN</li>
+    <li>T5·BRN</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>If N = 0 (branch not taken) End is raised in T4; if N = 1 the instruction continues to T5, where End is raised. Because T5 is reached only when N = 1, the T5 part could be simplified to T5·BRN, but the T4·N̄ term is essential; the form that mirrors the sequence is (T4·N̄ + T5·N)·BRN.
+    Option D misses the early End when N = 0. <span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="3">
+  <div class="q-head"><span class="q-num">W8</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>PYQ pattern. A CPU has one internal bus. The ALU has two input registers S and T, each loaded only from the bus, and the ALU output is written onto the bus in the same cycle in which
+  the ALU computes (there is no Z register). All registers, the ALU and the bus have the same width. The instruction <code>add R0, R1</code> means R0 ← R0 + R1. What is the minimum
+  number of clock cycles for its <em>execution</em> phase (fetch and decode excluded)?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Cycle 1: R0out, Sin. Cycle 2: R1out, Tin (the bus is busy with R0 in cycle 1, so the two operands cannot travel together). Cycle 3: ALU adds S + T, result on the bus, R0in.
+    Minimum = <span class="ans">3</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="5">
+  <div class="q-head"><span class="q-num">W9</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>A hardwired control unit is designed as a Moore FSM with 20 states. How many flip-flops does the state register need with binary state encoding?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>⌈log₂ 20⌉ = <span class="ans">5</span> (2⁴ = 16 &lt; 20 ≤ 32 = 2⁵). One-hot encoding would need 20.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="810">
+  <div class="q-head"><span class="q-num">W10</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>A multi-cycle datapath has a 200 ps clock. Loads take 5 cycles, stores and R-type 4, branches and jumps 3. The mix is 25 % loads, 10 % stores, 45 % R-type, 15 % branches, 5 % jumps.
+  What is the average time per instruction in picoseconds?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>CPI = 0.25·5 + 0.10·4 + 0.45·4 + 0.15·3 + 0.05·3 = 1.25 + 0.40 + 1.80 + 0.45 + 0.15 = 4.05. Time = 4.05 × 200 = <span class="ans">810</span> ps.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="1.02,1.03">
+  <div class="q-head"><span class="q-num">W11</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>Unit delays: instruction memory 200 ps, register read 100 ps, ALU 200 ps, data memory 200 ps, register write 100 ps. A single-cycle design must fit the load path. A multi-cycle design
+  uses a 200 ps clock with loads 5 cycles, stores 4, R-type 4, branches 3. The mix is 60 % R-type, 10 % loads, 10 % stores, 20 % branches. Speed-up of the multi-cycle design over the
+  single-cycle design (two decimals)?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Single-cycle: clock = 200 + 100 + 200 + 200 + 100 = 800 ps, CPI 1 → 800 ps.</p>
+    <p>Multi-cycle: CPI = 0.6·4 + 0.1·5 + 0.1·4 + 0.2·3 = 2.4 + 0.5 + 0.4 + 0.6 = 3.9 → 3.9 × 200 = 780 ps.</p>
+    <p>Speed-up = 800 / 780 = <span class="ans">1.026 ≈ 1.03</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A,C,D">
+  <div class="q-head"><span class="q-num">W12</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>Which statements about the single-bus datapath are correct?</p>
+  <ol class="opts">
+    <li>Register Y is needed because the bus can carry only one ALU operand at a time.</li>
+    <li>Two registers can be placed on the bus in the same step if both are needed by the ALU.</li>
+    <li>Several registers can load the same bus value in one step.</li>
+    <li>WMFC stalls the control step counter until memory signals completion.</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>(B) is false: two "out" signals would short the bus. <span class="ans">A, C, D</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="6">
+  <div class="q-head"><span class="q-num">W13</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>How many control steps (fetch included) does the single-bus CPU need for the store <code>Move R2 → (R1)</code>, i.e. M[R1] ← R2, if the instruction must not end before the write completes?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>T1–T3 fetch; T4 R1out, MARin; T5 R2out, MDRin, Write; T6 MDRoutE, WMFC, End. Total <span class="ans">6</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="4.6">
+  <div class="q-head"><span class="q-num">W14</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>BRN takes 4 control steps when not taken and 5 when taken. In a program, 60 % of the executed BRN instructions are taken. What is the average number of control steps per BRN?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>0.6 × 5 + 0.4 × 4 = 3.0 + 1.6 = <span class="ans">4.6</span>.</p></div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="practice">
+<h2>Practice set</h2>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P1</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>In the single-bus CPU, an unconditional branch adds the offset to the updated PC in step T4. Where does the updated PC come from in that step?</p>
+  <ol class="opts"><li>From PC via PCout</li><li>From register Y, loaded in T2</li><li>From MDR</li><li>From Z, loaded in T3</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>T2 loaded Y with PC + 4; in T4 the offset goes on the bus as ALU input B while Y is input A. <span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="5">
+  <div class="q-head"><span class="q-num">P2</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>How many control steps, fetch included, does an unconditional PC-relative branch take on the single-bus CPU?</p>
+  <details class="solution"><summary>Solution</summary><div><p>3 fetch + T4 (offset + Y → Z) + T5 (Z → PC, End) = <span class="ans">5</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P3</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>The WMFC control signal</p>
+  <ol class="opts"><li>writes MDR into memory</li><li>loads MAR from the bus</li><li>stops the step counter until the memory-function-completed signal arrives</li><li>ends the instruction</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="3">
+  <div class="q-head"><span class="q-num">P4</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>A multiplexer-based common bus connects 8 registers of 16 bits. How many select lines are needed?</p>
+  <details class="solution"><summary>Solution</summary><div><p>⌈log₂ 8⌉ = <span class="ans">3</span> (shared by the 16 multiplexers of size 8 × 1).</p></div></details>
+</div>
+
+<div class="q nat" data-answer="128">
+  <div class="q-head"><span class="q-num">P5</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>The same bus (8 registers × 16 bits) is built with tri-state buffers instead. How many buffers?</p>
+  <details class="solution"><summary>Solution</summary><div><p>One buffer per register bit: 8 × 16 = <span class="ans">128</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P6</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>With edge-triggered registers, the RTL statement <code>T: R1 ← R2, R2 ← R1</code></p>
+  <ol class="opts"><li>exchanges R1 and R2 when T = 1</li><li>copies R2 into both registers</li><li>copies R1 into both registers</li><li>is illegal</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Both registers sample their inputs at the same edge, so each gets the other's old value. <span class="ans">A</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">P7</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Which of these is <em>not</em> a single micro-operation in a basic datapath?</p>
+  <ol class="opts"><li>R1 ← R1 + 1</li><li>R1 ← R1 ⊕ R2</li><li>R1 ← shl R1</li><li>R1 ← R1 × R2</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Multiplication is a sequence of add and shift micro-operations. <span class="ans">D</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="20">
+  <div class="q-head"><span class="q-num">P8</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>The 20-state control FSM is implemented with one-hot encoding. How many flip-flops?</p>
+  <details class="solution"><summary>Solution</summary><div><p>One per state: <span class="ans">20</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="1150">
+  <div class="q-head"><span class="q-num">P9</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Unit delays: instruction fetch 250 ps, register read 150 ps, ALU 300 ps, data memory 350 ps, register write 100 ps. What clock period (ps) does a single-cycle design need?</p>
+  <details class="solution"><summary>Solution</summary><div><p>The load uses all five: 250 + 150 + 300 + 350 + 100 = <span class="ans">1150</span> ps.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="350">
+  <div class="q-head"><span class="q-num">P10</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>For the same unit delays, what clock period does a multi-cycle design with one unit per cycle need?</p>
+  <details class="solution"><summary>Solution</summary><div><p>The slowest step: <span class="ans">350</span> ps.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A,B">
+  <div class="q-head"><span class="q-num">P11</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>Compared with a single-bus organisation, a three-bus organisation</p>
+  <ol class="opts"><li>can execute a register-to-register ALU instruction in one execute step</li><li>needs a register file with two read ports and one write port</li><li>needs the temporary registers Y and Z</li><li>always reduces memory access time</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Y and Z are not needed; memory latency is unchanged. <span class="ans">A, B</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="6">
+  <div class="q-head"><span class="q-num">P12</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>How many control steps (fetch included) for <code>Add R1, R2</code> (R1 ← R1 + R2) on the single-bus CPU?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Fetch 3; T4 R1out, Yin; T5 R2out, SelectY, Add, Zin; T6 Zout, R1in, End → <span class="ans">6</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P13</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>The clock period of a hardwired single-bus processor is determined by</p>
+  <ol class="opts"><li>the memory access time</li><li>the longest instruction</li><li>the slowest single control step (register → bus → ALU → register)</li><li>the number of instructions in the ISA</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Memory delays are absorbed by WMFC. <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="4">
+  <div class="q-head"><span class="q-num">P14</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>The longest instruction of a hardwired CPU needs 11 control steps. How many bits does the control step counter need?</p>
+  <details class="solution"><summary>Solution</summary><div><p>⌈log₂ 11⌉ = <span class="ans">4</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P15</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>The hardwired equation <code>Yin = T2 + T5·ADD + …</code> tells us that</p>
+  <ol class="opts"><li>Y is loaded in step 2 only for ADD</li><li>Y is loaded in step 2 of every instruction and also in step 5 of ADD</li><li>Y is loaded in steps 2 to 5 of ADD</li><li>Y is never loaded during fetch</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>T2 has no opcode factor, so it belongs to fetch, common to all instructions. <span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">P16</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Which organisation corresponds to the instruction <code>ADD</code> with no operand fields?</p>
+  <ol class="opts"><li>Single accumulator</li><li>General register, three-address</li><li>Register–memory</li><li>Stack</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Both operands are implicit at the top of the stack. <span class="ans">D</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="15">
+  <div class="q-head"><span class="q-num">P17</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>Using the 9-step sequence for <code>Add R1, @(R3)</code> (WMFC in steps T2, T5 and T7), each ordinary step takes 1 cycle and each WMFC step takes 3 cycles. Total clock cycles?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Ordinary steps: 9 − 3 = 6 cycles. WMFC: 3 × 3 = 9. Total <span class="ans">15</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A,D">
+  <div class="q-head"><span class="q-num">P18</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>Which statements about hardwired control are correct?</p>
+  <ol class="opts"><li>It is generally faster than microprogrammed control.</li><li>Adding a new instruction only requires changing a ROM.</li><li>It is the usual choice for large CISC instruction sets.</li><li>It can be viewed as a finite-state machine whose outputs are control signals.</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>(B) and (C) describe microprogrammed control. <span class="ans">A, D</span>.</p></div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="revision">
+<h2>Traps and quick revision</h2>
+
+<div class="callout trap">
+  <div class="callout-title">Mistakes that cost marks</div>
+  <ul>
+    <li>Putting two "out" signals in one step of a single-bus sequence.</li>
+    <li>Using MDR in the same step as the Read that fills it, or in the WMFC step itself; MDR is usable one step after WMFC.</li>
+    <li>Forgetting that an ALU result on a single bus needs an extra step (into Z, then out of Z).</li>
+    <li>Counting steps when the question asks for clock cycles (WMFC or multi-cycle memory changes the count).</li>
+    <li>Using textbook sequences on a question's own datapath figure; re-derive from the figure.</li>
+    <li>Number of multiplexers in a bus = bus width, not number of registers.</li>
+    <li>Single-cycle "CPI = 1" does not mean faster; compare CPI × clock period.</li>
+  </ul>
+</div>
+
+<div class="quick-rev">
+  <ul>
+    <li>Organisations: accumulator (1-address), general register (2/3-address), stack (0-address).</li>
+    <li>Micro-operation types: register transfer, arithmetic, logic, shift. Comma in RTL = simultaneous.</li>
+    <li>MUX bus: n MUXes of k × 1, log₂ k select lines. Tri-state bus: k × n buffers.</li>
+    <li>Single bus: one source per step; Y holds ALU input A; Z holds the result; constant 4 via MUX.</li>
+    <li>Fetch: PCout, MARin, Read, Select4, Add, Zin | Zout, PCin, Yin, WMFC | MDRout, IRin.</li>
+    <li>Add R1,(R3): 7 steps. Add R1,R2: 6. Store: 6. Branch: 5 (BRN not taken: 4). Memory-indirect add: 9.</li>
+    <li>WMFC holds the step counter until MFC; End resets it to T1.</li>
+    <li>Three-bus: R6 ← R4 + R5 in one execute step; two-bus: two; single-bus: three.</li>
+    <li>Hardwired CU = step counter + step decoder + instruction decoder + encoder.</li>
+    <li>Each signal = OR of (Ti · opcode · flag) terms, e.g. Zin = T1 + T6·ADD + T4·BR.</li>
+    <li>Fetch terms have no opcode factor.</li>
+    <li>Counter bits = ⌈log₂(longest sequence)⌉; FSM: binary ⌈log₂ S⌉ flip-flops, one-hot S.</li>
+    <li>Clock period fits the slowest step; memory waits use WMFC.</li>
+    <li>Single-cycle: CPI 1, clock = slowest instruction (load). Multi-cycle: clock = slowest step, CPI from mix.</li>
+    <li>Hardwired: fast, inflexible, RISC. Microprogrammed: flexible, slower, CISC.</li>
+  </ul>
+</div>
+</section>
+
+</main>
+
+<aside id="toc" aria-label="On this page"></aside>
+</div>
+<script src="assets/coa.js"></script>
+</body>
+</html>
