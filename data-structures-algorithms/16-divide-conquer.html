@@ -1,0 +1,822 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>16 · Divide and Conquer — GATE CSE Data Structures &amp; Algorithms</title>
+<script>(function(){try{var t=localStorage.getItem('dsa-theme');if(!t)t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.setAttribute('data-theme',t);}catch(e){}})();</script>
+<link rel="stylesheet" href="assets/dsa.css">
+</head>
+<body data-page="16">
+<svg class="svg-defs" aria-hidden="true" focusable="false"><defs>
+  <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c1" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c2" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c3" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c4" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c5" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c6" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c6" d="M0,0 L10,5 L0,10 z"/></marker>
+</defs></svg>
+
+<div class="app">
+<nav id="sidebar" aria-label="Chapters"></nav>
+
+<main class="content">
+<header class="chapter-hero">
+  <div class="eyebrow">Chapter 16 · Design techniques</div>
+  <h1>Divide and Conquer</h1>
+  <p class="lede">Split the problem into smaller copies of itself, solve them recursively, and combine the answers. The running time is a recurrence, and almost every GATE
+  question on this technique is really a question about that recurrence: count the comparisons of min–max, the multiplications of Karatsuba or Strassen, the calls of a
+  badly written power function, or solve T(n) for a modified merge sort. This chapter derives each classic algorithm with its recurrence and exact counts.</p>
+  <div class="meta-row">
+    <span class="chip c1"><b>Syllabus</b> algorithm design: divide-and-conquer</span>
+    <span class="chip c4"><b>GATE weight</b> 1–2 marks / year (with recurrences)</span>
+    <span class="chip c2"><b>Prerequisites</b> recursion (Ch 3), asymptotics (Ch 12), sorting (Ch 14)</span>
+  </div>
+</header>
+
+<div class="radar">
+  <div class="radar-title">🎯 Exam radar: how GATE tests this chapter</div>
+  <ul>
+    <li><span class="r-topic">Recurrence of a D&amp;C algorithm</span><span class="r-bar" style="--v:90%"></span><span class="r-note">Write T(n) for given code (often with a twist) and solve it with the master theorem or a recursion tree.</span></li>
+    <li><span class="r-topic">Exact comparison counts</span><span class="r-bar" style="--v:70%"></span><span class="r-note">Min and max together: ⌈3n/2⌉ − 2; merging: m + n − 1; binary search levels.</span></li>
+    <li><span class="r-topic">Power, Karatsuba, Strassen</span><span class="r-bar" style="--v:55%"></span><span class="r-note">Θ(log n) vs Θ(n) power; n^1.585; 7 products, 18 additions, n^2.81.</span></li>
+    <li><span class="r-topic">Inversions, max subarray, closest pair, selection</span><span class="r-bar" style="--v:45%"></span><span class="r-note">Merge-based counting, crossing sum, strip argument, median of medians T(n/5) + T(7n/10) + n.</span></li>
+    <li><span class="r-topic">When D&amp;C is the wrong tool</span><span class="r-bar" style="--v:30%"></span><span class="r-note">Overlapping subproblems (Fibonacci) → dynamic programming.</span></li>
+  </ul>
+</div>
+
+<!-- ============================================================ -->
+<section id="paradigm">
+<h2>The paradigm</h2>
+<ol class="steps">
+  <li><b>Divide</b> the instance of size n into a subproblems of size n/b (roughly).</li>
+  <li><b>Conquer</b> each subproblem recursively; tiny instances are solved directly (base case).</li>
+  <li><b>Combine</b> the sub-answers into the answer for n, in time f(n).</li>
+</ol>
+<div class="formula">
+  <div class="f-name">General D&amp;C recurrence</div>
+  <div class="f-expr">T(n) = a · T(n/b) + D(n) + C(n) &nbsp;=&nbsp; a · T(n/b) + f(n)</div>
+  <div class="f-where">a = number of subproblems, n/b = their size, D(n) = divide cost, C(n) = combine cost. Compare f(n) with n^(log_b a) (master theorem, Ch 12).</div>
+</div>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 250" role="img" aria-label="Recursion tree of divide and conquer">
+  <rect class="box c1" x="330" y="14" width="100" height="30" rx="6"/><text class="txt small mid" x="380" y="34">n</text>
+  <rect class="box c2" x="140" y="84" width="90" height="30" rx="6"/><text class="txt small mid" x="185" y="104">n/b</text>
+  <rect class="box c2" x="335" y="84" width="90" height="30" rx="6"/><text class="txt small mid" x="380" y="104">n/b</text>
+  <rect class="box c2" x="530" y="84" width="90" height="30" rx="6"/><text class="txt small mid" x="575" y="104">n/b</text>
+  <line class="ln" x1="360" y1="44" x2="190" y2="84" marker-end="url(#arr)"/><line class="ln" x1="380" y1="44" x2="380" y2="84" marker-end="url(#arr)"/><line class="ln" x1="400" y1="44" x2="570" y2="84" marker-end="url(#arr)"/>
+  <text class="txt small c4" x="410" y="66">divide into a parts</text>
+  <g>
+  <rect class="box c3" x="90" y="154" width="50" height="26" rx="5"/><rect class="box c3" x="160" y="154" width="50" height="26" rx="5"/><rect class="box c3" x="230" y="154" width="50" height="26" rx="5"/>
+  <rect class="box c3" x="300" y="154" width="50" height="26" rx="5"/><rect class="box c3" x="355" y="154" width="50" height="26" rx="5"/><rect class="box c3" x="410" y="154" width="50" height="26" rx="5"/>
+  <rect class="box c3" x="480" y="154" width="50" height="26" rx="5"/><rect class="box c3" x="550" y="154" width="50" height="26" rx="5"/><rect class="box c3" x="620" y="154" width="50" height="26" rx="5"/>
+  </g>
+  <text class="txt tiny mid" x="115" y="172">n/b²</text><text class="txt tiny mid" x="185" y="172">n/b²</text><text class="txt tiny mid" x="255" y="172">n/b²</text>
+  <text class="txt tiny mid" x="325" y="172">n/b²</text><text class="txt tiny mid" x="380" y="172">n/b²</text><text class="txt tiny mid" x="435" y="172">n/b²</text>
+  <text class="txt tiny mid" x="505" y="172">n/b²</text><text class="txt tiny mid" x="575" y="172">n/b²</text><text class="txt tiny mid" x="645" y="172">n/b²</text>
+  <line class="ln thin" x1="170" y1="114" x2="120" y2="154"/><line class="ln thin" x1="185" y1="114" x2="185" y2="154"/><line class="ln thin" x1="200" y1="114" x2="250" y2="154"/>
+  <line class="ln thin" x1="365" y1="114" x2="325" y2="154"/><line class="ln thin" x1="380" y1="114" x2="380" y2="154"/><line class="ln thin" x1="395" y1="114" x2="435" y2="154"/>
+  <line class="ln thin" x1="560" y1="114" x2="505" y2="154"/><line class="ln thin" x1="575" y1="114" x2="575" y2="154"/><line class="ln thin" x1="590" y1="114" x2="645" y2="154"/>
+  <text class="txt small" x="690" y="34">f(n)</text><text class="txt small" x="690" y="104">a·f(n/b)</text><text class="txt small" x="690" y="172">a²·f(n/b²)</text>
+  <text class="txt small muted" x="20" y="214">… log_b n levels; the leaves number a^(log_b n) = n^(log_b a), each Θ(1).</text>
+  <text class="txt small muted" x="20" y="236">Total = Σ (work per level). Which end dominates — root, all levels equally, or leaves — is exactly the master theorem's three cases.</text>
+</svg>
+<figcaption><b>Figure 16.1</b> Recursion tree for T(n) = a·T(n/b) + f(n) drawn for a = 3.</figcaption>
+</figure>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Algorithm</th><th>Recurrence</th><th>Solution</th></tr></thead>
+<tbody>
+<tr><td>Binary search</td><td>T(n) = T(n/2) + 1</td><td>Θ(log n)</td></tr>
+<tr><td>Fast power xⁿ</td><td>T(n) = T(n/2) + 1</td><td>Θ(log n)</td></tr>
+<tr><td>Max and min (D&amp;C)</td><td>T(n) = 2T(n/2) + 2, T(2) = 1</td><td>3n/2 − 2 comparisons</td></tr>
+<tr><td>Merge sort, inversion count, max subarray (D&amp;C)</td><td>T(n) = 2T(n/2) + Θ(n)</td><td>Θ(n log n)</td></tr>
+<tr><td>Quick sort</td><td>best 2T(n/2) + n; worst T(n − 1) + n</td><td>Θ(n log n); Θ(n²)</td></tr>
+<tr><td>Closest pair (presorted)</td><td>T(n) = 2T(n/2) + Θ(n)</td><td>Θ(n log n)</td></tr>
+<tr><td>Karatsuba multiplication</td><td>T(n) = 3T(n/2) + Θ(n)</td><td>Θ(n^log₂3) ≈ n^1.585</td></tr>
+<tr><td>Naive block matrix multiplication</td><td>T(n) = 8T(n/2) + Θ(n²)</td><td>Θ(n³)</td></tr>
+<tr><td>Strassen</td><td>T(n) = 7T(n/2) + Θ(n²)</td><td>Θ(n^log₂7) ≈ n^2.81</td></tr>
+<tr><td>Median of medians selection</td><td>T(n) ≤ T(n/5) + T(7n/10) + Θ(n)</td><td>Θ(n)</td></tr>
+<tr><td>Randomised quickselect</td><td>expected T(n) ≤ T(3n/4) + n (roughly)</td><td>Θ(n) expected, Θ(n²) worst</td></tr>
+<tr><td>Tower of Hanoi (decrease and conquer)</td><td>T(n) = 2T(n − 1) + 1</td><td>2ⁿ − 1 moves</td></tr>
+<tr><td>FFT / polynomial multiplication</td><td>T(n) = 2T(n/2) + Θ(n)</td><td>Θ(n log n)</td></tr>
+</tbody></table></div>
+<div class="master-calc" data-a="3" data-b="2" data-k="1" data-p="0"></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="search-sort">
+<h2>Binary search and merge sort as D&amp;C</h2>
+<p><b>Binary search</b> is D&amp;C with a = 1: compare with the middle element and recurse into one half; the "combine" step is empty. An unsuccessful search in n = 2ᵏ − 1 elements
+makes exactly k three-way comparisons; in general ⌊log₂ n⌋ + 1 in the worst case. For example, searching 50 in the 15 sorted keys 3 8 12 17 23 31 40 46 52 60 71 85 90 94 99 probes
+46 (index 7), 85 (11), 60 (9), 52 (8) and then the range is empty: 4 comparisons, 5 calls including the empty one.</p>
+<pre><code>int bsearch(int a[], int lo, int hi, int x) {      /* T(n) = T(n/2) + 1 */
+    if (lo &gt; hi) return -1;
+    int mid = (lo + hi) / 2;
+    if (a[mid] == x) return mid;
+    if (a[mid] &lt; x) return bsearch(a, mid + 1, hi, x);
+    return bsearch(a, lo, mid - 1, x);
+}</code></pre>
+<p><b>Ternary search</b> splits into three parts with 2 comparisons: T(n) = T(n/3) + 2, i.e. 2 log₃ n = (2/log₂ 3) log₂ n ≈ 1.26 log₂ n comparisons — <i>more</i> than binary search.
+More parts do not help.</p>
+
+<p><b>Merge sort</b> divides at the middle (cost O(1)), conquers both halves and combines with merge. Merging sorted lists of sizes m and n takes at most m + n − 1 comparisons and
+at least min(m, n). The total is Θ(n log n) in every case; for n a power of 2 the recursion makes 2n − 1 calls (n leaves plus n − 1 internal nodes, each one merge).</p>
+<div class="sort-sim" data-algo="merge" data-arr="38 27 43 3 9 82 10 15"></div>
+<p>Quick sort is D&amp;C with the work in the <i>divide</i> step (partition) and an empty combine step — the mirror image of merge sort. See Chapter 14 for both in full.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="minmax">
+<h2>Finding the maximum and minimum together</h2>
+<p>Finding only the maximum needs n − 1 comparisons (every non-maximum must lose once), and this is optimal. Finding both by two separate scans costs 2n − 2. D&amp;C does better:</p>
+<pre><code>int comps = 0;
+void minmax(int a[], int lo, int hi, int *mn, int *mx) {
+    if (lo == hi) { *mn = *mx = a[lo]; return; }            /* 0 comparisons */
+    if (hi == lo + 1) {                                     /* 1 comparison  */
+        comps++;
+        if (a[lo] &lt; a[hi]) { *mn = a[lo]; *mx = a[hi]; }
+        else                { *mn = a[hi]; *mx = a[lo]; }
+        return;
+    }
+    int mid = (lo + hi) / 2, mn1, mx1, mn2, mx2;
+    minmax(a, lo, mid, &amp;mn1, &amp;mx1);
+    minmax(a, mid + 1, hi, &amp;mn2, &amp;mx2);
+    comps += 2;                                             /* combine: 2 comparisons */
+    *mn = mn1 &lt; mn2 ? mn1 : mn2;
+    *mx = mx1 &gt; mx2 ? mx1 : mx2;
+}</code></pre>
+<div class="formula">
+  <div class="f-name">Comparisons for n = 2ᵏ</div>
+  <div class="f-expr">T(n) = 2T(n/2) + 2, T(2) = 1 &nbsp;⇒&nbsp; T(n) = 3n/2 − 2</div>
+  <div class="f-where">Unroll: T(n) = 2ᵏ⁻¹·T(2) + 2(2ᵏ⁻¹ − 1) = n/2 + n − 2. For n = 8: 10 instead of 2n − 2 = 14.</div>
+</div>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 220" role="img" aria-label="Min max recursion tree for eight elements">
+  <text class="txt small bold" x="10" y="18">minmax on 8 3 5 1 9 2 7 4 — comparisons per node</text>
+  <rect class="box c1" x="300" y="30" width="160" height="30" rx="6"/><text class="txt small mid" x="380" y="50">[0..7] → (1, 9) +2</text>
+  <rect class="box c2" x="120" y="90" width="160" height="30" rx="6"/><text class="txt small mid" x="200" y="110">[0..3] → (1, 8) +2</text>
+  <rect class="box c2" x="480" y="90" width="160" height="30" rx="6"/><text class="txt small mid" x="560" y="110">[4..7] → (2, 9) +2</text>
+  <line class="ln" x1="350" y1="60" x2="230" y2="90" marker-end="url(#arr)"/><line class="ln" x1="410" y1="60" x2="530" y2="90" marker-end="url(#arr)"/>
+  <rect class="box c3" x="40" y="150" width="130" height="30" rx="6"/><text class="txt small mid" x="105" y="170">8 3 → (3, 8) +1</text>
+  <rect class="box c3" x="210" y="150" width="130" height="30" rx="6"/><text class="txt small mid" x="275" y="170">5 1 → (1, 5) +1</text>
+  <rect class="box c3" x="420" y="150" width="130" height="30" rx="6"/><text class="txt small mid" x="485" y="170">9 2 → (2, 9) +1</text>
+  <rect class="box c3" x="590" y="150" width="130" height="30" rx="6"/><text class="txt small mid" x="655" y="170">7 4 → (4, 7) +1</text>
+  <line class="ln" x1="180" y1="120" x2="110" y2="150" marker-end="url(#arr)"/><line class="ln" x1="220" y1="120" x2="270" y2="150" marker-end="url(#arr)"/>
+  <line class="ln" x1="540" y1="120" x2="490" y2="150" marker-end="url(#arr)"/><line class="ln" x1="580" y1="120" x2="650" y2="150" marker-end="url(#arr)"/>
+  <text class="txt small" x="20" y="208">Leaves (pairs): 4 × 1 = 4; internal combines: 3 × 2 = 6; total 10 = 3·8/2 − 2.</text>
+</svg>
+<figcaption><b>Figure 16.2</b> D&amp;C min–max: each pair costs 1, each combine 2.</figcaption>
+</figure>
+
+<div class="rec-sim" data-call="run([8, 3, 5, 1, 9, 2, 7, 4])" data-trace="minmax" data-title="Recursion tracer: D&amp;C min–max on 8 elements (10 comparisons)">
+// JavaScript mirror of the C minmax: returns [min, max]
+var comps = 0;
+function minmax(a, lo, hi) {
+  if (lo == hi) return [a[lo], a[lo]];
+  if (hi == lo + 1) { comps++; return a[lo] &lt; a[hi] ? [a[lo], a[hi]] : [a[hi], a[lo]]; }
+  var mid = Math.floor((lo + hi) / 2);
+  var L = minmax(a, lo, mid), Rr = minmax(a, mid + 1, hi);
+  comps += 2;
+  return [Math.min(L[0], Rr[0]), Math.max(L[1], Rr[1])];
+}
+function run(a) { var r = minmax(a, 0, a.length - 1); return "min " + r[0] + ", max " + r[1] + ", comparisons " + comps; }
+</div>
+
+<h3>The pairing method and the general count</h3>
+<p>Without recursion: take elements in pairs, compare the two (1 comparison), compare the smaller with the current min and the larger with the current max (2 more): 3 comparisons per
+2 elements. Start with min = max = a[0] if n is odd (then (n − 1)/2 pairs), or with the first pair (1 comparison) if n is even.</p>
+<div class="formula">
+  <div class="f-name">Optimal comparisons for max and min</div>
+  <div class="f-expr">⌈3n/2⌉ − 2 &nbsp;(n even: 3n/2 − 2; n odd: 3(n − 1)/2)</div>
+  <div class="f-where">This is also a lower bound (adversary argument), so it is exact. n = 100 → 148; n = 7 → 9.</div>
+</div>
+<div class="callout warn">
+  <div class="callout-title">D&amp;C reaches the optimum only when the split is right</div>
+  <p>Splitting at the middle matches 3n/2 − 2 for n a power of 2. For other n it can be worse: n = 6 splits into 3 + 3, and T(3) = T(2) + T(1) + 2 = 3, so T(6) = 3 + 3 + 2 = 8, while ⌈18/2⌉ − 2 = 7.
+  For n = 10 the middle split costs 14 versus the optimal 13. Splitting so that one part always has even size restores ⌈3n/2⌉ − 2.</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="power">
+<h2>Fast exponentiation (and how to ruin it)</h2>
+<p>xⁿ = (x^(n/2))² for even n and x·(x^((n−1)/2))² for odd n. Computing the half power <b>once</b> and squaring it gives T(n) = T(n/2) + O(1) = Θ(log n) multiplications
+(Chapter 3 traces power(2, 13): 7 multiplications with a base case n = 0; with base case n = 1 it is ⌊log₂ n⌋ + (number of 1-bits) − 1 = 3 + 3 − 1 = 5).</p>
+<p>Calling the recursive function <b>twice</b> for the same half destroys the gain: T(n) = 2T(n/2) + 1 = Θ(n). This is a favourite GATE trap because the code looks almost identical.</p>
+<pre><code>long slow(long x, int n) {              /* T(n) = 2T(n/2) + 1 = Θ(n) */
+    if (n == 1) return x;
+    return slow(x, n / 2) * slow(x, n / 2);     /* n a power of 2 */
+}
+long fast(long x, int n) {              /* T(n) = T(n/2) + 1 = Θ(log n) */
+    if (n == 1) return x;
+    long t = fast(x, n / 2);
+    return (n % 2 == 0) ? t * t : x * t * t;
+}</code></pre>
+<div class="rec-sim" data-call="run()" data-trace="slow" data-title="Recursion tracer: slow(2, 16) makes 31 calls and 15 multiplications">
+// JavaScript mirror of slow(): the half power is recomputed
+var mults = 0;
+function slow(x, n) {
+  if (n == 1) return x;
+  mults++;
+  return slow(x, Math.floor(n / 2)) * slow(x, Math.floor(n / 2));
+}
+function run() { var v = slow(2, 16); return v + " (mults = " + mults + ")"; }
+</div>
+<p>For n = 16: calls C(n) = 2C(n/2) + 1 with C(1) = 1 → C(16) = 31 = 2n − 1; multiplications M(n) = 2M(n/2) + 1 with M(1) = 0 → 15 = n − 1, no better than the naive loop.
+fast(2, 16) needs only 4 squarings. The same idea gives matrix power for Fibonacci numbers in Θ(log n) matrix multiplications and modular exponentiation in RSA.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="inversions">
+<h2>Counting inversions</h2>
+<p>An inversion is a pair i &lt; j with a[i] &gt; a[j]. Brute force checks all C(n, 2) pairs: Θ(n²). Piggy-back on merge sort: inversions = (inside left half) + (inside right half)
++ (split inversions, one element in each half). During the merge, when the right-hand element y is output before the remaining left elements, y is smaller than <b>all</b> of them —
+add the number of left elements still waiting.</p>
+<pre><code>long merge_count(int a[], int tmp[], int lo, int mid, int hi) {
+    int i = lo, j = mid + 1, k = lo; long c = 0;
+    while (i &lt;= mid &amp;&amp; j &lt;= hi) {
+        if (a[i] &lt;= a[j]) tmp[k++] = a[i++];
+        else { tmp[k++] = a[j++]; c += mid - i + 1; }    /* a[j] beats all of a[i..mid] */
+    }
+    while (i &lt;= mid) tmp[k++] = a[i++];
+    while (j &lt;= hi)  tmp[k++] = a[j++];
+    for (k = lo; k &lt;= hi; k++) a[k] = tmp[k];
+    return c;
+}
+long count(int a[], int tmp[], int lo, int hi) {        /* T(n) = 2T(n/2) + Θ(n) */
+    if (lo &gt;= hi) return 0;
+    int mid = (lo + hi) / 2;
+    return count(a, tmp, lo, mid) + count(a, tmp, mid + 1, hi)
+         + merge_count(a, tmp, lo, mid, hi);
+}</code></pre>
+<p>Example 2 4 1 3 5: left 2 4 (0 inside), right 1 3 5 (0 inside). Merge: 1 is output while 2, 4 wait → +2; 2 out; 3 is output while 4 waits → +1; total 3, namely (2, 1), (4, 1), (4, 3).
+The running example of Chapter 14, 25 57 48 37 12 92 86 33, has 13 inversions (= the swaps of bubble sort and the shifts of insertion sort).</p>
+<div class="rec-sim" data-call="run([25, 57, 48, 37, 12, 92, 86, 33])" data-trace="sortCount" data-title="Recursion tracer: inversion count by merge sort (13)">
+// JavaScript mirror: returns [sorted array, inversions]
+function sortCount(a) {
+  if (a.length &lt;= 1) return [a, 0];
+  var mid = Math.floor((a.length + 1) / 2);
+  var L = sortCount(a.slice(0, mid)), Rr = sortCount(a.slice(mid));
+  var x = L[0], y = Rr[0], out = [], c = L[1] + Rr[1], i = 0, j = 0;
+  while (i &lt; x.length &amp;&amp; j &lt; y.length) {
+    if (x[i] &lt;= y[j]) out.push(x[i++]);
+    else { out.push(y[j++]); c += x.length - i; }
+  }
+  return [out.concat(x.slice(i), y.slice(j)), c];
+}
+function run(a) { var r = sortCount(a); print("sorted", r[0].join(" ")); return r[1]; }
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="max-subarray">
+<h2>Maximum subarray sum</h2>
+<p>Find contiguous a[i..j] with the largest sum (assume at least one positive element, or allow the answer to be the largest single element). The best subarray lies entirely in the left
+half, entirely in the right half, or <b>crosses the middle</b>. The crossing case is the best suffix of the left half plus the best prefix of the right half, found by two linear scans
+outward from mid.</p>
+<figure class="diagram">
+<svg viewBox="0 0 760 190" role="img" aria-label="Maximum crossing subarray">
+  <text class="txt small bold" x="10" y="18">−2 1 −3 4 −1 2 1 −5 4, mid = index 4 (value −1)</text>
+  <g>
+  <rect class="box" x="40" y="40" width="70" height="34"/><text class="txt mid mono small" x="75" y="62">−2</text>
+  <rect class="box" x="110" y="40" width="70" height="34"/><text class="txt mid mono small" x="145" y="62">1</text>
+  <rect class="box" x="180" y="40" width="70" height="34"/><text class="txt mid mono small" x="215" y="62">−3</text>
+  <rect class="box c2" x="250" y="40" width="70" height="34"/><text class="txt mid mono small" x="285" y="62">4</text>
+  <rect class="box c2" x="320" y="40" width="70" height="34"/><text class="txt mid mono small" x="355" y="62">−1</text>
+  <rect class="box c2" x="390" y="40" width="70" height="34"/><text class="txt mid mono small" x="425" y="62">2</text>
+  <rect class="box c2" x="460" y="40" width="70" height="34"/><text class="txt mid mono small" x="495" y="62">1</text>
+  <rect class="box" x="530" y="40" width="70" height="34"/><text class="txt mid mono small" x="565" y="62">−5</text>
+  <rect class="box" x="600" y="40" width="70" height="34"/><text class="txt mid mono small" x="635" y="62">4</text>
+  </g>
+  <line class="ln c5 dash" x1="390" y1="30" x2="390" y2="90"/><text class="txt tiny c5" x="394" y="100">split after mid</text>
+  <text class="txt tiny muted" x="40" y="118">left suffix sums from mid leftwards: −1, 3, 0, 1, −1 → best 3 (indices 3..4)</text>
+  <text class="txt tiny muted" x="40" y="136">right prefix sums from mid+1: 2, 3, −2, 2 → best 3 (indices 5..6)</text>
+  <text class="txt small c2" x="40" y="160">crossing best = 3 + 3 = 6 = 4 − 1 + 2 + 1. The left half's best is 4, the right half's best is 4, so the answer is 6.</text>
+  <text class="txt small muted" x="40" y="182">T(n) = 2T(n/2) + Θ(n) = Θ(n log n). Kadane's scan (a DP) does it in Θ(n).</text>
+</svg>
+<figcaption><b>Figure 16.3</b> The three cases of maximum subarray; only the crossing case needs work.</figcaption>
+</figure>
+<pre><code>int cross(int a[], int lo, int mid, int hi) {
+    int s = 0, left = INT_MIN, right = INT_MIN;
+    for (int i = mid; i &gt;= lo; i--) { s += a[i]; if (s &gt; left) left = s; }
+    s = 0;
+    for (int j = mid + 1; j &lt;= hi; j++) { s += a[j]; if (s &gt; right) right = s; }
+    return left + right;
+}
+int best(int a[], int lo, int hi) {                     /* Θ(n log n) */
+    if (lo == hi) return a[lo];
+    int mid = (lo + hi) / 2;
+    return max3(best(a, lo, mid), best(a, mid + 1, hi), cross(a, lo, mid, hi));
+}
+int kadane(int a[], int n) {                            /* Θ(n) */
+    int cur = a[0], ans = a[0];
+    for (int i = 1; i &lt; n; i++) {
+        cur = (cur + a[i] &gt; a[i]) ? cur + a[i] : a[i];  /* extend or restart */
+        if (cur &gt; ans) ans = cur;
+    }
+    return ans;
+}</code></pre>
+<div class="rec-sim" data-call="run([-2, 1, -3, 4, -1, 2, 1, -5, 4])" data-trace="best" data-title="Recursion tracer: maximum subarray by D&amp;C (answer 6)">
+// JavaScript mirror of cross() and best()
+function cross(a, lo, mid, hi) {
+  var s = 0, left = -Infinity, right = -Infinity;
+  for (var i = mid; i &gt;= lo; i--) { s += a[i]; if (s &gt; left) left = s; }
+  s = 0;
+  for (var j = mid + 1; j &lt;= hi; j++) { s += a[j]; if (s &gt; right) right = s; }
+  return left + right;
+}
+function best(a, lo, hi) {
+  if (lo == hi) return a[lo];
+  var mid = Math.floor((lo + hi) / 2);
+  return Math.max(best(a, lo, mid), best(a, mid + 1, hi), cross(a, lo, mid, hi));
+}
+function run(a) { return best(a, 0, a.length - 1); }
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="closest-pair">
+<h2>Closest pair of points</h2>
+<p>Brute force compares all C(n, 2) pairs. D&amp;C: sort the points by x once; split by the median x-line into halves L and R; recursively find δ = min(δ_L, δ_R). A closer pair must
+straddle the line, with both points inside the vertical <b>strip</b> of width 2δ. Sort the strip points by y; each needs to be compared only with the next <b>7</b> points in that
+order (a δ × 2δ rectangle holds at most 8 points pairwise ≥ δ apart).</p>
+<figure class="diagram">
+<svg viewBox="0 0 760 230" role="img" aria-label="Closest pair strip">
+  <rect class="box c4" x="290" y="20" width="180" height="190"/>
+  <line class="ln c5 thick" x1="380" y1="14" x2="380" y2="216"/>
+  <text class="txt small c5 mid" x="380" y="226">median line x = x_m</text>
+  <text class="txt small mid" x="335" y="38">δ</text><text class="txt small mid" x="425" y="38">δ</text>
+  <line class="ln dash thin" x1="290" y1="44" x2="380" y2="44"/><line class="ln dash thin" x1="380" y1="44" x2="470" y2="44"/>
+  <circle class="tn c1" cx="90" cy="60" r="6"/><circle class="tn c1" cx="150" cy="150" r="6"/><circle class="tn c1" cx="220" cy="90" r="6"/><circle class="tn c1" cx="250" cy="180" r="6"/>
+  <circle class="tn c1" cx="330" cy="120" r="6"/><circle class="tn c1" cx="355" cy="70" r="6"/>
+  <circle class="tn c2" cx="410" cy="132" r="6"/><circle class="tn c2" cx="450" cy="170" r="6"/><circle class="tn c2" cx="540" cy="60" r="6"/>
+  <circle class="tn c2" cx="610" cy="140" r="6"/><circle class="tn c2" cx="660" cy="90" r="6"/><circle class="tn c2" cx="700" cy="190" r="6"/>
+  <line class="ln c3 thick" x1="330" y1="120" x2="410" y2="132"/>
+  <text class="txt small c3" x="300" y="150">cross pair</text>
+  <text class="txt small" x="20" y="20">L (left half)</text><text class="txt small end" x="740" y="20">R (right half)</text>
+  <text class="txt small muted" x="490" y="215">Only points in the strip |x − x_m| &lt; δ matter.</text>
+</svg>
+<figcaption><b>Figure 16.4</b> The strip of width 2δ around the dividing line; each strip point is checked against O(1) neighbours.</figcaption>
+</figure>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Version</th><th>Recurrence</th><th>Time</th></tr></thead>
+<tbody>
+<tr><td>Brute force</td><td>—</td><td>Θ(n²)</td></tr>
+<tr><td>Sort the strip by y inside every call</td><td>T(n) = 2T(n/2) + Θ(n log n)</td><td>Θ(n log² n)</td></tr>
+<tr><td>Presort by x and by y once, split the y-list in each call</td><td>T(n) = 2T(n/2) + Θ(n)</td><td>Θ(n log n)</td></tr>
+</tbody></table></div>
+<p><b>Convex hull</b> by D&amp;C (merge hull) also runs in Θ(n log n); QuickHull is Θ(n log n) on average and Θ(n²) in the worst case. The <b>FFT</b> multiplies two degree-n polynomials in Θ(n log n)
+by splitting into even and odd coefficients: T(n) = 2T(n/2) + Θ(n).</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="karatsuba">
+<h2>Karatsuba integer multiplication</h2>
+<p>Write two n-digit numbers as x = a·10^(n/2) + b and y = c·10^(n/2) + d. Then xy = ac·10ⁿ + (ad + bc)·10^(n/2) + bd: four half-size products → T(n) = 4T(n/2) + Θ(n) = Θ(n²),
+no gain. Karatsuba's trick: (a + b)(c + d) = ac + ad + bc + bd, so <b>ad + bc = (a + b)(c + d) − ac − bd</b>: three products suffice.</p>
+<div class="formula">
+  <div class="f-name">Karatsuba</div>
+  <div class="f-expr">T(n) = 3T(n/2) + Θ(n) = Θ(n^log₂3) ≈ Θ(n^1.585)</div>
+  <div class="f-where">For n = 2ᵏ digits (ignoring the extra carry digit of a + b): 3ᵏ single-digit products instead of 4ᵏ = n². n = 8: 27 vs 64; n = 4: 9 vs 16.</div>
+</div>
+<p>Worked: 1234 × 5678 with a = 12, b = 34, c = 56, d = 78.</p>
+<ol class="steps">
+  <li>ac = 12 × 56 = 672; bd = 34 × 78 = 2652.</li>
+  <li>(a + b)(c + d) = 46 × 134 = 6164; middle term = 6164 − 672 − 2652 = 2840 (= ad + bc = 936 + 1904).</li>
+  <li>xy = 672·10⁴ + 2840·10² + 2652 = 6 720 000 + 284 000 + 2 652 = 7 006 652.</li>
+</ol>
+<figure class="diagram">
+<svg viewBox="0 0 760 200" role="img" aria-label="Recursion trees with branching 4 and 3">
+  <text class="txt small bold" x="10" y="18">Leaves of the recursion tree for n = 4 digits</text>
+  <circle class="tn c1" cx="190" cy="50" r="12"/><text class="txt tiny mid" x="190" y="54">4</text>
+  <circle class="tn c2" cx="100" cy="110" r="10"/><circle class="tn c2" cx="160" cy="110" r="10"/><circle class="tn c2" cx="220" cy="110" r="10"/><circle class="tn c2" cx="280" cy="110" r="10"/>
+  <line class="ln thin" x1="182" y1="60" x2="104" y2="100"/><line class="ln thin" x1="187" y1="62" x2="162" y2="100"/><line class="ln thin" x1="193" y1="62" x2="218" y2="100"/><line class="ln thin" x1="198" y1="60" x2="276" y2="100"/>
+  <text class="txt small" x="40" y="150">schoolbook split: 4 children per node</text>
+  <text class="txt small c5" x="40" y="172">4² = 16 single-digit products</text>
+  <circle class="tn c1" cx="560" cy="50" r="12"/><text class="txt tiny mid" x="560" y="54">4</text>
+  <circle class="tn c3" cx="490" cy="110" r="10"/><circle class="tn c3" cx="560" cy="110" r="10"/><circle class="tn c3" cx="630" cy="110" r="10"/>
+  <line class="ln thin" x1="552" y1="60" x2="494" y2="100"/><line class="ln thin" x1="560" y1="62" x2="560" y2="100"/><line class="ln thin" x1="568" y1="60" x2="626" y2="100"/>
+  <text class="txt small" x="440" y="150">Karatsuba: 3 children per node</text>
+  <text class="txt small c2" x="440" y="172">3² = 9 single-digit products</text>
+  <text class="txt small muted" x="10" y="194">Depth log₂ n in both; the leaf count a^(log₂ n) = n^(log₂ a) decides the running time.</text>
+</svg>
+<figcaption><b>Figure 16.5</b> Saving one product per level changes the exponent from 2 to log₂ 3.</figcaption>
+</figure>
+</section>
+
+<!-- ============================================================ -->
+<section id="strassen">
+<h2>Strassen's matrix multiplication</h2>
+<p>Split n × n matrices into four n/2 × n/2 blocks. The obvious block product needs 8 block multiplications: T(n) = 8T(n/2) + Θ(n²) = Θ(n³). Strassen computes 7 products:</p>
+<div class="tbl-wrap"><table class="tbl dense">
+<thead><tr><th>Products</th><th>Result blocks</th></tr></thead>
+<tbody>
+<tr><td>M₁ = (A₁₁ + A₂₂)(B₁₁ + B₂₂)<br>M₂ = (A₂₁ + A₂₂) B₁₁<br>M₃ = A₁₁ (B₁₂ − B₂₂)<br>M₄ = A₂₂ (B₂₁ − B₁₁)<br>M₅ = (A₁₁ + A₁₂) B₂₂<br>M₆ = (A₂₁ − A₁₁)(B₁₁ + B₁₂)<br>M₇ = (A₁₂ − A₂₂)(B₂₁ + B₂₂)</td>
+<td>C₁₁ = M₁ + M₄ − M₅ + M₇<br>C₁₂ = M₃ + M₅<br>C₂₁ = M₂ + M₄<br>C₂₂ = M₁ − M₂ + M₃ + M₆</td></tr>
+</tbody></table></div>
+<p>Count: 10 additions/subtractions to form the operands of M₁…M₇ and 8 to assemble C — <b>18</b> block additions, 7 block multiplications.</p>
+<div class="formula">
+  <div class="f-name">Strassen</div>
+  <div class="f-expr">T(n) = 7T(n/2) + Θ(n²) = Θ(n^log₂7) ≈ Θ(n^2.807)</div>
+  <div class="f-where">Scalar multiplications for n = 2ᵏ (recursing to 1 × 1): 7ᵏ. n = 4: 49 vs 64; n = 8: 343 vs 512. Scalar additions A(n) = 7A(n/2) + 18(n/2)², A(1) = 0: A(2) = 18, A(4) = 198.</div>
+</div>
+<p>Check on A = [[1, 2], [3, 4]], B = [[5, 6], [7, 8]]: M₁ = 5·13 = 65, M₂ = 7·5 = 35, M₃ = 1·(−2) = −2, M₄ = 4·2 = 8, M₅ = 3·8 = 24, M₆ = 2·11 = 22, M₇ = (−2)·15 = −30.
+C₁₁ = 65 + 8 − 24 − 30 = 19, C₁₂ = −2 + 24 = 22, C₂₁ = 35 + 8 = 43, C₂₂ = 65 − 35 − 2 + 22 = 50 — the same as the ordinary product [[19, 22], [43, 50]].</p>
+<p>In practice Strassen pays off only for large n (bigger constants, worse numerical stability, extra memory), so implementations switch to the ordinary method below a cutoff.</p>
+<div class="master-calc" data-a="7" data-b="2" data-k="2" data-p="0"></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="selection">
+<h2>Selection: k-th smallest in linear time</h2>
+<p><b>Quickselect</b>: partition as in quick sort and recurse into the <i>one</i> side containing rank k. Average Θ(n) (T(n) = T(n/2) + n with good pivots), worst Θ(n²) (sorted input,
+first-element pivot). <b>Median of medians</b> (BFPRT) guarantees a good pivot:</p>
+<pre><code>int quickselect(int a[], int lo, int hi, int k) {   /* k-th smallest, 0-based rank k */
+    if (lo == hi) return a[lo];
+    int p = partition(a, lo, hi);                    /* Lomuto: pivot lands at index p */
+    if (k == p) return a[p];
+    if (k &lt; p)  return quickselect(a, lo, p - 1, k);  /* only ONE recursive call */
+    return quickselect(a, p + 1, hi, k);
+}</code></pre>
+<p>Example: k = 3 (fourth smallest) in 25 57 48 37 12 92 86 33. Lomuto with pivot 33 gives 25 12 33 37 57 92 86 48 with 33 at index 2; k = 3 &gt; 2, so recurse on indices 3..7
+(37 57 92 86 48) with pivot 48 → 37 48 92 86 57, 48 at index 4; k = 3 &lt; 4 → recurse on index 3 alone: answer 37. Sorted order 12 25 33 37 … confirms it.</p>
+<ol class="steps">
+  <li>Divide the n elements into ⌈n/5⌉ groups of 5 and find each group's median by brute force (Θ(n) total).</li>
+  <li>Recursively find the median x of these ⌈n/5⌉ medians: T(n/5).</li>
+  <li>Partition around x. At least half of the groups have a median ≥ x, and each of them contributes 3 elements ≥ x: about 3n/10 elements are ≥ x and 3n/10 are ≤ x.
+  So each side has at most about 7n/10 elements.</li>
+  <li>Recurse into one side: T(7n/10).</li>
+</ol>
+<div class="formula">
+  <div class="f-name">Median-of-medians recurrence</div>
+  <div class="f-expr">T(n) ≤ T(n/5) + T(7n/10) + cn = Θ(n), since 1/5 + 7/10 = 9/10 &lt; 1</div>
+  <div class="f-where">Recursion tree: level i costs (9/10)ⁱ·cn, a geometric series ≤ 10cn. With groups of 3: T(n/3) + T(2n/3) + cn, fractions sum to 1 → Θ(n log n). Groups of 7: T(n/7) + T(5n/7) + cn → Θ(n).</div>
+</div>
+<p>General rule for T(n) = T(αn) + T(βn) + Θ(n): if α + β &lt; 1 the answer is Θ(n); if α + β = 1 it is Θ(n log n) (every full level costs n, depth Θ(log n)); if α + β &gt; 1 it is
+polynomially larger.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="variants">
+<h2>Modified D&amp;C recurrences</h2>
+<p>GATE likes to change one detail of a known algorithm. Write the new recurrence before guessing:</p>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Modification</th><th>Recurrence</th><th>Result</th></tr></thead>
+<tbody>
+<tr><td>Merge sort split into 3 parts, 3-way merge in Θ(n)</td><td>3T(n/3) + n</td><td>Θ(n log n)</td></tr>
+<tr><td>Merge sort split n/4 : 3n/4</td><td>T(n/4) + T(3n/4) + n</td><td>Θ(n log n)</td></tr>
+<tr><td>Quick sort whose pivot always leaves 1/10 on one side</td><td>T(n/10) + T(9n/10) + n</td><td>Θ(n log n)</td></tr>
+<tr><td>Quick sort whose pivot leaves only a constant c on one side</td><td>T(n − c − 1) + T(c) + n</td><td>Θ(n²)</td></tr>
+<tr><td>Merge done by an insertion-sort-like Θ(n²) step</td><td>2T(n/2) + n²</td><td>Θ(n²)</td></tr>
+<tr><td>Combine costs Θ(n log n)</td><td>2T(n/2) + n log n</td><td>Θ(n log² n)</td></tr>
+<tr><td>Combine costs Θ(log n)</td><td>2T(n/2) + log n</td><td>Θ(n)</td></tr>
+<tr><td>Recursing on √n-size problems</td><td>2T(√n) + 1; T(√n) + 1; 2T(√n) + log n</td><td>Θ(log n); Θ(log log n); Θ(log n log log n)</td></tr>
+<tr><td>Binary search making a recursive call on both halves</td><td>2T(n/2) + 1</td><td>Θ(n)</td></tr>
+<tr><td>Decrease by one with linear work</td><td>T(n − 1) + n</td><td>Θ(n²)</td></tr>
+<tr><td>Two calls of size n − 1</td><td>2T(n − 1) + 1</td><td>Θ(2ⁿ)</td></tr>
+</tbody></table></div>
+<p>For √n recurrences substitute n = 2ᵐ, S(m) = T(2ᵐ): 2T(√n) + 1 becomes S(m) = 2S(m/2) + 1 = Θ(m) = Θ(log n); 2T(√n) + log n becomes 2S(m/2) + m = Θ(m log m).</p>
+<div class="master-calc" data-a="2" data-b="2" data-k="1" data-p="1"></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="when-not">
+<h2>When divide and conquer is inefficient</h2>
+<p>D&amp;C works when the subproblems are <b>independent</b>. If they overlap, plain recursion solves the same subproblem many times. Fibonacci: fib(n) = fib(n − 1) + fib(n − 2)
+makes C(n) = C(n − 1) + C(n − 2) + 1 calls with C(0) = C(1) = 1, i.e. 1, 1, 3, 5, 9, 15, 25 for n = 0..6 — exponential, about φⁿ (φ ≈ 1.618). fib(2) alone is recomputed 5 times inside fib(6).
+Storing answers (memoisation) or filling a table bottom-up — <b>dynamic programming</b> (Chapter 18) — makes it Θ(n).</p>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th></th><th>Divide and conquer</th><th>Dynamic programming</th><th>Greedy</th></tr></thead>
+<tbody>
+<tr><td>Subproblems</td><td>disjoint (independent)</td><td>overlapping</td><td>one, after a choice</td></tr>
+<tr><td>Direction</td><td>top-down recursion</td><td>bottom-up table or memoised recursion</td><td>one pass of choices</td></tr>
+<tr><td>Examples</td><td>merge sort, quick sort, binary search, Strassen, Karatsuba, closest pair</td><td>LCS, 0/1 knapsack, matrix-chain, Floyd–Warshall</td><td>Huffman, Kruskal, Prim, Dijkstra, fractional knapsack</td></tr>
+</tbody></table></div>
+<p>Another warning sign: subproblem sizes that do not shrink by a constant <i>factor</i> (T(n − 1) instead of T(n/2)) — then D&amp;C usually gives no speed-up over a loop.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="worked">
+<h2>Worked GATE-style problems</h2>
+
+<div class="q nat" data-answer="148">
+  <div class="q-head"><span class="q-num">W1</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark · PYQ pattern</span></div>
+  <p>The minimum number of comparisons required to find both the minimum and the maximum of 100 numbers is ____.</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>⌈3n/2⌉ − 2 = 150 − 2 = 148 (compare the first pair: 1; then 49 pairs × 3 = 147; total 148).</p>
+    <p class="ans">Answer: 148</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="94">
+  <div class="q-head"><span class="q-num">W2</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>The D&amp;C min–max algorithm satisfies T(n) = 2T(n/2) + 2 with T(2) = 1. For n = 64, T(n) = ____.</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>T(n) = 3n/2 − 2 for n a power of 2: 96 − 2 = 94. Check by unrolling: T(4) = 4, T(8) = 10, T(16) = 22, T(32) = 46, T(64) = 94.</p>
+    <p class="ans">Answer: 94</p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">W3</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark · PYQ pattern</span></div>
+  <p>Consider <code>int f(int x, int n) { if (n == 1) return x; return f(x, n/2) * f(x, n/2); }</code> called with n a power of 2. Its running time is</p>
+  <ol class="opts"><li>Θ(log n)</li><li>Θ(log² n)</li><li>Θ(n)</li><li>Θ(n log n)</li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Two recursive calls of size n/2 and O(1) work: T(n) = 2T(n/2) + 1 = Θ(n). Storing f(x, n/2) in a variable would give Θ(log n).</p>
+    <p class="ans">Answer: (C)</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="13">
+  <div class="q-head"><span class="q-num">W4</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>The number of inversions in 25, 57, 48, 37, 12, 92, 86, 33 is ____.</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Count, for each element, the later elements smaller than it: 25 → 1 (12); 57 → 4 (48, 37, 12, 33); 48 → 3 (37, 12, 33); 37 → 2 (12, 33); 12 → 0; 92 → 2 (86, 33); 86 → 1 (33); 33 → 0. Total 13.</p>
+    <p class="ans">Answer: 13</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="6">
+  <div class="q-head"><span class="q-num">W5</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Maximum sum of a contiguous subarray of −2, 1, −3, 4, −1, 2, 1, −5, 4?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Kadane: running best-ending-here = −2, 1, −2, 4, 3, 5, 6, 1, 5; maximum 6 (subarray 4, −1, 2, 1). D&amp;C gives the same through the crossing case (Figure 16.3).</p>
+    <p class="ans">Answer: 6</p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W6</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Karatsuba's algorithm multiplies two n-digit integers in time</p>
+  <ol class="opts"><li>Θ(n log n)</li><li>Θ(n^1.585)</li><li>Θ(n²)</li><li>Θ(n^2.81)</li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>T(n) = 3T(n/2) + Θ(n); log₂ 3 ≈ 1.585 &gt; 1, so the leaves dominate: Θ(n^log₂3).</p>
+    <p class="ans">Answer: (B)</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="2840">
+  <div class="q-head"><span class="q-num">W7</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>Karatsuba multiplies 1234 × 5678 by splitting into a = 12, b = 34, c = 56, d = 78. The value of (a + b)(c + d) − ac − bd is ____.</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>(46)(134) = 6164; ac = 672; bd = 2652; 6164 − 672 − 2652 = 2840. Check: ad + bc = 936 + 1904 = 2840, and 672·10⁴ + 2840·10² + 2652 = 7 006 652 = 1234 × 5678.</p>
+    <p class="ans">Answer: 2840</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="343">
+  <div class="q-head"><span class="q-num">W8</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Strassen's algorithm is applied recursively down to 1 × 1 matrices to multiply two 8 × 8 matrices. How many scalar multiplications are performed?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>M(n) = 7M(n/2), M(1) = 1 → M(8) = 7³ = 343 (ordinary method: 8³ = 512).</p>
+    <p class="ans">Answer: 343</p>
+  </div></details>
+</div>
+
+<div class="q mcq msq" data-answer="A,C">
+  <div class="q-head"><span class="q-num">W9</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>In the median-of-medians selection algorithm the input is divided into groups of size g. For which g does the worst-case running time remain Θ(n)?</p>
+  <ol class="opts"><li>g = 5</li><li>g = 3</li><li>g = 7</li><li>g = 1</li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>g = 5: T(n/5) + T(7n/10) + n, 1/5 + 7/10 = 9/10 &lt; 1 → Θ(n). g = 7: T(n/7) + T(5n/7) + n, 6/7 &lt; 1 → Θ(n). g = 3: T(n/3) + T(2n/3) + n, fractions sum to 1 → Θ(n log n).
+    g = 1: the "median of medians" is the median itself, found by a recursive call of size n — no progress.</p>
+    <p class="ans">Answer: A, C</p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W10</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks · PYQ pattern</span></div>
+  <p>A variant of merge sort splits the array into parts of sizes n/4 and 3n/4 and merges in Θ(n). Its running time is</p>
+  <ol class="opts"><li>Θ(n)</li><li>Θ(n log n)</li><li>Θ(n log² n)</li><li>Θ(n²)</li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>T(n) = T(n/4) + T(3n/4) + n. Each full level of the recursion tree costs n; the shortest branch has depth log₄ n and the longest log_{4/3} n, both Θ(log n). So Θ(n log n).</p>
+    <p class="ans">Answer: (B)</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="31">
+  <div class="q-head"><span class="q-num">W11</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Recursive merge sort (base case: one element) is run on 16 elements. How many calls of the recursive sort function are made in total, including the first?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>The recursion tree is a full binary tree with 16 leaves, hence 15 internal nodes: 31 calls (2n − 1). Exactly 15 of them perform a merge.</p>
+    <p class="ans">Answer: 31</p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">W12</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>In the D&amp;C closest-pair algorithm the strip points are re-sorted by y-coordinate in every recursive call using merge sort. The overall running time is</p>
+  <ol class="opts"><li>Θ(n log n)</li><li>Θ(n²)</li><li>Θ(n log² n)</li><li>Θ(n^1.5)</li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>T(n) = 2T(n/2) + Θ(n log n) = Θ(n log² n) (extended master theorem, case 2 with p = 1). Presorting once brings the combine step to Θ(n) and the total to Θ(n log n).</p>
+    <p class="ans">Answer: (C)</p>
+  </div></details>
+</div>
+
+<div class="q mcq msq" data-answer="A,C">
+  <div class="q-head"><span class="q-num">W13</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>Which recurrences solve to Θ(n log n)?</p>
+  <ol class="opts"><li>T(n) = 2T(n/2) + n</li><li>T(n) = T(n/2) + n</li><li>T(n) = 3T(n/3) + n</li><li>T(n) = 4T(n/2) + n</li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>(A), (C): n^(log_b a) = n = f(n), case 2 → Θ(n log n). (B): n^0 = 1 &lt; n, case 3 → Θ(n). (D): n^(log₂4) = n² &gt; n, case 1 → Θ(n²).</p>
+    <p class="ans">Answer: A, C</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="198">
+  <div class="q-head"><span class="q-num">W14</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>Strassen's method uses 18 additions/subtractions of (n/2) × (n/2) matrices per level and recurses down to 1 × 1. How many scalar additions/subtractions does it perform for 4 × 4 matrices?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>A(n) = 7A(n/2) + 18(n/2)², A(1) = 0. A(2) = 7·0 + 18·1 = 18. A(4) = 7·18 + 18·4 = 126 + 72 = 198.</p>
+    <p class="ans">Answer: 198</p>
+  </div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="practice">
+<h2>Practice set</h2>
+
+<div class="q nat" data-answer="63">
+  <div class="q-head"><span class="q-num">P1</span><span class="q-tag nat">NAT</span></div>
+  <p>Moves needed by the recursive Tower of Hanoi for 6 discs?</p>
+  <details class="solution"><summary>Solution</summary><div><p>T(n) = 2T(n − 1) + 1 = 2ⁿ − 1 = 63. <span class="ans">63</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="25">
+  <div class="q-head"><span class="q-num">P2</span><span class="q-tag nat">NAT</span></div>
+  <p>Total calls made by the naive recursive fib(6) (base cases n ≤ 1)?</p>
+  <details class="solution"><summary>Solution</summary><div><p>C(n) = C(n − 1) + C(n − 2) + 1: 1, 1, 3, 5, 9, 15, 25. <span class="ans">25</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="10">
+  <div class="q-head"><span class="q-num">P3</span><span class="q-tag nat">NAT</span></div>
+  <p>Inversions in 5, 4, 3, 2, 1?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Every pair is inverted: C(5, 2) = 10 (the maximum for n = 5). <span class="ans">10</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="43">
+  <div class="q-head"><span class="q-num">P4</span><span class="q-tag nat">NAT</span></div>
+  <p>Maximum subarray sum of 13, −3, −25, 20, −3, −16, −23, 18, 20, −7, 12, −5, −22, 15, −4, 7?</p>
+  <details class="solution"><summary>Solution</summary><div><p>18 + 20 − 7 + 12 = 43 (indices 7..10). Kadane's running values never exceed 43. <span class="ans">43</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="9">
+  <div class="q-head"><span class="q-num">P5</span><span class="q-tag nat">NAT</span></div>
+  <p>Minimum comparisons to find both the maximum and the minimum of 7 numbers?</p>
+  <details class="solution"><summary>Solution</summary><div><p>n odd: start with min = max = a[0], then 3 pairs × 3 = 9 = ⌈21/2⌉ − 2. <span class="ans">9</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="8">
+  <div class="q-head"><span class="q-num">P6</span><span class="q-tag nat">NAT</span></div>
+  <p>The middle-split D&amp;C min–max above (pair: 1 comparison, combine: 2) is run on 6 elements, split 3 + 3 and each 3 as 2 + 1. Number of comparisons?</p>
+  <details class="solution"><summary>Solution</summary><div><p>T(3) = T(2) + T(1) + 2 = 1 + 0 + 2 = 3; T(6) = 3 + 3 + 2 = 8 — one more than the optimum 7. <span class="ans">8</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">P7</span><span class="q-tag">MCQ</span></div>
+  <p>T(n) = 2T(n/2) + n log n solves to</p>
+  <ol class="opts"><li>Θ(n log n)</li><li>Θ(n²)</li><li>Θ(n)</li><li>Θ(n log² n)</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Extended case 2 with p = 1: Θ(n log^(p+1) n). Every level of the tree costs about n log n, over log n levels. <span class="ans">(D)</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P8</span><span class="q-tag">MCQ</span></div>
+  <p>Block matrix multiplication with 8 recursive half-size products and Θ(n²) additions runs in</p>
+  <ol class="opts"><li>Θ(n³)</li><li>Θ(n^2.81)</li><li>Θ(n² log n)</li><li>Θ(n²)</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>n^(log₂8) = n³ dominates n². No gain without Strassen's 7-product trick. <span class="ans">(A)</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="27">
+  <div class="q-head"><span class="q-num">P9</span><span class="q-tag nat">NAT</span></div>
+  <p>Karatsuba is applied to two 8-digit numbers, recursing down to single digits (ignore the carry digit of a + b). How many single-digit multiplications?</p>
+  <details class="solution"><summary>Solution</summary><div><p>3^(log₂ 8) = 3³ = 27, versus 64 for the schoolbook method. <span class="ans">27</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P10</span><span class="q-tag">MCQ</span></div>
+  <p>Ternary search (two comparisons to pick one of three parts) compared with binary search on a sorted array makes, in the worst case,</p>
+  <ol class="opts"><li>fewer comparisons</li><li>more comparisons, about 1.26 times</li><li>exactly the same number</li><li>asymptotically more: Θ(log² n)</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>2 log₃ n = (2/log₂ 3) log₂ n ≈ 1.26 log₂ n: same order, larger constant. <span class="ans">(B)</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P11</span><span class="q-tag">MCQ</span></div>
+  <p>Worst-case time of quickselect (k-th smallest via partition, first-element pivot)?</p>
+  <ol class="opts"><li>Θ(n)</li><li>Θ(n log n)</li><li>Θ(n²)</li><li>Θ(log n)</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>A sorted array with k = n peels off one element per call: T(n) = T(n − 1) + n. Median of medians fixes this. <span class="ans">(C)</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="2.80,2.81">
+  <div class="q-head"><span class="q-num">P12</span><span class="q-tag nat">NAT</span></div>
+  <p>The exponent ω in Strassen's Θ(n^ω) is ____ (two decimals).</p>
+  <details class="solution"><summary>Solution</summary><div><p>log₂ 7 = 2.807. <span class="ans">2.81</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P13</span><span class="q-tag">MCQ</span></div>
+  <p>T(n) = 2T(√n) + 1 (T(2) = 1) solves to</p>
+  <ol class="opts"><li>Θ(log n)</li><li>Θ(log log n)</li><li>Θ(√n)</li><li>Θ(n)</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>n = 2ᵐ: S(m) = 2S(m/2) + 1 = Θ(m) = Θ(log n). <span class="ans">(A)</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P14</span><span class="q-tag">MCQ</span></div>
+  <p>The D&amp;C maximum-subarray algorithm and Kadane's algorithm run in, respectively,</p>
+  <ol class="opts"><li>Θ(n), Θ(n)</li><li>Θ(n log n), Θ(n)</li><li>Θ(n²), Θ(n log n)</li><li>Θ(n log n), Θ(n log n)</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>D&amp;C: 2T(n/2) + Θ(n) for the crossing scan. Kadane: one pass. <span class="ans">(B)</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="15">
+  <div class="q-head"><span class="q-num">P15</span><span class="q-tag nat">NAT</span></div>
+  <p>How many multiplications does <code>slow(x, 16)</code> (two recursive calls per level) perform?</p>
+  <details class="solution"><summary>Solution</summary><div><p>M(n) = 2M(n/2) + 1, M(1) = 0: M(2) = 1, M(4) = 3, M(8) = 7, M(16) = 15. <span class="ans">15</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="11">
+  <div class="q-head"><span class="q-num">P16</span><span class="q-tag nat">NAT</span></div>
+  <p>Worst-case number of comparisons to merge two sorted lists of lengths 5 and 7?</p>
+  <details class="solution"><summary>Solution</summary><div><p>m + n − 1 = 11 (each comparison outputs one element; the last element needs none). <span class="ans">11</span></p></div></details>
+</div>
+
+<div class="q mcq msq" data-answer="A,C">
+  <div class="q-head"><span class="q-num">P17</span><span class="q-tag msq">MSQ</span></div>
+  <p>Which algorithms follow the divide-and-conquer paradigm?</p>
+  <ol class="opts"><li>Merge sort</li><li>Dijkstra's shortest path</li><li>Strassen's matrix multiplication</li><li>Prim's MST</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Dijkstra and Prim are greedy. <span class="ans">A, C</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">P18</span><span class="q-tag">MCQ</span></div>
+  <p>Plain recursive Fibonacci is exponential because</p>
+  <ol class="opts"><li>the combine step is expensive</li><li>the recursion depth is exponential</li><li>the subproblems have unequal sizes</li><li>the same subproblems are solved repeatedly</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>The depth is only n; the call tree repeats subproblems (overlapping subproblems) — the cue for DP. <span class="ans">(D)</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P19</span><span class="q-tag">MCQ</span></div>
+  <p>T(n) = T(n/3) + T(2n/3) + n solves to</p>
+  <ol class="opts"><li>Θ(n)</li><li>Θ(n log n)</li><li>Θ(n²)</li><li>Θ(n^1.5)</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>1/3 + 2/3 = 1: each full level costs n, depth Θ(log n). <span class="ans">(B)</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="4">
+  <div class="q-head"><span class="q-num">P20</span><span class="q-tag nat">NAT</span></div>
+  <p>The recursive <code>bsearch</code> above looks for 50 in 3 8 12 17 23 31 40 46 52 60 71 85 90 94 99. How many array elements are compared with 50?</p>
+  <details class="solution"><summary>Solution</summary><div><p>mid 7 (46), mid 11 (85), mid 9 (60), mid 8 (52), then lo = 8 &gt; hi = 7: four elements, five calls. <span class="ans">4</span></p></div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="traps">
+<h2>Traps and night-before revision</h2>
+<div class="callout trap">
+  <div class="callout-title">Mistakes that cost marks</div>
+  <ul>
+    <li>Reading <code>f(n/2) * f(n/2)</code> as one call: it is two, so Θ(n) not Θ(log n).</li>
+    <li>Answering 2n − 2 or 3n/2 for min–max: the exact optimum is ⌈3n/2⌉ − 2.</li>
+    <li>Assuming the middle-split D&amp;C min–max is optimal for every n (n = 6 costs 8, not 7).</li>
+    <li>Mixing up Karatsuba (3 products, log₂3 ≈ 1.585) with Strassen (7 products, log₂7 ≈ 2.81); Strassen has 18 additions, not 10 or 8.</li>
+    <li>Treating T(n) = T(αn) + T(βn) + n with α + β = 1 as linear: it is Θ(n log n). Only α + β &lt; 1 gives Θ(n).</li>
+    <li>Saying quickselect is Θ(n) worst case; only median of medians guarantees that.</li>
+    <li>Applying the master theorem to T(n − 1) or T(√n) recurrences: unroll or substitute instead.</li>
+    <li>Calling DP and D&amp;C the same thing: DP is for overlapping subproblems.</li>
+  </ul>
+</div>
+<div class="quick-rev">
+  <h3>Night-before list</h3>
+  <ol>
+    <li>D&amp;C: divide, conquer, combine; T(n) = aT(n/b) + f(n).</li>
+    <li>Binary search T(n/2) + 1 = Θ(log n); ternary search is worse by a factor 1.26.</li>
+    <li>Merge sort 2T(n/2) + n; merge of m and n items ≤ m + n − 1 comparisons; 2n − 1 calls.</li>
+    <li>Max and min: ⌈3n/2⌉ − 2; D&amp;C 2T(n/2) + 2, T(2) = 1 → 3n/2 − 2 for n = 2ᵏ.</li>
+    <li>Power: compute the half once → Θ(log n); twice → Θ(n).</li>
+    <li>Inversions: count while merging, add (left elements remaining) when a right element goes first; Θ(n log n).</li>
+    <li>Max subarray: left, right, crossing; Θ(n log n); Kadane Θ(n).</li>
+    <li>Closest pair: strip of width 2δ, 7 neighbours, Θ(n log n) with presorting.</li>
+    <li>Karatsuba: ad + bc = (a + b)(c + d) − ac − bd; 3T(n/2) + n → n^1.585.</li>
+    <li>Strassen: 7 multiplications, 18 additions; 7T(n/2) + n² → n^2.81; 7ᵏ scalar products.</li>
+    <li>Median of medians: T(n/5) + T(7n/10) + n = Θ(n); groups of 3 fail, 7 work.</li>
+    <li>T(αn) + T(βn) + n: α + β &lt; 1 → n; = 1 → n log n.</li>
+    <li>Hanoi 2ⁿ − 1; naive fib calls 1, 1, 3, 5, 9, 15, 25.</li>
+    <li>FFT, convex hull (merge hull): Θ(n log n).</li>
+    <li>Overlapping subproblems → DP; disjoint → D&amp;C.</li>
+  </ol>
+</div>
+</section>
+
+</main>
+
+<aside id="toc" aria-label="On this page"></aside>
+</div>
+
+<script src="assets/dsa-core.js"></script>
+<script src="assets/dsa-ds.js"></script>
+<script src="assets/dsa-graph.js"></script>
+<script src="assets/dsa-algo.js"></script>
+</body>
+</html>

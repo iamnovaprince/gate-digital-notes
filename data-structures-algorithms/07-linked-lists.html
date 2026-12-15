@@ -1,0 +1,1281 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>07 · Linked Lists — GATE CSE Data Structures &amp; Algorithms</title>
+<script>(function(){try{var t=localStorage.getItem('dsa-theme');if(!t)t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.setAttribute('data-theme',t);}catch(e){}})();</script>
+<link rel="stylesheet" href="assets/dsa.css">
+</head>
+<body data-page="07">
+<svg class="svg-defs" aria-hidden="true" focusable="false"><defs>
+  <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c1" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c2" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c3" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c4" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c5" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c6" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c6" d="M0,0 L10,5 L0,10 z"/></marker>
+</defs></svg>
+
+<div class="app">
+<nav id="sidebar" aria-label="Chapters"></nav>
+
+
+<main class="content">
+
+<header class="chapter-hero">
+  <div class="eyebrow">Chapter 07 · Linear structures</div>
+  <h1>Linked Lists: Singly, Doubly, Circular &amp; Classic Problems</h1>
+  <p class="lede">A linked list keeps its elements in separate heap nodes joined by pointers, so order lives in the links and not in memory addresses.
+  That buys O(1) insertion and deletion once you are at the right place, and costs O(n) access by position. GATE tests linked lists almost entirely through
+  C code: a short function that rewires pointers, and the question "what does it do to the list?". This chapter gives every operation with a figure and
+  its code, the pointer-order rules, the <code>struct node **</code> trap, the slow / fast pointer techniques (middle, Floyd's cycle detection), the classic
+  interview-style problems, and a complexity table against arrays.</p>
+  <div class="meta-row">
+    <span class="chip c1"><b>Syllabus</b> linked lists</span>
+    <span class="chip c4"><b>GATE weight</b> ≈ 1 question most years (code tracing)</span>
+    <span class="chip c2"><b>Reading</b> ~1.5 h + practice</span>
+  </div>
+</header>
+
+<div class="radar">
+  <div class="radar-title">🎯 Exam radar: how GATE tests this chapter</div>
+  <ul>
+    <li><span class="r-topic">Code tracing</span><span class="r-bar" style="--v:90%"></span><span class="r-note">"The function below is called with the list 1→2→…→7. What is the list after it returns?" Move last to front, pairwise swap, recursive print.</span></li>
+    <li><span class="r-topic">Fill the missing statement</span><span class="r-bar" style="--v:70%"></span><span class="r-note">Choose the statement(s) that complete an insert / delete / reverse; order of pointer assignments matters.</span></li>
+    <li><span class="r-topic">Complexity of operations</span><span class="r-bar" style="--v:65%"></span><span class="r-note">Singly vs doubly vs circular, with head / tail pointers: which operation is O(1), which is Θ(n).</span></li>
+    <li><span class="r-topic">Slow / fast pointers</span><span class="r-bar" style="--v:40%"></span><span class="r-note">Middle node, cycle detection, nth from end; which node is returned for even length.</span></li>
+    <li><span class="r-topic">Linked lists inside other topics</span><span class="r-bar" style="--v:35%"></span><span class="r-note">Chaining in hash tables, adjacency lists, merge sort on lists, queues with a rear pointer.</span></li>
+  </ul>
+</div>
+
+<!-- ============================================================ -->
+<section id="node">
+<h2>Nodes, pointers and memory</h2>
+
+<div class="callout def">
+  <div class="callout-title">Linked list</div>
+  <p>A <b>linked list</b> is a sequence of <b>nodes</b>; each node holds data and a pointer to the next node. The list is reached through a single
+  external pointer, <code>head</code>, and the last node's <code>next</code> is <code>NULL</code>. An empty list is simply <code>head == NULL</code>.</p>
+</div>
+
+<pre><code>struct node {
+    int data;
+    struct node *next;          /* self-referential: a pointer to the same struct type */
+};
+
+struct node *head = NULL;       /* empty list */
+
+struct node *newnode(int x) {   /* allocate and fill a node */
+    struct node *n = malloc(sizeof(struct node));
+    n-&gt;data = x;
+    n-&gt;next = NULL;
+    return n;
+}</code></pre>
+
+<p>A struct may contain a <b>pointer</b> to its own type but not a member of its own type (that would need infinite size). <code>sizeof(struct node)</code>
+includes padding: with a 4-byte <code>int</code> and 8-byte pointers aligned to 8, it is 16, not 12.</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 200" role="img" aria-label="A singly linked list whose nodes are scattered in memory">
+  <text class="txt tiny mid muted" x="50" y="62">head</text>
+  <rect class="box c4" x="20" y="70" width="60" height="36" rx="4"/><text class="txt tiny mono mid" x="50" y="92">0x1a40</text>
+  <line class="ln" x1="80" y1="88" x2="117" y2="88" marker-end="url(#arr)"/>
+
+  <text class="txt tiny muted" x="120" y="62">0x1a40</text>
+  <rect class="box c1" x="120" y="70" width="50" height="36" rx="4"/><text class="txt mid bold" x="145" y="93">10</text>
+  <rect class="box plain" x="170" y="70" width="48" height="36" rx="4"/><text class="txt tiny mono mid" x="194" y="92">0x2f10</text>
+  <line class="ln" x1="218" y1="88" x2="287" y2="134" marker-end="url(#arr)"/>
+
+  <text class="txt tiny muted" x="290" y="112">0x2f10</text>
+  <rect class="box c1" x="290" y="120" width="50" height="36" rx="4"/><text class="txt mid bold" x="315" y="143">20</text>
+  <rect class="box plain" x="340" y="120" width="48" height="36" rx="4"/><text class="txt tiny mono mid" x="364" y="142">0x1b88</text>
+  <line class="ln" x1="388" y1="138" x2="457" y2="82" marker-end="url(#arr)"/>
+
+  <text class="txt tiny muted" x="460" y="52">0x1b88</text>
+  <rect class="box c1" x="460" y="60" width="50" height="36" rx="4"/><text class="txt mid bold" x="485" y="83">30</text>
+  <rect class="box plain" x="510" y="60" width="48" height="36" rx="4"/><text class="txt tiny mono mid" x="534" y="82">0x3c20</text>
+  <line class="ln" x1="558" y1="78" x2="627" y2="124" marker-end="url(#arr)"/>
+
+  <text class="txt tiny muted" x="630" y="102">0x3c20</text>
+  <rect class="box c1" x="630" y="110" width="50" height="36" rx="4"/><text class="txt mid bold" x="655" y="133">40</text>
+  <rect class="box c5" x="680" y="110" width="56" height="36" rx="4"/><text class="txt tiny mono mid c5" x="708" y="132">NULL</text>
+
+  <text class="txt small" x="20" y="188">Each node = data + next. Nodes live anywhere in the heap; only the next fields define the order 10 → 20 → 30 → 40.</text>
+</svg>
+<figcaption><b>Figure 7.1</b> A singly linked list. The addresses are arbitrary; the list order is defined only by the chain of <code>next</code> pointers starting at <code>head</code>.</figcaption>
+</figure>
+
+<div class="grid-2">
+  <div class="card">
+    <h4>What a list gives you</h4>
+    <ul>
+      <li>Size grows and shrinks one node at a time; no reallocation, no capacity.</li>
+      <li>Insert / delete at a known position is O(1): only pointers change, no shifting.</li>
+      <li>Splicing whole lists (concatenate, split) is O(1) once you hold the right nodes.</li>
+    </ul>
+  </div>
+  <div class="card">
+    <h4>What it costs you</h4>
+    <ul>
+      <li>No random access: reaching the k-th node needs k − 1 hops, so binary search is useless.</li>
+      <li>Extra memory: one pointer per node (two for doubly), plus allocator overhead.</li>
+      <li>Poor cache locality: consecutive nodes are rarely adjacent in memory.</li>
+    </ul>
+  </div>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="singly-ops">
+<h2>Traversal, length and search</h2>
+
+<p>Every list algorithm is a variation of one loop: start at <code>head</code>, follow <code>next</code> until <code>NULL</code>.</p>
+
+<pre><code>void print(struct node *p) {
+    while (p != NULL) {            /* p is a local copy; head is not changed */
+        printf("%d ", p-&gt;data);
+        p = p-&gt;next;
+    }
+}
+
+int length(struct node *p) {       /* iterative: Θ(n) time, Θ(1) space */
+    int n = 0;
+    for (; p; p = p-&gt;next) n++;
+    return n;
+}
+
+int length_rec(struct node *p) {   /* recursive: Θ(n) time, Θ(n) stack */
+    return p == NULL ? 0 : 1 + length_rec(p-&gt;next);
+}
+
+struct node *search(struct node *p, int key) {
+    while (p != NULL &amp;&amp; p-&gt;data != key)   /* test p != NULL first (short-circuit) */
+        p = p-&gt;next;
+    return p;                             /* NULL if absent */
+}</code></pre>
+
+<div class="callout trap">
+  <div class="callout-title">Order of the loop test</div>
+  <p><code>while (p-&gt;data != key &amp;&amp; p != NULL)</code> dereferences <code>NULL</code> when the key is absent. The NULL check must come first so that
+  <code>&amp;&amp;</code> short-circuits. Searching a list for a missing key costs n comparisons; a successful search for the k-th node costs k.</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="insertion">
+<h2>Insertion</h2>
+
+<h3>At the head: O(1)</h3>
+<pre><code>struct node *insert_head(struct node *head, int x) {
+    struct node *n = newnode(x);
+    n-&gt;next = head;      /* 1. new node points to the old first node */
+    return n;            /* 2. caller does head = insert_head(head, x); */
+}</code></pre>
+
+<h3>After a given node p: O(1)</h3>
+<p>Two pointer assignments, and their order matters: link the new node to the rest of the list <b>before</b> cutting the old link.</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 230" role="img" aria-label="Insertion of node q after node p in a singly linked list">
+  <text class="txt tiny mid muted" x="87" y="42">head</text>
+  <rect class="box c1" x="40" y="50" width="50" height="36" rx="4"/><text class="txt mid bold" x="65" y="73">10</text>
+  <rect class="box plain" x="90" y="50" width="44" height="36" rx="4"/><text class="txt mid" x="112" y="73">•</text>
+  <line class="ln" x1="134" y1="68" x2="228" y2="68" marker-end="url(#arr)"/>
+
+  <text class="txt small mid bold c2" x="277" y="42">p</text>
+  <rect class="box c2" x="230" y="50" width="50" height="36" rx="4"/><text class="txt mid bold" x="255" y="73">20</text>
+  <rect class="box plain" x="280" y="50" width="44" height="36" rx="4"/><text class="txt mid" x="302" y="73">•</text>
+  <line class="ln c5 dash" x1="324" y1="68" x2="518" y2="68" marker-end="url(#arr-c5)"/>
+  <text class="txt tiny mid c5" x="421" y="60">old link (overwritten in step ②)</text>
+
+  <rect class="box c1" x="520" y="50" width="50" height="36" rx="4"/><text class="txt mid bold" x="545" y="73">30</text>
+  <rect class="box c5" x="570" y="50" width="60" height="36" rx="4"/><text class="txt tiny mono mid c5" x="600" y="72">NULL</text>
+
+  <text class="txt small mid bold c3" x="417" y="132">q (new)</text>
+  <rect class="box c3" x="370" y="140" width="50" height="36" rx="4"/><text class="txt mid bold" x="395" y="163">25</text>
+  <rect class="box plain" x="420" y="140" width="44" height="36" rx="4"/><text class="txt mid" x="442" y="163">•</text>
+
+  <line class="ln c3 thick" x1="464" y1="158" x2="540" y2="90" marker-end="url(#arr-c3)"/>
+  <text class="txt small bold c3" x="510" y="140">①</text>
+  <line class="ln c2 thick" x1="302" y1="86" x2="366" y2="152" marker-end="url(#arr-c2)"/>
+  <text class="txt small bold c2" x="306" y="130">②</text>
+
+  <text class="txt small" x="40" y="212">① q-&gt;next = p-&gt;next;   ② p-&gt;next = q;   Doing ② first makes ① copy q into q-&gt;next: the rest of the list is lost.</text>
+</svg>
+<figcaption><b>Figure 7.2</b> Insert after <code>p</code>. Step ① hooks the new node onto 30 while the old link still exists; step ② redirects <code>p</code>.</figcaption>
+</figure>
+
+<pre><code>void insert_after(struct node *p, int x) {   /* p != NULL */
+    struct node *q = newnode(x);
+    q-&gt;next = p-&gt;next;    /* ① */
+    p-&gt;next = q;          /* ② */
+}</code></pre>
+
+<h3>At the tail and at a position</h3>
+<pre><code>struct node *insert_tail(struct node *head, int x) {   /* Θ(n) without a tail pointer */
+    struct node *n = newnode(x), *p = head;
+    if (head == NULL) return n;            /* empty list: new node is the head */
+    while (p-&gt;next != NULL) p = p-&gt;next;   /* stop AT the last node, not after it */
+    p-&gt;next = n;
+    return head;
+}
+
+struct node *insert_pos(struct node *head, int pos, int x) {  /* pos = 1 means first */
+    if (pos == 1) return insert_head(head, x);
+    struct node *p = head;
+    for (int i = 1; i &lt; pos - 1 &amp;&amp; p != NULL; i++) p = p-&gt;next;  /* p = node pos-1 */
+    if (p != NULL) insert_after(p, x);
+    return head;
+}
+
+void insert_sorted(struct node **h, int x) {   /* keep ascending order, Θ(n) worst case */
+    struct node **pp = h, *n = newnode(x);
+    while (*pp != NULL &amp;&amp; (*pp)-&gt;data &lt; x) pp = &amp;(*pp)-&gt;next;
+    n-&gt;next = *pp;
+    *pp = n;
+}</code></pre>
+
+<p>The tail loop tests <code>p-&gt;next</code>, not <code>p</code>: we must stop <b>on</b> the last node to modify its <code>next</code>. Keeping a separate
+<code>tail</code> pointer makes tail insertion O(1) (this is how linked queues work, chapter 06).</p>
+
+<div class="ll-sim" data-kind="singly" data-init="10 20 30 40">
+ins-head 5; ins-tail 50; ins-after 20 25; del 30; search 40
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="deletion">
+<h2>Deletion</h2>
+
+<pre><code>struct node *delete_head(struct node *head) {
+    if (head == NULL) return NULL;
+    struct node *t = head;
+    head = head-&gt;next;      /* advance first ... */
+    free(t);                /* ... then free; free(head) first would lose the rest */
+    return head;
+}
+
+struct node *delete_key(struct node *head, int key) {   /* first occurrence */
+    struct node *prev = NULL, *cur = head;
+    while (cur != NULL &amp;&amp; cur-&gt;data != key) { prev = cur; cur = cur-&gt;next; }
+    if (cur == NULL) return head;              /* not found */
+    if (prev == NULL) head = cur-&gt;next;        /* deleting the first node */
+    else prev-&gt;next = cur-&gt;next;               /* bypass cur */
+    free(cur);
+    return head;
+}
+
+struct node *delete_tail(struct node *head) {  /* Θ(n): needs the second-last node */
+    if (head == NULL || head-&gt;next == NULL) { free(head); return NULL; }
+    struct node *p = head;
+    while (p-&gt;next-&gt;next != NULL) p = p-&gt;next;
+    free(p-&gt;next);
+    p-&gt;next = NULL;
+    return head;
+}</code></pre>
+
+<h3>Deleting a node when you only have a pointer to it</h3>
+<p>To unlink node <code>p</code> you need its predecessor, and a singly list gives no way back: finding it costs Θ(n). The <b>copy-next trick</b>
+deletes <code>p</code> in O(1) by copying the successor's data into <code>p</code> and deleting the successor instead:</p>
+
+<pre><code>void delete_given(struct node *p) {   /* works only if p-&gt;next != NULL */
+    struct node *t = p-&gt;next;
+    p-&gt;data = t-&gt;data;
+    p-&gt;next = t-&gt;next;
+    free(t);
+}</code></pre>
+
+<div class="callout note">
+  <div class="callout-title">Limits of the trick</div>
+  <ul>
+    <li>It fails for the <b>last node</b> (no successor to copy), so the worst case is still Θ(n).</li>
+    <li>It changes which <i>node</i> holds which value: any outside pointer to the successor node is now dangling.</li>
+    <li>The same idea gives O(1) <b>insert before p</b>: insert a new node after <code>p</code>, then swap the two data fields.</li>
+    <li>In a <b>doubly</b> list none of this is needed: <code>p-&gt;prev</code> gives the predecessor, so deleting a given node is genuinely O(1).</li>
+  </ul>
+</div>
+
+<h3>Freeing a whole list</h3>
+<pre><code>void free_list(struct node *p) {
+    while (p != NULL) {
+        struct node *t = p-&gt;next;   /* save next BEFORE free */
+        free(p);
+        p = t;
+    }
+}</code></pre>
+<p>Writing <code>free(p); p = p-&gt;next;</code> reads freed memory (undefined behaviour). It may appear to work in tests; it is still wrong.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="double-pointer">
+<h2>The head pointer trap: <code>struct node **</code></h2>
+
+<p>C passes arguments by value. A function that receives <code>struct node *head</code> gets a <b>copy</b> of the caller's pointer; assigning to
+<code>head</code> inside the function changes only the copy. It can still modify the <b>nodes</b> (through <code>head-&gt;next</code>, <code>head-&gt;data</code>),
+but it cannot make the caller's <code>head</code> point somewhere else.</p>
+
+<div class="grid-2">
+  <div class="card">
+    <h4>Broken: changes a local copy</h4>
+<pre><code>void push(struct node *head, int x) {
+    struct node *n = newnode(x);
+    n-&gt;next = head;
+    head = n;          /* lost on return */
+}
+/* caller: push(list, 5);
+   list is unchanged, node leaked */</code></pre>
+  </div>
+  <div class="card">
+    <h4>Fixed: pass the address of head</h4>
+<pre><code>void push(struct node **head, int x) {
+    struct node *n = newnode(x);
+    n-&gt;next = *head;
+    *head = n;         /* writes the caller's variable */
+}
+/* caller: push(&amp;list, 5); */</code></pre>
+  </div>
+</div>
+
+<p>The alternative fix is to <b>return</b> the new head: <code>list = push(list, 5);</code>. Any function that can change which node is first
+(insert at head, delete head, reverse, sort, merge) needs one of these two forms.</p>
+
+<div class="callout tip">
+  <div class="callout-title">The pointer-to-pointer idiom removes special cases</div>
+  <p>With <code>struct node **pp</code> pointing at "the link that leads to the current node" (first <code>&amp;head</code>, then <code>&amp;p-&gt;next</code>),
+  deleting the first node and deleting a middle node become the same code: <code>*pp = (*pp)-&gt;next;</code>. The <code>insert_sorted</code> function above
+  uses this; no "if it is the first node" branch is needed.</p>
+</div>
+
+<pre><code>void delete_key2(struct node **pp, int key) {
+    while (*pp != NULL &amp;&amp; (*pp)-&gt;data != key) pp = &amp;(*pp)-&gt;next;
+    if (*pp != NULL) { struct node *t = *pp; *pp = t-&gt;next; free(t); }
+}</code></pre>
+</section>
+
+<!-- ============================================================ -->
+<section id="reverse">
+<h2>Reversing a list</h2>
+
+<h3>Iterative: three pointers, Θ(n) time, Θ(1) space</h3>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 180" role="img" aria-label="Iterative reversal of a list in the middle of the loop">
+  <text class="txt small mono c5" x="22" y="86">NULL</text>
+  <path class="ln c2" d="M 172 60 Q 116 18 58 70" fill="none" marker-end="url(#arr-c2)"/>
+  <rect class="box c2" x="110" y="60" width="44" height="34" rx="4"/><text class="txt mid bold" x="132" y="82">1</text>
+  <rect class="box plain" x="154" y="60" width="36" height="34" rx="4"/><text class="txt mid" x="172" y="82">•</text>
+
+  <path class="ln c2" d="M 312 60 Q 222 8 136 58" fill="none" marker-end="url(#arr-c2)"/>
+  <rect class="box c2" x="250" y="60" width="44" height="34" rx="4"/><text class="txt mid bold" x="272" y="82">2</text>
+  <rect class="box plain" x="294" y="60" width="36" height="34" rx="4"/><text class="txt mid" x="312" y="82">•</text>
+
+  <rect class="box c1" x="420" y="60" width="44" height="34" rx="4"/><text class="txt mid bold" x="442" y="82">3</text>
+  <rect class="box plain" x="464" y="60" width="36" height="34" rx="4"/><text class="txt mid" x="482" y="82">•</text>
+  <line class="ln" x1="500" y1="77" x2="558" y2="77" marker-end="url(#arr)"/>
+  <rect class="box c1" x="560" y="60" width="44" height="34" rx="4"/><text class="txt mid bold" x="582" y="82">4</text>
+  <rect class="box c5" x="604" y="60" width="56" height="34" rx="4"/><text class="txt tiny mono mid c5" x="632" y="81">NULL</text>
+
+  <line class="ln c2" x1="272" y1="128" x2="272" y2="98" marker-end="url(#arr-c2)"/><text class="txt small mid bold c2" x="272" y="144">prev</text>
+  <line class="ln c3" x1="442" y1="128" x2="442" y2="98" marker-end="url(#arr-c3)"/><text class="txt small mid bold c3" x="442" y="144">cur</text>
+  <line class="ln c4" x1="582" y1="128" x2="582" y2="98" marker-end="url(#arr-c4)"/><text class="txt small mid bold c4" x="582" y="144">next</text>
+  <text class="txt tiny muted" x="20" y="170">After two iterations: the reversed part (green) is reachable from prev, the untouched part from cur. Each iteration moves one node across.</text>
+</svg>
+<figcaption><b>Figure 7.3</b> Reversing 1 → 2 → 3 → 4. Invariant: <code>prev</code> heads the already-reversed prefix, <code>cur</code> heads the rest.</figcaption>
+</figure>
+
+<pre><code>struct node *reverse(struct node *head) {
+    struct node *prev = NULL, *cur = head, *next;
+    while (cur != NULL) {
+        next = cur-&gt;next;     /* 1. save the rest           */
+        cur-&gt;next = prev;     /* 2. turn this link around   */
+        prev = cur;           /* 3. grow the reversed part  */
+        cur = next;           /* 4. advance                 */
+    }
+    return prev;              /* new head (old last node)   */
+}</code></pre>
+
+<p>Each node's <code>next</code> is assigned exactly once, so reversing n nodes does n pointer reversals. Statement 1 must come before statement 2:
+once <code>cur-&gt;next</code> is overwritten, the rest of the list is unreachable.</p>
+
+<h3>Recursive: Θ(n) time, Θ(n) stack</h3>
+<pre><code>struct node *rrev(struct node *h) {
+    if (h == NULL || h-&gt;next == NULL) return h;   /* 0 or 1 node */
+    struct node *r = rrev(h-&gt;next);   /* reverse the rest; r = new head (old last) */
+    h-&gt;next-&gt;next = h;                /* the old second node now points back to h */
+    h-&gt;next = NULL;                   /* h becomes the last node */
+    return r;
+}</code></pre>
+
+<p>The line <code>h-&gt;next = NULL</code> matters only for the original head (every other node's <code>next</code> is overwritten by its caller's
+<code>h-&gt;next-&gt;next = h</code>). Drop it and the original first two nodes point at each other: a cycle at the end of the reversed list.</p>
+
+<div class="ll-sim" data-kind="singly" data-init="1 2 3 4 5">
+reverse
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="doubly">
+<h2>Doubly linked lists</h2>
+
+<pre><code>struct dnode {
+    int data;
+    struct dnode *prev, *next;
+};</code></pre>
+
+<p>Each node also points back to its predecessor. That costs one more pointer per node and doubles the pointer updates, but deletion of a given
+node, deletion of the last node (with a tail pointer) and backward traversal all become O(1) per step.</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 240" role="img" aria-label="Insertion of q after p in a doubly linked list with four pointer updates">
+  <text class="txt small mid bold c2" x="172" y="40">p</text>
+  <rect class="box plain" x="120" y="50" width="30" height="34" rx="4"/><text class="txt tiny mid" x="135" y="71">prev</text>
+  <rect class="box c2" x="150" y="50" width="44" height="34" rx="4"/><text class="txt mid bold" x="172" y="72">20</text>
+  <rect class="box plain" x="194" y="50" width="30" height="34" rx="4"/><text class="txt tiny mid" x="209" y="71">next</text>
+
+  <text class="txt small mid bold" x="572" y="40">s = p-&gt;next (old)</text>
+  <rect class="box plain" x="520" y="50" width="30" height="34" rx="4"/><text class="txt tiny mid" x="535" y="71">prev</text>
+  <rect class="box c1" x="550" y="50" width="44" height="34" rx="4"/><text class="txt mid bold" x="572" y="72">30</text>
+  <rect class="box plain" x="594" y="50" width="30" height="34" rx="4"/><text class="txt tiny mid" x="609" y="71">next</text>
+
+  <line class="ln c5 dash" x1="224" y1="58" x2="518" y2="58" marker-end="url(#arr-c5)"/>
+  <line class="ln c5 dash" x1="520" y1="78" x2="226" y2="78" marker-end="url(#arr-c5)"/>
+  <text class="txt tiny mid c5" x="372" y="52">old p-&gt;next and s-&gt;prev (both replaced)</text>
+
+  <text class="txt small mid bold c3" x="372" y="202">q (new)</text>
+  <rect class="box plain" x="320" y="150" width="30" height="34" rx="4"/><text class="txt tiny mid" x="335" y="171">prev</text>
+  <rect class="box c3" x="350" y="150" width="44" height="34" rx="4"/><text class="txt mid bold" x="372" y="172">25</text>
+  <rect class="box plain" x="394" y="150" width="30" height="34" rx="4"/><text class="txt tiny mid" x="409" y="171">next</text>
+
+  <line class="ln c3" x1="424" y1="160" x2="540" y2="88" marker-end="url(#arr-c3)"/><text class="txt small bold c3" x="500" y="140">①</text>
+  <line class="ln c3" x1="320" y1="170" x2="166" y2="88" marker-end="url(#arr-c3)"/><text class="txt small bold c3" x="222" y="148">②</text>
+  <line class="ln c2" x1="524" y1="86" x2="376" y2="148" marker-end="url(#arr-c2)"/><text class="txt small bold c2" x="432" y="104">③</text>
+  <line class="ln c2" x1="209" y1="86" x2="344" y2="148" marker-end="url(#arr-c2)"/><text class="txt small bold c2" x="290" y="104">④</text>
+
+  <text class="txt small" x="20" y="230">① q-&gt;next = p-&gt;next;  ② q-&gt;prev = p;  ③ p-&gt;next-&gt;prev = q;  ④ p-&gt;next = q;   (③ uses p-&gt;next, so it must precede ④)</text>
+</svg>
+<figcaption><b>Figure 7.4</b> Insert <code>q</code> between <code>p</code> and its successor: four pointer updates. The new node's own links (①, ②) are safe in any order; the two old links must be changed with ③ before ④.</figcaption>
+</figure>
+
+<pre><code>void d_insert_after(struct dnode *p, struct dnode *q) {
+    q-&gt;next = p-&gt;next;                       /* ① */
+    q-&gt;prev = p;                             /* ② */
+    if (p-&gt;next != NULL) p-&gt;next-&gt;prev = q;  /* ③ skip when p is the last node */
+    p-&gt;next = q;                             /* ④ */
+}
+
+void d_delete(struct dnode **head, struct dnode *p) {   /* O(1): no search */
+    if (p-&gt;prev != NULL) p-&gt;prev-&gt;next = p-&gt;next;
+    else *head = p-&gt;next;                    /* p was the first node */
+    if (p-&gt;next != NULL) p-&gt;next-&gt;prev = p-&gt;prev;
+    free(p);
+}</code></pre>
+
+<div class="callout remember">
+  <div class="callout-title">Counting pointer changes</div>
+  <ul>
+    <li>Insert in the middle of a doubly list: <b>4</b> pointer assignments (2 in the new node, 2 in its neighbours).</li>
+    <li>Delete from the middle: <b>2</b> assignments (<code>p-&gt;prev-&gt;next</code> and <code>p-&gt;next-&gt;prev</code>).</li>
+    <li>Singly list: insert after p needs 2, delete after p needs 1.</li>
+    <li>If ④ is done before ③, statement ③ becomes <code>q-&gt;prev = q</code> and the old successor still points back to <code>p</code>.</li>
+  </ul>
+</div>
+
+<div class="ll-sim" data-kind="doubly" data-init="1 2 3 4">
+ins-after 2 7; del 3; del-head; ins-tail 9
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="circular">
+<h2>Circular lists</h2>
+
+<p>In a <b>circular singly linked list</b> the last node points back to the first instead of to <code>NULL</code>. There is no natural end, so loops stop
+when they come back to the start. The best single external pointer is to the <b>last</b> node (<code>tail</code>): the first node is then
+<code>tail-&gt;next</code>, so both ends are one step away.</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 200" role="img" aria-label="Circular singly linked list with a tail pointer">
+  <text class="txt small mid bold c4" x="590" y="22">tail</text>
+  <line class="ln c4" x1="590" y1="28" x2="590" y2="56" marker-end="url(#arr-c4)"/>
+  <text class="txt tiny mid muted" x="102" y="50">first = tail-&gt;next</text>
+
+  <rect class="box c1" x="80" y="60" width="44" height="34" rx="4"/><text class="txt mid bold" x="102" y="82">10</text>
+  <rect class="box plain" x="124" y="60" width="36" height="34" rx="4"/><text class="txt mid" x="142" y="82">•</text>
+  <line class="ln" x1="160" y1="77" x2="228" y2="77" marker-end="url(#arr)"/>
+  <rect class="box c1" x="230" y="60" width="44" height="34" rx="4"/><text class="txt mid bold" x="252" y="82">20</text>
+  <rect class="box plain" x="274" y="60" width="36" height="34" rx="4"/><text class="txt mid" x="292" y="82">•</text>
+  <line class="ln" x1="310" y1="77" x2="378" y2="77" marker-end="url(#arr)"/>
+  <rect class="box c1" x="380" y="60" width="44" height="34" rx="4"/><text class="txt mid bold" x="402" y="82">30</text>
+  <rect class="box plain" x="424" y="60" width="36" height="34" rx="4"/><text class="txt mid" x="442" y="82">•</text>
+  <line class="ln" x1="460" y1="77" x2="528" y2="77" marker-end="url(#arr)"/>
+  <rect class="box c4" x="530" y="60" width="44" height="34" rx="4"/><text class="txt mid bold" x="552" y="82">40</text>
+  <rect class="box plain" x="574" y="60" width="36" height="34" rx="4"/><text class="txt mid" x="592" y="82">•</text>
+  <path class="ln c4" d="M 592 94 L 592 136 L 102 136 L 102 98" fill="none" marker-end="url(#arr-c4)"/>
+  <text class="txt tiny mid c4" x="347" y="130">last node points back to the first</text>
+
+  <text class="txt small" x="20" y="168">Insert x at the front:  n-&gt;next = tail-&gt;next;  tail-&gt;next = n;               O(1)</text>
+  <text class="txt small" x="20" y="188">Insert x at the end:    the same two lines, then tail = n;                     O(1)</text>
+</svg>
+<figcaption><b>Figure 7.5</b> A circular list accessed through its last node. Front and rear insertion and front deletion are O(1); deleting the last node still needs its predecessor, Θ(n).</figcaption>
+</figure>
+
+<pre><code>struct node *c_insert_front(struct node *tail, int x) {   /* returns tail */
+    struct node *n = newnode(x);
+    if (tail == NULL) { n-&gt;next = n; return n; }   /* one node points to itself */
+    n-&gt;next = tail-&gt;next;
+    tail-&gt;next = n;
+    return tail;                    /* unchanged: n is the new FIRST node */
+}
+
+struct node *c_insert_end(struct node *tail, int x) {
+    tail = c_insert_front(tail, x); /* put it after tail ... */
+    return tail-&gt;next == tail ? tail : tail-&gt;next;   /* ... and make it the new tail */
+}
+
+void c_print(struct node *tail) {
+    if (tail == NULL) return;
+    struct node *p = tail-&gt;next;    /* first node */
+    do {
+        printf("%d ", p-&gt;data);
+        p = p-&gt;next;
+    } while (p != tail-&gt;next);      /* do-while: the start node must be visited once */
+}</code></pre>
+
+<div class="grid-2">
+  <div class="card">
+    <h4>Where circular lists are used</h4>
+    <ul>
+      <li>Queue with a single rear pointer (chapter 06).</li>
+      <li>Round-robin scheduling: keep cycling through the ready processes.</li>
+      <li>Josephus problem: repeatedly delete every k-th node.</li>
+      <li>Concatenating two circular lists given tails <code>T1</code>, <code>T2</code> is O(1): swap <code>T1-&gt;next</code> and <code>T2-&gt;next</code>.</li>
+    </ul>
+  </div>
+  <div class="card">
+    <h4>Circular doubly linked list</h4>
+    <ul>
+      <li><code>first-&gt;prev</code> is the last node and <code>last-&gt;next</code> is the first.</li>
+      <li>With only a <code>head</code> pointer every end operation is O(1), including deleting the last node.</li>
+      <li>With a sentinel (dummy) node it has no NULL pointers and no special cases at all.</li>
+    </ul>
+  </div>
+</div>
+
+<div class="ll-sim" data-kind="circular" data-init="1 2 3 4">
+ins-head 0; del-tail; ins-tail 8
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="sentinel">
+<h2>Header and sentinel nodes</h2>
+
+<p>A <b>header</b> (dummy, sentinel) node is a node that holds no real data and is always present at the front. The list is never physically empty,
+so the first real node always has a predecessor and every insert / delete uses the same code. Headers are also used to store list-wide information
+such as the length.</p>
+
+<pre><code>/* with a header node H: real list starts at H-&gt;next */
+void insert_front_hdr(struct node *H, int x) { insert_after(H, x); }   /* no special case */
+int  is_empty_hdr(struct node *H)             { return H-&gt;next == NULL; }</code></pre>
+
+<p>Typical GATE statement: "the advantage of a header node is that insertion and deletion at the beginning need no special case" (and the head
+pointer passed to functions never changes, so the <code>struct node **</code> issue disappears). The cost is one extra node.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="classic">
+<h2>Classic list problems</h2>
+
+<h3>Middle node: slow and fast pointers</h3>
+<pre><code>struct node *middle(struct node *head) {   /* head != NULL */
+    struct node *slow = head, *fast = head;
+    while (fast != NULL &amp;&amp; fast-&gt;next != NULL) {
+        slow = slow-&gt;next;          /* 1 step  */
+        fast = fast-&gt;next-&gt;next;    /* 2 steps */
+    }
+    return slow;
+}</code></pre>
+<p>When <code>fast</code> reaches the end, <code>slow</code> has gone half as far. For odd n both loop variants give the exact middle. For even n
+this version returns the <b>second</b> middle (n = 8 → node 5); the variant <code>while (fast-&gt;next &amp;&amp; fast-&gt;next-&gt;next)</code> returns the
+<b>first</b> middle (node 4), which is what merge sort uses to split a list into halves.</p>
+
+<h3>n-th node from the end: two pointers with a gap</h3>
+<pre><code>struct node *nth_from_end(struct node *head, int n) {
+    struct node *lead = head, *lag = head;
+    for (int i = 0; i &lt; n; i++) {          /* move lead n nodes ahead */
+        if (lead == NULL) return NULL;     /* list shorter than n */
+        lead = lead-&gt;next;
+    }
+    while (lead != NULL) { lead = lead-&gt;next; lag = lag-&gt;next; }
+    return lag;                             /* node number len - n + 1 from the start */
+}</code></pre>
+<p>One pass, no length needed. The two-pass alternative (count length L, then walk L − n nodes) is also Θ(n).</p>
+
+<h3>Merge two sorted lists</h3>
+<pre><code>struct node *merge(struct node *a, struct node *b) {
+    struct node dummy, *t = &amp;dummy;          /* local header node */
+    while (a != NULL &amp;&amp; b != NULL) {
+        if (a-&gt;data &lt;= b-&gt;data) { t-&gt;next = a; a = a-&gt;next; }   /* &lt;= keeps it stable */
+        else                    { t-&gt;next = b; b = b-&gt;next; }
+        t = t-&gt;next;
+    }
+    t-&gt;next = (a != NULL) ? a : b;            /* append the leftover run */
+    return dummy.next;
+}</code></pre>
+<p>Lengths m and n: at most m + n − 1 comparisons (the lists interleave to the end), at least min(m, n) (one list is exhausted first, all its
+elements smaller). No new nodes are allocated: merge on lists needs O(1) extra space, which is why <b>merge sort</b> is the standard sort for linked lists
+(Θ(n log n), no random access needed). Quick sort and heap sort depend on index access; binary search is pointless on a list.</p>
+
+<h3>Remove duplicates from a sorted list</h3>
+<pre><code>void dedup_sorted(struct node *p) {
+    while (p != NULL &amp;&amp; p-&gt;next != NULL) {
+        if (p-&gt;data == p-&gt;next-&gt;data) {       /* delete the duplicate after p */
+            struct node *t = p-&gt;next;
+            p-&gt;next = t-&gt;next;
+            free(t);                          /* do NOT advance p: there may be more */
+        } else p = p-&gt;next;
+    }
+}</code></pre>
+<p>For an unsorted list: Θ(n²) with two nested loops, or Θ(n) expected with a hash set of seen values.</p>
+
+<h3>Intersection point of two lists (Y shape)</h3>
+<p>Two lists that merge share their entire tail. Compute lengths L1, L2; advance the pointer of the longer list by |L1 − L2|; then move both one step
+at a time; the first node where the pointers are <b>equal</b> (same address, not same data) is the intersection. Θ(L1 + L2) time, O(1) space.</p>
+
+<h3>Palindrome check in O(1) extra space</h3>
+<p>Find the middle (slow / fast), reverse the second half in place, compare the two halves node by node, then reverse the second half back. Θ(n) time.
+The simple alternative pushes all values on a stack (Θ(n) extra space) and compares while traversing again.</p>
+
+<h3>Split and swap</h3>
+<pre><code>/* split into front and back halves (front gets the extra node when n is odd) */
+void split(struct node *src, struct node **front, struct node **back) {
+    struct node *slow = src, *fast = src-&gt;next;     /* src has at least 1 node */
+    while (fast != NULL &amp;&amp; fast-&gt;next != NULL) { slow = slow-&gt;next; fast = fast-&gt;next-&gt;next; }
+    *front = src;
+    *back = slow-&gt;next;
+    slow-&gt;next = NULL;
+}
+
+/* swap adjacent pairs by relinking (1 2 3 4 5 becomes 2 1 4 3 5) */
+struct node *swap_pairs(struct node *head) {
+    struct node **pp = &amp;head;
+    while (*pp != NULL &amp;&amp; (*pp)-&gt;next != NULL) {
+        struct node *a = *pp, *b = a-&gt;next;
+        a-&gt;next = b-&gt;next;
+        b-&gt;next = a;
+        *pp = b;
+        pp = &amp;a-&gt;next;
+    }
+    return head;
+}</code></pre>
+</section>
+
+<!-- ============================================================ -->
+<section id="cycle">
+<h2>Cycle detection: Floyd's tortoise and hare</h2>
+
+<p>A corrupted or deliberately circular list has no <code>NULL</code>, so a plain traversal never stops. Floyd's algorithm detects a cycle with two
+pointers and O(1) memory: <code>slow</code> moves 1 step, <code>fast</code> moves 2 steps; if <code>fast</code> hits <code>NULL</code> there is no cycle;
+if they ever point to the same node there is one.</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 240" role="img" aria-label="A list with a tail of three nodes and a cycle of five nodes">
+  <line class="ln" x1="78" y1="120" x2="119" y2="120" marker-end="url(#arr)"/>
+  <line class="ln" x1="158" y1="120" x2="199" y2="120" marker-end="url(#arr)"/>
+  <line class="ln" x1="238" y1="120" x2="291" y2="120" marker-end="url(#arr)"/>
+  <line class="ln" x1="323" y1="105" x2="361" y2="53" marker-end="url(#arr)"/>
+  <line class="ln" x1="390" y1="42" x2="451" y2="61" marker-end="url(#arr)"/>
+  <line class="ln" x1="471" y1="86" x2="471" y2="151" marker-end="url(#arr)"/>
+  <line class="ln" x1="454" y1="178" x2="393" y2="197" marker-end="url(#arr)"/>
+  <line class="ln" x1="362" y1="189" x2="324" y2="137" marker-end="url(#arr)"/>
+  <circle class="tnode" cx="60" cy="120" r="17"/><text class="tlabel" x="60" y="125">1</text>
+  <circle class="tnode" cx="140" cy="120" r="17"/><text class="tlabel" x="140" y="125">2</text>
+  <circle class="tnode" cx="220" cy="120" r="17"/><text class="tlabel" x="220" y="125">3</text>
+  <circle class="tnode c3" cx="312" cy="120" r="17"/><text class="tlabel" x="312" y="125">4</text>
+  <circle class="tnode" cx="373" cy="36" r="17"/><text class="tlabel" x="373" y="41">5</text>
+  <circle class="tnode c5" cx="471" cy="68" r="17"/><text class="tlabel" x="471" y="73">6</text>
+  <circle class="tnode" cx="471" cy="172" r="17"/><text class="tlabel" x="471" y="177">7</text>
+  <circle class="tnode" cx="373" cy="204" r="17"/><text class="tlabel" x="373" y="209">8</text>
+  <text class="txt small mid c1" x="140" y="160">tail: μ = 3 nodes</text>
+  <text class="txt small mid c1" x="400" y="124">λ = 5</text>
+  <text class="txt tiny mid muted" x="60" y="96">head</text>
+
+  <text class="txt small bold" x="530" y="40">Phase 1 (detect)</text>
+  <text class="txt small mono" x="530" y="62">slow: 1 2 3 4 5 6</text>
+  <text class="txt small mono" x="530" y="82">fast: 1 3 5 7 4 6</text>
+  <text class="txt small c5" x="530" y="102">meet at 6 after 5 steps</text>
+  <text class="txt small bold" x="530" y="140">Phase 2 (find start)</text>
+  <text class="txt small" x="530" y="162">slow ← head; both move 1 step</text>
+  <text class="txt small mono" x="530" y="182">1 2 3 4  and  6 7 8 4</text>
+  <text class="txt small c3" x="530" y="202">meet at 4 after μ = 3 steps</text>
+</svg>
+<figcaption><b>Figure 7.6</b> The "ρ" shape: a tail of μ nodes followed by a cycle of length λ (node 8 points back to 4). Node 4 is the cycle start, node 6 the first meeting point.</figcaption>
+</figure>
+
+<pre><code>struct node *cycle_start(struct node *head) {
+    struct node *slow = head, *fast = head;
+    while (fast != NULL &amp;&amp; fast-&gt;next != NULL) {
+        slow = slow-&gt;next;
+        fast = fast-&gt;next-&gt;next;
+        if (slow == fast) {                 /* phase 1: cycle exists */
+            slow = head;                    /* phase 2 */
+            while (slow != fast) { slow = slow-&gt;next; fast = fast-&gt;next; }
+            return slow;                    /* first node of the cycle */
+        }
+    }
+    return NULL;                            /* fast fell off the end: no cycle */
+}</code></pre>
+
+<div class="callout thm">
+  <div class="callout-title">Why it works (proof sketch)</div>
+  <ol>
+    <li><b>They meet.</b> Once both pointers are inside the cycle, each step increases fast's lead by 1, i.e. reduces the distance from fast to slow
+    (measured forward along the cycle) by 1. A distance in {0, …, λ − 1} reaches 0 within λ steps, so they meet before slow completes one lap.
+    Total steps ≤ μ + λ: Θ(n) time, O(1) space.</li>
+    <li><b>Phase 2 finds the start.</b> Let them meet k steps into the cycle after slow made t steps (t = μ + k). Fast made 2t, so the extra t steps are
+    whole laps: t = qλ. Hence μ + k ≡ 0 (mod λ), i.e. walking μ more steps from the meeting point lands exactly on the cycle start. A pointer from
+    the head also needs μ steps to get there, so they meet at the start.</li>
+    <li><b>Cycle length</b>: from the meeting point, move one pointer until it returns: λ steps.</li>
+  </ol>
+</div>
+
+<p>Alternatives: mark visited nodes in a hash set (Θ(n) space), or reverse the list (if a cycle exists the reversal returns to the head). Floyd is the
+expected answer whenever the question says "constant extra space".</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="tracing">
+<h2>Code tracing: how GATE asks it</h2>
+
+<p>The examiner writes a 6–10 line function and calls it on a concrete list. The safe method is mechanical: draw the list as boxes, keep a column for
+every pointer variable, and execute one statement at a time, redrawing arrows. Four patterns recur.</p>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Pattern</th><th>Tell-tale code</th><th>Effect on 1 → 2 → … → 7</th></tr></thead>
+<tbody>
+<tr><td>Move last to front</td><td>loop with <code>q = p; p = p-&gt;next</code> until <code>p-&gt;next == NULL</code>, then <code>q-&gt;next = NULL; p-&gt;next = head; head = p;</code></td><td>7 1 2 3 4 5 6</td></tr>
+<tr><td>Pairwise value swap</td><td>swap <code>p-&gt;data</code> and <code>q-&gt;data</code>, then <code>p = q-&gt;next; q = p ? p-&gt;next : 0;</code></td><td>2 1 4 3 6 5 7</td></tr>
+<tr><td>Print before and after recursion</td><td><code>print; recurse; print;</code></td><td>forward then backward ("palindromic" output)</td></tr>
+<tr><td>Skip-by-two recursion</td><td>recursive call on <code>h-&gt;next-&gt;next</code></td><td>only odd-position nodes are printed</td></tr>
+<tr><td>Delete every second node</td><td><code>t = q-&gt;next; q-&gt;next = t-&gt;next; free(t); q = q-&gt;next;</code></td><td>1 3 5 7</td></tr>
+<tr><td>Sortedness test</td><td><code>return !p || !p-&gt;next || (p-&gt;data &lt;= p-&gt;next-&gt;data &amp;&amp; f(p-&gt;next));</code></td><td>returns 1 (the list is sorted)</td></tr>
+</tbody>
+</table></div>
+
+<h3>Recursive printing: print, recurse, print</h3>
+<pre><code>void fun(struct node *h) {
+    if (h == NULL) return;
+    printf("%d ", h-&gt;data);
+    if (h-&gt;next != NULL)
+        fun(h-&gt;next-&gt;next);       /* skip one node */
+    printf("%d ", h-&gt;data);
+}</code></pre>
+<p>On 1 → 2 → 3 → 4 → 5 → 6 the calls are fun(1), fun(3), fun(5), fun(NULL). The first <code>printf</code> runs on the way down (1 3 5) and the second on the
+way back up (5 3 1). The tracer below mirrors the C code with an array: the argument is the position (0-based) of the node <code>h</code> points to,
+and a position equal to the length stands for <code>NULL</code>.</p>
+
+<div class="rec-sim" data-call="fun(0)" data-trace="fun">
+var L = [1, 2, 3, 4, 5, 6];      // the list 1 -> 2 -> ... -> 6
+function fun(i) {                // i = position of node h
+  if (i &gt;= L.length) return;      // h == NULL
+  print(L[i]);
+  if (i + 1 &lt; L.length)           // h->next != NULL
+    fun(i + 2);                  // fun(h->next->next)
+  print(L[i]);
+}
+</div>
+
+<h3>Reverse printing without reversing</h3>
+<pre><code>void rprint(struct node *h) {
+    if (h == NULL) return;
+    rprint(h-&gt;next);              /* first print everything after h */
+    printf("%d ", h-&gt;data);       /* then h itself */
+}</code></pre>
+<p>Prints the list backwards in Θ(n) time but uses Θ(n) stack: recursion depth n + 1 including the NULL call. Swapping the two statements prints forwards.</p>
+
+<div class="rec-sim" data-call="rp(0)" data-trace="rp">
+var L = [10, 20, 30, 40];
+function rp(i) {
+  if (i &gt;= L.length) return;      // h == NULL
+  rp(i + 1);                     // rprint(h->next)
+  print(L[i]);
+}
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="complexity">
+<h2>Complexity: lists vs arrays</h2>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Operation (n elements)</th><th>Array</th><th>Singly, head only</th><th>Singly, head + tail</th><th>Doubly, head + tail</th><th>Circular singly, tail only</th></tr></thead>
+<tbody>
+<tr><td>Access k-th element</td><td>O(1)</td><td>Θ(k)</td><td>Θ(k)</td><td>Θ(min(k, n − k))</td><td>Θ(k)</td></tr>
+<tr><td>Search (unsorted)</td><td>Θ(n)</td><td>Θ(n)</td><td>Θ(n)</td><td>Θ(n)</td><td>Θ(n)</td></tr>
+<tr><td>Search (sorted)</td><td>Θ(log n) binary search</td><td>Θ(n)</td><td>Θ(n)</td><td>Θ(n)</td><td>Θ(n)</td></tr>
+<tr><td>Insert at front</td><td>Θ(n) shift</td><td>O(1)</td><td>O(1)</td><td>O(1)</td><td>O(1)</td></tr>
+<tr><td>Insert at end</td><td>O(1) if space</td><td>Θ(n)</td><td>O(1)</td><td>O(1)</td><td>O(1)</td></tr>
+<tr><td>Delete first</td><td>Θ(n) shift</td><td>O(1)</td><td>O(1)</td><td>O(1)</td><td>O(1)</td></tr>
+<tr><td>Delete last</td><td>O(1)</td><td>Θ(n)</td><td>Θ(n)</td><td>O(1)</td><td>Θ(n)</td></tr>
+<tr><td>Insert after a given node</td><td>Θ(n) shift</td><td>O(1)</td><td>O(1)</td><td>O(1)</td><td>O(1)</td></tr>
+<tr><td>Delete a given node</td><td>Θ(n) shift</td><td>Θ(n) (O(1) copy trick if not last)</td><td>Θ(n)</td><td>O(1)</td><td>Θ(n)</td></tr>
+<tr><td>Concatenate two lists</td><td>Θ(n) copy</td><td>Θ(n1) walk</td><td>O(1)</td><td>O(1)</td><td>O(1)</td></tr>
+<tr><td>Reverse</td><td>Θ(n)</td><td>Θ(n)</td><td>Θ(n)</td><td>Θ(n) (swap prev / next)</td><td>Θ(n)</td></tr>
+<tr><td>Extra memory</td><td>none (maybe unused capacity)</td><td>1 pointer / node</td><td>1 pointer / node</td><td>2 pointers / node</td><td>1 pointer / node</td></tr>
+</tbody>
+</table></div>
+
+<div class="callout trap">
+  <div class="callout-title">"Delete last" with a tail pointer</div>
+  <p>A tail pointer makes <b>insert</b> at the end O(1) but not <b>delete</b> at the end: after removing the last node the new tail is the second-last node,
+  and a singly list cannot step backwards. Only <code>prev</code> pointers (doubly list) fix this. This one fact answers many "which operation is not O(1)"
+  questions.</p>
+</div>
+
+<h3>Memory overhead</h3>
+<p>On a 64-bit machine (4-byte <code>int</code>, 8-byte pointers, 8-byte alignment) a singly node with one <code>int</code> is 16 bytes and a doubly node is
+24 bytes, against 4 bytes per element in an array. Allocator headers add more. For small elements, a list can use 4–6 times the memory of an array.</p>
+
+<h3>XOR linked list (one line)</h3>
+<p>A doubly linked list that stores one field <code>link = prev XOR next</code> per node (addresses XORed). Walking forward you compute
+<code>next = link XOR prev</code>, so you must know the previous node's address; saves one pointer per node but breaks garbage collectors and debuggers.</p>
+
+<h3>Polynomials and sparse matrices</h3>
+<p>A polynomial is stored as a list of (coefficient, exponent) nodes in decreasing exponent order, keeping only non-zero terms. Adding two polynomials
+is a merge: equal exponents → add coefficients (drop the node if the sum is 0), otherwise copy the larger exponent. Θ(m + n) for m and n terms.
+Multiplication is Θ(mn) term products plus combining like terms.</p>
+
+<pre><code>struct term { int coef, exp; struct term *next; };
+/* 5x^4 + 3x^2 + 1   =   (5,4) -&gt; (3,2) -&gt; (1,0) -&gt; NULL */</code></pre>
+
+<p>A sparse matrix stores one node (row, column, value, next) per non-zero element, often with an array of row-list heads (and column heads in the
+orthogonal / multi-list form): space Θ(number of non-zeros) instead of Θ(rows × columns).</p>
+
+<h3>Where linked lists appear in other chapters</h3>
+<ul>
+  <li>Stack (push / pop at the head) and queue (enqueue at the tail, dequeue at the head): chapters 05 and 06.</li>
+  <li>Hash tables with separate chaining: each bucket is a list (chapter on hashing).</li>
+  <li>Adjacency lists for graphs: Θ(V + E) space (graph chapters).</li>
+  <li>Free lists in memory allocators, LRU caches (doubly list + hash map), undo histories.</li>
+</ul>
+</section>
+
+<!-- ============================================================ -->
+<section id="worked">
+<h2>Worked GATE-style problems</h2>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">W1</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks · PYQ pattern</span></div>
+  <p>The function below should move the <b>last</b> node of a singly linked list to the front and return the new head. Choose the statement sequence for the blank.</p>
+<pre><code>struct node *move_to_front(struct node *head) {
+    struct node *p, *q;
+    if (head == NULL || head-&gt;next == NULL) return head;
+    q = NULL; p = head;
+    while (p-&gt;next != NULL) { q = p; p = p-&gt;next; }
+    ________________________
+    return head;
+}</code></pre>
+  <ol class="opts"><li><code>q = NULL; p-&gt;next = head; head = p;</code></li><li><code>q-&gt;next = NULL; head = p; p-&gt;next = head;</code></li><li><code>head = p; p-&gt;next = q; q-&gt;next = NULL;</code></li><li><code>q-&gt;next = NULL; p-&gt;next = head; head = p;</code></li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+  <p>After the loop, <code>p</code> is the last node and <code>q</code> the second-last. Three things must happen: the second-last becomes the end
+  (<code>q-&gt;next = NULL</code>), the old last points to the old first (<code>p-&gt;next = head</code>, using the <b>old</b> head), and head moves to
+  <code>p</code>.</p>
+  <ul>
+    <li>(A) never cuts <code>q-&gt;next</code>: the list becomes circular.</li>
+    <li>(B) sets <code>head = p</code> first, so <code>p-&gt;next = head</code> makes <code>p</code> point to itself.</li>
+    <li>(C) links <code>p</code> to <code>q</code> (the second-last), losing nodes 1 … n−2.</li>
+    <li>(D) is correct: on 1 → 2 → 3 → 4 → 5 → 6 it gives 6 → 1 → 2 → 3 → 4 → 5.</li>
+  </ul>
+  <p class="ans">Answer: (D)</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W2</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks · PYQ pattern</span></div>
+  <p>The function is called with the list 1 → 2 → 3 → 4 → 5 → 6 → 7. What is the list afterwards?</p>
+<pre><code>void rearrange(struct node *list) {
+    struct node *p, *q; int temp;
+    if (list == NULL || list-&gt;next == NULL) return;
+    p = list; q = list-&gt;next;
+    while (q != NULL) {
+        temp = p-&gt;value; p-&gt;value = q-&gt;value; q-&gt;value = temp;
+        p = q-&gt;next;
+        q = (p != NULL) ? p-&gt;next : NULL;
+    }
+}</code></pre>
+  <ol class="opts"><li>1 2 3 4 5 6 7</li><li>2 1 4 3 6 5 7</li><li>7 6 5 4 3 2 1</li><li>2 3 4 5 6 7 1</li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+  <p>Each iteration swaps the values of a pair (p, q) and then jumps to the next pair: (1,2) → 2 1, (3,4) → 4 3, (5,6) → 6 5. Then <code>p</code> = node 7
+  and <code>q = p-&gt;next = NULL</code>, so the loop ends and 7 stays. Only data moves; no pointer is changed.</p>
+  <p class="ans">Answer: (B) 2 1 4 3 6 5 7</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W3</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark · PYQ pattern</span></div>
+  <p>The recursive function <code>fun</code> of the "Code tracing" section (print, recurse on <code>h-&gt;next-&gt;next</code>, print) is called with the head of
+  1 → 2 → 3 → 4 → 5 → 6. The output is</p>
+  <ol class="opts"><li>1 3 5 1 3 5</li><li>1 3 5 5 3 1</li><li>2 4 6 6 4 2</li><li>1 3 5</li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+  <p>Calls: fun(1) prints 1, calls fun(3); fun(3) prints 3, calls fun(5); fun(5) prints 5; 5's next is 6, not NULL, so it calls fun(6's next) = fun(NULL),
+  which returns. Unwinding prints 5, then 3, then 1. Recursion depth 4 (three nodes + the NULL call). The tracer in the section shows the same call chain.</p>
+  <p class="ans">Answer: (B) 1 3 5 5 3 1</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">W4</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>A singly linked list of n nodes has both a head and a tail pointer. Which operation takes Θ(n) time in the worst case?</p>
+  <ol class="opts"><li>Insert at the front</li><li>Insert at the end</li><li>Delete the first node</li><li>Delete the last node</li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+  <p>Inserting at either end and deleting the first node are O(1) with these pointers. Deleting the last node must update <code>tail</code> to the second-last node
+  and set its <code>next</code> to NULL; reaching the second-last node requires a walk from the head.</p>
+  <p class="ans">Answer: (D)</p></div></details>
+</div>
+
+<div class="q mcq msq" data-answer="A,B">
+  <div class="q-head"><span class="q-num">W5</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>You are given only a pointer <code>p</code> to a node of a singly linked list (not the head), and <code>p</code> is <b>not</b> the last node. Which of the following can be done
+  in O(1) time so that the list's sequence of values is correct afterwards?</p>
+  <ol class="opts"><li>Delete the value stored in <code>*p</code> from the list</li><li>Insert a new value immediately before the value in <code>*p</code></li><li>Delete the node that precedes <code>p</code></li><li>Find the position (index) of <code>p</code> in the list</li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+  <ul>
+    <li>(A) Yes: copy <code>p-&gt;next</code>'s data into <code>p</code> and unlink <code>p-&gt;next</code> (copy-next trick; valid because p is not last).</li>
+    <li>(B) Yes: insert a new node after <code>p</code>, then swap the data of <code>p</code> and the new node. The value now sits before the old value.</li>
+    <li>(C) No: removing the predecessor requires changing its predecessor's <code>next</code>, which is unreachable without the head.</li>
+    <li>(D) No: the index needs a walk from the head.</li>
+  </ul>
+  <p class="ans">Answer: (A), (B)</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W6</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark · PYQ pattern</span></div>
+  <p>In a doubly linked list, node <code>q</code> is to be inserted after node <code>p</code>, where <code>p</code> is not the last node. Which sequence is correct?</p>
+  <ol class="opts">
+    <li><code>p-&gt;next = q; q-&gt;prev = p; q-&gt;next = p-&gt;next; p-&gt;next-&gt;prev = q;</code></li>
+    <li><code>q-&gt;next = p-&gt;next; q-&gt;prev = p; p-&gt;next-&gt;prev = q; p-&gt;next = q;</code></li>
+    <li><code>q-&gt;prev = p; p-&gt;next = q; p-&gt;next-&gt;prev = q; q-&gt;next = p-&gt;next;</code></li>
+    <li><code>q-&gt;next = p-&gt;next; p-&gt;next = q; p-&gt;next-&gt;prev = q; q-&gt;prev = p;</code></li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div>
+  <p>Any statement that reads <code>p-&gt;next</code> to reach the old successor must run before <code>p-&gt;next = q</code>.</p>
+  <ul>
+    <li>(A) sets <code>p-&gt;next = q</code> first, so <code>q-&gt;next = p-&gt;next</code> makes <code>q</code> point to itself.</li>
+    <li>(B) is Figure 7.4's order ①②③④: correct.</li>
+    <li>(C) makes <code>q-&gt;next = q</code> and <code>q-&gt;prev = q</code>; the old successor is lost.</li>
+    <li>(D) <code>p-&gt;next-&gt;prev = q</code> runs after <code>p-&gt;next = q</code>, so it sets <code>q-&gt;prev = q</code> (then overwritten by <code>p</code>);
+    the old successor's <code>prev</code> still points to <code>p</code>. Forward traversal works, backward traversal skips <code>q</code>.</li>
+  </ul>
+  <p class="ans">Answer: (B)</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">W7</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>A circular singly linked list is accessed through one pointer <code>T</code> to its <b>last</b> node. Which operation cannot be done in O(1)?</p>
+  <ol class="opts"><li>Insert at the front</li><li>Insert at the end</li><li>Delete the first node</li><li>Delete the last node</li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+  <p>Front insert: <code>n-&gt;next = T-&gt;next; T-&gt;next = n</code>. End insert: the same plus <code>T = n</code>. Delete first: <code>f = T-&gt;next; T-&gt;next = f-&gt;next; free(f)</code>.
+  Delete last: the new last node is T's predecessor, found only by walking the whole cycle: Θ(n).</p>
+  <p class="ans">Answer: (D)</p></div></details>
+</div>
+
+<div class="q nat" data-answer="5">
+  <div class="q-head"><span class="q-num">W8</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>A list has nodes 1, 2, …, 8 linked in order, and node 8's <code>next</code> points to node 4 (Figure 7.6). Floyd's algorithm starts with <code>slow = fast = head</code>;
+  in each iteration slow moves 1 step and fast 2 steps, and then they are compared. After how many iterations are they first equal?</p>
+  <details class="solution"><summary>Solution</summary><div>
+  <div class="tbl-wrap"><table class="tbl">
+  <thead><tr><th>Iteration</th><th>1</th><th>2</th><th>3</th><th>4</th><th>5</th></tr></thead>
+  <tbody><tr><td>slow</td><td>2</td><td>3</td><td>4</td><td>5</td><td>6</td></tr>
+  <tr><td>fast</td><td>3</td><td>5</td><td>7</td><td>4 (7 → 8 → 4)</td><td>6</td></tr></tbody>
+  </table></div>
+  <p>They meet at node 6 after 5 iterations. Here μ = 3, λ = 5; slow has made t = 5 = qλ steps (q = 1), as the proof predicts. Phase 2 (one pointer from the head,
+  one from 6, one step each) meets at node 4, the cycle start, after μ = 3 steps.</p>
+  <p class="ans">Answer: 5</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W9</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>The <code>middle</code> function of this chapter (loop condition <code>fast != NULL &amp;&amp; fast-&gt;next != NULL</code>) is called on 1 → 2 → … → 8. Which value does the returned node hold?</p>
+  <ol class="opts"><li>4</li><li>5</li><li>3</li><li>6</li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+  <p>(slow, fast) moves: (1,1) → (2,3) → (3,5) → (4,7) → (5, NULL). At 7, <code>fast-&gt;next</code> = 8 is not NULL, so one more step makes fast = 8's next = NULL and slow = 5.
+  The loop stops. With <code>while (fast-&gt;next &amp;&amp; fast-&gt;next-&gt;next)</code> the loop would stop at fast = 7 with slow = 4.</p>
+  <p class="ans">Answer: (B) 5</p></div></details>
+</div>
+
+<div class="q nat" data-answer="11">
+  <div class="q-head"><span class="q-num">W10</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Two sorted linked lists of 5 and 7 nodes are merged with the <code>merge</code> function of this chapter. What is the maximum number of key comparisons?</p>
+  <details class="solution"><summary>Solution</summary><div>
+  <p>Every comparison outputs one node. The loop stops as soon as one list is empty; at that moment at least one node (of the other list) is still unplaced.
+  So comparisons ≤ 5 + 7 − 1 = 11. The bound is reached when only one node is left at the end, e.g. 1 3 5 7 12 and 2 4 6 8 9 10 11:
+  the values 1 … 11 are each placed by one comparison and 12 is appended. The minimum is min(5, 7) = 5 (all 5 nodes of one list are smaller than everything in the other).</p>
+  <p class="ans">Answer: 11</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">W11</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>What does this program print?</p>
+<pre><code>void push(struct node *head, int x) {
+    struct node *n = malloc(sizeof *n);
+    n-&gt;data = x; n-&gt;next = head;
+    head = n;
+}
+int main(void) {
+    struct node *list = NULL;
+    push(list, 1);
+    push(list, 2);
+    for (struct node *p = list; p != NULL; p = p-&gt;next) printf("%d ", p-&gt;data);
+    return 0;
+}</code></pre>
+  <ol class="opts"><li>2 1</li><li>1 2</li><li>Nothing</li><li>It always crashes with a NULL dereference</li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+  <p><code>head</code> is a copy of <code>list</code>; <code>head = n</code> changes only the copy. <code>list</code> stays NULL, the loop body never runs, and the two
+  nodes are leaked. No NULL is dereferenced (each <code>n-&gt;next = head</code> stores NULL, which is fine). Fix: <code>push(struct node **head, …)</code> with
+  <code>*head = n</code> and call <code>push(&amp;list, 1)</code>, which prints "2 1".</p>
+  <p class="ans">Answer: (C)</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W12</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>In the recursive reversal <code>rrev</code>, the line <code>h-&gt;next = NULL;</code> is deleted. The function is called on 1 → 2 → 3 → 4 → 5 and the
+  returned list is printed with a <code>while (p != NULL)</code> loop. What happens?</p>
+  <ol class="opts"><li>5 4 3 2 1 is printed correctly</li><li>5 4 3 2 1 2 1 2 1 … is printed without end</li><li>Only 5 is printed</li><li>1 2 3 4 5 is printed</li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+  <p>Unwinding from the deepest call: at h = 4, <code>4-&gt;next-&gt;next = 4</code> sets 5 → 4; at h = 3, 4 → 3; at h = 2, 3 → 2; at h = 1, 2 → 1. Every node
+  except 1 had its <code>next</code> rewritten by its caller; node 1 still points to 2, since nothing sets it to NULL. So 5 → 4 → 3 → 2 → 1 → 2 → 1 → …: a
+  two-node cycle at the end.</p>
+  <p class="ans">Answer: (B)</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">W13</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark · PYQ pattern</span></div>
+  <p>What does the following function compute for a list pointed to by <code>p</code>?</p>
+<pre><code>int f(struct node *p) {
+    return (p == NULL) || (p-&gt;next == NULL) ||
+           ((p-&gt;data &lt;= p-&gt;next-&gt;data) &amp;&amp; f(p-&gt;next));
+}</code></pre>
+  <ol class="opts"><li>1 if and only if the list is sorted in non-decreasing order</li><li>1 if and only if the list is sorted in non-increasing order</li><li>1 if and only if all elements are distinct</li><li>1 for every list</li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+  <p>Empty and one-node lists return 1. Otherwise it returns 1 exactly when the first pair is in order (<code>&lt;=</code>) and the rest of the list satisfies
+  the same test, i.e. every adjacent pair is non-decreasing. Equal neighbours are allowed, so (C) is wrong. Short-circuit <code>||</code> also guarantees
+  <code>p-&gt;next-&gt;data</code> is read only when <code>p-&gt;next</code> is not NULL.</p>
+  <p class="ans">Answer: (A)</p></div></details>
+</div>
+
+<div class="q nat" data-answer="25">
+  <div class="q-head"><span class="q-num">W14</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>The function below is called on 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 → 9. What is the sum of the values left in the list?</p>
+<pre><code>struct node *g(struct node *p) {
+    struct node *q = p;
+    while (q != NULL &amp;&amp; q-&gt;next != NULL) {
+        struct node *t = q-&gt;next;
+        q-&gt;next = t-&gt;next;
+        free(t);
+        q = q-&gt;next;
+    }
+    return p;
+}</code></pre>
+  <details class="solution"><summary>Solution</summary><div>
+  <p>Each iteration removes the node after <code>q</code> and moves <code>q</code> to the node after the removed one: q = 1 removes 2, q = 3 removes 4, q = 5 removes 6,
+  q = 7 removes 8, q = 9 has no successor and the loop stops. Remaining: 1 3 5 7 9, sum = 25.</p>
+  <p class="ans">Answer: 25</p></div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="practice">
+<h2>Practice set</h2>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P1</span><span class="q-tag">MCQ</span></div>
+  <p>The worst-case time to insert an element into a sorted singly linked list of n nodes (keeping it sorted) is</p>
+  <ol class="opts"><li>Θ(1)</li><li>Θ(log n)</li><li>Θ(n)</li><li>Θ(n log n)</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Linking is O(1), but finding the position needs a linear walk; binary search is impossible without random access.</p><p class="ans">Answer: (C)</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P2</span><span class="q-tag">MCQ</span></div>
+  <p>Binary search is applied to a sorted singly linked list of n nodes (the middle is found by walking). The worst-case time is</p>
+  <ol class="opts"><li>Θ(log n)</li><li>Θ(n)</li><li>Θ(n log n)</li><li>Θ(√n)</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Only O(log n) comparisons, but reaching the middles costs n/2 + n/4 + … = Θ(n) pointer hops, no better than linear search.</p><p class="ans">Answer: (B)</p></div></details>
+</div>
+
+<div class="q nat" data-answer="24">
+  <div class="q-head"><span class="q-num">P3</span><span class="q-tag nat">NAT</span></div>
+  <p>On a machine with 4-byte <code>int</code> and 8-byte pointers that must be 8-byte aligned, what is <code>sizeof(struct dnode)</code> for
+  <code>struct dnode { int data; struct dnode *prev, *next; };</code> (in bytes)?</p>
+  <details class="solution"><summary>Solution</summary><div><p><code>data</code> at offset 0 (4 bytes), 4 bytes of padding, <code>prev</code> at 8, <code>next</code> at 16: total 24, already a multiple of 8.</p><p class="ans">Answer: 24</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P4</span><span class="q-tag">MCQ</span></div>
+  <p>Which sorting algorithm is best suited to a singly linked list, giving Θ(n log n) worst-case time with O(1) extra space for the data movement?</p>
+  <ol class="opts"><li>Quick sort</li><li>Heap sort</li><li>Merge sort</li><li>Binary insertion sort</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Merge sort needs only sequential access; splitting (slow / fast) and merging (relinking) are linear and allocate nothing. Heap sort and binary insertion need random access; quick sort is Θ(n²) worst case.</p><p class="ans">Answer: (C)</p></div></details>
+</div>
+
+<div class="q mcq msq" data-answer="A,B,C">
+  <div class="q-head"><span class="q-num">P5</span><span class="q-tag msq">MSQ</span></div>
+  <p>A doubly linked list of n nodes has head and tail pointers. Which operations are O(1)?</p>
+  <ol class="opts"><li>Insert at the front</li><li>Delete the last node</li><li>Delete a node given a pointer to it</li><li>Search for a key</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>(B) uses <code>tail-&gt;prev</code>; (C) uses <code>p-&gt;prev</code> and <code>p-&gt;next</code>. Search is Θ(n).</p><p class="ans">Answer: (A), (B), (C)</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P6</span><span class="q-tag">MCQ</span></div>
+  <p>What does <code>void f(struct node *h) { if (h == NULL) return; f(h-&gt;next); printf("%d ", h-&gt;data); }</code> print for 10 → 20 → 30 → 40?</p>
+  <ol class="opts"><li>40 30 20 10</li><li>10 20 30 40</li><li>10 20 30 40 40 30 20 10</li><li>40</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>The print happens after the recursive call returns, so the last node is printed first (see the second tracer). Stack depth 5 including the NULL call.</p><p class="ans">Answer: (A)</p></div></details>
+</div>
+
+<div class="q nat" data-answer="4">
+  <div class="q-head"><span class="q-num">P7</span><span class="q-tag nat">NAT</span></div>
+  <p>Nodes 1 … 6 are linked in order and node 6 points back to node 3. Using Floyd's algorithm as in W8, after how many iterations do slow and fast first meet?</p>
+  <details class="solution"><summary>Solution</summary><div><p>slow: 2, 3, 4, 5; fast: 3, 5, 3 (5 → 6 → 3), 5. Equal after iteration 4 at node 5 (μ = 2, λ = 4, t = 4 = λ).</p><p class="ans">Answer: 4</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P8</span><span class="q-tag">MCQ</span></div>
+  <p>A student writes the reversal loop as <code>while (q) { q-&gt;next = p; r = q-&gt;next; p = q; q = r; } return p;</code> with <code>p = NULL, q = head</code>.
+  Called on 1 → 2 → 3 → 4 → 5, the returned list is</p>
+  <ol class="opts"><li>5 4 3 2 1</li><li>1 2 3 4 5</li><li>1</li><li>an infinite cycle</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>First iteration: <code>1-&gt;next = NULL</code>, then <code>r = 1-&gt;next = NULL</code>, p = 1, q = NULL. The loop ends after one iteration and returns node 1, whose next is NULL. Nodes 2–5 are unreachable (leaked). The "save next" step must come first.</p><p class="ans">Answer: (C)</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">P9</span><span class="q-tag">MCQ</span></div>
+  <p>Starting from the singly list 1 → 2 → 3 → 4, perform: insert 0 at the head; delete 3; insert 9 after 2; reverse. The final list is</p>
+  <ol class="opts"><li>0 1 2 9 4</li><li>4 2 9 1 0</li><li>9 4 2 1 0</li><li>4 9 2 1 0</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>0 1 2 3 4 → 0 1 2 4 → 0 1 2 9 4 → reversed 4 9 2 1 0. Type the same operations into the first simulator to check.</p><p class="ans">Answer: (D)</p></div></details>
+</div>
+
+<div class="q nat" data-answer="2">
+  <div class="q-head"><span class="q-num">P10</span><span class="q-tag nat">NAT</span></div>
+  <p>Two singly lists of 7 and 5 nodes merge into a common tail. To find the intersection with the length-difference method, how many nodes is the pointer of the longer list advanced before both pointers move together?</p>
+  <details class="solution"><summary>Solution</summary><div><p>|7 − 5| = 2. After that both pointers are the same distance from the end, so they reach the first shared node at the same time.</p><p class="ans">Answer: 2</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P11</span><span class="q-tag">MCQ</span></div>
+  <p>To check whether a singly linked list is a palindrome in Θ(n) time and O(1) extra space, one should</p>
+  <ol class="opts"><li>push all elements on a stack and compare</li><li>find the middle, reverse the second half in place and compare the halves</li><li>copy the list into an array and compare from both ends</li><li>sort the list and check for duplicates</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>(A) and (C) are Θ(n) time but Θ(n) space; (D) is unrelated. (B) uses only a few pointers (and can restore the list afterwards).</p><p class="ans">Answer: (B)</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P12</span><span class="q-tag">MCQ</span></div>
+  <p>The main advantage of keeping a header (dummy) node at the front of a linked list is that</p>
+  <ol class="opts"><li>insertion and deletion at the beginning need no special case</li><li>search becomes O(log n)</li><li>the list uses less memory</li><li>the last node can be deleted in O(1)</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Every real node has a predecessor, and the external pointer never changes. It costs one extra node and does not change any asymptotic cost.</p><p class="ans">Answer: (A)</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P13</span><span class="q-tag">MCQ</span></div>
+  <p>In an XOR linked list each node stores <code>link = address(prev) XOR address(next)</code>. Which statement is true?</p>
+  <ol class="opts"><li>Given only a pointer to a middle node, its successor can be found</li><li>It needs two pointer fields per node</li><li>Traversal needs the address of the previous node to compute the next one</li><li>Only forward traversal is possible</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><code>next = link XOR prev</code>; starting at the head (prev = NULL, so link = next) you can walk either way. One field per node; a single node pointer alone is not enough.</p><p class="ans">Answer: (C)</p></div></details>
+</div>
+
+<div class="q nat" data-answer="3">
+  <div class="q-head"><span class="q-num">P14</span><span class="q-tag nat">NAT</span></div>
+  <p>Polynomials are lists of non-zero terms. Adding 5x⁴ + 3x² + 1 and 2x³ − 3x² + 4 with the merge-style algorithm, how many nodes does the result list contain?</p>
+  <details class="solution"><summary>Solution</summary><div><p>x⁴: 5; x³: 2; x²: 3 − 3 = 0 (dropped); x⁰: 1 + 4 = 5. Result 5x⁴ + 2x³ + 5: three nodes.</p><p class="ans">Answer: 3</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P15</span><span class="q-tag">MCQ</span></div>
+  <p>Two non-empty circular singly lists are given by pointers <code>T1</code> and <code>T2</code> to their last nodes. Which code makes one circular list (list 1 followed by list 2) whose last node is <code>T2</code>?</p>
+  <ol class="opts"><li><code>T1-&gt;next = T2-&gt;next; T2-&gt;next = T1-&gt;next;</code></li><li><code>p = T1-&gt;next; T1-&gt;next = T2-&gt;next; T2-&gt;next = p;</code></li><li><code>p = T2-&gt;next; T2-&gt;next = T1; T1-&gt;next = p;</code></li><li><code>T1-&gt;next = T2; T2-&gt;next = T1;</code></li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Last of list 1 must point to the first of list 2 (<code>T2-&gt;next</code>), and T2 must point to the first of list 1 (the old <code>T1-&gt;next</code>, saved in p). (A) loses list 1's head; (C) makes T2 point to T1 and drops list 1's other nodes; (D) leaves a two-node cycle. O(1) time.</p><p class="ans">Answer: (B)</p></div></details>
+</div>
+
+<div class="q nat" data-answer="4">
+  <div class="q-head"><span class="q-num">P16</span><span class="q-tag nat">NAT</span></div>
+  <p><code>dedup_sorted</code> is run on 1 → 1 → 2 → 3 → 3 → 3 → 4 → 5 → 5. How many times is <code>free</code> called?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Duplicates removed: one 1, two 3s, one 5 = 4. The list becomes 1 2 3 4 5.</p><p class="ans">Answer: 4</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">P17</span><span class="q-tag">MCQ</span></div>
+  <p>For a non-empty circular singly list with first node <code>h</code>, which loop prints every element exactly once?</p>
+  <ol class="opts"><li><code>p = h; while (p != h) { print(p); p = p-&gt;next; }</code></li><li><code>p = h; while (p != NULL) { print(p); p = p-&gt;next; }</code></li><li><code>p = h-&gt;next; while (p != h) { print(p); p = p-&gt;next; }</code></li><li><code>p = h; do { print(p); p = p-&gt;next; } while (p != h);</code></li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>(A) prints nothing (the test fails at once); (B) never stops; (C) skips h. The do-while visits h first and stops when it comes back to it.</p><p class="ans">Answer: (D)</p></div></details>
+</div>
+
+<div class="q mcq msq" data-answer="A,B">
+  <div class="q-head"><span class="q-num">P18</span><span class="q-tag msq">MSQ</span></div>
+  <p>Which functions correctly insert x at the front of the caller's list <code>list</code> (with the call shown)?</p>
+  <ol class="opts">
+    <li><code>void f(struct node **h, int x) { n = newnode(x); n-&gt;next = *h; *h = n; }</code> called as <code>f(&amp;list, x)</code></li>
+    <li><code>struct node *f(struct node *h, int x) { n = newnode(x); n-&gt;next = h; return n; }</code> called as <code>list = f(list, x)</code></li>
+    <li><code>void f(struct node *h, int x) { n = newnode(x); n-&gt;next = h; h = n; }</code> called as <code>f(list, x)</code></li>
+    <li><code>void f(struct node *h, int x) { n = newnode(x); n-&gt;next = h-&gt;next; h-&gt;next = n; }</code> called as <code>f(list, x)</code></li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div><p>(C) changes a copy of the pointer. (D) inserts after the first node (it would be correct only if <code>list</code> were a header node). (A) and (B) update the caller's variable.</p><p class="ans">Answer: (A), (B)</p></div></details>
+</div>
+
+<div class="q nat" data-answer="8">
+  <div class="q-head"><span class="q-num">P19</span><span class="q-tag nat">NAT</span></div>
+  <p>The <code>nth_from_end</code> function is called with n = 3 on a list of 10 nodes. At which position, counted from 1 at the head, is the returned node?</p>
+  <details class="solution"><summary>Solution</summary><div><p>lead moves 3 nodes ahead (to node 4); then both move 7 times until lead is NULL, so lag moves from node 1 to node 8 = 10 − 3 + 1.</p><p class="ans">Answer: 8</p></div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="traps">
+<h2>Traps and night-before revision</h2>
+
+<div class="callout trap">
+  <div class="callout-title">Mistakes that cost marks</div>
+  <ul>
+    <li>Changing <code>p-&gt;next</code> before saving or using the old value (insert, reverse, doubly insert ③ / ④ order).</li>
+    <li>Writing <code>free(p); p = p-&gt;next;</code>: reads freed memory.</li>
+    <li>Passing <code>struct node *head</code> to a function that must change the first node; use <code>struct node **</code> or return the new head.</li>
+    <li>Testing <code>p-&gt;data</code> before <code>p != NULL</code> in a loop condition.</li>
+    <li>Thinking a tail pointer makes delete-last O(1) in a singly list.</li>
+    <li>Forgetting the empty-list and one-node cases (delete head, delete tail, circular insert).</li>
+    <li>Using <code>while</code> instead of <code>do … while</code> to traverse a circular list from its head.</li>
+    <li>Comparing node <b>data</b> instead of node <b>addresses</b> when looking for an intersection or a cycle.</li>
+    <li>Counting a recursive function's depth without the final NULL call.</li>
+  </ul>
+</div>
+
+<div class="quick-rev">
+  <h3>Night-before list</h3>
+  <ol>
+    <li>Node = data + next; <code>struct node { int data; struct node *next; }</code>; empty list is <code>head == NULL</code>.</li>
+    <li>Access k-th Θ(k); search Θ(n); binary search on a list is Θ(n).</li>
+    <li>Insert after p: <code>q-&gt;next = p-&gt;next; p-&gt;next = q;</code> (this order).</li>
+    <li>Insert / delete at head O(1); at tail O(1) insert with a tail pointer; delete-last Θ(n) unless doubly.</li>
+    <li>Delete given node in a singly list: Θ(n), or O(1) by copying the successor (not for the last node).</li>
+    <li>Functions that change the head need <code>struct node **</code> or must return the new head.</li>
+    <li>Iterative reverse: next = cur-&gt;next; cur-&gt;next = prev; prev = cur; cur = next. Θ(n) time, O(1) space.</li>
+    <li>Recursive reverse needs <code>h-&gt;next = NULL</code>, else the first two nodes form a cycle.</li>
+    <li>Doubly insert = 4 pointer updates, delete = 2; do <code>p-&gt;next-&gt;prev = q</code> before <code>p-&gt;next = q</code>.</li>
+    <li>Circular list: keep the tail pointer; first = tail-&gt;next; insert front / end and delete front O(1).</li>
+    <li>Concatenate two circular lists (tail pointers) in O(1) by swapping the tails' next fields.</li>
+    <li>Middle: slow / fast; <code>fast &amp;&amp; fast-&gt;next</code> gives the second middle for even n.</li>
+    <li>Floyd: meet within μ + λ steps; reset one pointer to head, step both by 1 → cycle start.</li>
+    <li>nth from end: gap of n between two pointers; position len − n + 1.</li>
+    <li>Merge two sorted lists: ≤ m + n − 1 comparisons, ≥ min(m, n); O(1) extra space → merge sort is the list sort.</li>
+    <li>print → recurse → print gives a mirrored output; recurse → print gives the reverse.</li>
+    <li>Header node: no special case at the front, one extra node.</li>
+    <li>XOR list: one link field = prev ⊕ next; need the previous address to move on.</li>
+    <li>Polynomial add = merge by exponent, drop zero sums: Θ(m + n).</li>
+  </ol>
+</div>
+</section>
+
+</main>
+
+<aside id="toc" aria-label="On this page"></aside>
+</div>
+
+<script src="assets/dsa-core.js"></script>
+<script src="assets/dsa-ds.js"></script>
+<script src="assets/dsa-graph.js"></script>
+<script src="assets/dsa-algo.js"></script>
+</body>
+</html>

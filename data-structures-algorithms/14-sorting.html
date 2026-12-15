@@ -1,0 +1,966 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>14 · Sorting — GATE CSE Data Structures &amp; Algorithms</title>
+<script>(function(){try{var t=localStorage.getItem('dsa-theme');if(!t)t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.setAttribute('data-theme',t);}catch(e){}})();</script>
+<link rel="stylesheet" href="assets/dsa.css">
+</head>
+<body data-page="14">
+<svg class="svg-defs" aria-hidden="true" focusable="false"><defs>
+  <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c1" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c2" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c3" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c4" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c5" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c6" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c6" d="M0,0 L10,5 L0,10 z"/></marker>
+</defs></svg>
+
+<div class="app">
+<nav id="sidebar" aria-label="Chapters"></nav>
+
+<main class="content">
+<header class="chapter-hero">
+  <div class="eyebrow">Chapter 14 · Searching &amp; sorting</div>
+  <h1>Sorting: Every Algorithm, Every Count</h1>
+  <p class="lede">Sorting is the single most examined algorithm topic in GATE. The questions are concrete: "what does the array look like after
+  the second pass", "how many swaps / comparisons", "which algorithm is stable / in-place / best for this input", "what is the worst case of this
+  modified quicksort". This chapter gives each algorithm its exact C code, the precise definition of a <em>pass</em>, a full trace on one common
+  array, its best / average / worst counts, and then the theory that ties them together: inversions, the Ω(n log n) lower bound, linear-time
+  non-comparison sorts and external sorting.</p>
+  <div class="meta-row">
+    <span class="chip c1"><b>Syllabus</b> sorting</span>
+    <span class="chip c4"><b>GATE weight</b> ≈ 1–2 questions / year</span>
+    <span class="chip c2"><b>Reading</b> ~2.5 h + practice</span>
+  </div>
+</header>
+
+<div class="radar">
+  <div class="radar-title">🎯 Exam radar: how GATE tests this chapter</div>
+  <ul>
+    <li><span class="r-topic">Quicksort analysis</span><span class="r-bar" style="--v:90%"></span><span class="r-note">Worst case on sorted input, recurrence for a skewed split (1 : 9 still n log n), median pivot, partition output after one call.</span></li>
+    <li><span class="r-topic">Array after k passes</span><span class="r-bar" style="--v:75%"></span><span class="r-note">Bubble, selection, insertion, quick partition, heap build, radix digit pass. Needs the exact pass definition.</span></li>
+    <li><span class="r-topic">Counting comparisons / swaps</span><span class="r-bar" style="--v:70%"></span><span class="r-note">Insertion shifts = inversions, selection ≤ n − 1 swaps, merge comparisons m + n − 1, lower bound ⌈log₂ n!⌉.</span></li>
+    <li><span class="r-topic">Properties table</span><span class="r-bar" style="--v:60%"></span><span class="r-note">Stable? in-place? best case Θ(n)? which sort for almost-sorted data / small memory / linked lists.</span></li>
+    <li><span class="r-topic">Linear-time sorts</span><span class="r-bar" style="--v:35%"></span><span class="r-note">Counting and radix sort conditions and running time d(n + k); external merge passes.</span></li>
+  </ul>
+</div>
+
+<!-- ============================================================ -->
+<section id="terms">
+<h2>Vocabulary and the running example</h2>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Term</th><th>Meaning</th><th>Examples</th></tr></thead>
+<tbody>
+<tr><td><b>In-place</b></td><td>Uses O(1) extra memory besides the array (recursion stack of O(log n) is usually tolerated).</td><td>bubble, selection, insertion, heap, quick (yes); merge, counting, radix (no)</td></tr>
+<tr><td><b>Stable</b></td><td>Equal keys keep their original relative order.</td><td>bubble, insertion, merge, counting, radix (yes); selection, quick, heap, shell (no)</td></tr>
+<tr><td><b>Adaptive</b></td><td>Runs faster when the input is already partly sorted.</td><td>insertion (Θ(n + I)), bubble with an early-exit flag</td></tr>
+<tr><td><b>Online</b></td><td>Can sort a stream, handling each element as it arrives.</td><td>insertion sort</td></tr>
+<tr><td><b>Comparison sort</b></td><td>Learns about the keys only by comparing pairs; subject to the Ω(n log n) bound.</td><td>all except counting, radix, bucket</td></tr>
+<tr><td><b>Internal / external</b></td><td>Data fits in RAM / data lives on disk and is sorted in runs.</td><td>external: k-way merge sort</td></tr>
+</tbody></table></div>
+
+<p>Unless a question says otherwise we sort in <b>ascending</b> order, arrays are 0-based, and a <b>comparison</b> means a key comparison (index tests like
+<code>j &gt;= 0</code> are not counted). The running example for every trace in this chapter is</p>
+<div class="arr-strip" data-idx="0"><span>25</span><span>57</span><span>48</span><span>37</span><span>12</span><span>92</span><span>86</span><span>33</span></div>
+<p>It has <b>13 inversions</b> (pairs i &lt; j with a[i] &gt; a[j]): 25 → {12}, 57 → {48, 37, 12, 33}, 48 → {37, 12, 33}, 37 → {12, 33}, 92 → {86, 33}, 86 → {33}: 1 + 4 + 3 + 2 + 2 + 1 = 13.
+Keep that number: bubble sort will make exactly 13 swaps and insertion sort exactly 13 shifts.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="bubble">
+<h2>Bubble sort</h2>
+<p>Sweep left to right comparing neighbours and swapping any out-of-order pair. One sweep (a <b>pass</b>) carries the largest remaining value to the end
+like a bubble rising, so after pass k the last k positions are final. With a <code>swapped</code> flag the algorithm stops after the first pass that makes no swap.</p>
+
+<pre><code>void bubble(int a[], int n) {
+    for (int i = 0; i &lt; n - 1; i++) {           /* pass i + 1 */
+        int swapped = 0;
+        for (int j = 0; j &lt; n - 1 - i; j++)
+            if (a[j] &gt; a[j + 1]) { int t = a[j]; a[j] = a[j + 1]; a[j + 1] = t; swapped = 1; }
+        if (!swapped) break;                     /* already sorted */
+    }
+}</code></pre>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 210" role="img" aria-label="One bubble sort pass on the running example">
+  <text class="txt small bold" x="10" y="20">Pass 1 on 25 57 48 37 12 92 86 33 — each row is one comparison; orange pair = compared, red = swapped</text>
+  <g font-family="monospace">
+  <text class="txt small mono" x="10" y="48">j=0  [25 57] 48 37 12 92 86 33   no swap</text>
+  <text class="txt small mono c5" x="10" y="70">j=1  25 [57 48] 37 12 92 86 33   swap → 25 48 57 37 …</text>
+  <text class="txt small mono c5" x="10" y="92">j=2  25 48 [57 37] 12 92 86 33   swap → … 37 57 12 …</text>
+  <text class="txt small mono c5" x="10" y="114">j=3  25 48 37 [57 12] 92 86 33   swap → … 12 57 92 …</text>
+  <text class="txt small mono" x="10" y="136">j=4  25 48 37 12 [57 92] 86 33   no swap</text>
+  <text class="txt small mono c5" x="10" y="158">j=5  25 48 37 12 57 [92 86] 33   swap → … 86 92 33</text>
+  <text class="txt small mono c5" x="10" y="180">j=6  25 48 37 12 57 86 [92 33]   swap → … 33 92</text>
+  </g>
+  <rect class="box c2" x="470" y="160" width="270" height="34" rx="6"/>
+  <text class="txt small mid" x="605" y="182">after pass 1: 25 48 37 12 57 86 33 <tspan class="bold">92</tspan></text>
+  <text class="txt small muted" x="470" y="60">7 comparisons, 5 swaps.</text>
+  <text class="txt small muted" x="470" y="82">92 rode the swaps to index 7</text>
+  <text class="txt small muted" x="470" y="104">and is now final.</text>
+  <text class="txt small muted" x="470" y="134">Pass k makes n − k comparisons.</text>
+</svg>
+<figcaption><b>Figure 14.1</b> A bubble pass. The largest element moves all the way right in one pass; a small element (12) moves left only one place per pass ("turtle").</figcaption>
+</figure>
+
+<div class="tbl-wrap"><table class="tbl dense">
+<thead><tr><th>After pass</th><th>Array</th><th>Note</th></tr></thead>
+<tbody>
+<tr><td>1</td><td class="mono">25 48 37 12 57 86 33 92</td><td>92 final</td></tr>
+<tr><td>2</td><td class="mono">25 37 12 48 57 33 86 92</td><td>86 final</td></tr>
+<tr><td>3</td><td class="mono">25 12 37 48 33 57 86 92</td><td>57 final</td></tr>
+<tr><td>4</td><td class="mono">12 25 37 33 48 57 86 92</td><td></td></tr>
+<tr><td>5</td><td class="mono">12 25 33 37 48 57 86 92</td><td>sorted, but the algorithm does not know yet</td></tr>
+<tr><td>6</td><td class="mono">12 25 33 37 48 57 86 92</td><td>no swap → stop</td></tr>
+</tbody></table></div>
+<p>Totals: 7 + 6 + 5 + 4 + 3 + 2 = <b>27 comparisons</b>, <b>13 swaps</b> (= inversions, because each swap of adjacent elements removes exactly one inversion).</p>
+
+<div class="formula">
+  <div class="f-name">Bubble sort counts (n elements, with early exit)</div>
+  <div class="f-expr">best (sorted): n − 1 comparisons, 0 swaps &nbsp;·&nbsp; worst (reverse): n(n − 1)/2 comparisons and swaps</div>
+  <div class="f-where">Swaps always = number of inversions I. Average swaps = n(n − 1)/4. Without the flag, comparisons are always n(n − 1)/2.</div>
+</div>
+
+<div class="sort-sim" data-algo="bubble" data-arr="25 57 48 37 12 92 86 33"></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="selection">
+<h2>Selection sort</h2>
+<p>Pass i finds the minimum of a[i..n−1] and swaps it into position i. It does the same comparisons whatever the input, but at most one swap per pass,
+which makes it the sort of choice when <b>writes are expensive</b> (e.g. flash memory).</p>
+<pre><code>void selection(int a[], int n) {
+    for (int i = 0; i &lt; n - 1; i++) {
+        int min = i;
+        for (int j = i + 1; j &lt; n; j++)
+            if (a[j] &lt; a[min]) min = j;
+        if (min != i) { int t = a[i]; a[i] = a[min]; a[min] = t; }
+    }
+}</code></pre>
+<div class="tbl-wrap"><table class="tbl dense">
+<thead><tr><th>After pass</th><th>Array</th><th>Minimum chosen</th></tr></thead>
+<tbody>
+<tr><td>1</td><td class="mono">12 57 48 37 25 92 86 33</td><td>12 (swap with 25)</td></tr>
+<tr><td>2</td><td class="mono">12 25 48 37 57 92 86 33</td><td>25 (swap with 57)</td></tr>
+<tr><td>3</td><td class="mono">12 25 33 37 57 92 86 48</td><td>33 (swap with 48)</td></tr>
+<tr><td>4</td><td class="mono">12 25 33 37 57 92 86 48</td><td>37 already in place: no swap</td></tr>
+<tr><td>5</td><td class="mono">12 25 33 37 48 92 86 57</td><td>48</td></tr>
+<tr><td>6</td><td class="mono">12 25 33 37 48 57 86 92</td><td>57</td></tr>
+<tr><td>7</td><td class="mono">12 25 33 37 48 57 86 92</td><td>86 in place</td></tr>
+</tbody></table></div>
+<p>Totals: always n(n − 1)/2 = 28 comparisons; 5 swaps here. Swaps are at most n − 1. Selection sort is <b>not stable</b>: sorting (4a, 4b, 1) swaps 4a past 4b → (1, 4b, 4a).
+Reverse input 7 6 5 4 3 2 1 needs only 3 swaps (each swap fixes two elements).</p>
+<div class="sort-sim" data-algo="selection" data-arr="7 6 5 4 3 2 1"></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="insertion">
+<h2>Insertion sort</h2>
+<p>Keep a sorted prefix a[0..i−1]; pass i takes key = a[i] and shifts every larger prefix element one place right, then drops the key into the gap —
+exactly how you sort playing cards in your hand.</p>
+<pre><code>void insertion(int a[], int n) {
+    for (int i = 1; i &lt; n; i++) {
+        int key = a[i], j = i - 1;
+        while (j &gt;= 0 &amp;&amp; a[j] &gt; key) {   /* one key comparison per test that reaches a[j] */
+            a[j + 1] = a[j];               /* shift */
+            j--;
+        }
+        a[j + 1] = key;
+    }
+}</code></pre>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 170" role="img" aria-label="Insertion of key 12 into the sorted prefix">
+  <text class="txt small bold" x="10" y="20">Pass 4: insert key = 12 into the sorted prefix 25 37 48 57</text>
+  <rect class="box c2" x="20" y="40" width="50" height="36"/><text class="txt mid mono" x="45" y="63">25</text>
+  <rect class="box c2" x="70" y="40" width="50" height="36"/><text class="txt mid mono" x="95" y="63">37</text>
+  <rect class="box c2" x="120" y="40" width="50" height="36"/><text class="txt mid mono" x="145" y="63">48</text>
+  <rect class="box c2" x="170" y="40" width="50" height="36"/><text class="txt mid mono" x="195" y="63">57</text>
+  <rect class="box c3" x="220" y="40" width="50" height="36"/><text class="txt mid mono bold" x="245" y="63">12</text>
+  <rect class="box" x="270" y="40" width="50" height="36"/><text class="txt mid mono muted" x="295" y="63">92</text>
+  <path class="ln c3 thick" d="M 245 40 Q 140 -6 45 38" marker-end="url(#arr-c3)"/>
+  <line class="ln c1" x1="195" y1="88" x2="240" y2="88" marker-end="url(#arr-c1)"/>
+  <line class="ln c1" x1="145" y1="98" x2="190" y2="98" marker-end="url(#arr-c1)"/>
+  <line class="ln c1" x1="95" y1="108" x2="140" y2="108" marker-end="url(#arr-c1)"/>
+  <line class="ln c1" x1="45" y1="118" x2="90" y2="118" marker-end="url(#arr-c1)"/>
+  <text class="txt small" x="20" y="150">4 shifts (57, 48, 37, 25 each move one place right), 4 comparisons; j falls off the left end, 12 goes to index 0.</text>
+  <text class="txt small muted" x="360" y="60">Each shift removes exactly one inversion</text>
+  <text class="txt small muted" x="360" y="80">(12 was inverted with all four).</text>
+</svg>
+<figcaption><b>Figure 14.2</b> An insertion pass. The number of shifts in the whole sort equals the number of inversions.</figcaption>
+</figure>
+
+<div class="tbl-wrap"><table class="tbl dense">
+<thead><tr><th>After pass</th><th>Array</th><th>Shifts</th><th>Comparisons</th></tr></thead>
+<tbody>
+<tr><td>1 (key 57)</td><td class="mono">25 57 48 37 12 92 86 33</td><td>0</td><td>1</td></tr>
+<tr><td>2 (key 48)</td><td class="mono">25 48 57 37 12 92 86 33</td><td>1</td><td>2</td></tr>
+<tr><td>3 (key 37)</td><td class="mono">25 37 48 57 12 92 86 33</td><td>2</td><td>3</td></tr>
+<tr><td>4 (key 12)</td><td class="mono">12 25 37 48 57 92 86 33</td><td>4</td><td>4</td></tr>
+<tr><td>5 (key 92)</td><td class="mono">12 25 37 48 57 92 86 33</td><td>0</td><td>1</td></tr>
+<tr><td>6 (key 86)</td><td class="mono">12 25 37 48 57 86 92 33</td><td>1</td><td>2</td></tr>
+<tr><td>7 (key 33)</td><td class="mono">12 25 33 37 48 57 86 92</td><td>5</td><td>6</td></tr>
+</tbody></table></div>
+<p>Totals: 13 shifts (= inversions) and 19 comparisons. Pass i makes (shifts + 1) comparisons, except when the key travels to index 0 (then exactly shifts comparisons).</p>
+
+<div class="formula">
+  <div class="f-name">Insertion sort counts</div>
+  <div class="f-expr">comparisons between I and I + n − 1 &nbsp;·&nbsp; time Θ(n + I)</div>
+  <div class="f-where">I = inversions. Best (sorted) n − 1 comparisons, 0 shifts. Worst (reverse) n(n − 1)/2 of each. Average ≈ n²/4. So for input with O(n) inversions ("almost sorted") it is linear.</div>
+</div>
+
+<div class="callout tip">
+  <div class="callout-title">Binary insertion sort</div>
+  <p>Finding the slot with binary search cuts comparisons to Σ ⌈log₂(i + 1)⌉ = Θ(n log n), but the shifts are still Θ(n²) in the worst case, so the running time stays
+  Θ(n²). On a <b>linked list</b> the shifts are free but binary search is impossible, so it is Θ(n²) either way.</p>
+</div>
+<div class="sort-sim" data-algo="insertion" data-arr="25 57 48 37 12 92 86 33"></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="merge">
+<h2>Merge sort</h2>
+<p>Split at mid = ⌊(lo + hi)/2⌋, sort both halves recursively, then <b>merge</b> the two sorted halves with two fingers. The left half gets the extra element when the size is odd.</p>
+<pre><code>void merge(int a[], int lo, int mid, int hi) {
+    int n1 = mid - lo + 1, n2 = hi - mid, L[n1], R[n2];
+    for (int i = 0; i &lt; n1; i++) L[i] = a[lo + i];
+    for (int j = 0; j &lt; n2; j++) R[j] = a[mid + 1 + j];
+    int i = 0, j = 0, k = lo;
+    while (i &lt; n1 &amp;&amp; j &lt; n2)                     /* one comparison per output element */
+        a[k++] = (L[i] &lt;= R[j]) ? L[i++] : R[j++];   /* &lt;= keeps it stable */
+    while (i &lt; n1) a[k++] = L[i++];
+    while (j &lt; n2) a[k++] = R[j++];
+}
+void mergesort(int a[], int lo, int hi) {
+    if (lo &lt; hi) {
+        int mid = (lo + hi) / 2;
+        mergesort(a, lo, mid);
+        mergesort(a, mid + 1, hi);
+        merge(a, lo, mid, hi);
+    }
+}</code></pre>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 330" role="img" aria-label="Merge sort recursion tree for the running example">
+  <rect class="box c1" x="230" y="10" width="300" height="30" rx="6"/><text class="txt mid mono small" x="380" y="30">25 57 48 37 12 92 86 33</text>
+  <rect class="box c1" x="70" y="60" width="200" height="30" rx="6"/><text class="txt mid mono small" x="170" y="80">25 57 48 37</text>
+  <rect class="box c1" x="490" y="60" width="200" height="30" rx="6"/><text class="txt mid mono small" x="590" y="80">12 92 86 33</text>
+  <rect class="box c1" x="20" y="110" width="110" height="30" rx="6"/><text class="txt mid mono small" x="75" y="130">25 57</text>
+  <rect class="box c1" x="200" y="110" width="110" height="30" rx="6"/><text class="txt mid mono small" x="255" y="130">48 37</text>
+  <rect class="box c1" x="450" y="110" width="110" height="30" rx="6"/><text class="txt mid mono small" x="505" y="130">12 92</text>
+  <rect class="box c1" x="630" y="110" width="110" height="30" rx="6"/><text class="txt mid mono small" x="685" y="130">86 33</text>
+  <line class="ln" x1="330" y1="40" x2="190" y2="60"/><line class="ln" x1="430" y1="40" x2="570" y2="60"/>
+  <line class="ln" x1="140" y1="90" x2="80" y2="110"/><line class="ln" x1="200" y1="90" x2="250" y2="110"/>
+  <line class="ln" x1="560" y1="90" x2="510" y2="110"/><line class="ln" x1="620" y1="90" x2="680" y2="110"/>
+  <text class="txt tiny muted" x="20" y="160">split (top) … single elements … merge (bottom); numbers in brackets = comparisons in that merge</text>
+  <rect class="box c2" x="20" y="180" width="110" height="30" rx="6"/><text class="txt mid mono small" x="75" y="200">25 57 [1]</text>
+  <rect class="box c2" x="200" y="180" width="110" height="30" rx="6"/><text class="txt mid mono small" x="255" y="200">37 48 [1]</text>
+  <rect class="box c2" x="450" y="180" width="110" height="30" rx="6"/><text class="txt mid mono small" x="505" y="200">12 92 [1]</text>
+  <rect class="box c2" x="630" y="180" width="110" height="30" rx="6"/><text class="txt mid mono small" x="685" y="200">33 86 [1]</text>
+  <rect class="box c2" x="70" y="230" width="200" height="30" rx="6"/><text class="txt mid mono small" x="170" y="250">25 37 48 57 [3]</text>
+  <rect class="box c2" x="490" y="230" width="200" height="30" rx="6"/><text class="txt mid mono small" x="590" y="250">12 33 86 92 [3]</text>
+  <rect class="box c3" x="210" y="284" width="340" height="32" rx="6"/><text class="txt mid mono small bold" x="380" y="305">12 25 33 37 48 57 86 92 [6]</text>
+  <line class="ln c2" x1="75" y1="210" x2="140" y2="230"/><line class="ln c2" x1="255" y1="210" x2="200" y2="230"/>
+  <line class="ln c2" x1="505" y1="210" x2="560" y2="230"/><line class="ln c2" x1="685" y1="210" x2="620" y2="230"/>
+  <line class="ln c2" x1="170" y1="260" x2="320" y2="284"/><line class="ln c2" x1="590" y1="260" x2="440" y2="284"/>
+</svg>
+<figcaption><b>Figure 14.3</b> Merge-sort recursion on 8 keys: log₂ 8 = 3 merge levels, each level touches all n elements. Comparisons: 4×1 + 2×3 + 6 = 16.</figcaption>
+</figure>
+
+<div class="formula">
+  <div class="f-name">Merging two sorted lists of sizes m and n</div>
+  <div class="f-expr">comparisons: best min(m, n), worst m + n − 1</div>
+  <div class="f-where">Best: every element of the shorter list is smaller than the first of the other. Worst: the lists interleave so the last comparison happens with one element left.</div>
+</div>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Quantity (n = 2ᵏ)</th><th>Value</th><th>n = 8</th></tr></thead>
+<tbody>
+<tr><td>Recurrence</td><td>T(n) = 2T(n/2) + Θ(n) → Θ(n log n) in every case</td><td></td></tr>
+<tr><td>Worst-case comparisons</td><td>n log₂ n − n + 1</td><td>17 (e.g. 1 5 3 7 2 6 4 8)</td></tr>
+<tr><td>Best-case comparisons</td><td>(n/2) log₂ n</td><td>12 (sorted or reverse input)</td></tr>
+<tr><td>Number of merge calls / recursive calls</td><td>n − 1 merges; 2n − 1 calls of mergesort</td><td>7; 15</td></tr>
+<tr><td>Extra space</td><td>Θ(n) auxiliary array + Θ(log n) stack</td><td></td></tr>
+<tr><td>Stable?</td><td>yes, if ties take from the left list (<code>&lt;=</code>)</td><td></td></tr>
+</tbody></table></div>
+
+<p><b>Bottom-up merge sort</b> needs no recursion: merge runs of width 1, 2, 4, … across the array; ⌈log₂ n⌉ passes. It is the basis of external sorting and the
+natural choice for <b>linked lists</b>, where merging needs no extra array (only pointer changes) so merge sort is in-place on lists and the best general sort for them.</p>
+<div class="sort-sim" data-algo="merge" data-arr="25 57 48 37 12 92 86 33"></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="quick">
+<h2>Quicksort</h2>
+<p>Pick a pivot, <b>partition</b> the array so that everything ≤ pivot is left of it and everything larger is right of it (the pivot is now in its final place),
+then sort the two sides recursively. All the work is in partitioning; there is no combine step.</p>
+
+<h3>Lomuto partition (CLRS, pivot = last element)</h3>
+<pre><code>int partition(int a[], int lo, int hi) {
+    int pivot = a[hi], i = lo - 1;
+    for (int j = lo; j &lt; hi; j++)          /* exactly hi − lo comparisons */
+        if (a[j] &lt;= pivot) { i++; swap(&amp;a[i], &amp;a[j]); }
+    swap(&amp;a[i + 1], &amp;a[hi]);
+    return i + 1;
+}
+void quicksort(int a[], int lo, int hi) {
+    if (lo &lt; hi) {
+        int p = partition(a, lo, hi);
+        quicksort(a, lo, p - 1);
+        quicksort(a, p + 1, hi);
+    }
+}</code></pre>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 250" role="img" aria-label="Lomuto partition snapshots">
+  <text class="txt small bold" x="10" y="18">Lomuto on 2 8 7 1 3 5 6 4 (pivot 4). Green = "≤ pivot" region a[lo..i], orange = "&gt; pivot" region a[i+1..j−1]</text>
+  <text class="txt small mono" x="10" y="48">j=0: 2 ≤ 4 → i=0   [2] 8 7 1 3 5 6 | 4</text>
+  <text class="txt small mono" x="10" y="72">j=1: 8 &gt; 4         [2] (8) 7 1 3 5 6 | 4</text>
+  <text class="txt small mono" x="10" y="96">j=2: 7 &gt; 4         [2] (8 7) 1 3 5 6 | 4</text>
+  <text class="txt small mono" x="10" y="120">j=3: 1 ≤ 4 → i=1, swap a[1],a[3]   [2 1] (7 8) 3 5 6 | 4</text>
+  <text class="txt small mono" x="10" y="144">j=4: 3 ≤ 4 → i=2, swap a[2],a[4]   [2 1 3] (8 7) 5 6 | 4</text>
+  <text class="txt small mono" x="10" y="168">j=5,6: 5, 6 &gt; 4                  [2 1 3] (8 7 5 6) | 4</text>
+  <text class="txt small mono c2 bold" x="10" y="196">swap a[i+1]=a[3] with pivot  →  2 1 3 4 7 5 6 8   return 3</text>
+  <rect class="box c4" x="560" y="40" width="190" height="96" rx="8"/>
+  <text class="txt small" x="572" y="62">Invariant during the scan:</text>
+  <text class="txt small mono" x="572" y="84">a[lo..i]   ≤ pivot</text>
+  <text class="txt small mono" x="572" y="104">a[i+1..j−1] &gt; pivot</text>
+  <text class="txt small mono" x="572" y="124">a[j..hi−1]  unknown</text>
+  <text class="txt small muted" x="10" y="232">7 comparisons (n − 1), swaps where i ≠ j: 2, plus the final pivot swap.</text>
+</svg>
+<figcaption><b>Figure 14.4</b> Lomuto partition step by step (the CLRS example). Every element is compared with the pivot exactly once.</figcaption>
+</figure>
+
+<p>Running example with Lomuto (pivot = last):</p>
+<div class="tbl-wrap"><table class="tbl dense">
+<thead><tr><th>Partition call</th><th>Pivot → index</th><th>Array afterwards</th></tr></thead>
+<tbody>
+<tr><td>[0..7]</td><td>33 → 2</td><td class="mono">25 12 33 37 57 92 86 48</td></tr>
+<tr><td>[0..1]</td><td>12 → 0</td><td class="mono">12 25 33 37 57 92 86 48</td></tr>
+<tr><td>[3..7]</td><td>48 → 4</td><td class="mono">12 25 33 37 48 92 86 57</td></tr>
+<tr><td>[5..7]</td><td>57 → 5</td><td class="mono">12 25 33 37 48 57 86 92</td></tr>
+<tr><td>[6..7]</td><td>92 → 7</td><td class="mono">12 25 33 37 48 57 86 92</td></tr>
+</tbody></table></div>
+<p>Comparisons: 7 + 1 + 4 + 2 + 1 = 15.</p>
+
+<h3>First-element pivot with two pointers (Hoare / Sedgewick style)</h3>
+<p>Many GATE questions take the <b>first</b> element as pivot. The usual code scans i from the left for an element ≥ pivot and j from the right for an element ≤ pivot,
+swaps them, and when the pointers cross swaps the pivot into a[j]:</p>
+<pre><code>int partition_first(int a[], int lo, int hi) {
+    int pivot = a[lo], i = lo, j = hi + 1;
+    while (1) {
+        do i++; while (i &lt;= hi &amp;&amp; a[i] &lt; pivot);
+        do j--; while (a[j] &gt; pivot);
+        if (i &gt;= j) break;
+        swap(&amp;a[i], &amp;a[j]);
+    }
+    swap(&amp;a[lo], &amp;a[j]);            /* pivot to its final place */
+    return j;
+}</code></pre>
+<figure class="diagram">
+<svg viewBox="0 0 760 150" role="img" aria-label="First element pivot partition">
+  <text class="txt small bold" x="10" y="18">First-pivot partition of 25 57 48 37 12 92 86 33 (pivot 25)</text>
+  <text class="txt small mono" x="10" y="46">i stops at 57 (index 1, ≥ 25); j moves left past 33 86 92, stops at 12 (index 4, ≤ 25)</text>
+  <text class="txt small mono c5" x="10" y="68">i &lt; j → swap:   25 12 48 37 57 92 86 33</text>
+  <text class="txt small mono" x="10" y="90">i stops at 48 (index 2); j moves left past 57 37 48, stops at 12 (index 1)</text>
+  <text class="txt small mono c2 bold" x="10" y="112">i ≥ j → swap pivot with a[1]:   12 25 48 37 57 92 86 33   (25 final at index 1)</text>
+  <text class="txt small muted" x="10" y="138">Recursion continues on [0..0] and [2..7]; the second partition (pivot 48) gives 12 25 33 37 48 92 86 57.</text>
+</svg>
+<figcaption><b>Figure 14.5</b> Two-pointer partition with the first element as pivot. Different partition schemes give different intermediate arrays: always use the code in the question.</figcaption>
+</figure>
+
+<h3>Analysis</h3>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Case</th><th>Split</th><th>Recurrence</th><th>Time</th></tr></thead>
+<tbody>
+<tr><td>Best</td><td>pivot is the median every time</td><td>T(n) = 2T(n/2) + n</td><td>Θ(n log n)</td></tr>
+<tr><td>Any constant-fraction split, e.g. 1 : 9</td><td>n/10 and 9n/10</td><td>T(n) = T(n/10) + T(9n/10) + n</td><td>Θ(n log n) (depth log<sub>10/9</sub> n)</td></tr>
+<tr><td>Average (random input or random pivot)</td><td>—</td><td>expected ≈ 2n ln n ≈ 1.39 n log₂ n comparisons</td><td>Θ(n log n)</td></tr>
+<tr><td>Worst</td><td>pivot is the min or max every time (sorted / reverse input with first or last pivot; all keys equal with Lomuto)</td><td>T(n) = T(n − 1) + n</td><td>Θ(n²), n(n − 1)/2 comparisons</td></tr>
+<tr><td>Split of constant size, e.g. always 5 elements on one side</td><td>n − 6 and 5</td><td>T(n) = T(n − 6) + T(5) + n</td><td>Θ(n²)</td></tr>
+</tbody></table></div>
+<ul>
+  <li><b>Median as pivot</b> (found by the linear-time selection algorithm, chapter 16) guarantees Θ(n log n) worst case, at a large constant.</li>
+  <li><b>Randomised quicksort</b> (random pivot) has expected Θ(n log n) on every input; the worst case Θ(n²) still exists but has tiny probability.</li>
+  <li><b>Stack space</b>: worst Θ(n) recursion depth. Recursing on the smaller side first and looping on the larger (tail-call elimination) bounds the depth by O(log n).</li>
+  <li><b>Duplicates</b>: with all keys equal, Lomuto gives Θ(n²); a three-way (Dutch national flag) partition into &lt;, =, &gt; makes it Θ(n).</li>
+  <li>Quicksort is in-place and cache-friendly but <b>not stable</b>.</li>
+</ul>
+<div class="sort-sim" data-algo="quick" data-arr="25 57 48 37 12 92 86 33"></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="heap-sort">
+<h2>Heap sort</h2>
+<p>Build a max-heap bottom-up in O(n) (chapter 10), then n − 1 times swap the root (maximum) with the last heap element, shrink the heap by one and sift the new root down.</p>
+<pre><code>void heapsort(int a[], int n) {
+    for (int i = n / 2 - 1; i &gt;= 0; i--) siftdown(a, i, n);   /* build max-heap, O(n) */
+    for (int end = n - 1; end &gt; 0; end--) {
+        swap(&amp;a[0], &amp;a[end]);                                  /* max to its final place */
+        siftdown(a, 0, end);                                    /* O(log n) */
+    }
+}</code></pre>
+<figure class="diagram">
+<svg viewBox="0 0 760 200" role="img" aria-label="Heap sort first extraction">
+  <text class="txt small bold" x="10" y="18">Max-heap built from the running example, then the first extraction</text>
+  <circle class="tn c1" cx="140" cy="50" r="16"/><text class="txt mid mono small" x="140" y="55">92</text>
+  <circle class="tn" cx="80" cy="100" r="16"/><text class="txt mid mono small" x="80" y="105">57</text>
+  <circle class="tn" cx="200" cy="100" r="16"/><text class="txt mid mono small" x="200" y="105">86</text>
+  <circle class="tn" cx="50" cy="150" r="16"/><text class="txt mid mono small" x="50" y="155">37</text>
+  <circle class="tn" cx="110" cy="150" r="16"/><text class="txt mid mono small" x="110" y="155">12</text>
+  <circle class="tn" cx="170" cy="150" r="16"/><text class="txt mid mono small" x="170" y="155">48</text>
+  <circle class="tn" cx="230" cy="150" r="16"/><text class="txt mid mono small" x="230" y="155">25</text>
+  <circle class="tn c3" cx="30" cy="190" r="13"/><text class="txt mid mono tiny" x="30" y="194">33</text>
+  <line class="ln" x1="128" y1="62" x2="92" y2="88"/><line class="ln" x1="152" y1="62" x2="188" y2="88"/>
+  <line class="ln" x1="72" y1="114" x2="56" y2="136"/><line class="ln" x1="88" y1="114" x2="104" y2="136"/>
+  <line class="ln" x1="192" y1="114" x2="176" y2="136"/><line class="ln" x1="208" y1="114" x2="224" y2="136"/>
+  <line class="ln" x1="45" y1="165" x2="35" y2="178"/>
+  <text class="txt small mono" x="300" y="50">array: 92 57 86 37 12 48 25 33</text>
+  <text class="txt small mono" x="300" y="80">swap 92 ↔ 33:  33 57 86 37 12 48 25 | 92</text>
+  <text class="txt small mono" x="300" y="104">sift 33 down: larger child 86 → swap</text>
+  <text class="txt small mono" x="300" y="128">              larger child 48 → swap</text>
+  <text class="txt small mono c2 bold" x="300" y="156">86 57 48 37 12 33 25 | 92</text>
+  <text class="txt small muted" x="300" y="184">sorted suffix grows from the right; 2 comparisons per level</text>
+</svg>
+<figcaption><b>Figure 14.6</b> Heap sort: build, then repeatedly move the root behind the heap. After k extractions the k largest keys are final at the end.</figcaption>
+</figure>
+<div class="tbl-wrap"><table class="tbl dense">
+<thead><tr><th>Stage</th><th>Array (heap | sorted)</th></tr></thead>
+<tbody>
+<tr><td>Max-heap built</td><td class="mono">92 57 86 37 12 48 25 33</td></tr>
+<tr><td>After extraction 1</td><td class="mono">86 57 48 37 12 33 25 | 92</td></tr>
+<tr><td>After extraction 2</td><td class="mono">57 37 48 25 12 33 | 86 92</td></tr>
+<tr><td>After extraction 3</td><td class="mono">48 37 33 25 12 | 57 86 92</td></tr>
+<tr><td>After extraction 4</td><td class="mono">37 25 33 12 | 48 57 86 92</td></tr>
+<tr><td>After extraction 7</td><td class="mono">12 25 33 37 48 57 86 92</td></tr>
+</tbody></table></div>
+<p>Heap sort is Θ(n log n) in the best, average and worst case (≈ 2n log₂ n comparisons), in-place, and <b>not stable</b>. It is the in-place sort with a guaranteed
+O(n log n) worst case, which is why introsort falls back to it when quicksort recurses too deep.</p>
+<div class="sort-sim" data-algo="heap" data-arr="25 57 48 37 12 92 86 33"></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="linear-sorts">
+<h2>Sorting in linear time: counting, radix, bucket</h2>
+
+<h3>Counting sort</h3>
+<p>For integer keys in 0..k: count each value, take prefix sums so C[v] = number of keys ≤ v, then scan the input <b>right to left</b>, placing each key at
+position C[v] − 1 and decrementing C[v]. The right-to-left scan is what makes it stable.</p>
+<pre><code>void counting(int a[], int b[], int n, int k) {
+    int C[k + 1];
+    for (int v = 0; v &lt;= k; v++) C[v] = 0;
+    for (int i = 0; i &lt; n; i++) C[a[i]]++;
+    for (int v = 1; v &lt;= k; v++) C[v] += C[v - 1];      /* C[v] = #keys ≤ v */
+    for (int i = n - 1; i &gt;= 0; i--) b[--C[a[i]]] = a[i];
+}</code></pre>
+<p>Example (CLRS) a = 2 5 3 0 2 3 0 3, k = 5: counts C = 2 0 2 3 0 1, cumulative C = 2 2 4 7 7 8, output 0 0 2 2 3 3 3 5. Time and space Θ(n + k):
+linear only when k = O(n).</p>
+
+<h3>Radix sort (LSD)</h3>
+<p>Sort on the least significant digit first, then the next, …, using a <b>stable</b> sort (counting / bucket) for each digit. Stability is essential: pass t must not
+undo the order produced by earlier passes for keys with equal digit t.</p>
+<figure class="diagram">
+<svg viewBox="0 0 760 200" role="img" aria-label="Radix sort passes">
+  <text class="txt small bold" x="10" y="18">LSD radix sort of 170 45 75 90 802 24 2 66 (base 10, d = 3 digits)</text>
+  <rect class="box c1" x="10" y="34" width="230" height="150" rx="8"/>
+  <text class="txt small bold" x="24" y="56">Pass 1: units digit</text>
+  <text class="txt small mono" x="24" y="80">0: 170 90</text><text class="txt small mono" x="24" y="100">2: 802 2</text>
+  <text class="txt small mono" x="24" y="120">4: 24   5: 45 75</text><text class="txt small mono" x="24" y="140">6: 66</text>
+  <text class="txt small mono c2" x="24" y="170">170 90 802 2 24 45 75 66</text>
+  <rect class="box c4" x="260" y="34" width="230" height="150" rx="8"/>
+  <text class="txt small bold" x="274" y="56">Pass 2: tens digit</text>
+  <text class="txt small mono" x="274" y="80">0: 802 2</text><text class="txt small mono" x="274" y="100">2: 24   4: 45</text>
+  <text class="txt small mono" x="274" y="120">6: 66   7: 170 75</text><text class="txt small mono" x="274" y="140">9: 90</text>
+  <text class="txt small mono c2" x="274" y="170">802 2 24 45 66 170 75 90</text>
+  <rect class="box c3" x="510" y="34" width="240" height="150" rx="8"/>
+  <text class="txt small bold" x="524" y="56">Pass 3: hundreds digit</text>
+  <text class="txt small mono" x="524" y="80">0: 2 24 45 66 75 90</text><text class="txt small mono" x="524" y="100">1: 170</text>
+  <text class="txt small mono" x="524" y="120">8: 802</text>
+  <text class="txt small mono c2" x="524" y="170">2 24 45 66 75 90 170 802</text>
+</svg>
+<figcaption><b>Figure 14.7</b> Radix sort buckets. Within a bucket keys keep the order of the previous pass (170 before 75 in pass 2's bucket 7, because 170 came first after pass 1).</figcaption>
+</figure>
+<div class="formula">
+  <div class="f-name">Radix sort time</div>
+  <div class="f-expr">Θ(d · (n + k))</div>
+  <div class="f-where">d digits, base k. For n keys of b bits, choosing digits of r = log₂ n bits gives Θ(bn / log n). If d is constant and k = O(n), it is Θ(n).</div>
+</div>
+
+<h3>Bucket sort</h3>
+<p>For keys uniformly distributed in [0, 1): put key x in bucket ⌊n·x⌋ of n buckets, insertion-sort each bucket, concatenate. Expected Θ(n) because each bucket
+holds O(1) keys on average; worst case Θ(n²) when all keys fall into one bucket.</p>
+<div class="sort-sim" data-algo="radix" data-arr="170 45 75 90 802 24 2 66"></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="shell">
+<h2>Shell sort</h2>
+<p>Insertion sort over elements that are <b>gap</b> apart, for a decreasing gap sequence ending in 1. Large gaps move far-away elements quickly; the final gap-1 pass is
+an ordinary insertion sort on an almost-sorted array. Not stable.</p>
+<p>Example with Shell's gaps n/2, n/4, …, 1 on 35 33 42 10 14 19 27 44: after gap 4 → 14 19 27 10 35 33 42 44; after gap 2 → 14 10 27 19 35 33 42 44; after gap 1 → sorted.</p>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Gap sequence</th><th>Worst case</th></tr></thead>
+<tbody>
+<tr><td>Shell: n/2, n/4, …, 1</td><td>Θ(n²)</td></tr>
+<tr><td>Hibbard: 2ᵏ − 1 (1, 3, 7, 15, …)</td><td>Θ(n<sup>3/2</sup>)</td></tr>
+<tr><td>Pratt: 2ⁱ3ʲ</td><td>Θ(n log² n)</td></tr>
+</tbody></table></div>
+<div class="sort-sim" data-algo="shell" data-arr="35 33 42 10 14 19 27 44"></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="lower-bound">
+<h2>The Ω(n log n) lower bound for comparison sorting</h2>
+<p>Any comparison sort can be drawn as a binary <b>decision tree</b>: internal nodes are comparisons, leaves are output permutations. A correct algorithm needs at least n!
+leaves (one per permutation), and a binary tree of height h has at most 2ʰ leaves, so</p>
+<div class="formula">
+  <div class="f-name">Worst-case comparisons of any comparison sort</div>
+  <div class="f-expr">h ≥ ⌈log₂ n!⌉ = Θ(n log n)</div>
+  <div class="f-where">n = 3 → 3, n = 4 → 5, n = 5 → 7, n = 6 → 10, n = 7 → 13, n = 8 → 16 (log₂ n! ≈ n log₂ n − 1.44 n). The bound is also the average-case lower bound.</div>
+</div>
+<figure class="diagram">
+<svg viewBox="0 0 760 250" role="img" aria-label="Decision tree for sorting three elements">
+  <rect class="box c1" x="330" y="10" width="100" height="30" rx="14"/><text class="txt mid small" x="380" y="30">a ≤ b ?</text>
+  <rect class="box c1" x="150" y="80" width="100" height="30" rx="14"/><text class="txt mid small" x="200" y="100">b ≤ c ?</text>
+  <rect class="box c1" x="510" y="80" width="100" height="30" rx="14"/><text class="txt mid small" x="560" y="100">a ≤ c ?</text>
+  <line class="ln" x1="350" y1="40" x2="215" y2="80"/><text class="txt tiny c2" x="270" y="56">yes</text>
+  <line class="ln" x1="410" y1="40" x2="545" y2="80"/><text class="txt tiny c5" x="480" y="56">no</text>
+  <rect class="box c2" x="40" y="150" width="90" height="28" rx="6"/><text class="txt mid small mono" x="85" y="169">a b c</text>
+  <rect class="box c1" x="200" y="150" width="100" height="28" rx="14"/><text class="txt mid small" x="250" y="169">a ≤ c ?</text>
+  <rect class="box c2" x="640" y="150" width="90" height="28" rx="6"/><text class="txt mid small mono" x="685" y="169">b a c</text>
+  <rect class="box c1" x="460" y="150" width="100" height="28" rx="14"/><text class="txt mid small" x="510" y="169">b ≤ c ?</text>
+  <line class="ln" x1="180" y1="110" x2="95" y2="150"/><line class="ln" x1="220" y1="110" x2="245" y2="150"/>
+  <line class="ln" x1="580" y1="110" x2="680" y2="150"/><line class="ln" x1="545" y1="110" x2="515" y2="150"/>
+  <text class="txt tiny c2" x="120" y="132">yes</text><text class="txt tiny c5" x="238" y="132">no</text>
+  <text class="txt tiny c2" x="640" y="132">yes</text><text class="txt tiny c5" x="520" y="132">no</text>
+  <rect class="box c2" x="150" y="214" width="90" height="28" rx="6"/><text class="txt mid small mono" x="195" y="233">a c b</text>
+  <rect class="box c2" x="260" y="214" width="90" height="28" rx="6"/><text class="txt mid small mono" x="305" y="233">c a b</text>
+  <rect class="box c2" x="410" y="214" width="90" height="28" rx="6"/><text class="txt mid small mono" x="455" y="233">b c a</text>
+  <rect class="box c2" x="520" y="214" width="90" height="28" rx="6"/><text class="txt mid small mono" x="565" y="233">c b a</text>
+  <line class="ln" x1="235" y1="178" x2="200" y2="214"/><line class="ln" x1="265" y1="178" x2="300" y2="214"/>
+  <line class="ln" x1="495" y1="178" x2="460" y2="214"/><line class="ln" x1="525" y1="178" x2="560" y2="214"/>
+</svg>
+<figcaption><b>Figure 14.8</b> Decision tree for 3 keys: 3! = 6 leaves, height 3 = ⌈log₂ 6⌉. Some paths take only 2 comparisons (a b c and b a c).</figcaption>
+</figure>
+<p>Consequences: merge sort and heap sort are <b>asymptotically optimal</b> comparison sorts. Counting / radix / bucket sort beat n log n only because they inspect
+key values directly (they are not comparison sorts). Related bounds: finding the minimum needs n − 1 comparisons; merging two sorted lists of n each needs 2n − 1 in the worst case;
+any algorithm that removes one inversion per swap (bubble, insertion) needs Ω(n²) swaps on average.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="inversions">
+<h2>Inversions and stability</h2>
+<p>An <b>inversion</b> is a pair (i, j), i &lt; j, with a[i] &gt; a[j]. Sorted arrays have 0, reverse arrays n(n − 1)/2, a random permutation n(n − 1)/4 on average.</p>
+<ul>
+  <li>Bubble-sort swaps = insertion-sort shifts = number of inversions (each adjacent swap removes exactly one).</li>
+  <li>Counting inversions in Θ(n log n): during merge sort, when an element is taken from the right half, it is inverted with every element still waiting in the left half — add (n1 − i) (chapter 16).</li>
+  <li>Selection sort's swaps are unrelated to inversions (≤ n − 1).</li>
+</ul>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 150" role="img" aria-label="Stability example">
+  <text class="txt small bold" x="10" y="18">Sort records by grade only. Input order: (B, Ann) (A, Raj) (B, Lee) (A, Zoe)</text>
+  <rect class="box c2" x="10" y="36" width="360" height="44" rx="8"/>
+  <text class="txt small" x="24" y="56">Stable (merge, insertion, counting):</text>
+  <text class="txt small mono" x="24" y="72">(A, Raj) (A, Zoe) (B, Ann) (B, Lee)</text>
+  <rect class="box c5" x="390" y="36" width="360" height="44" rx="8"/>
+  <text class="txt small" x="404" y="56">Unstable (selection, quick, heap) may give:</text>
+  <text class="txt small mono" x="404" y="72">(A, Zoe) (A, Raj) (B, Lee) (B, Ann)</text>
+  <text class="txt small muted" x="10" y="108">Why it matters: sorting by name first and then stably by grade gives "by grade, ties by name" — the idea behind LSD radix sort.</text>
+  <text class="txt small muted" x="10" y="130">Any sort can be made stable by sorting the pairs (key, original index), at the cost of extra space.</text>
+</svg>
+<figcaption><b>Figure 14.9</b> Stability: equal keys keep their input order.</figcaption>
+</figure>
+</section>
+
+<!-- ============================================================ -->
+<section id="external">
+<h2>k-way merging and external sorting</h2>
+<p>To merge k sorted lists with n elements in total, keep the current head of each list in a min-heap of size k: each output step is an extract-min plus an insert,
+O(log k), so the merge takes <b>O(n log k)</b>. (Merging pairwise in a balanced way also gives O(n log k).)</p>
+<p><b>External merge sort</b> for data larger than memory: (1) read memory-sized chunks, sort each internally and write it back as a <b>run</b>; with N records and
+memory for M records there are ⌈N/M⌉ runs. (2) Repeatedly do k-way merges of runs; each merge pass reads and writes the whole file once.</p>
+<div class="formula">
+  <div class="f-name">Number of merge passes</div>
+  <div class="f-expr">⌈log<sub>k</sub> (number of initial runs)⌉</div>
+  <div class="f-where">Total passes over the data = 1 (run creation) + merge passes. E.g. 10⁶ records, runs of 1000 → 1000 runs; 10-way merge → ⌈log₁₀ 1000⌉ = 3 merge passes.</div>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="comparison">
+<h2>Master comparison table and choosing a sort</h2>
+<div class="tbl-wrap"><table class="tbl dense">
+<thead><tr><th>Algorithm</th><th>Best</th><th>Average</th><th>Worst</th><th>Extra space</th><th>Stable</th><th>In-place</th><th>Swaps / moves (worst)</th></tr></thead>
+<tbody>
+<tr><td>Bubble (flag)</td><td>n</td><td>n²</td><td>n²</td><td>1</td><td class="yes">yes</td><td class="yes">yes</td><td>n(n−1)/2</td></tr>
+<tr><td>Selection</td><td>n²</td><td>n²</td><td>n²</td><td>1</td><td class="no">no</td><td class="yes">yes</td><td>n − 1</td></tr>
+<tr><td>Insertion</td><td>n</td><td>n²</td><td>n²</td><td>1</td><td class="yes">yes</td><td class="yes">yes</td><td>n(n−1)/2 shifts</td></tr>
+<tr><td>Merge</td><td>n log n</td><td>n log n</td><td>n log n</td><td>n</td><td class="yes">yes</td><td class="no">no (yes on lists)</td><td>n log n</td></tr>
+<tr><td>Quick</td><td>n log n</td><td>n log n</td><td>n²</td><td>log n … n (stack)</td><td class="no">no</td><td class="yes">yes</td><td>n²/2</td></tr>
+<tr><td>Heap</td><td>n log n</td><td>n log n</td><td>n log n</td><td>1</td><td class="no">no</td><td class="yes">yes</td><td>n log n</td></tr>
+<tr><td>Shell</td><td>n log n</td><td>depends on gaps</td><td>n² (Shell gaps)</td><td>1</td><td class="no">no</td><td class="yes">yes</td><td></td></tr>
+<tr><td>Counting</td><td>n + k</td><td>n + k</td><td>n + k</td><td>n + k</td><td class="yes">yes</td><td class="no">no</td><td></td></tr>
+<tr><td>Radix (LSD)</td><td>d(n + k)</td><td>d(n + k)</td><td>d(n + k)</td><td>n + k</td><td class="yes">yes</td><td class="no">no</td><td></td></tr>
+<tr><td>Bucket</td><td>n + k</td><td>n + k</td><td>n²</td><td>n + k</td><td class="yes">yes</td><td class="no">no</td><td></td></tr>
+</tbody></table></div>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Situation</th><th>Best choice</th></tr></thead>
+<tbody>
+<tr><td>Nearly sorted input / small n / online stream</td><td>insertion sort (Θ(n + I))</td></tr>
+<tr><td>Minimise writes (swaps)</td><td>selection sort (≤ n − 1 swaps)</td></tr>
+<tr><td>Guaranteed O(n log n) and stable</td><td>merge sort</td></tr>
+<tr><td>Guaranteed O(n log n) and O(1) extra space</td><td>heap sort</td></tr>
+<tr><td>Fastest in practice on random arrays in RAM</td><td>quicksort (randomised / median-of-three)</td></tr>
+<tr><td>Linked list</td><td>merge sort</td></tr>
+<tr><td>Integers in a small range 0..k, k = O(n)</td><td>counting sort; fixed-width integers → radix sort</td></tr>
+<tr><td>Data on disk</td><td>external k-way merge sort</td></tr>
+<tr><td>Need the k smallest only</td><td>heap: O(n + k log n); or quickselect + sort</td></tr>
+</tbody></table></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="worked">
+<h2>Worked GATE-style problems</h2>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W1</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Bubble sort (largest element bubbles to the end in each pass) is applied to 25 57 48 37 12 92 86 33. The array after the second pass is</p>
+  <ol class="opts"><li>25 48 37 12 57 86 33 92</li><li>25 37 12 48 57 33 86 92</li><li>25 12 37 48 33 57 86 92</li><li>12 25 37 48 33 57 86 92</li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Pass 1: 25 48 37 12 57 86 33 92 (92 bubbles to the end). Pass 2 compares indices 0..6: 25/48 keep, 48/37 swap, 48/12 swap, 48/57 keep, 57/86 keep, 86/33 swap
+    → 25 37 12 48 57 33 86 92. Option A is pass 1 and option C is pass 3.</p>
+    <p class="ans">Answer: (B)</p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">W2</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Selection sort (minimum of the unsorted part swapped to the front) on 25 57 48 37 12 92 86 33. After three passes the array is</p>
+  <ol class="opts"><li>12 25 33 37 48 57 86 92</li><li>12 25 48 37 57 92 86 33</li><li>12 25 33 37 57 92 86 48</li><li>12 25 33 48 37 92 86 57</li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Pass 1: min 12 ↔ 25 → 12 57 48 37 25 92 86 33. Pass 2: min of the rest is 25 ↔ 57 → 12 25 48 37 57 92 86 33. Pass 3: min 33 ↔ 48 → 12 25 33 37 57 92 86 48.</p>
+    <p class="ans">Answer: (C)</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="13">
+  <div class="q-head"><span class="q-num">W3</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>How many element shifts (assignments <code>a[j+1] = a[j]</code>) does insertion sort perform on 25 57 48 37 12 92 86 33?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Shifts = inversions. Count, for each element, the smaller elements to its right: 25: 1; 57: 4; 48: 3; 37: 2; 12: 0; 92: 2; 86: 1; 33: 0. Total 13.</p>
+    <p class="ans">Answer: 13</p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">W4</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>The Lomuto <code>partition</code> above (pivot = last element) is called once on 25 57 48 37 12 92 86 33. The resulting array and returned index are</p>
+  <ol class="opts"><li>25 12 33 37 57 92 86 48, index 2</li><li>12 25 33 37 57 92 86 48, index 2</li><li>25 12 33 48 37 92 86 57, index 2</li><li>12 25 33 48 37 57 86 92, index 3</li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Pivot 33, i = −1. j = 0: 25 ≤ 33 → i = 0 (swap with itself). j = 1, 2, 3: 57, 48, 37 &gt; 33. j = 4: 12 ≤ 33 → i = 1, swap a[1] (57) and a[4] (12) → 25 12 48 37 57 92 86 33.
+    j = 5, 6: 92, 86 &gt; 33. Finally swap a[2] (48) with the pivot → 25 12 33 37 57 92 86 48; return 2.</p>
+    <p class="ans">Answer: (A)</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="28">
+  <div class="q-head"><span class="q-num">W5</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Quicksort with Lomuto partition (last element as pivot) is run on the already sorted array 1 2 3 4 5 6 7 8. How many key comparisons does it make in total?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Each partition picks the maximum as pivot, so the left part has all remaining elements and the right part is empty: sizes 8, 7, …, 2 make 7 + 6 + … + 1 = 28 = n(n − 1)/2 comparisons.
+    The recurrence is T(n) = T(n − 1) + (n − 1).</p>
+    <p class="ans">Answer: 28</p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W6</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks · PYQ pattern</span></div>
+  <p>In a quicksort implementation the pivot always splits the array so that one side has at least one-tenth of the elements (the split is 1 : 9 or better). The worst-case running time is</p>
+  <ol class="opts"><li>Θ(n²)</li><li>Θ(n log n)</li><li>Θ(n log log n)</li><li>Θ(n)</li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>T(n) ≤ T(n/10) + T(9n/10) + cn. In the recursion tree every level costs at most cn and the longest path has log<sub>10/9</sub> n levels, so T(n) = O(n log n); it is also
+    Ω(n log n) because the shortest path has log₁₀ n full levels. Any constant fraction gives Θ(n log n); only a constant-<em>size</em> split degrades to Θ(n²).</p>
+    <p class="ans">Answer: (B)</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="24">
+  <div class="q-head"><span class="q-num">W7</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>The maximum number of key comparisons needed to merge two sorted lists of lengths 10 and 15 into one sorted list is ____.</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Each comparison outputs one element; the merge stops comparing when one list is exhausted. In the worst case that happens when only one element remains: 10 + 15 − 1 = 24.
+    (Minimum: 10, when all of the shorter list comes first.)</p>
+    <p class="ans">Answer: 24</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="7">
+  <div class="q-head"><span class="q-num">W8</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>The minimum number of comparisons that any comparison-based algorithm needs, in the worst case, to sort 5 distinct elements is ____.</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>The decision tree needs 5! = 120 leaves; 2⁶ = 64 &lt; 120 ≤ 128 = 2⁷, so height ≥ 7. (An algorithm achieving 7 exists — merge insertion.)</p>
+    <p class="ans">Answer: 7</p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">W9</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Heap sort builds a max-heap bottom-up from 25 57 48 37 12 92 86 33 (array view, index 0 = root). The array after the build phase is</p>
+  <ol class="opts"><li>92 86 57 48 37 33 25 12</li><li>92 57 86 33 12 48 25 37</li><li>92 86 57 37 12 48 25 33</li><li>92 57 86 37 12 48 25 33</li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>n = 8, heapify indices 3, 2, 1, 0. i = 3 (37, child 33): no change. i = 2 (48, children 92, 86): swap with 92 → 25 57 92 37 12 48 86 33.
+    i = 1 (57, children 37, 12): no change. i = 0 (25, children 57, 92): swap with 92 → 92 57 25 37 12 48 86 33; 25 at index 2 has children 48, 86 → swap with 86 → 92 57 86 37 12 48 25 33.</p>
+    <p class="ans">Answer: (D)</p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">W10</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>LSD radix sort (base 10, stable bucket pass per digit) is applied to 170 45 75 90 802 24 2 66. The sequence after the <b>second</b> pass is</p>
+  <ol class="opts"><li>170 90 802 2 24 45 75 66</li><li>2 24 45 66 75 90 170 802</li><li>802 2 24 45 66 170 75 90</li><li>2 802 24 45 66 75 170 90</li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Pass 1 (units) gives 170 90 802 2 24 45 75 66. Pass 2 distributes by tens digit keeping that order: 0 → 802, 2 (802 came before 2); 2 → 24; 4 → 45; 6 → 66; 7 → 170, 75; 9 → 90.
+    Option D breaks stability inside bucket 0.</p>
+    <p class="ans">Answer: (C)</p>
+  </div></details>
+</div>
+
+<div class="q mcq msq" data-answer="A,B,D">
+  <div class="q-head"><span class="q-num">W11</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>Which of these sorting algorithms, as usually implemented, are stable?</p>
+  <ol class="opts"><li>Insertion sort</li><li>Merge sort</li><li>Heap sort</li><li>Counting sort</li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Insertion sort moves an element left only past strictly larger keys; merge sort takes ties from the left run; counting sort fills the output right to left. Heap sort moves the root
+    past other equal keys (e.g. 2a 2b 1 → max-heap root 2a goes to the end first) and is not stable.</p>
+    <p class="ans">Answer: A, B, D</p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">W12</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>An array of n elements is known to contain at most n log n inversions. The tightest bound on insertion sort's running time on it is</p>
+  <ol class="opts"><li>Θ(n log n)</li><li>Θ(n)</li><li>Θ(n²)</li><li>Θ(n log² n)</li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Insertion sort runs in Θ(n + I), where I is the number of inversions. With I ≤ n log n the bound is O(n log n), and it is tight in the worst case of this class.</p>
+    <p class="ans">Answer: (A)</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="3">
+  <div class="q-head"><span class="q-num">W13</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>How many swaps does selection sort (swap only when the minimum is not already in place) make on 7 6 5 4 3 2 1?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Pass 1: 1 ↔ 7 → 1 6 5 4 3 2 7. Pass 2: 2 ↔ 6 → 1 2 5 4 3 6 7. Pass 3: 3 ↔ 5 → 1 2 3 4 5 6 7. Passes 4–6 find the minimum in place. Total 3.
+    (Each swap here puts two elements into their final places.)</p>
+    <p class="ans">Answer: 3</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="15">
+  <div class="q-head"><span class="q-num">W14</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Recursive merge sort as written above (<code>mergesort(a, 0, n−1)</code>, recursing until lo ≥ hi) is called on an array of 8 elements. How many times is <code>mergesort</code> invoked in total, including the first call?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>The recursion tree is a full binary tree whose leaves are the 8 single-element calls; a full binary tree with L leaves has L − 1 internal nodes: 8 + 7 = 15 = 2n − 1.
+    (Of these, 7 calls perform a merge.)</p>
+    <p class="ans">Answer: 15</p>
+  </div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="practice">
+<h2>Practice set</h2>
+
+<div class="q nat" data-answer="10">
+  <div class="q-head"><span class="q-num">P1</span><span class="q-tag nat">NAT</span></div>
+  <p>Bubble sort with the early-exit flag on 5 4 3 2 1: total key comparisons?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Reverse order: every pass swaps, so all 4 passes run: 4 + 3 + 2 + 1 = 10. <span class="ans">10</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="49">
+  <div class="q-head"><span class="q-num">P2</span><span class="q-tag nat">NAT</span></div>
+  <p>Insertion sort on an already sorted array of 50 elements makes how many key comparisons?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Each of the 49 passes makes one comparison and stops. <span class="ans">49</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P3</span><span class="q-tag">MCQ</span></div>
+  <p>Bubble sort on 25 57 48 37 12 92 86 33: the array after pass 3 is</p>
+  <ol class="opts"><li>25 37 12 48 57 33 86 92</li><li>12 25 37 33 48 57 86 92</li><li>25 12 37 48 33 57 86 92</li><li>12 25 33 37 48 57 86 92</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>From pass 2 (25 37 12 48 57 33 86 92): 37/12 swap, 48/57 keep, 57/33 swap → 25 12 37 48 33 57 86 92. <span class="ans">(C)</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P4</span><span class="q-tag">MCQ</span></div>
+  <p>Insertion sort on 12 11 13 5 6. After the pass that inserts 5 (third pass) the array is</p>
+  <ol class="opts"><li>5 11 12 13 6</li><li>11 12 13 5 6</li><li>5 6 11 12 13</li><li>11 5 12 13 6</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Pass 1: 11 12 13 5 6; pass 2 (13): unchanged; pass 3 (5) moves to the front: 5 11 12 13 6. <span class="ans">(A)</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="7">
+  <div class="q-head"><span class="q-num">P5</span><span class="q-tag nat">NAT</span></div>
+  <p>Counting sort on 2 5 3 0 2 3 0 3 (keys 0..5). After the prefix-sum step, what is C[3]?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Counts 2 0 2 3 0 1; prefix sums 2 2 4 7 7 8, so C[3] = 7 (seven keys ≤ 3). <span class="ans">7</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P6</span><span class="q-tag">MCQ</span></div>
+  <p>Shell sort with gaps 4, 2, 1 on 35 33 42 10 14 19 27 44. The array after the gap-4 pass is</p>
+  <ol class="opts"><li>14 10 27 19 35 33 42 44</li><li>14 19 27 10 35 33 42 44</li><li>10 14 19 27 33 35 42 44</li><li>35 19 27 10 14 33 42 44</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Gap-4 chains: (35, 14) → 14, 35; (33, 19) → 19, 33; (42, 27) → 27, 42; (10, 44) unchanged. Result 14 19 27 10 35 33 42 44. Option A is after gap 2. <span class="ans">(B)</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">P7</span><span class="q-tag">MCQ</span></div>
+  <p>The first-element-pivot two-pointer partition (code in the quicksort section) is applied once to 25 57 48 37 12 92 86 33. The result is</p>
+  <ol class="opts"><li>25 12 33 37 57 92 86 48</li><li>12 25 33 37 48 92 86 57</li><li>12 25 57 48 37 92 86 33</li><li>12 25 48 37 57 92 86 33</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>i stops at 57, j at 12 → swap → 25 12 48 37 57 92 86 33. Next i stops at 48 (index 2), j at 12 (index 1): crossed, swap pivot with a[1] → 12 25 48 37 57 92 86 33. <span class="ans">(D)</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="10">
+  <div class="q-head"><span class="q-num">P8</span><span class="q-tag nat">NAT</span></div>
+  <p>Lower bound on worst-case comparisons to sort 6 distinct keys?</p>
+  <details class="solution"><summary>Solution</summary><div><p>6! = 720; 2⁹ = 512 &lt; 720 ≤ 1024 = 2¹⁰. <span class="ans">10</span></p></div></details>
+</div>
+
+<div class="q mcq msq" data-answer="A,C">
+  <div class="q-head"><span class="q-num">P9</span><span class="q-tag msq">MSQ</span></div>
+  <p>Which algorithms run in Θ(n) time on an already sorted input?</p>
+  <ol class="opts"><li>Insertion sort</li><li>Selection sort</li><li>Bubble sort with a "no swap → stop" flag</li><li>Heap sort</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Insertion makes n − 1 comparisons; flagged bubble stops after one pass. Selection is always Θ(n²); heap sort always Θ(n log n). <span class="ans">A, C</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P10</span><span class="q-tag">MCQ</span></div>
+  <p>The worst-case recursion depth of (non tail-optimised) quicksort on n elements is</p>
+  <ol class="opts"><li>Θ(log n)</li><li>Θ(n)</li><li>Θ(n log n)</li><li>Θ(√n)</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>With a min / max pivot every call recurses on n − 1 elements: depth n − 1. Recursing on the smaller side first and looping on the larger reduces it to O(log n). <span class="ans">(B)</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="8">
+  <div class="q-head"><span class="q-num">P11</span><span class="q-tag nat">NAT</span></div>
+  <p>Number of inversions in 3 1 4 1 5 9 2 6?</p>
+  <details class="solution"><summary>Solution</summary><div><p>3 → (1, 1, 2) = 3; 1 → 0 (equal keys do not count); 4 → (1, 2) = 2; 1 → 0; 5 → (2) = 1; 9 → (2, 6) = 2; total 8. Insertion sort on it makes 8 shifts. <span class="ans">8</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P12</span><span class="q-tag">MCQ</span></div>
+  <p>n integers each in the range 0 … n³ − 1 must be sorted. The best worst-case time is</p>
+  <ol class="opts"><li>Θ(n log n) by merge sort</li><li>Θ(n³) by counting sort</li><li>Θ(n) by radix sort with base n</li><li>Θ(n²)</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Write each key in base n: 3 digits, each 0..n − 1. Radix sort with counting sort per digit: d(n + k) = 3(n + n) = Θ(n). <span class="ans">(C)</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P13</span><span class="q-tag">MCQ</span></div>
+  <p>k sorted lists with n elements in total are merged using a min-heap of the current heads. The time is</p>
+  <ol class="opts"><li>O(n log k)</li><li>O(nk)</li><li>O(n log n)</li><li>O(k log n)</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Each of the n outputs costs one extract-min and one insert on a heap of size ≤ k. <span class="ans">(A)</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P14</span><span class="q-tag">MCQ</span></div>
+  <p>Heap sort on 25 57 48 37 12 92 86 33 (bottom-up build). The array after the second extraction is</p>
+  <ol class="opts"><li>86 57 48 37 12 33 25 92</li><li>57 37 48 25 12 33 86 92</li><li>57 48 37 33 25 12 86 92</li><li>48 37 33 25 12 57 86 92</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>After extraction 1: 86 57 48 37 12 33 25 | 92. Swap 86 with 25 → 25 57 48 37 12 33 | 86 92; sift 25: larger child 57 → swap; at index 1 children 37, 12 → swap with 37 → 57 37 48 25 12 33 | 86 92. <span class="ans">(B)</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P15</span><span class="q-tag">MCQ</span></div>
+  <p>Quicksort uses the true median (found in O(n) worst-case time) as the pivot. Its worst-case running time is</p>
+  <ol class="opts"><li>Θ(n²)</li><li>Θ(n)</li><li>Θ(n log n)</li><li>Θ(n² log n)</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>T(n) = 2T(n/2) + O(n) (selection) + O(n) (partition) = Θ(n log n). <span class="ans">(C)</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="10">
+  <div class="q-head"><span class="q-num">P16</span><span class="q-tag nat">NAT</span></div>
+  <p>Bottom-up merge sort on 1024 elements makes how many merge passes over the array?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Run width doubles each pass: 1 → 2 → … → 1024 takes log₂ 1024 = 10 passes. <span class="ans">10</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="45">
+  <div class="q-head"><span class="q-num">P17</span><span class="q-tag nat">NAT</span></div>
+  <p>Selection sort on any 10-element array makes how many key comparisons?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Always 9 + 8 + … + 1 = 45, independent of the input. <span class="ans">45</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="3">
+  <div class="q-head"><span class="q-num">P18</span><span class="q-tag nat">NAT</span></div>
+  <p>An external sort creates sorted runs of 1000 records from a file of 10⁶ records, then merges them with 10-way merging. How many merge passes are needed?</p>
+  <details class="solution"><summary>Solution</summary><div><p>1000 runs → 100 → 10 → 1: ⌈log₁₀ 1000⌉ = 3 passes. <span class="ans">3</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">P19</span><span class="q-tag">MCQ</span></div>
+  <p>Insertion sort is modified to find each insertion position with binary search. Its worst-case running time on an array becomes</p>
+  <ol class="opts"><li>Θ(n log n)</li><li>Θ(n)</li><li>Θ(log² n)</li><li>Θ(n²)</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Comparisons drop to Θ(n log n) but the shifting of elements is still Θ(n²) for reverse input. <span class="ans">(D)</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P20</span><span class="q-tag">MCQ</span></div>
+  <p>Lomuto quicksort is run on an array whose n keys are all equal. Its running time is</p>
+  <ol class="opts"><li>Θ(n²)</li><li>Θ(n log n)</li><li>Θ(n)</li><li>it does not terminate</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Every key satisfies a[j] ≤ pivot, so the pivot lands at the right end each time: splits n − 1 and 0. A three-way partition would make it Θ(n). <span class="ans">(A)</span></p></div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="traps">
+<h2>Traps and night-before revision</h2>
+<div class="callout trap">
+  <div class="callout-title">Mistakes that cost marks</div>
+  <ul>
+    <li>Using a different pass definition from the question's code: for insertion sort, "pass 1" inserts a[1]; for quicksort a "pass" is one partition call.</li>
+    <li>Assuming partition output is unique: Lomuto, Hoare and first-pivot schemes produce different intermediate arrays.</li>
+    <li>Claiming quicksort is Θ(n²) for a 1 : 99 split — any constant-fraction split is Θ(n log n); only a constant-size split is quadratic.</li>
+    <li>Forgetting that selection sort compares n(n − 1)/2 times even on sorted input.</li>
+    <li>Counting the "j ≥ 0" test as a key comparison in insertion sort.</li>
+    <li>Calling heap sort or selection sort stable.</li>
+    <li>Thinking binary insertion sort is O(n log n) — the shifts remain Θ(n²).</li>
+    <li>Using an unstable digit sort inside radix sort.</li>
+    <li>Writing m + n as the worst-case merge comparisons (it is m + n − 1).</li>
+    <li>Applying the Ω(n log n) bound to counting / radix sort; they are not comparison sorts.</li>
+  </ul>
+</div>
+<div class="quick-rev">
+  <h3>Night-before list</h3>
+  <ol>
+    <li>Bubble: pass k fixes the k-th largest at the end; flag → best n − 1 comparisons; swaps = inversions.</li>
+    <li>Selection: always n(n − 1)/2 comparisons, ≤ n − 1 swaps, not stable.</li>
+    <li>Insertion: Θ(n + I); best n − 1, worst n(n − 1)/2; stable, online, adaptive.</li>
+    <li>Inversions: 0 (sorted) … n(n − 1)/2 (reverse), average n(n − 1)/4.</li>
+    <li>Merge: Θ(n log n) always, Θ(n) extra, stable; merge of m, n needs ≤ m + n − 1 comparisons, ≥ min(m, n).</li>
+    <li>Merge sort calls 2n − 1, merges n − 1; worst comparisons n log n − n + 1.</li>
+    <li>Quick: best / average n log n, worst n² on sorted input with end pivot or all-equal keys (Lomuto).</li>
+    <li>Constant-fraction split ⇒ Θ(n log n); constant-size split ⇒ Θ(n²).</li>
+    <li>Average quicksort ≈ 1.39 n log₂ n comparisons; median pivot ⇒ worst n log n.</li>
+    <li>Lomuto partition: n − 1 comparisons, pivot = last.</li>
+    <li>Heap sort: build O(n), n − 1 extractions O(log n), Θ(n log n) always, in-place, unstable.</li>
+    <li>Counting: Θ(n + k), stable via right-to-left placement.</li>
+    <li>Radix: Θ(d(n + k)); needs a stable digit sort; LSD first.</li>
+    <li>Bucket: expected Θ(n) for uniform input, worst n².</li>
+    <li>Lower bound ⌈log₂ n!⌉: 3, 5, 7, 10, 13, 16 for n = 3 … 8.</li>
+    <li>Stable: bubble, insertion, merge, counting, radix, bucket. Unstable: selection, quick, heap, shell.</li>
+    <li>In-place: bubble, selection, insertion, quick, heap, shell.</li>
+    <li>k-way merge with a heap: O(n log k). External passes ⌈log<sub>k</sub> runs⌉.</li>
+    <li>Linked list → merge sort. Few writes → selection. Nearly sorted → insertion.</li>
+  </ol>
+</div>
+</section>
+
+</main>
+
+<aside id="toc" aria-label="On this page"></aside>
+</div>
+
+<script src="assets/dsa-core.js"></script>
+<script src="assets/dsa-ds.js"></script>
+<script src="assets/dsa-graph.js"></script>
+<script src="assets/dsa-algo.js"></script>
+</body>
+</html>

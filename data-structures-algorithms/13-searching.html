@@ -1,0 +1,871 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>13 · Searching &amp; Selection — GATE CSE Data Structures &amp; Algorithms</title>
+<script>(function(){try{var t=localStorage.getItem('dsa-theme');if(!t)t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.setAttribute('data-theme',t);}catch(e){}})();</script>
+<link rel="stylesheet" href="assets/dsa.css">
+</head>
+<body data-page="13">
+<svg class="svg-defs" aria-hidden="true" focusable="false"><defs>
+  <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c1" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c2" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c3" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c4" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c5" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c6" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c6" d="M0,0 L10,5 L0,10 z"/></marker>
+</defs></svg>
+
+<div class="app">
+<nav id="sidebar" aria-label="Chapters"></nav>
+
+<main class="content">
+
+<header class="chapter-hero">
+  <div class="eyebrow">Chapter 13 · Searching &amp; sorting</div>
+  <h1>Searching &amp; Selection</h1>
+  <p class="lede">Searching is the first item of the Algorithms syllabus and the setting for many trace questions: how many probes does
+  binary search make, which version of the code loops forever, how do you find the first occurrence or a rotated array's minimum.
+  Selection asks for the minimum, maximum, second largest or k-th smallest using as few comparisons as possible, and has exact
+  formulas that appear as NAT questions. This chapter covers linear and binary search in full detail (code, invariant, decision tree,
+  exact comparison counts), every common variant, the other search strategies (interpolation, jump, exponential, ternary), the
+  Ω(log n) lower bound, and all the selection algorithms in the syllabus.</p>
+  <div class="meta-row">
+    <span class="chip c1"><b>Syllabus</b> searching (Algorithms); arrays (Programming &amp; DS)</span>
+    <span class="chip c4"><b>GATE weight</b> ≈ 1–2 marks / year</span>
+    <span class="chip c2"><b>Reading</b> ~1.5 h</span>
+  </div>
+</header>
+
+<div class="radar">
+  <div class="radar-title">🎯 Exam radar: how GATE tests this chapter</div>
+  <ul>
+    <li><span class="r-topic">Binary search counts</span><span class="r-bar" style="--v:80%"></span><span class="r-note">Probes to find a key, worst case ⌊log₂ n⌋ + 1, average from the decision tree.</span></li>
+    <li><span class="r-topic">Buggy code</span><span class="r-bar" style="--v:60%"></span><span class="r-note">Which version terminates, which loops forever, which misses a key.</span></li>
+    <li><span class="r-topic">Variants</span><span class="r-bar" style="--v:55%"></span><span class="r-note">First / last occurrence, counting, rotated arrays, sorted matrix.</span></li>
+    <li><span class="r-topic">Selection counts</span><span class="r-bar" style="--v:60%"></span><span class="r-note">Min-max ⌈3n/2⌉ − 2, second largest n + ⌈log₂ n⌉ − 2.</span></li>
+    <li><span class="r-topic">k-th smallest</span><span class="r-bar" style="--v:45%"></span><span class="r-note">Quickselect average and worst, median of medians, heaps.</span></li>
+  </ul>
+</div>
+
+<!-- ============================================================ -->
+<section id="linear">
+<h2>Linear search</h2>
+<p>Scan the array from left to right until the key is found. Works on unsorted data and on linked lists. Each element is compared with the key once.</p>
+<div class="grid-2">
+<div>
+<pre><code>int linear(int a[], int n, int key) {
+    for (int i = 0; i &lt; n; i++)
+        if (a[i] == key) return i;
+    return -1;
+}</code></pre>
+</div>
+<div>
+<pre><code>/* sentinel: one comparison per element */
+int sentinel(int a[], int n, int key) {
+    int last = a[n-1];  a[n-1] = key;
+    int i = 0;
+    while (a[i] != key) i++;
+    a[n-1] = last;
+    if (i &lt; n-1 || last == key) return i;
+    return -1;
+}</code></pre>
+</div>
+</div>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Case</th><th>Key comparisons</th><th>Notes</th></tr></thead>
+<tbody>
+<tr><td>Best</td><td>1</td><td>key at index 0</td></tr>
+<tr><td>Worst (successful)</td><td>n</td><td>key at the last position</td></tr>
+<tr><td>Unsuccessful</td><td>n</td><td>always the full scan</td></tr>
+<tr><td>Average successful (uniform position)</td><td>(1 + 2 + … + n)/n = (n + 1)/2</td><td>n = 10 → 5.5</td></tr>
+<tr><td>Key present with probability p</td><td>p(n + 1)/2 + (1 − p)n</td><td>n = 10, p = ½ → 7.75</td></tr>
+<tr><td>Sorted array, early exit when a[i] &gt; key</td><td>unsuccessful average ≈ n/2</td><td>still Θ(n)</td></tr>
+</tbody></table></div>
+<p>The ordinary loop also tests <code>i &lt; n</code> each time: about 2n comparisons for an absent key. The sentinel version places the key at the end,
+so the loop needs only the key test: n + 1 comparisons at most, the same Θ(n) but a smaller constant.</p>
+<p><b>Self-organising lists</b>: move-to-front or transpose after each successful search makes frequently searched keys cheaper when access is skewed.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="binary">
+<h2>Binary search</h2>
+<p>On a <b>sorted</b> array with random access, compare the key with the middle element and discard half of the remaining range.</p>
+
+<div class="grid-2">
+<div>
+<pre><code>int bsearch(int a[], int n, int key) {
+    int lo = 0, hi = n - 1;
+    while (lo &lt;= hi) {
+        int mid = lo + (hi - lo) / 2;
+        if (a[mid] == key) return mid;
+        if (a[mid] &lt; key) lo = mid + 1;
+        else              hi = mid - 1;
+    }
+    return -1;          /* lo = insertion point */
+}</code></pre>
+</div>
+<div>
+<pre><code>int rbs(int a[], int lo, int hi, int key) {
+    if (lo &gt; hi) return -1;
+    int mid = lo + (hi - lo) / 2;
+    if (a[mid] == key) return mid;
+    if (a[mid] &lt; key)
+        return rbs(a, mid + 1, hi, key);
+    return rbs(a, lo, mid - 1, key);
+}
+/* time Θ(log n); stack Θ(log n) unless the
+   compiler removes the tail calls */</code></pre>
+</div>
+</div>
+
+<div class="callout def">
+  <div class="callout-title">Invariant</div>
+  <p>If the key is in the array, it is in a[lo..hi]. Initially true (the whole array). Each step keeps it, because a[mid] &lt; key means every
+  element at or left of mid is &lt; key (sorted order). The range shrinks by at least one each iteration (mid is excluded), so the loop terminates;
+  when lo &gt; hi the range is empty and the key is absent. At exit lo is the index where the key would be inserted.</p>
+</div>
+
+<div class="callout note">
+  <div class="callout-title">Overflow of (lo + hi) / 2</div>
+  <p>With 32-bit ints, lo + hi can exceed INT_MAX for arrays over 2³⁰ elements and become negative. lo + (hi − lo)/2 computes the same value without overflow.
+  For non-negative lo, hi both forms give ⌊(lo + hi)/2⌋.</p>
+</div>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 230" role="img" aria-label="Binary search trace for key 52 in an 11-element array">
+  <text class="txt bold" x="20" y="20">A = 3 8 12 17 23 31 40 52 60 75 88, key = 52</text>
+  <g>
+  <rect class="box" x="40" y="34" width="56" height="28"/><text class="txt mid small" x="68" y="53">3</text>
+  <rect class="box" x="100" y="34" width="56" height="28"/><text class="txt mid small" x="128" y="53">8</text>
+  <rect class="box" x="160" y="34" width="56" height="28"/><text class="txt mid small" x="188" y="53">12</text>
+  <rect class="box" x="220" y="34" width="56" height="28"/><text class="txt mid small" x="248" y="53">17</text>
+  <rect class="box" x="280" y="34" width="56" height="28"/><text class="txt mid small" x="308" y="53">23</text>
+  <rect class="box c5" x="340" y="34" width="56" height="28"/><text class="txt mid small" x="368" y="53">31</text>
+  <rect class="box c3" x="400" y="34" width="56" height="28"/><text class="txt mid small" x="428" y="53">40</text>
+  <rect class="box c4" x="460" y="34" width="56" height="28"/><text class="txt mid small" x="488" y="53">52</text>
+  <rect class="box c2" x="520" y="34" width="56" height="28"/><text class="txt mid small" x="548" y="53">60</text>
+  <rect class="box" x="580" y="34" width="56" height="28"/><text class="txt mid small" x="608" y="53">75</text>
+  <rect class="box" x="640" y="34" width="56" height="28"/><text class="txt mid small" x="668" y="53">88</text>
+  </g>
+  <g>
+  <text class="txt tiny mid muted" x="68" y="76">0</text><text class="txt tiny mid muted" x="128" y="76">1</text><text class="txt tiny mid muted" x="188" y="76">2</text>
+  <text class="txt tiny mid muted" x="248" y="76">3</text><text class="txt tiny mid muted" x="308" y="76">4</text><text class="txt tiny mid muted" x="368" y="76">5</text>
+  <text class="txt tiny mid muted" x="428" y="76">6</text><text class="txt tiny mid muted" x="488" y="76">7</text><text class="txt tiny mid muted" x="548" y="76">8</text>
+  <text class="txt tiny mid muted" x="608" y="76">9</text><text class="txt tiny mid muted" x="668" y="76">10</text>
+  </g>
+  <line class="ln c5" x1="40" y1="96" x2="696" y2="96"/><text class="txt small c5" x="40" y="114">probe 1: lo 0, hi 10, mid 5 → 31 &lt; 52 → lo = 6</text>
+  <line class="ln c2" x1="400" y1="132" x2="696" y2="132"/><text class="txt small c2" x="40" y="150">probe 2: lo 6, hi 10, mid 8 → 60 &gt; 52 → hi = 7</text>
+  <line class="ln c3" x1="400" y1="168" x2="516" y2="168"/><text class="txt small c3" x="40" y="186">probe 3: lo 6, hi 7, mid 6 → 40 &lt; 52 → lo = 7</text>
+  <line class="ln c4" x1="460" y1="204" x2="516" y2="204"/><text class="txt small c4" x="40" y="222">probe 4: lo 7, hi 7, mid 7 → 52 = 52 → found at index 7</text>
+</svg>
+<figcaption><b>Figure 13.1</b> Each probe halves the live range [lo, hi] (the coloured bars). Four probes find 52.</figcaption>
+</figure>
+
+<div class="bsearch-sim" data-arr="3 8 12 17 23 31 40 52 60 75 88" data-key="52" data-variant="classic"></div>
+
+<h3>Counting comparisons: the decision tree</h3>
+<p>The probes of binary search form a binary tree: the root is the first mid, its children are the mids of the two halves, and so on.
+A successful search for the key at a node costs (depth of that node + 1) probes; an unsuccessful search ends below a leaf.</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 230" role="img" aria-label="Decision tree of binary search on 7 elements">
+  <line class="ln" x1="380" y1="40" x2="220" y2="100"/><line class="ln" x1="380" y1="40" x2="540" y2="100"/>
+  <line class="ln" x1="220" y1="100" x2="140" y2="160"/><line class="ln" x1="220" y1="100" x2="300" y2="160"/>
+  <line class="ln" x1="540" y1="100" x2="460" y2="160"/><line class="ln" x1="540" y1="100" x2="620" y2="160"/>
+  <circle class="tn c1" cx="380" cy="40" r="18"/><text class="txt mid small" x="380" y="45">a[3]</text>
+  <circle class="tn c3" cx="220" cy="100" r="18"/><text class="txt mid small" x="220" y="105">a[1]</text>
+  <circle class="tn c3" cx="540" cy="100" r="18"/><text class="txt mid small" x="540" y="105">a[5]</text>
+  <circle class="tn c4" cx="140" cy="160" r="18"/><text class="txt mid small" x="140" y="165">a[0]</text>
+  <circle class="tn c4" cx="300" cy="160" r="18"/><text class="txt mid small" x="300" y="165">a[2]</text>
+  <circle class="tn c4" cx="460" cy="160" r="18"/><text class="txt mid small" x="460" y="165">a[4]</text>
+  <circle class="tn c4" cx="620" cy="160" r="18"/><text class="txt mid small" x="620" y="165">a[6]</text>
+  <g>
+  <rect class="box c5" x="105" y="196" width="22" height="18"/><rect class="box c5" x="153" y="196" width="22" height="18"/>
+  <rect class="box c5" x="265" y="196" width="22" height="18"/><rect class="box c5" x="313" y="196" width="22" height="18"/>
+  <rect class="box c5" x="425" y="196" width="22" height="18"/><rect class="box c5" x="473" y="196" width="22" height="18"/>
+  <rect class="box c5" x="585" y="196" width="22" height="18"/><rect class="box c5" x="633" y="196" width="22" height="18"/>
+  <line class="ln faint" x1="140" y1="178" x2="116" y2="196"/><line class="ln faint" x1="140" y1="178" x2="164" y2="196"/>
+  <line class="ln faint" x1="300" y1="178" x2="276" y2="196"/><line class="ln faint" x1="300" y1="178" x2="324" y2="196"/>
+  <line class="ln faint" x1="460" y1="178" x2="436" y2="196"/><line class="ln faint" x1="460" y1="178" x2="484" y2="196"/>
+  <line class="ln faint" x1="620" y1="178" x2="596" y2="196"/><line class="ln faint" x1="620" y1="178" x2="644" y2="196"/>
+  </g>
+  <text class="txt small" x="680" y="45">1 probe × 1</text>
+  <text class="txt small" x="680" y="105">2 probes × 2</text>
+  <text class="txt small" x="680" y="165">3 probes × 4</text>
+  <text class="txt small c5" x="680" y="210">8 failure leaves</text>
+  <text class="txt small" x="20" y="45">average successful</text>
+  <text class="txt small" x="20" y="63">= (1 + 4 + 12)/7 = 17/7</text>
+  <text class="txt small" x="20" y="81">≈ 2.43 probes</text>
+</svg>
+<figcaption><b>Figure 13.2</b> Decision tree for n = 7. Internal nodes = successful outcomes, square leaves = the n + 1 gaps where an absent key ends.</figcaption>
+</figure>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Quantity (one 3-way comparison per probe)</th><th>Value</th><th>n = 7</th><th>n = 15</th><th>n = 100</th><th>n = 1000</th></tr></thead>
+<tbody>
+<tr><td>Worst case (successful or not)</td><td>⌊log₂ n⌋ + 1 = ⌈log₂(n + 1)⌉</td><td>3</td><td>4</td><td>7</td><td>10</td></tr>
+<tr><td>Best case</td><td>1</td><td>1</td><td>1</td><td>1</td><td>1</td></tr>
+<tr><td>Average successful</td><td>≈ log₂ n − 1; exactly ((k − 1)2ᵏ + 1)/n for n = 2ᵏ − 1</td><td>17/7</td><td>49/15</td><td></td><td></td></tr>
+<tr><td>Unsuccessful</td><td>⌊log₂ n⌋ or ⌊log₂ n⌋ + 1 (every one for n = 2ᵏ − 1)</td><td>3</td><td>4</td><td>6 or 7</td><td>9 or 10</td></tr>
+</tbody></table></div>
+<p>If the code makes two separate 2-way comparisons per probe (<code>==</code> then <code>&lt;</code>), multiply by up to 2: worst case 2(⌊log₂ n⌋ + 1)
+element comparisons. Always count what the question defines as a comparison.</p>
+
+<div class="callout remember">
+  <div class="callout-title">When binary search is not O(log n)</div>
+  <ul>
+    <li>Unsorted data: sorting first costs Θ(n log n), worth it only for many searches.</li>
+    <li>Linked list: reaching the middle costs Θ(n), so binary search on a sorted linked list is Θ(n) overall (a skip list or BST fixes this).</li>
+    <li>Recursive version that copies the half array into a new array costs Θ(n) per call level: T(n) = T(n/2) + n = Θ(n).</li>
+  </ul>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="variants">
+<h2>Variants of binary search</h2>
+
+<h3>First and last occurrence, counting</h3>
+<p>On a match, record the index and keep searching to the left (first) or right (last). Each still takes Θ(log n), so the number of occurrences
+last − first + 1 is found in O(log n) even if the key repeats n/2 times (a linear scan from one match would be Θ(n)).</p>
+<div class="grid-2">
+<div>
+<pre><code>int first(int a[], int n, int key) {
+    int lo = 0, hi = n - 1, ans = -1;
+    while (lo &lt;= hi) {
+        int mid = lo + (hi - lo) / 2;
+        if (a[mid] == key) { ans = mid; hi = mid - 1; }
+        else if (a[mid] &lt; key) lo = mid + 1;
+        else hi = mid - 1;
+    }
+    return ans;
+}</code></pre>
+</div>
+<div>
+<pre><code>int last(int a[], int n, int key) {
+    int lo = 0, hi = n - 1, ans = -1;
+    while (lo &lt;= hi) {
+        int mid = lo + (hi - lo) / 2;
+        if (a[mid] == key) { ans = mid; lo = mid + 1; }
+        else if (a[mid] &lt; key) lo = mid + 1;
+        else hi = mid - 1;
+    }
+    return ans;
+}</code></pre>
+</div>
+</div>
+<div class="bsearch-sim" data-arr="2 4 4 4 7 9" data-key="4" data-variant="first"></div>
+
+<h3>Lower bound and upper bound</h3>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Name</th><th>Returns</th><th>[2, 4, 4, 4, 7, 9], key 4</th><th>key 5</th></tr></thead>
+<tbody>
+<tr><td>lower_bound</td><td>first index with a[i] ≥ key (n if none)</td><td>1</td><td>4</td></tr>
+<tr><td>upper_bound</td><td>first index with a[i] &gt; key</td><td>4</td><td>4</td></tr>
+<tr><td>count</td><td>upper_bound − lower_bound</td><td>3</td><td>0</td></tr>
+<tr><td>floor (largest ≤ key)</td><td>a[upper_bound − 1]</td><td>4</td><td>4</td></tr>
+<tr><td>ceiling (smallest ≥ key)</td><td>a[lower_bound]</td><td>4</td><td>7</td></tr>
+</tbody></table></div>
+<div class="bsearch-sim" data-arr="2 4 4 4 7 9" data-key="5" data-variant="lower"></div>
+
+<h3>Binary search on the answer</h3>
+<p>Binary search works on any <b>monotone predicate</b> P(x) (false … false true … true): find the first x where P is true. Examples:
+⌊√N⌋ = the last x with x² ≤ N (N = 200 → 14), the smallest capacity that ships all packages in D days, the first bad version.
+Cost: O(log(range)) evaluations of P.</p>
+<pre><code>int isqrt(int N) {                     /* largest x with x*x &lt;= N */
+    int lo = 0, hi = N, ans = 0;
+    while (lo &lt;= hi) {
+        int mid = lo + (hi - lo) / 2;
+        if ((long long)mid * mid &lt;= N) { ans = mid; lo = mid + 1; }
+        else hi = mid - 1;
+    }
+    return ans;
+}</code></pre>
+
+<h3>Rotated sorted array</h3>
+<p>A sorted array rotated k places, e.g. [15, 18, 2, 3, 6, 12] (k = 2). At any mid, at least one half is sorted.</p>
+<ul>
+  <li><b>Minimum / rotation count</b>: if a[mid] &gt; a[hi] the minimum is right of mid (lo = mid + 1), else it is at mid or left (hi = mid).
+  Ends with lo = index of the minimum = number of rotations (here 2). Θ(log n) for distinct keys; with duplicates the worst case becomes Θ(n).</li>
+  <li><b>Search for a key</b>: decide which half is sorted (a[lo] ≤ a[mid] means the left half), check whether the key lies in that sorted range,
+  and discard the other half accordingly.</li>
+</ul>
+
+<h3>Peak element</h3>
+<p>A peak is an element not smaller than its neighbours. If a[mid] &lt; a[mid + 1] a peak exists to the right (the values rise and must stop
+somewhere), otherwise at mid or to the left. Θ(log n) even for unsorted arrays. For [1, 3, 20, 4, 1, 0] it returns index 2.
+The same idea finds the maximum of a bitonic (increasing then decreasing) array.</p>
+
+<h3>Row-and-column sorted matrix</h3>
+<figure class="diagram">
+<svg viewBox="0 0 760 220" role="img" aria-label="Staircase search in a sorted matrix">
+  <g>
+  <rect class="box" x="40" y="20" width="50" height="40"/><text class="txt mid small" x="65" y="45">1</text>
+  <rect class="box" x="90" y="20" width="50" height="40"/><text class="txt mid small" x="115" y="45">4</text>
+  <rect class="box c3" x="140" y="20" width="50" height="40"/><text class="txt mid small" x="165" y="45">7</text>
+  <rect class="box c5" x="190" y="20" width="50" height="40"/><text class="txt mid small" x="215" y="45">11</text>
+  <rect class="box" x="40" y="60" width="50" height="40"/><text class="txt mid small" x="65" y="85">2</text>
+  <rect class="box" x="90" y="60" width="50" height="40"/><text class="txt mid small" x="115" y="85">5</text>
+  <rect class="box c3" x="140" y="60" width="50" height="40"/><text class="txt mid small" x="165" y="85">8</text>
+  <rect class="box" x="190" y="60" width="50" height="40"/><text class="txt mid small" x="215" y="85">12</text>
+  <rect class="box" x="40" y="100" width="50" height="40"/><text class="txt mid small" x="65" y="125">3</text>
+  <rect class="box" x="90" y="100" width="50" height="40"/><text class="txt mid small" x="115" y="125">6</text>
+  <rect class="box c4" x="140" y="100" width="50" height="40"/><text class="txt mid small" x="165" y="125">9</text>
+  <rect class="box" x="190" y="100" width="50" height="40"/><text class="txt mid small" x="215" y="125">16</text>
+  <rect class="box" x="40" y="140" width="50" height="40"/><text class="txt mid small" x="65" y="165">10</text>
+  <rect class="box" x="90" y="140" width="50" height="40"/><text class="txt mid small" x="115" y="165">13</text>
+  <rect class="box" x="140" y="140" width="50" height="40"/><text class="txt mid small" x="165" y="165">14</text>
+  <rect class="box" x="190" y="140" width="50" height="40"/><text class="txt mid small" x="215" y="165">17</text>
+  </g>
+  <line class="ln c4 thick" x1="215" y1="40" x2="172" y2="40" marker-end="url(#arr-c4)"/>
+  <line class="ln c4 thick" x1="165" y1="48" x2="165" y2="72" marker-end="url(#arr-c4)"/>
+  <line class="ln c4 thick" x1="165" y1="88" x2="165" y2="112" marker-end="url(#arr-c4)"/>
+  <text class="txt small" x="280" y="40">Search 9, start at the top-right corner:</text>
+  <text class="txt small" x="280" y="62">11 &gt; 9 → this column is too big, move left</text>
+  <text class="txt small" x="280" y="84">7 &lt; 9 → this row is too small, move down</text>
+  <text class="txt small" x="280" y="106">8 &lt; 9 → move down</text>
+  <text class="txt small" x="280" y="128">9 = 9 → found after 4 comparisons</text>
+  <text class="txt small c4" x="280" y="160">Each comparison removes a whole row or column:</text>
+  <text class="txt small c4" x="280" y="180">at most m + n − 1 comparisons, O(m + n).</text>
+  <text class="txt small muted" x="280" y="204">(Bottom-left start works too; top-left / bottom-right do not.)</text>
+</svg>
+<figcaption><b>Figure 13.3</b> Staircase search in an m × n matrix whose rows and columns are both sorted.</figcaption>
+</figure>
+<p>Binary searching each row separately costs O(m log n); the staircase wins when m and n are similar. If the matrix is sorted in row-major
+order as a whole (each row starts after the previous ends), treat it as one sorted array of mn elements: O(log(mn)).</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="bugs">
+<h2>Buggy binary search: which versions fail?</h2>
+<p>The rules that keep binary search correct: (1) the loop condition must match the meaning of hi (inclusive: <code>lo &lt;= hi</code>; exclusive:
+<code>lo &lt; hi</code>); (2) every branch must shrink the range; (3) if a branch sets <code>lo = mid</code>, mid must round <b>up</b>
+(<code>(lo + hi + 1)/2</code>), and if it sets <code>hi = mid</code>, mid must round down. Test every version on a 2-element range [lo, lo + 1] and on a 1-element range.</p>
+
+<div class="tbl-wrap"><table class="tbl dense">
+<thead><tr><th>#</th><th>Loop / mid</th><th>Updates</th><th>Return</th><th>Verdict</th></tr></thead>
+<tbody>
+<tr><td>V1</td><td>lo ≤ hi, mid ↓</td><td>== return; &lt; lo = mid + 1; else hi = mid − 1</td><td>−1</td><td class="yes">correct</td></tr>
+<tr><td>V2</td><td>lo &lt; hi, mid ↓</td><td>same as V1</td><td>−1</td><td class="no">misses a key in the last cell (n = 1 always fails)</td></tr>
+<tr><td>V3</td><td>lo ≤ hi, mid ↓</td><td>== return; &lt; lo = mid; else hi = mid − 1</td><td>−1</td><td class="no">loops forever: hi = lo + 1, a[lo] &lt; key ⇒ mid = lo, nothing changes</td></tr>
+<tr><td>V4</td><td>lo ≤ hi, mid ↓</td><td>== return; &lt; lo = mid + 1; else hi = mid</td><td>−1</td><td class="no">loops forever when lo = hi and a[mid] &gt; key (absent key)</td></tr>
+<tr><td>V5</td><td>lo &lt; hi, hi = n, mid ↓</td><td>== return; &lt; lo = mid + 1; else hi = mid</td><td>−1</td><td class="yes">correct (half-open range)</td></tr>
+<tr><td>V6</td><td>lo &lt; hi, mid ↓</td><td>&lt; lo = mid + 1; else hi = mid</td><td>a[lo] == key ? lo : −1</td><td class="yes">correct: first occurrence</td></tr>
+<tr><td>V7</td><td>lo &lt; hi, mid ↑</td><td>&lt; lo = mid + 1; else hi = mid</td><td>same</td><td class="no">loops forever: hi = lo + 1, a[hi] ≥ key ⇒ hi = mid = hi</td></tr>
+<tr><td>V8</td><td>lo &lt; hi, mid ↑</td><td>&gt; hi = mid − 1; else lo = mid</td><td>same</td><td class="yes">correct: last occurrence</td></tr>
+<tr><td>V9</td><td>lo &lt; hi, mid ↓</td><td>&gt; hi = mid − 1; else lo = mid</td><td>same</td><td class="no">loops forever: hi = lo + 1, a[lo] ≤ key ⇒ lo = mid = lo</td></tr>
+</tbody></table></div>
+<p class="small muted">mid ↓ = (lo + hi)/2 (rounds down), mid ↑ = (lo + hi + 1)/2 (rounds up); hi starts at n − 1 except in V5.</p>
+
+<div class="drill" data-options="Correct|Can loop forever|Can miss a present key" data-title="Drill: verdict for each binary search version">
+  <div class="drill-item" data-a="Correct" data-why="Standard inclusive version: every branch excludes mid.">while (lo &lt;= hi) { mid = (lo+hi)/2; if (a[mid]==k) return mid; if (a[mid]&lt;k) lo = mid+1; else hi = mid−1; }</div>
+  <div class="drill-item" data-a="Can miss a present key" data-why="When lo = hi the loop stops without examining a[lo]; n = 1 with a[0] = k returns −1.">while (lo &lt; hi) { mid = (lo+hi)/2; if (a[mid]==k) return mid; if (a[mid]&lt;k) lo = mid+1; else hi = mid−1; }</div>
+  <div class="drill-item" data-a="Can loop forever" data-why="lo = 0, hi = 1, a[0] &lt; k: mid = 0 and lo = mid leaves the range unchanged.">while (lo &lt;= hi) { mid = (lo+hi)/2; if (a[mid]==k) return mid; if (a[mid]&lt;k) lo = mid; else hi = mid−1; }</div>
+  <div class="drill-item" data-a="Can loop forever" data-why="With lo = hi and a[mid] &gt; k, hi = mid changes nothing and lo ≤ hi stays true.">while (lo &lt;= hi) { mid = (lo+hi)/2; if (a[mid]==k) return mid; if (a[mid]&lt;k) lo = mid+1; else hi = mid; }</div>
+  <div class="drill-item" data-a="Correct" data-why="Half-open [lo, hi) with hi = n: the loop stops when the range is empty.">hi = n; while (lo &lt; hi) { mid = (lo+hi)/2; if (a[mid]==k) return mid; if (a[mid]&lt;k) lo = mid+1; else hi = mid; }</div>
+  <div class="drill-item" data-a="Correct" data-why="Rounds down with hi = mid: always shrinks; converges to the first index with a[i] ≥ k.">while (lo &lt; hi) { mid = (lo+hi)/2; if (a[mid]&lt;k) lo = mid+1; else hi = mid; } return a[lo]==k ? lo : −1;</div>
+  <div class="drill-item" data-a="Can loop forever" data-why="Rounding up with hi = mid: for hi = lo + 1 and a[hi] ≥ k, mid = hi and hi = mid is no progress.">while (lo &lt; hi) { mid = (lo+hi+1)/2; if (a[mid]&lt;k) lo = mid+1; else hi = mid; } …</div>
+  <div class="drill-item" data-a="Correct" data-why="Rounds up with lo = mid: always shrinks; converges to the last index with a[i] ≤ k.">while (lo &lt; hi) { mid = (lo+hi+1)/2; if (a[mid]&gt;k) hi = mid−1; else lo = mid; } return a[lo]==k ? lo : −1;</div>
+  <div class="drill-item" data-a="Can loop forever" data-why="Rounding down with lo = mid: for hi = lo + 1 and a[lo] ≤ k, mid = lo and nothing changes.">while (lo &lt; hi) { mid = (lo+hi)/2; if (a[mid]&gt;k) hi = mid−1; else lo = mid; } …</div>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="other-search">
+<h2>Other search strategies</h2>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Method</th><th>Idea</th><th>Time</th><th>Needs</th></tr></thead>
+<tbody>
+<tr><td>Ternary search</td><td>Two probes at 1/3 and 2/3, keep one third</td><td>≈ 2 log₃ n ≈ 1.26 log₂ n comparisons: <b>more</b> than binary</td><td>sorted; also used to maximise a unimodal function</td></tr>
+<tr><td>Interpolation search</td><td>pos = lo + (key − a[lo])(hi − lo)/(a[hi] − a[lo])</td><td>O(log log n) average on uniformly spread keys; O(n) worst</td><td>sorted numeric keys</td></tr>
+<tr><td>Jump (block) search</td><td>Jump m places at a time, then scan the block linearly</td><td>n/m + m − 1, minimised at m = √n: O(√n)</td><td>sorted; jumping backwards is costly (tapes)</td></tr>
+<tr><td>Exponential (galloping) search</td><td>Probe 1, 2, 4, 8, … until a[2ʲ] ≥ key, then binary search in [2^{j−1}, 2ʲ]</td><td>O(log i) for key at index i</td><td>sorted; works on unbounded arrays</td></tr>
+<tr><td>Fibonacci search</td><td>Split at Fibonacci numbers instead of halves</td><td>O(log n)</td><td>only additions and subtractions</td></tr>
+<tr><td>Hashing (chapter 15)</td><td>Compute the slot directly</td><td>O(1) average, O(n) worst</td><td>no order needed</td></tr>
+<tr><td>BST / balanced BST (chapter 09)</td><td>Compare and go left / right</td><td>O(h): O(log n) balanced, O(n) skewed</td><td>dynamic inserts</td></tr>
+</tbody></table></div>
+<p>Interpolation example: a = 10, 20, …, 100 (indices 0 … 9), key 70: pos = 0 + (70 − 10)(9 − 0)/(100 − 10) = 6, and a[6] = 70 on the first probe.
+On skewed data such as 1, 2, 3, …, 9, 1000 the estimate stays near the left end and the search degrades to a linear scan.</p>
+
+<h3>Lower bound for searching</h3>
+<p>Any algorithm that learns about the array only by comparing the key with elements is a decision tree. To distinguish the n positions plus the
+n + 1 gaps where an absent key could fall, a binary tree of 3-way comparisons needs height at least ⌈log₂(n + 1)⌉. So binary search is optimal:
+Ω(log n) comparisons in the worst case for <em>every</em> comparison-based search on a sorted array. Hashing and interpolation beat it only because
+they do arithmetic on the key values, which the comparison model does not allow.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="selection">
+<h2>Selection: minimum, maximum, second largest, k-th smallest</h2>
+
+<h3>Minimum and maximum</h3>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Problem</th><th>Comparisons (worst, optimal)</th><th>n = 100</th><th>n = 101</th></tr></thead>
+<tbody>
+<tr><td>Minimum alone (or maximum alone)</td><td>n − 1</td><td>99</td><td>100</td></tr>
+<tr><td>Min and max separately</td><td>2n − 2</td><td>198</td><td>200</td></tr>
+<tr><td>Min and max together (pairs)</td><td>⌈3n/2⌉ − 2</td><td>148</td><td>150</td></tr>
+<tr><td>Second largest (tournament)</td><td>n + ⌈log₂ n⌉ − 2</td><td>105</td><td>106</td></tr>
+<tr><td>Largest and smallest via D&amp;C T(n) = 2T(n/2) + 2, T(2) = 1</td><td>3n/2 − 2 for n a power of 2</td><td></td><td></td></tr>
+</tbody></table></div>
+<pre><code>/* min and max together: 3 comparisons per pair */
+void minmax(int a[], int n, int *mn, int *mx) {
+    int i;
+    if (n % 2) { *mn = *mx = a[0]; i = 1; }                 /* odd: 0 comparisons */
+    else { if (a[0] &lt; a[1]) { *mn = a[0]; *mx = a[1]; }   /* even: 1 comparison */
+           else { *mn = a[1]; *mx = a[0]; }  i = 2; }
+    for (; i + 1 &lt; n; i += 2) {
+        int s = a[i], b = a[i+1];
+        if (s &gt; b) { int t = s; s = b; b = t; }              /* 1: order the pair      */
+        if (s &lt; *mn) *mn = s;                                /* 2: small vs current min */
+        if (b &gt; *mx) *mx = b;                                /* 3: big vs current max   */
+    }
+}
+/* n even: 1 + 3(n−2)/2 = 3n/2 − 2;   n odd: 3(n−1)/2 = ⌈3n/2⌉ − 2 */</code></pre>
+
+<h3>Second largest: the tournament</h3>
+<figure class="diagram">
+<svg viewBox="0 0 760 240" role="img" aria-label="Knockout tournament for the second largest">
+  <g>
+  <rect class="box" x="30" y="190" width="50" height="28"/><text class="txt mid small" x="55" y="209">5</text>
+  <rect class="box c3" x="110" y="190" width="50" height="28"/><text class="txt mid small" x="135" y="209">12</text>
+  <rect class="box" x="210" y="190" width="50" height="28"/><text class="txt mid small" x="235" y="209">7</text>
+  <rect class="box" x="290" y="190" width="50" height="28"/><text class="txt mid small" x="315" y="209">3</text>
+  <rect class="box c3" x="390" y="190" width="50" height="28"/><text class="txt mid small" x="415" y="209">9</text>
+  <rect class="box c1" x="470" y="190" width="50" height="28"/><text class="txt mid small" x="495" y="209">15</text>
+  <rect class="box" x="570" y="190" width="50" height="28"/><text class="txt mid small" x="595" y="209">8</text>
+  <rect class="box" x="650" y="190" width="50" height="28"/><text class="txt mid small" x="675" y="209">11</text>
+  <rect class="box" x="70" y="130" width="50" height="28"/><text class="txt mid small" x="95" y="149">12</text>
+  <rect class="box" x="250" y="130" width="50" height="28"/><text class="txt mid small" x="275" y="149">7</text>
+  <rect class="box c1" x="430" y="130" width="50" height="28"/><text class="txt mid small" x="455" y="149">15</text>
+  <rect class="box c3" x="610" y="130" width="50" height="28"/><text class="txt mid small" x="635" y="149">11</text>
+  <rect class="box c3" x="160" y="70" width="50" height="28"/><text class="txt mid small" x="185" y="89">12</text>
+  <rect class="box c1" x="520" y="70" width="50" height="28"/><text class="txt mid small" x="545" y="89">15</text>
+  <rect class="box c1" x="340" y="14" width="50" height="28"/><text class="txt mid small" x="365" y="33">15</text>
+  </g>
+  <line class="ln" x1="55" y1="190" x2="95" y2="158"/><line class="ln" x1="135" y1="190" x2="95" y2="158"/>
+  <line class="ln" x1="235" y1="190" x2="275" y2="158"/><line class="ln" x1="315" y1="190" x2="275" y2="158"/>
+  <line class="ln" x1="415" y1="190" x2="455" y2="158"/><line class="ln c1 thick" x1="495" y1="190" x2="455" y2="158"/>
+  <line class="ln" x1="595" y1="190" x2="635" y2="158"/><line class="ln" x1="675" y1="190" x2="635" y2="158"/>
+  <line class="ln" x1="95" y1="130" x2="185" y2="98"/><line class="ln" x1="275" y1="130" x2="185" y2="98"/>
+  <line class="ln c1 thick" x1="455" y1="130" x2="545" y2="98"/><line class="ln" x1="635" y1="130" x2="545" y2="98"/>
+  <line class="ln" x1="185" y1="70" x2="365" y2="42"/><line class="ln c1 thick" x1="545" y1="70" x2="365" y2="42"/>
+  <text class="txt small" x="420" y="33">7 matches find the maximum 15</text>
+  <text class="txt small c3" x="20" y="40">15 beat 9, 11 and 12</text>
+  <text class="txt small c3" x="20" y="58">second largest = max(9, 11, 12)</text>
+  <text class="txt small c3" x="20" y="76">= 12 in 2 more matches</text>
+  <text class="txt small" x="20" y="236">total = (n − 1) + (⌈log₂ n⌉ − 1) = 7 + 2 = 9 for n = 8</text>
+</svg>
+<figcaption><b>Figure 13.4</b> The second largest lost only to the champion, so it is among the ⌈log₂ n⌉ players the champion beat.</figcaption>
+</figure>
+<p>Building the tournament costs n − 1 comparisons (each match eliminates one player). The champion played ⌈log₂ n⌉ matches; the maximum of those
+⌈log₂ n⌉ losers needs ⌈log₂ n⌉ − 1 more. This total n + ⌈log₂ n⌉ − 2 is also a proven lower bound. The naive method (find max, remove it,
+find max again) uses 2n − 3.</p>
+
+<h3>k-th smallest: quickselect</h3>
+<p>Partition around a pivot as in quicksort; if the pivot lands at index k you are done, otherwise recurse into <b>one</b> side only.</p>
+<pre><code>int partition(int a[], int lo, int hi) {          /* Lomuto, pivot = a[hi] */
+    int p = a[hi], i = lo - 1;
+    for (int j = lo; j &lt; hi; j++)
+        if (a[j] &lt;= p) { i++; swap(&amp;a[i], &amp;a[j]); }
+    swap(&amp;a[i+1], &amp;a[hi]);
+    return i + 1;
+}
+int quickselect(int a[], int lo, int hi, int k) { /* k = 0-based rank */
+    if (lo == hi) return a[lo];
+    int q = partition(a, lo, hi);
+    if (q == k) return a[q];
+    return (k &lt; q) ? quickselect(a, lo, q - 1, k) : quickselect(a, q + 1, hi, k);
+}</code></pre>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Case</th><th>Recurrence</th><th>Time</th></tr></thead>
+<tbody>
+<tr><td>Best / balanced pivots</td><td>T(n) = T(n/2) + n</td><td>Θ(n)</td></tr>
+<tr><td>Average (random pivot)</td><td>expected ≤ 4n comparisons</td><td>Θ(n)</td></tr>
+<tr><td>Worst (sorted input, last-element pivot, k = 0)</td><td>T(n) = T(n − 1) + n</td><td>Θ(n²)</td></tr>
+<tr><td>Median of medians pivot</td><td>T(n) ≤ T(n/5) + T(7n/10) + O(n)</td><td>Θ(n) worst</td></tr>
+</tbody></table></div>
+
+<h3>Median of medians (BFPRT)</h3>
+<figure class="diagram">
+<svg viewBox="0 0 760 230" role="img" aria-label="Median of medians grouping">
+  <text class="txt small" x="20" y="20">Groups of 5 as columns, each sorted top (small) to bottom (large); columns ordered by their medians</text>
+  <g>
+  <rect class="box c2" x="80" y="40" width="30" height="24"/><rect class="box c2" x="80" y="68" width="30" height="24"/><rect class="box c2" x="80" y="96" width="30" height="24"/><rect class="box" x="80" y="124" width="30" height="24"/><rect class="box" x="80" y="152" width="30" height="24"/>
+  <rect class="box c2" x="130" y="40" width="30" height="24"/><rect class="box c2" x="130" y="68" width="30" height="24"/><rect class="box c2" x="130" y="96" width="30" height="24"/><rect class="box" x="130" y="124" width="30" height="24"/><rect class="box" x="130" y="152" width="30" height="24"/>
+  <rect class="box c2" x="180" y="40" width="30" height="24"/><rect class="box c2" x="180" y="68" width="30" height="24"/><rect class="box c1" x="180" y="96" width="30" height="24"/><rect class="box c5" x="180" y="124" width="30" height="24"/><rect class="box c5" x="180" y="152" width="30" height="24"/>
+  <rect class="box" x="230" y="40" width="30" height="24"/><rect class="box" x="230" y="68" width="30" height="24"/><rect class="box c5" x="230" y="96" width="30" height="24"/><rect class="box c5" x="230" y="124" width="30" height="24"/><rect class="box c5" x="230" y="152" width="30" height="24"/>
+  <rect class="box" x="280" y="40" width="30" height="24"/><rect class="box" x="280" y="68" width="30" height="24"/><rect class="box c5" x="280" y="96" width="30" height="24"/><rect class="box c5" x="280" y="124" width="30" height="24"/><rect class="box c5" x="280" y="152" width="30" height="24"/>
+  </g>
+  <text class="txt small c1" x="195" y="200">M = median of medians</text>
+  <text class="txt small c2" x="340" y="60">green: certainly ≤ M (≥ 3 per group in half the groups ≈ 3n/10)</text>
+  <text class="txt small c5" x="340" y="90">red: certainly ≥ M (also ≈ 3n/10)</text>
+  <text class="txt small" x="340" y="120">so the side we recurse into has at most ≈ 7n/10 elements</text>
+  <text class="txt small" x="340" y="150">T(n) ≤ T(n/5) [find M] + T(7n/10) [recurse] + O(n)</text>
+  <text class="txt small c4" x="340" y="180">1/5 + 7/10 = 9/10 &lt; 1 ⇒ T(n) = Θ(n)</text>
+  <text class="txt small muted" x="340" y="210">groups of 3: T(n/3) + T(2n/3) + n = Θ(n log n), not linear; groups of 7 also work</text>
+</svg>
+<figcaption><b>Figure 13.5</b> Why median of medians guarantees a good pivot: at least about 3n/10 elements lie on each side of M.</figcaption>
+</figure>
+
+<h3>Selection with heaps and sorting</h3>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Method</th><th>Time for k-th smallest / k smallest</th></tr></thead>
+<tbody>
+<tr><td>Sort, then index</td><td>Θ(n log n)</td></tr>
+<tr><td>Build min-heap (Θ(n)) + k extract-min</td><td>O(n + k log n): linear while k = O(n / log n)</td></tr>
+<tr><td>Max-heap of size k over the stream</td><td>O(n log k), O(k) space: good for streams</td></tr>
+<tr><td>k passes of selection sort / bubble</td><td>O(nk)</td></tr>
+<tr><td>Quickselect then partition</td><td>O(n) average for k-th and the k smallest (unsorted)</td></tr>
+<tr><td>Median of medians</td><td>O(n) worst</td></tr>
+<tr><td>k-th smallest in a BST with subtree sizes</td><td>O(h)</td></tr>
+</tbody></table></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="worked">
+<h2>Worked GATE-style problems</h2>
+
+<div class="q nat" data-answer="4">
+  <div class="q-head"><span class="q-num">W1</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Iterative binary search (mid = ⌊(lo + hi)/2⌋, lo = 0, hi = n − 1) searches for 52 in 3, 8, 12, 17, 23, 31, 40, 52, 60, 75, 88.
+  How many array elements are compared with the key?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>mid 5 (31 &lt; 52, lo = 6) → mid 8 (60 &gt; 52, hi = 7) → mid 6 (40 &lt; 52, lo = 7) → mid 7 (52 found). Elements 31, 60, 40, 52.</p>
+    <p class="ans">Answer: 4</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="10">
+  <div class="q-head"><span class="q-num">W2</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>What is the maximum number of probes binary search makes on a sorted array of 1000 elements (one probe = one 3-way comparison)?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>⌊log₂ 1000⌋ + 1 = 9 + 1 = 10. Equivalently ⌈log₂ 1001⌉ = 10, the height of the decision tree with 1001 failure leaves.</p>
+    <p class="ans">Answer: 10</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="3.25,3.28">
+  <div class="q-head"><span class="q-num">W3</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>A sorted array has 15 distinct keys, each equally likely to be searched. What is the average number of probes for a successful binary search? (2 decimals)</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>The decision tree is a complete tree of 4 levels: 1 key needs 1 probe, 2 keys need 2, 4 keys need 3, 8 keys need 4.
+    Total = 1 + 4 + 12 + 32 = 49. Average = 49/15 ≈ 3.27 (formula ((k − 1)2ᵏ + 1)/n with k = 4).</p>
+    <p class="ans">Answer: 3.27 (range 3.25 – 3.28)</p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">W4</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks · PYQ pattern</span></div>
+<pre><code>int find(int a[], int n, int key) {
+    int lo = 0, hi = n - 1;
+    while (lo &lt;= hi) {
+        int mid = (lo + hi) / 2;
+        if (a[mid] == key) return mid;
+        if (a[mid] &lt; key) lo = mid;
+        else hi = mid - 1;
+    }
+    return -1;
+}</code></pre>
+  <p>For a sorted array of distinct integers, this function</p>
+  <ol class="opts"><li>is correct for all inputs</li><li>returns −1 for some key that is present, but always terminates</li>
+  <li>does not terminate for some inputs</li><li>returns a wrong index for some key that is present</li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Take a = {2, 4}, key 4: lo = 0, hi = 1, mid = 0, a[0] = 2 &lt; 4 so lo = mid = 0. The state never changes: infinite loop.
+    The fix is lo = mid + 1 (or rounding mid up).</p>
+    <p class="ans">Answer: (C)</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="6">
+  <div class="q-head"><span class="q-num">W5</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>The number of occurrences of 4 in a = [2, 4, 4, 4, 7, 9] is computed as last − first + 1 using the first() and last() functions of this chapter
+  (record the match and continue left / right). How many probes do the two calls make in total?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>first(): mid 2 (4: ans 2, hi 1) → mid 0 (2 &lt; 4, lo 1) → mid 1 (4: ans 1, hi 0) → stop. 3 probes, first = 1.</p>
+    <p>last(): mid 2 (4: ans 2, lo 3) → mid 4 (7 &gt; 4, hi 3) → mid 3 (4: ans 3, lo 4) → stop. 3 probes, last = 3.</p>
+    <p>Count = 3 − 1 + 1 = 3 occurrences; total probes 3 + 3 = 6.</p>
+    <p class="ans">Answer: 6</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="2">
+  <div class="q-head"><span class="q-num">W6</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>A sorted array of distinct keys was rotated right some number of times and is now [15, 18, 2, 3, 6, 12]. Using
+  <code>while (lo &lt; hi) { mid = (lo+hi)/2; if (a[mid] &gt; a[hi]) lo = mid+1; else hi = mid; }</code>, what index is returned in lo?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>lo 0, hi 5: mid 2, a[2] = 2 ≤ 12 → hi = 2. mid 1, a[1] = 18 &gt; 2 → lo = 2. Stop with lo = 2: the minimum 2 is at index 2, so the array was rotated 2 times.</p>
+    <p class="ans">Answer: 2</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="7">
+  <div class="q-head"><span class="q-num">W7</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>Staircase search (start at top-right; move left if the element is larger than the key, down if smaller) looks for 10 in
+  [[1, 4, 7, 11], [2, 5, 8, 12], [3, 6, 9, 16], [10, 13, 14, 17]]. How many elements are compared with the key?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>11 (left) → 7 (down) → 8 (down) → 9 (down) → 14 (left) → 13 (left) → 10 found. 7 comparisons = m + n − 1, the worst case for a 4 × 4 matrix.</p>
+    <p class="ans">Answer: 7</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="148">
+  <div class="q-head"><span class="q-num">W8</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark · PYQ pattern</span></div>
+  <p>Minimum number of comparisons needed in the worst case to find both the minimum and the maximum of 100 numbers?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Pair up: 50 comparisons inside pairs, the 50 larger ones need 49 comparisons for the max, the 50 smaller ones 49 for the min.
+    50 + 49 + 49 = 148 = ⌈3·100/2⌉ − 2.</p>
+    <p class="ans">Answer: 148</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="105">
+  <div class="q-head"><span class="q-num">W9</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Minimum number of comparisons needed in the worst case to find the second largest of 100 distinct numbers?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Tournament: 99 comparisons for the maximum; it beat ⌈log₂ 100⌉ = 7 players; 6 more comparisons find the largest of them. 99 + 6 = 105 = n + ⌈log₂ n⌉ − 2.</p>
+    <p class="ans">Answer: 105</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="9">
+  <div class="q-head"><span class="q-num">W10</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>quickselect (Lomuto partition with the last element as pivot, as coded in this chapter) is called on [7, 2, 9, 4, 1, 8, 5] with k = 2 (0-based,
+  i.e. the 3rd smallest). How many element-versus-pivot comparisons are made in total?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Partition 1 on indices 0–6, pivot 5: 6 comparisons → [2, 4, 1, 5, 9, 8, 7], pivot at 3 &gt; k, go left.</p>
+    <p>Partition 2 on indices 0–2, pivot 1: 2 comparisons → [1, 4, 2, …], pivot at 0 &lt; k, go right.</p>
+    <p>Partition 3 on indices 1–2, pivot 2: 1 comparison → [1, 2, 4, …], pivot at 1 &lt; k, go right to the single element index 2 = 4 (no comparison).</p>
+    <p>Total 6 + 2 + 1 = 9; the 3rd smallest is 4.</p>
+    <p class="ans">Answer: 9</p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">W11</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>In the median-of-medians selection algorithm the elements are split into groups of g. For which g does the worst-case time stop being linear?</p>
+  <ol class="opts"><li>g = 3</li><li>g = 5</li><li>g = 7</li><li>g = 9</li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>With g = 3 at least about n/3 elements are discarded, giving T(n) = T(n/3) + T(2n/3) + O(n) = Θ(n log n) (fractions sum to 1).
+    With g = 5: n/5 + 7n/10 = 9n/10 &lt; n ⇒ linear; g = 7: n/7 + 5n/7 = 6n/7 &lt; n ⇒ linear; larger odd g also linear.</p>
+    <p class="ans">Answer: (A)</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="7.75">
+  <div class="q-head"><span class="q-num">W12</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>Linear search on an array of 10 elements. The key is present with probability 0.5 and, if present, equally likely to be at any position.
+  Expected number of key comparisons?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Present: (10 + 1)/2 = 5.5 comparisons; absent: 10. Expected = 0.5 × 5.5 + 0.5 × 10 = 2.75 + 5 = 7.75.</p>
+    <p class="ans">Answer: 7.75</p>
+  </div></details>
+</div>
+
+<div class="q mcq msq" data-answer="A,B,C">
+  <div class="q-head"><span class="q-num">W13</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>Which statements are true for searching a sorted array of n keys?</p>
+  <ol class="opts"><li>Interpolation search takes Θ(n) probes in the worst case.</li>
+  <li>Exponential search finds a key at index i in O(log i) time.</li>
+  <li>Jump search with block size √n makes O(√n) comparisons.</li>
+  <li>Ternary search makes fewer comparisons than binary search in the worst case.</li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>(A) skewed key distributions make it creep one cell at a time ✓. (B) the doubling phase stops at 2^{⌈log₂ i⌉} and the binary search range has size ≤ i ✓.
+    (C) n/m + m − 1 with m = √n ✓. (D) two comparisons per level and log₃ n levels: 2 log₃ n ≈ 1.26 log₂ n &gt; log₂ n ✗.</p>
+    <p class="ans">Answer: A, B, C</p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W14</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>The k smallest elements of an unsorted array of n elements are found by building a binary min-heap bottom-up and calling extract-min k times.
+  For k = n / log₂ n the running time is</p>
+  <ol class="opts"><li>Θ(n log n)</li><li>Θ(n)</li><li>Θ(n log log n)</li><li>Θ(n / log n)</li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Build-heap Θ(n); k extractions O(k log n) = O((n / log n) · log n) = O(n). Total Θ(n).</p>
+    <p class="ans">Answer: (B)</p>
+  </div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="practice">
+<h2>Practice set</h2>
+
+<div class="q nat" data-answer="10.5">
+  <div class="q-head"><span class="q-num">P1</span><span class="q-tag nat">NAT</span></div>
+  <p>Average number of comparisons for a successful linear search in an array of 20 elements (uniform positions)?</p>
+  <details class="solution"><summary>Solution</summary><div><p>(20 + 1)/2 = 10.5. <span class="ans">10.5</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="7">
+  <div class="q-head"><span class="q-num">P2</span><span class="q-tag nat">NAT</span></div>
+  <p>Worst-case number of probes of binary search on 100 sorted elements?</p>
+  <details class="solution"><summary>Solution</summary><div><p>⌊log₂ 100⌋ + 1 = 6 + 1 = 7. <span class="ans">7</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="11">
+  <div class="q-head"><span class="q-num">P3</span><span class="q-tag nat">NAT</span></div>
+  <p>Worst-case number of probes of binary search on 1024 sorted elements?</p>
+  <details class="solution"><summary>Solution</summary><div><p>⌊log₂ 1024⌋ + 1 = 11 (not 10: an exact power of two needs one extra level). <span class="ans">11</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="4">
+  <div class="q-head"><span class="q-num">P4</span><span class="q-tag nat">NAT</span></div>
+  <p>How many probes does an <b>unsuccessful</b> binary search make on 15 sorted elements?</p>
+  <details class="solution"><summary>Solution</summary><div><p>n = 2⁴ − 1: every failure leaf is at depth 4, so always 4 probes. <span class="ans">4</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P5</span><span class="q-tag">MCQ</span></div>
+  <p>A binary search uses <code>while (lo &lt; hi)</code> with hi = n − 1 and updates lo = mid + 1 / hi = mid − 1, returning −1 after the loop. It</p>
+  <ol class="opts"><li>is correct</li><li>can return −1 for a key that is present</li><li>can loop forever</li><li>can access a[n]</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>When the range shrinks to one cell the loop stops without comparing it; n = 1 with the key present returns −1. <span class="ans">(B)</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">P6</span><span class="q-tag">MCQ</span></div>
+  <p>A binary search uses <code>while (lo &lt;= hi)</code>, returns on a match, sets lo = mid + 1 when a[mid] &lt; key and hi = mid otherwise. It</p>
+  <ol class="opts"><li>is correct</li><li>misses some present keys</li><li>loops forever for some present keys</li><li>loops forever for some absent keys only</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>A present key is found before lo = hi is stuck (at lo = hi the match returns). For an absent key, lo = hi with a[mid] &gt; key sets hi = mid: no progress. <span class="ans">(D)</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="5">
+  <div class="q-head"><span class="q-num">P7</span><span class="q-tag nat">NAT</span></div>
+  <p>a = [1, 3, 7, 7, 7, 7, 7, 9, 12]. first(7) and last(7) are computed by binary search. What is last − first + 1?</p>
+  <details class="solution"><summary>Solution</summary><div><p>first = 2, last = 6: 6 − 2 + 1 = 5 (each found in 3 probes). <span class="ans">5</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="4">
+  <div class="q-head"><span class="q-num">P8</span><span class="q-tag nat">NAT</span></div>
+  <p>lower_bound(5) (first index with a[i] ≥ 5) in [2, 4, 4, 4, 7, 9]?</p>
+  <details class="solution"><summary>Solution</summary><div><p>a[4] = 7 is the first element ≥ 5. <span class="ans">4</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="150">
+  <div class="q-head"><span class="q-num">P9</span><span class="q-tag nat">NAT</span></div>
+  <p>Minimum worst-case comparisons to find both min and max of 101 numbers?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Start with a[0] as both; 50 pairs × 3 = 150 = ⌈303/2⌉ − 2 = 152 − 2. <span class="ans">150</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="9">
+  <div class="q-head"><span class="q-num">P10</span><span class="q-tag nat">NAT</span></div>
+  <p>Minimum worst-case comparisons to find the second largest of 8 distinct numbers?</p>
+  <details class="solution"><summary>Solution</summary><div><p>8 + 3 − 2 = 9 (7 for the tournament, 2 among the 3 players beaten by the champion). <span class="ans">9</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="6">
+  <div class="q-head"><span class="q-num">P11</span><span class="q-tag nat">NAT</span></div>
+  <p>In a knockout tournament on 64 players, how many players are candidates for second place?</p>
+  <details class="solution"><summary>Solution</summary><div><p>The champion played log₂ 64 = 6 matches; each opponent is a candidate. <span class="ans">6</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P12</span><span class="q-tag">MCQ</span></div>
+  <p>Worst-case time of quickselect with the last element as pivot?</p>
+  <ol class="opts"><li>Θ(n)</li><li>Θ(n log n)</li><li>Θ(n²)</li><li>Θ(log n)</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Sorted input, k = 0: each partition removes only the pivot, T(n) = T(n − 1) + n. <span class="ans">(C)</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P13</span><span class="q-tag">MCQ</span></div>
+  <p>T(n) = T(n/5) + T(7n/10) + cn solves to</p>
+  <ol class="opts"><li>Θ(n)</li><li>Θ(n log n)</li><li>Θ(n^{1.1})</li><li>Θ(n²)</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Level costs are cn, (9/10)cn, (9/10)²cn, …: geometric, bounded by 10cn. <span class="ans">(A)</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="19">
+  <div class="q-head"><span class="q-num">P14</span><span class="q-tag nat">NAT</span></div>
+  <p>Jump search on 100 sorted elements with block size 10 compares a[9], a[19], …, a[99] with the key until one is ≥ the key, then scans the
+  previous block's remaining 9 elements linearly. Maximum number of comparisons?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Up to 10 jump comparisons plus up to 9 linear ones: n/m + m − 1 = 10 + 9 = 19. <span class="ans">19</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="2">
+  <div class="q-head"><span class="q-num">P15</span><span class="q-tag nat">NAT</span></div>
+  <p>Binary peak finding (go right if a[mid] &lt; a[mid + 1], else hi = mid) on [1, 3, 20, 4, 1, 0] returns which index?</p>
+  <details class="solution"><summary>Solution</summary><div><p>lo 0, hi 5: mid 2, 20 &gt; 4 → hi 2; mid 1, 3 &lt; 20 → lo 2. Index 2 (value 20). <span class="ans">2</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="14">
+  <div class="q-head"><span class="q-num">P16</span><span class="q-tag nat">NAT</span></div>
+  <p>The isqrt() binary search of this chapter is called with N = 200. What does it return?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Largest x with x² ≤ 200: 14² = 196, 15² = 225. <span class="ans">14</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="4">
+  <div class="q-head"><span class="q-num">P17</span><span class="q-tag nat">NAT</span></div>
+  <p>Using the rotated-minimum search of W6, what index is returned for [4, 5, 6, 7, 0, 1, 2]?</p>
+  <details class="solution"><summary>Solution</summary><div><p>mid 3 (7 &gt; 2) → lo 4; mid 5 (1 ≤ 2) → hi 5; mid 4 (0 ≤ 1) → hi 4. Index 4. <span class="ans">4</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P18</span><span class="q-tag">MCQ</span></div>
+  <p>Binary search applied to a sorted singly linked list of n nodes (walking to the middle each time) takes</p>
+  <ol class="opts"><li>Θ(log n)</li><li>Θ(n)</li><li>Θ(n log n)</li><li>Θ(√n)</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Walks of n/2 + n/4 + … = Θ(n) nodes; only Θ(log n) comparisons, but the time is Θ(n). <span class="ans">(B)</span></p></div></details>
+</div>
+
+<div class="q mcq msq" data-answer="A,B,D">
+  <div class="q-head"><span class="q-num">P19</span><span class="q-tag msq">MSQ</span></div>
+  <p>Which methods require the array to be sorted?</p>
+  <ol class="opts"><li>Binary search</li><li>Interpolation search</li><li>Linear search</li><li>Exponential search</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Linear search works on any array. <span class="ans">A, B, D</span></p></div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="traps">
+<h2>Traps and night-before revision</h2>
+
+<div class="callout trap">
+  <div class="callout-title">Mistakes that cost marks</div>
+  <ul>
+    <li>Using log₂ n instead of ⌊log₂ n⌋ + 1 for the worst case: 1024 elements need 11 probes, not 10.</li>
+    <li>Counting comparisons differently from the question (one 3-way probe versus two 2-way comparisons per probe).</li>
+    <li>Calling binary search O(log n) on a linked list or when each call copies the half array.</li>
+    <li>Testing a buggy version only on large arrays: the failures show up on ranges of size 1 or 2.</li>
+    <li>Assuming lo = mid is harmless: it needs mid rounded up.</li>
+    <li>Using 2n − 2 for min-and-max together (optimal is ⌈3n/2⌉ − 2) or 2n − 3 for the second largest (optimal is n + ⌈log₂ n⌉ − 2).</li>
+    <li>Saying quickselect is O(n) in the worst case (it is Θ(n²); only median of medians is worst-case linear).</li>
+    <li>Thinking ternary search beats binary search.</li>
+  </ul>
+</div>
+
+<div class="quick-rev">
+  <h3>Night-before list</h3>
+  <ol>
+    <li>Linear search: best 1, worst n, average successful (n + 1)/2; with presence probability p: p(n + 1)/2 + (1 − p)n.</li>
+    <li>Binary search needs sorted data and random access; invariant "key ∈ a[lo..hi]".</li>
+    <li>mid = lo + (hi − lo)/2 avoids overflow.</li>
+    <li>Worst probes ⌊log₂ n⌋ + 1 = ⌈log₂(n + 1)⌉; average successful ≈ log₂ n − 1; n = 15 → 49/15.</li>
+    <li>First / last occurrence: record and continue; count = last − first + 1 in O(log n).</li>
+    <li>lower_bound = first ≥ key, upper_bound = first &gt; key.</li>
+    <li>Rotated array: compare a[mid] with a[hi]; index of minimum = rotation count.</li>
+    <li>Peak: go towards the larger neighbour; Θ(log n).</li>
+    <li>Sorted matrix: start top-right, ≤ m + n − 1 comparisons.</li>
+    <li>lo = mid needs mid rounded up; hi = mid needs mid rounded down; test sizes 1 and 2.</li>
+    <li>Interpolation O(log log n) average, O(n) worst; jump O(√n); exponential O(log i); ternary is worse than binary.</li>
+    <li>Comparison-based search lower bound ⌈log₂(n + 1)⌉.</li>
+    <li>Min or max: n − 1; both: ⌈3n/2⌉ − 2; second largest: n + ⌈log₂ n⌉ − 2.</li>
+    <li>Quickselect: Θ(n) average, Θ(n²) worst; median of medians (groups of 5): Θ(n) worst; groups of 3 fail.</li>
+    <li>k smallest by heap: O(n + k log n); stream of size n, keep a size-k heap: O(n log k).</li>
+  </ol>
+</div>
+</section>
+
+</main>
+
+<aside id="toc" aria-label="On this page"></aside>
+</div>
+
+<script src="assets/dsa-core.js"></script>
+<script src="assets/dsa-ds.js"></script>
+<script src="assets/dsa-graph.js"></script>
+<script src="assets/dsa-algo.js"></script>
+</body>
+</html>

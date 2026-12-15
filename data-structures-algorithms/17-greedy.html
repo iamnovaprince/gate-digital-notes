@@ -1,0 +1,793 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>17 · Greedy Algorithms — GATE CSE Data Structures &amp; Algorithms</title>
+<script>(function(){try{var t=localStorage.getItem('dsa-theme');if(!t)t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.setAttribute('data-theme',t);}catch(e){}})();</script>
+<link rel="stylesheet" href="assets/dsa.css">
+</head>
+<body data-page="17">
+<svg class="svg-defs" aria-hidden="true" focusable="false"><defs>
+  <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c1" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c2" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c3" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c4" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c5" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c6" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c6" d="M0,0 L10,5 L0,10 z"/></marker>
+</defs></svg>
+
+<div class="app">
+<nav id="sidebar" aria-label="Chapters"></nav>
+
+<main class="content">
+
+<header class="chapter-hero">
+  <div class="eyebrow">Chapter 17 · Design techniques</div>
+  <h1>Greedy Algorithms</h1>
+  <p class="lede">A greedy algorithm builds a solution one piece at a time and always takes the piece that looks best right now,
+  never undoing a choice. That is fast and simple, and for a specific family of problems it is provably optimal: activity
+  selection, fractional knapsack, job sequencing with deadlines, Huffman coding, optimal merge patterns, minimum spanning
+  trees and Dijkstra's shortest paths. For many look-alike problems (0/1 knapsack, coin change with odd denominations) it
+  is wrong. This chapter teaches how to tell the two apart, the exchange argument that proves a greedy choice safe, and
+  every numerical pattern GATE builds on these problems, Huffman codes above all.</p>
+  <div class="meta-row">
+    <span class="chip c1"><b>Syllabus</b> Algorithm design techniques: greedy</span>
+    <span class="chip c4"><b>GATE weight</b> ≈ 1 question / year (Huffman, job sequencing, knapsack, plus MST / Dijkstra)</span>
+    <span class="chip c2"><b>Reading</b> ~2 h + practice</span>
+  </div>
+</header>
+
+<div class="radar">
+  <div class="radar-title">🎯 Exam radar: how GATE tests this chapter</div>
+  <ul>
+    <li><span class="r-topic">Huffman coding</span><span class="r-bar" style="--v:95%"></span><span class="r-note">Average code length, total bits for a message, length of a given symbol's code, bits saved over fixed length, decoding.</span></li>
+    <li><span class="r-topic">Job sequencing / scheduling</span><span class="r-bar" style="--v:65%"></span><span class="r-note">Maximum profit with deadlines; which jobs are left out; the slot filled by a job.</span></li>
+    <li><span class="r-topic">Fractional knapsack</span><span class="r-bar" style="--v:55%"></span><span class="r-note">Maximum value with a capacity; contrast with 0/1 knapsack where greedy fails.</span></li>
+    <li><span class="r-topic">Optimal merge pattern</span><span class="r-bar" style="--v:45%"></span><span class="r-note">Minimum record movements to merge sorted files; it is Huffman on file sizes.</span></li>
+    <li><span class="r-topic">Greedy or not?</span><span class="r-bar" style="--v:40%"></span><span class="r-note">Which problems have the greedy-choice property; which selection rule is optimal for activity selection; coin systems.</span></li>
+  </ul>
+</div>
+
+<!-- ============================================================ -->
+<section id="greedy-method">
+<h2>The greedy method</h2>
+
+<div class="callout def">
+  <div class="callout-title">Greedy algorithm</div>
+  <p>An algorithm that makes a sequence of choices, each time picking the option that is <strong>locally best</strong> according to a fixed rule
+  (smallest finish time, largest value per kilogram, two smallest frequencies …), and never reconsiders a choice. It is correct for a problem
+  exactly when the problem has two properties:</p>
+  <ol>
+    <li><b>Greedy-choice property</b>: some optimal solution contains the greedy first choice.</li>
+    <li><b>Optimal substructure</b>: after the greedy choice, what remains is a smaller instance of the same problem, and an optimal solution of it
+    combined with the choice is optimal overall.</li>
+  </ol>
+</div>
+
+<pre><code>/* the generic shape */
+sort or heapify the candidates by the greedy key;
+solution = {};
+for each candidate c in that order:
+    if (solution ∪ {c} is feasible)
+        solution = solution ∪ {c};
+return solution;</code></pre>
+
+<p>The running time is usually dominated by the sort (Θ(n log n)) or by the priority-queue operations (Θ(n log n) for n insertions and extractions).
+Compare with dynamic programming (chapter 18), which also needs optimal substructure but tries <em>every</em> choice and keeps the best;
+greedy commits to one choice without looking at the alternatives.</p>
+
+<h3>Proving a greedy choice safe: the exchange argument</h3>
+<p>Take any optimal solution O. If it does not contain the greedy choice g, swap one of its elements for g and show the result is still feasible and
+no worse. Then an optimal solution containing g exists, so taking g first is safe. Repeating the argument on the remaining subproblem proves the whole
+algorithm (formally by induction on the number of choices).</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 230" role="img" aria-label="Exchange argument for activity selection">
+  <text class="txt small bold" x="20" y="24">Optimal solution O (first activity x ends at f(x))</text>
+  <line class="ln thin" x1="20" y1="70" x2="740" y2="70"/>
+  <rect class="box c4" x="120" y="40" width="200" height="24" rx="4"/><text class="txt small mid" x="220" y="57">x</text>
+  <rect class="box c1" x="350" y="40" width="140" height="24" rx="4"/><text class="txt small mid" x="420" y="57">o₂</text>
+  <rect class="box c1" x="520" y="40" width="170" height="24" rx="4"/><text class="txt small mid" x="605" y="57">o₃</text>
+  <text class="txt small bold" x="20" y="112">Greedy picks g = the activity that finishes first overall: f(g) ≤ f(x)</text>
+  <line class="ln thin" x1="20" y1="160" x2="740" y2="160"/>
+  <rect class="box c2" x="60" y="130" width="190" height="24" rx="4"/><text class="txt small mid" x="155" y="147">g</text>
+  <rect class="box c1" x="350" y="130" width="140" height="24" rx="4"/><text class="txt small mid" x="420" y="147">o₂</text>
+  <rect class="box c1" x="520" y="130" width="170" height="24" rx="4"/><text class="txt small mid" x="605" y="147">o₃</text>
+  <line class="ln c5 dash" x1="250" y1="30" x2="250" y2="180"/><text class="txt tiny c5" x="256" y="190">f(g)</text>
+  <line class="ln c4 dash" x1="320" y1="30" x2="320" y2="180"/><text class="txt tiny c4" x="326" y="190">f(x)</text>
+  <text class="txt small c2" x="20" y="214">O′ = O − {x} + {g}: g ends no later than x, so it cannot clash with o₂, o₃ … and |O′| = |O|. O′ is optimal and contains g.</text>
+</svg>
+<figcaption><b>Figure 17.1</b> The exchange argument for "earliest finish first". Swapping the first activity of any optimal schedule for the greedy one keeps the schedule feasible and the same size.</figcaption>
+</figure>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Problem</th><th>Greedy rule</th><th>Optimal?</th><th>Time</th></tr></thead>
+<tbody>
+<tr><td>Activity selection (max number of non-overlapping intervals)</td><td>earliest finish time</td><td class="yes">yes</td><td>Θ(n log n)</td></tr>
+<tr><td>Fractional knapsack</td><td>largest value / weight</td><td class="yes">yes</td><td>Θ(n log n)</td></tr>
+<tr><td>0/1 knapsack</td><td>largest value / weight</td><td class="no">no (DP, chapter 18)</td><td>—</td></tr>
+<tr><td>Job sequencing with deadlines (unit time)</td><td>largest profit, latest free slot</td><td class="yes">yes</td><td>O(n²), O(n log n) with union–find</td></tr>
+<tr><td>Huffman coding</td><td>merge the two least frequent</td><td class="yes">yes</td><td>Θ(n log n)</td></tr>
+<tr><td>Optimal merge pattern</td><td>merge the two smallest files</td><td class="yes">yes</td><td>Θ(n log n)</td></tr>
+<tr><td>Minimum spanning tree (Prim, Kruskal)</td><td>lightest safe edge</td><td class="yes">yes</td><td>O(E log V)</td></tr>
+<tr><td>Single-source shortest paths, non-negative weights (Dijkstra)</td><td>closest unfinished vertex</td><td class="yes">yes</td><td>O((V + E) log V)</td></tr>
+<tr><td>Coin change, arbitrary denominations</td><td>largest coin that fits</td><td class="no">no (DP)</td><td>—</td></tr>
+<tr><td>Travelling salesman</td><td>nearest neighbour</td><td class="no">no (heuristic only)</td><td>—</td></tr>
+<tr><td>Longest simple path</td><td>heaviest edge next</td><td class="no">no (NP-hard)</td><td>—</td></tr>
+</tbody></table></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="greedy-fails">
+<h2>When greedy fails</h2>
+
+<p>A greedy rule that sounds reasonable is not a proof. One counterexample is enough to show a greedy rule is not optimal, and GATE options are often
+"greedy algorithm X is optimal for problem Y". Keep these counterexamples ready.</p>
+
+<div class="grid-2">
+  <div class="card c5">
+    <h4>0/1 knapsack by ratio</h4>
+    <p>W = 50; items (w, v): (10, 60), (20, 100), (30, 120); ratios 6, 5, 4. Greedy takes items 1 and 2 (value 160) and cannot fit item 3.
+    Optimal: items 2 and 3, value 220. Taking whole items breaks the exchange argument; the fractional version (take 2/3 of item 3) gives 240.</p>
+  </div>
+  <div class="card c5">
+    <h4>Coin change {1, 3, 4}</h4>
+    <p>Amount 6: greedy takes 4 + 1 + 1 (3 coins); optimal is 3 + 3 (2 coins). For {1, 5, 6, 9} and amount 11, greedy gives 9 + 1 + 1 (3 coins),
+    optimal 5 + 6 (2 coins). For {1, 7, 10} and 14: greedy 10 + 1 + 1 + 1 + 1 (5) vs 7 + 7 (2).</p>
+  </div>
+</div>
+
+<h3>Coin systems where greedy works</h3>
+<p>A coin system is <b>canonical</b> when the greedy "largest coin first" rule always gives the minimum number of coins. Real currencies are designed to be
+canonical: {1, 2, 5, 10, 20, 50, 100, …} and {1, 5, 10, 25} are canonical. To test a small system, use the Kozen–Zaks result: if greedy is ever
+non-optimal, the smallest bad amount lies between c₃ + 1 and cₙ₋₁ + cₙ (the sum of the two largest coins), so checking those amounts suffices.
+Any system containing 1 always <em>has</em> a solution; the question is only whether greedy finds the fewest coins. The general problem is solved by DP
+in O(n·N) time (chapter 18).</p>
+
+<h3>Other activity-selection rules that fail</h3>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Rule</th><th>Counterexample</th><th>Greedy gets</th><th>Optimal</th></tr></thead>
+<tbody>
+<tr><td>Earliest <b>start</b> first</td><td>[0, 10), [1, 2), [3, 4)</td><td>1 ([0, 10))</td><td>2</td></tr>
+<tr><td><b>Shortest</b> duration first</td><td>[0, 5), [4, 6), [5, 10)</td><td>1 ([4, 6) clashes with both)</td><td>2</td></tr>
+<tr><td><b>Fewest conflicts</b> first</td><td>a known 11-interval instance</td><td>3</td><td>4</td></tr>
+<tr><td><b>Latest start</b> first (scan from the right)</td><td>—</td><td colspan="2">always optimal: it is earliest-finish on the time-reversed instance</td></tr>
+</tbody></table></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="activity-selection">
+<h2>Activity selection and interval scheduling</h2>
+
+<div class="callout def">
+  <div class="callout-title">Activity-selection problem</div>
+  <p>Given n activities with start times sᵢ and finish times fᵢ (activity i occupies [sᵢ, fᵢ)), select the <b>maximum number</b> of mutually compatible activities.
+  Activities i and j are compatible if fᵢ ≤ sⱼ or fⱼ ≤ sᵢ (touching end points are allowed).</p>
+</div>
+
+<pre><code>/* activities sorted by finish time: f[0] &lt;= f[1] &lt;= ... &lt;= f[n-1] */
+int select(int s[], int f[], int n, int chosen[]) {
+    int k = 0, count = 1;
+    chosen[0] = 0;                       /* the first to finish is always safe */
+    for (int i = 1; i &lt; n; i++)
+        if (s[i] &gt;= f[k]) {              /* compatible with the last chosen one */
+            chosen[count++] = i;
+            k = i;
+        }
+    return count;                         /* Θ(n) after the Θ(n log n) sort */
+}</code></pre>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 300" role="img" aria-label="Activity selection timeline">
+  <g>
+    <line class="ln thin" x1="60" y1="270" x2="700" y2="270"/>
+    <text class="txt tiny mid muted" x="60" y="286">0</text><text class="txt tiny mid muted" x="140" y="286">2</text><text class="txt tiny mid muted" x="220" y="286">4</text>
+    <text class="txt tiny mid muted" x="300" y="286">6</text><text class="txt tiny mid muted" x="380" y="286">8</text><text class="txt tiny mid muted" x="460" y="286">10</text>
+    <text class="txt tiny mid muted" x="540" y="286">12</text><text class="txt tiny mid muted" x="620" y="286">14</text><text class="txt tiny mid muted" x="700" y="286">16</text>
+  </g>
+  <text class="txt small bold" x="14" y="27">A</text><rect class="box c2" x="100" y="12" width="80" height="22" rx="4"/><text class="txt tiny mid" x="140" y="27">1–3 ✓</text>
+  <text class="txt small bold" x="14" y="55">B</text><rect class="box" x="140" y="40" width="120" height="22" rx="4"/><text class="txt tiny mid" x="200" y="55">2–5</text>
+  <text class="txt small bold" x="14" y="83">C</text><rect class="box c2" x="220" y="68" width="120" height="22" rx="4"/><text class="txt tiny mid" x="280" y="83">4–7 ✓</text>
+  <text class="txt small bold" x="14" y="111">D</text><rect class="box" x="100" y="96" width="280" height="22" rx="4"/><text class="txt tiny mid" x="240" y="111">1–8</text>
+  <text class="txt small bold" x="14" y="139">E</text><rect class="box" x="260" y="124" width="160" height="22" rx="4"/><text class="txt tiny mid" x="340" y="139">5–9</text>
+  <text class="txt small bold" x="14" y="167">F</text><rect class="box c2" x="380" y="152" width="80" height="22" rx="4"/><text class="txt tiny mid" x="420" y="167">8–10 ✓</text>
+  <text class="txt small bold" x="14" y="195">G</text><rect class="box" x="420" y="180" width="80" height="22" rx="4"/><text class="txt tiny mid" x="460" y="195">9–11</text>
+  <text class="txt small bold" x="14" y="223">H</text><rect class="box c2" x="500" y="208" width="120" height="22" rx="4"/><text class="txt tiny mid" x="560" y="223">11–14 ✓</text>
+  <text class="txt small bold" x="14" y="251">I</text><rect class="box" x="580" y="236" width="120" height="22" rx="4"/><text class="txt tiny mid" x="640" y="251">13–16</text>
+  <line class="ln c2 dash" x1="180" y1="10" x2="180" y2="262"/><line class="ln c2 dash" x1="340" y1="10" x2="340" y2="262"/>
+  <line class="ln c2 dash" x1="460" y1="10" x2="460" y2="262"/><line class="ln c2 dash" x1="620" y1="10" x2="620" y2="262"/>
+</svg>
+<figcaption><b>Figure 17.2</b> Activities already in finish-time order. Each dashed line is the finish time of the last chosen activity; the next chosen one is the
+first that starts at or after it. Selected: A, C, F, H (4 activities).</figcaption>
+</figure>
+
+<div class="greedy-sim" data-problem="activity">A 1 3
+B 2 5
+C 4 7
+D 1 8
+E 5 9
+F 8 10
+G 9 11
+H 11 14
+I 13 16</div>
+
+<h3>Weighted version and interval partitioning</h3>
+<ul>
+  <li><b>Weighted interval scheduling</b> (each activity has a value, maximise total value) is <b>not</b> solved by greedy; it needs DP:
+  OPT(j) = max(vⱼ + OPT(p(j)), OPT(j − 1)) where p(j) is the last activity compatible with j.</li>
+  <li><b>Interval partitioning</b> (schedule <em>all</em> activities in the fewest rooms): sort by start time, put each activity in any room that is free
+  (a min-heap of room finish times), else open a new room. The number of rooms used equals the <b>depth</b>, the maximum number of intervals that
+  overlap at one instant, which is a lower bound, so the greedy is optimal. For Figure 17.2 the depth is 3 (for example B, C, D all contain t = 4.5).
+  The same idea answers "minimum number of platforms" for train arrival / departure times.</li>
+</ul>
+</section>
+
+<!-- ============================================================ -->
+<section id="fractional-knapsack">
+<h2>Fractional knapsack</h2>
+
+<div class="callout def">
+  <div class="callout-title">Fractional knapsack</div>
+  <p>n items, item i has weight wᵢ and value (profit) pᵢ; a knapsack holds weight W. Any fraction xᵢ ∈ [0, 1] of an item may be taken.
+  Maximise Σ xᵢpᵢ subject to Σ xᵢwᵢ ≤ W.</p>
+</div>
+
+<ol class="steps">
+  <li>Compute the ratio pᵢ / wᵢ for every item.</li>
+  <li>Sort by ratio, largest first (Θ(n log n); a linear-time selection-based method also exists).</li>
+  <li>Take whole items while they fit; take the fraction of the next item that fills the knapsack exactly; stop. At most <b>one</b> item is fractional.</li>
+</ol>
+
+<div class="tbl-wrap"><table class="tbl center-cols">
+<caption>Horowitz–Sahni instance: n = 7, W = 15</caption>
+<thead><tr><th>Item</th><th>1</th><th>2</th><th>3</th><th>4</th><th>5</th><th>6</th><th>7</th></tr></thead>
+<tbody>
+<tr><td>profit p</td><td>10</td><td>5</td><td>15</td><td>7</td><td>6</td><td>18</td><td>3</td></tr>
+<tr><td>weight w</td><td>2</td><td>3</td><td>5</td><td>7</td><td>1</td><td>4</td><td>1</td></tr>
+<tr><td>p / w</td><td>5</td><td>1.67</td><td>3</td><td>1</td><td>6</td><td>4.5</td><td>3</td></tr>
+<tr class="hl"><td>fraction taken</td><td>1</td><td>2/3</td><td>1</td><td>0</td><td>1</td><td>1</td><td>1</td></tr>
+</tbody></table></div>
+<p>Order by ratio: 5 (6), 1 (5), 6 (4.5), 3 (3), 7 (3), 2 (1.67), 4 (1). Weights taken: 1 + 2 + 4 + 5 + 1 = 13, value 6 + 10 + 18 + 15 + 3 = 52. Remaining
+capacity 2 takes 2/3 of item 2: value 5 × 2/3 = 3.33. Total <b>55.33</b>.</p>
+
+<div class="greedy-sim" data-problem="fracknap">W 15
+x1 2 10
+x2 3 5
+x3 5 15
+x4 7 7
+x5 1 6
+x6 4 18
+x7 1 3</div>
+
+<div class="callout trap">
+  <div class="callout-title">Trap: the format of a knapsack item</div>
+  <p>Questions list items as (profit, weight) or (weight, value) in either order. Write the ratio column before anything else, and check that the
+  item taken fractionally is the one <em>after</em> the last whole item in ratio order, not the lightest remaining item.</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="job-sequencing">
+<h2>Job sequencing with deadlines</h2>
+
+<div class="callout def">
+  <div class="callout-title">Job sequencing with deadlines</div>
+  <p>n jobs, each takes one unit of time on a single machine, job i has deadline dᵢ and profit pᵢ, earned only if the job finishes by its deadline.
+  Choose and order jobs to maximise the total profit.</p>
+</div>
+
+<ol class="steps">
+  <li>Sort the jobs by profit, largest first.</li>
+  <li>Keep slots 1 … D, where D = min(n, max deadline). For each job, put it in the <b>latest free slot ≤ its deadline</b> (leaving earlier slots for
+  jobs with earlier deadlines). If no such slot is free, reject the job.</li>
+  <li>The answer is the sum of the profits of the placed jobs; the slot array is the schedule.</li>
+</ol>
+<p>A set of jobs is feasible iff, after sorting it by deadline, the k-th job has deadline ≥ k. Scanning slots costs O(n) per job, O(n²) in total; a
+union–find structure over slots ("next free slot to the left") brings it to O(n log n).</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 230" role="img" aria-label="Job sequencing slot filling">
+  <text class="txt small bold" x="20" y="24">Jobs by profit: J1(d3, 35) J2(d4, 30) J3(d4, 25) J4(d2, 20) J5(d3, 15) J6(d1, 12) J7(d2, 5)</text>
+  <rect class="box c2" x="160" y="80" width="110" height="46" rx="6"/><text class="txt mid bold" x="215" y="108">J4</text><text class="txt tiny mid muted" x="215" y="142">slot 1 (0–1)</text>
+  <rect class="box c2" x="280" y="80" width="110" height="46" rx="6"/><text class="txt mid bold" x="335" y="108">J3</text><text class="txt tiny mid muted" x="335" y="142">slot 2 (1–2)</text>
+  <rect class="box c2" x="400" y="80" width="110" height="46" rx="6"/><text class="txt mid bold" x="455" y="108">J1</text><text class="txt tiny mid muted" x="455" y="142">slot 3 (2–3)</text>
+  <rect class="box c2" x="520" y="80" width="110" height="46" rx="6"/><text class="txt mid bold" x="575" y="108">J2</text><text class="txt tiny mid muted" x="575" y="142">slot 4 (3–4)</text>
+  <text class="txt small c1" x="20" y="176">J1 → slot 3; J2 → slot 4; J3 (d4): 4, 3 full → slot 2; J4 (d2): 2 full → slot 1;</text>
+  <text class="txt small c5" x="20" y="198">J5 (d3), J6 (d1), J7 (d2): slots 1–3 all full → rejected.</text>
+  <text class="txt small bold c2" x="20" y="220">Profit = 35 + 30 + 25 + 20 = 110</text>
+  <path class="ln c3" d="M 455 60 L 455 78" marker-end="url(#arr-c3)"/><text class="txt tiny c3" x="462" y="66">1st</text>
+  <path class="ln c3" d="M 575 60 L 575 78" marker-end="url(#arr-c3)"/><text class="txt tiny c3" x="582" y="66">2nd</text>
+  <path class="ln c3" d="M 335 60 L 335 78" marker-end="url(#arr-c3)"/><text class="txt tiny c3" x="342" y="66">3rd</text>
+  <path class="ln c3" d="M 215 60 L 215 78" marker-end="url(#arr-c3)"/><text class="txt tiny c3" x="222" y="66">4th</text>
+</svg>
+<figcaption><b>Figure 17.3</b> Each job goes as late as possible within its deadline. Placing J1 in slot 1 instead would have blocked J4.</figcaption>
+</figure>
+
+<div class="greedy-sim" data-problem="jobseq">J1 3 35
+J2 4 30
+J3 4 25
+J4 2 20
+J5 3 15
+J6 1 12
+J7 2 5</div>
+
+<p>Variants: jobs with different processing times and deadlines become NP-hard when maximising profit; minimising the <b>maximum lateness</b> with
+processing times is solved greedily by <b>earliest deadline first</b>, and minimising total completion time by <b>shortest processing time first</b>.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="huffman">
+<h2>Huffman coding</h2>
+
+<p>A fixed-length code for n symbols uses ⌈log₂ n⌉ bits per symbol. A variable-length code gives short codewords to frequent symbols. To decode without
+separators the code must be a <b>prefix code</b>: no codeword is a prefix of another. A prefix code is a binary tree whose leaves are the symbols;
+the codeword is the path (left = 0, right = 1), and its length is the leaf's depth.</p>
+
+<div class="formula">
+  <div class="f-name">Cost of a code (weighted external path length)</div>
+  <div class="f-expr">B(T) = Σ f(c) · d(c) &nbsp;&nbsp;&nbsp; average length = B(T) / Σ f(c)</div>
+  <div class="f-where">f(c) = frequency (or probability) of symbol c, d(c) = depth of its leaf = codeword length. Huffman's tree minimises B(T) over all prefix codes.</div>
+</div>
+
+<pre><code>HUFFMAN(C):                       /* C = symbols with frequencies */
+    Q = min-priority queue of the n leaves, keyed by frequency
+    repeat n - 1 times:
+        x = EXTRACT-MIN(Q)            /* becomes the left child  (bit 0) */
+        y = EXTRACT-MIN(Q)            /* becomes the right child (bit 1) */
+        z = new node, z.freq = x.freq + y.freq, children x, y
+        INSERT(Q, z)
+    return EXTRACT-MIN(Q)             /* the root; Θ(n log n) with a binary heap */</code></pre>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 340" role="img" aria-label="Huffman tree for the CLRS frequencies">
+  <line class="tedge" x1="380" y1="30" x2="200" y2="100"/><line class="tedge" x1="380" y1="30" x2="560" y2="100"/>
+  <line class="tedge" x1="560" y1="100" x2="460" y2="170"/><line class="tedge" x1="560" y1="100" x2="660" y2="170"/>
+  <line class="tedge" x1="460" y1="170" x2="410" y2="240"/><line class="tedge" x1="460" y1="170" x2="510" y2="240"/>
+  <line class="tedge" x1="660" y1="170" x2="610" y2="240"/><line class="tedge" x1="660" y1="170" x2="720" y2="240"/>
+  <line class="tedge" x1="610" y1="240" x2="560" y2="310"/><line class="tedge" x1="610" y1="240" x2="660" y2="310"/>
+  <text class="txt small c4 end" x="282" y="60">0</text><text class="txt small c4" x="474" y="60">1</text>
+  <text class="txt small c4 end" x="502" y="132">0</text><text class="txt small c4" x="614" y="132">1</text>
+  <text class="txt small c4 end" x="428" y="204">0</text><text class="txt small c4" x="490" y="204">1</text>
+  <text class="txt small c4 end" x="628" y="204">0</text><text class="txt small c4" x="694" y="204">1</text>
+  <text class="txt small c4 end" x="578" y="274">0</text><text class="txt small c4" x="640" y="274">1</text>
+  <circle class="tnode" cx="380" cy="30" r="20"/><text class="tlabel" x="380" y="35">100</text>
+  <circle class="tnode leaf" cx="200" cy="100" r="20"/><text class="tlabel" x="200" y="105">a:45</text>
+  <circle class="tnode" cx="560" cy="100" r="20"/><text class="tlabel" x="560" y="105">55</text>
+  <circle class="tnode" cx="460" cy="170" r="20"/><text class="tlabel" x="460" y="175">25</text>
+  <circle class="tnode" cx="660" cy="170" r="20"/><text class="tlabel" x="660" y="175">30</text>
+  <circle class="tnode leaf" cx="410" cy="240" r="20"/><text class="tlabel" x="410" y="245">c:12</text>
+  <circle class="tnode leaf" cx="510" cy="240" r="20"/><text class="tlabel" x="510" y="245">b:13</text>
+  <circle class="tnode" cx="610" cy="240" r="20"/><text class="tlabel" x="610" y="245">14</text>
+  <circle class="tnode leaf" cx="720" cy="240" r="20"/><text class="tlabel" x="720" y="245">d:16</text>
+  <circle class="tnode leaf" cx="560" cy="310" r="20"/><text class="tlabel" x="560" y="315">f:5</text>
+  <circle class="tnode leaf" cx="660" cy="310" r="20"/><text class="tlabel" x="660" y="315">e:9</text>
+  <text class="txt small" x="20" y="200">Merges in order:</text>
+  <text class="txt small mono" x="20" y="222">1. f5 + e9  → 14</text>
+  <text class="txt small mono" x="20" y="242">2. c12 + b13 → 25</text>
+  <text class="txt small mono" x="20" y="262">3. 14 + d16 → 30</text>
+  <text class="txt small mono" x="20" y="282">4. 25 + 30  → 55</text>
+  <text class="txt small mono" x="20" y="302">5. a45 + 55 → 100</text>
+  <text class="txt small c2" x="20" y="328">sum of internal nodes = 14+25+30+55+100 = 224</text>
+</svg>
+<figcaption><b>Figure 17.4</b> Huffman tree for a:45, b:13, c:12, d:16, e:9, f:5 (frequencies in thousands). Codes: a 0, b 101, c 100, d 111, e 1101, f 1100.
+The cost B(T) equals the sum of the internal-node weights.</figcaption>
+</figure>
+
+<div class="tbl-wrap"><table class="tbl center-cols">
+<thead><tr><th>Symbol</th><th>a</th><th>b</th><th>c</th><th>d</th><th>e</th><th>f</th><th>Total</th></tr></thead>
+<tbody>
+<tr><td>frequency (thousands)</td><td>45</td><td>13</td><td>12</td><td>16</td><td>9</td><td>5</td><td>100</td></tr>
+<tr><td>Huffman code</td><td>0</td><td>101</td><td>100</td><td>111</td><td>1101</td><td>1100</td><td></td></tr>
+<tr><td>length × frequency</td><td>45</td><td>39</td><td>36</td><td>48</td><td>36</td><td>20</td><td><b>224</b></td></tr>
+<tr><td>fixed 3-bit code × frequency</td><td>135</td><td>39</td><td>36</td><td>48</td><td>27</td><td>15</td><td>300</td></tr>
+</tbody></table></div>
+<p>Average length 224 / 100 = <b>2.24</b> bits per symbol versus 3 for a fixed-length code; for 100 000 characters, 224 000 bits instead of 300 000,
+a saving of 76 000 bits (25.3 %).</p>
+
+<div class="huffman-sim">a:45 b:13 c:12 d:16 e:9 f:5</div>
+
+<h3>Properties GATE uses</h3>
+<ul>
+  <li>The Huffman tree is a <b>full</b> binary tree: n leaves, n − 1 internal nodes, n − 1 merges. Every internal node has two children (otherwise a
+  codeword could be shortened).</li>
+  <li>The two least frequent symbols are siblings at the maximum depth (greedy-choice property). Higher frequency ⇒ codeword no longer.</li>
+  <li>Cost B(T) = sum of the weights of all internal nodes (each merge adds one bit to every symbol below it).</li>
+  <li>Maximum codeword length is n − 1 (a "caterpillar" tree). It happens for Fibonacci-like frequencies 1, 1, 2, 3, 5, 8, … where each merged node is
+  never larger than the next symbol.</li>
+  <li>If all n frequencies are equal and n = 2ᵏ, Huffman gives the fixed-length k-bit code.</li>
+  <li>Average length is at least the entropy H = −Σ pᵢ log₂ pᵢ and below H + 1.</li>
+  <li><b>Ties.</b> Different tie-breaking can give different codewords and even different <em>lengths</em> (for 0.4, 0.2, 0.2, 0.1, 0.1 both
+  {1, 2, 3, 4, 4} and {2, 2, 2, 3, 3} are Huffman), but the total cost B(T), hence the average length, is always the same minimum. Our convention:
+  take the item created earlier first, the first extracted becomes the left (0) child.</li>
+  <li>Decoding: start at the root, follow bits, emit the symbol at a leaf and restart at the root. With codes a 0, b 101, c 100, d 111, e 1101, f 1100,
+  the bit string 1001011100 splits uniquely as 100 · 101 · 1100 = c b f.</li>
+</ul>
+
+<div class="huffman-sim">a:1 b:1 c:2 d:3 e:5 f:8 g:13 h:21</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="optimal-merge">
+<h2>Optimal merge pattern</h2>
+
+<p>Merging two sorted files of p and q records costs p + q record moves. Merging n files two at a time forms a binary <b>merge tree</b> whose leaves are
+the files; the total cost is Σ (file size × depth) = the sum of the internal nodes, exactly the Huffman cost. So the greedy rule is the same:
+<b>always merge the two smallest files</b>.</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 250" role="img" aria-label="Optimal merge tree for files 20 30 10 5 30">
+  <line class="tedge" x1="380" y1="30" x2="240" y2="100"/><line class="tedge" x1="380" y1="30" x2="540" y2="100"/>
+  <line class="tedge" x1="240" y1="100" x2="170" y2="170"/><line class="tedge" x1="240" y1="100" x2="310" y2="170"/>
+  <line class="tedge" x1="540" y1="100" x2="480" y2="170"/><line class="tedge" x1="540" y1="100" x2="600" y2="170"/>
+  <line class="tedge" x1="170" y1="170" x2="120" y2="230"/><line class="tedge" x1="170" y1="170" x2="220" y2="230"/>
+  <circle class="tnode c3" cx="380" cy="30" r="19"/><text class="tlabel" x="380" y="35">95</text>
+  <circle class="tnode c3" cx="240" cy="100" r="19"/><text class="tlabel" x="240" y="105">35</text>
+  <circle class="tnode c3" cx="540" cy="100" r="19"/><text class="tlabel" x="540" y="105">60</text>
+  <circle class="tnode c3" cx="170" cy="170" r="19"/><text class="tlabel" x="170" y="175">15</text>
+  <circle class="tnode leaf" cx="310" cy="170" r="19"/><text class="tlabel" x="310" y="175">20</text>
+  <circle class="tnode leaf" cx="480" cy="170" r="19"/><text class="tlabel" x="480" y="175">30</text>
+  <circle class="tnode leaf" cx="600" cy="170" r="19"/><text class="tlabel" x="600" y="175">30</text>
+  <circle class="tnode leaf" cx="120" cy="230" r="19"/><text class="tlabel" x="120" y="235">5</text>
+  <circle class="tnode leaf" cx="220" cy="230" r="19"/><text class="tlabel" x="220" y="235">10</text>
+  <text class="txt small" x="600" y="226">cost = 15 + 35 + 60 + 95 = 205</text>
+  <text class="txt small muted" x="600" y="246">= 5·3 + 10·3 + 20·2 + 30·2 + 30·2</text>
+</svg>
+<figcaption><b>Figure 17.5</b> Files of 20, 30, 10, 5, 30 records. Merge 5 + 10, then 15 + 20, then 30 + 30, then 35 + 60: 205 record moves. Merging left to right
+in the given order would cost 50 + 60 + 65 + 95 = 270.</figcaption>
+</figure>
+
+<div class="greedy-sim" data-problem="optmerge">20 30 10 5 30</div>
+
+<p>The two-way merge of sorted lists of lengths m and n uses at most m + n − 1 comparisons (chapter 14). With k-way merging (k files at a time) the same
+greedy works if dummy files of size 0 are added so that (n − 1) is divisible by (k − 1).</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="greedy-graphs">
+<h2>Greedy algorithms on graphs (and a few one-liners)</h2>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Algorithm</th><th>Greedy choice</th><th>Why it is safe</th><th>Chapter</th></tr></thead>
+<tbody>
+<tr><td>Kruskal (MST)</td><td>lightest edge that does not form a cycle</td><td>cut property</td><td>20</td></tr>
+<tr><td>Prim (MST)</td><td>lightest edge leaving the tree built so far</td><td>cut property</td><td>20</td></tr>
+<tr><td>Dijkstra (shortest paths)</td><td>unfinished vertex with smallest tentative distance</td><td>non-negative weights: no later path can be shorter</td><td>21</td></tr>
+<tr><td>Bellman–Ford, Floyd–Warshall</td><td>not greedy: dynamic programming</td><td>—</td><td>21</td></tr>
+</tbody></table></div>
+<ul>
+  <li><b>Matroids</b>: the structures on which the generic "sort by weight, add if independent" greedy is always optimal (graphic matroid ⇒ Kruskal).</li>
+  <li><b>Egyptian fractions</b>: repeatedly subtract the largest unit fraction 1/⌈y/x⌉; always terminates, not always the shortest representation.</li>
+  <li><b>Minimum platforms / rooms</b>: sort arrivals and departures, sweep; the answer is the maximum overlap (interval partitioning).</li>
+  <li><b>Set cover, vertex cover</b>: greedy gives only approximations (ln n and 2 respectively).</li>
+</ul>
+</section>
+
+<!-- ============================================================ -->
+<section id="worked">
+<h2>Worked GATE-style problems</h2>
+
+<div class="q nat" data-answer="4">
+  <div class="q-head"><span class="q-num">W1</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Activities (start, finish): (1, 4), (3, 5), (0, 6), (5, 7), (3, 9), (5, 9), (6, 10), (8, 11), (8, 12), (2, 14), (12, 16). An activity may start exactly when another finishes.
+  What is the maximum number of mutually compatible activities?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>The list is already in finish order. Take (1, 4) [last finish 4]; (3, 5), (0, 6) start before 4; take (5, 7) [7]; (3, 9), (5, 9), (6, 10) start before 7;
+    take (8, 11) [11]; (8, 12), (2, 14) start before 11; take (12, 16). Four activities: a₁, a₄, a₈, a₁₁.</p>
+    <p class="ans">Answer: 4</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="55.33" data-tol="0.02">
+  <div class="q-head"><span class="q-num">W2</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>Fractional knapsack with capacity 15. Profits (10, 5, 15, 7, 6, 18, 3), weights (2, 3, 5, 7, 1, 4, 1). The maximum profit (to two decimals) is ____.</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Ratios: 5, 1.67, 3, 1, 6, 4.5, 3. In decreasing order: item 5 (w 1), item 1 (w 2), item 6 (w 4), item 3 (w 5), item 7 (w 1): total weight 13, profit 52.
+    The next item by ratio is item 2 (w 3): only 2 units fit, giving 5 × 2/3 = 3.33.</p>
+    <p class="ans">Answer: 55.33</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="110">
+  <div class="q-head"><span class="q-num">W3</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>Seven unit-time jobs with (deadline, profit): J1 (3, 35), J2 (4, 30), J3 (4, 25), J4 (2, 20), J5 (3, 15), J6 (1, 12), J7 (2, 5).
+  Only one job runs at a time. What is the maximum total profit?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Profit order is the given order. Four slots exist (max deadline 4). J1 → slot 3; J2 → slot 4; J3 → slot 2 (4 and 3 taken); J4 → slot 1 (2 taken);
+    J5, J6, J7 find every slot up to their deadline full. Profit 35 + 30 + 25 + 20 = 110 (Figure 17.3).</p>
+    <p class="ans">Answer: 110</p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W4</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>A file contains characters a, b, c, d, e, f with frequencies 45, 13, 12, 16, 9, 5 (in thousands). The average number of bits per character with a Huffman code is</p>
+  <ol class="opts"><li>2.00</li><li>2.24</li><li>2.50</li><li>3.00</li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Merges: 5 + 9 = 14, 12 + 13 = 25, 14 + 16 = 30, 25 + 30 = 55, 45 + 55 = 100. Cost = sum of internal nodes = 14 + 25 + 30 + 55 + 100 = 224 for 100 characters → 2.24.</p>
+    <p class="ans">Answer: (B)</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="76000">
+  <div class="q-head"><span class="q-num">W5</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>For the file of W4 with exactly 100 000 characters, how many bits does Huffman coding save compared with the shortest fixed-length code?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Six symbols need ⌈log₂ 6⌉ = 3 bits: 300 000 bits. Huffman: 2.24 × 100 000 = 224 000 bits. Saving 76 000 bits.</p>
+    <p class="ans">Answer: 76000</p>
+  </div></details>
+</div>
+
+<div class="q mcq msq" data-answer="A,B,C">
+  <div class="q-head"><span class="q-num">W6</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>Symbols a, b, c, d, e have probabilities 0.4, 0.2, 0.2, 0.1, 0.1. Which statements are true for Huffman coding (any tie-breaking)?</p>
+  <ol class="opts"><li>The average codeword length is 2.2 bits.</li><li>Codeword lengths (a, b, c, d, e) = (1, 2, 3, 4, 4) can be produced.</li>
+  <li>Codeword lengths (a, b, c, d, e) = (2, 2, 2, 3, 3) can be produced.</li><li>a always receives a 1-bit codeword.</li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>First merge d + e = 0.2. Now a 0.4, and three items of 0.2 (b, c, de). Which two 0.2s merge is a tie:</p>
+    <ul><li>b + c = 0.4, then de 0.2 + one of the 0.4s … gives lengths (2, 2, 2, 3, 3).</li>
+    <li>c + de = 0.4, then b 0.2 + (c, de) 0.4 = 0.6, then a + 0.6: lengths (1, 2, 3, 4, 4).</li></ul>
+    <p>Both have cost 0.4·1 + 0.2·2 + 0.2·3 + 0.1·4 + 0.1·4 = 2.2 = 0.4·2 + 0.2·2 + 0.2·2 + 0.1·3 + 0.1·3. So A, B, C are true and D is false.</p>
+    <p class="ans">Answer: A, B, C</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="7">
+  <div class="q-head"><span class="q-num">W7</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Eight symbols have frequencies 1, 1, 2, 3, 5, 8, 13, 21. What is the length of the longest Huffman codeword?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>1 + 1 = 2; 2 + 2 = 4; 3 + 4 = 7; 5 + 7 = 12; 8 + 12 = 20; 13 + 20 = 33; 21 + 33 = 54. Each new node is merged with the next symbol, so the tree is a chain
+    and the two deepest leaves are at depth 7 = n − 1.</p>
+    <p class="ans">Answer: 7</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="146">
+  <div class="q-head"><span class="q-num">W8</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>A message of 58 characters uses A, B, C, D, E, F, G with counts 10, 15, 12, 3, 4, 13, 1. How many bits does its Huffman encoding take?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Merges: G1 + D3 = 4; E4 + (GD)4 = 8; 8 + A10 = 18; C12 + F13 = 25; B15 + 18 = 33; 25 + 33 = 58.
+    Total = sum of internal nodes = 4 + 8 + 18 + 25 + 33 + 58 = 146. (Code lengths: B, C, F 2; A 3; E 4; D, G 5.)</p>
+    <p class="ans">Answer: 146</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="205">
+  <div class="q-head"><span class="q-num">W9</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Five sorted files have 20, 30, 10, 5 and 30 records. Merging two files of p and q records costs p + q moves. What is the minimum total cost of merging all into one file?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>5 + 10 = 15; 15 + 20 = 35; 30 + 30 = 60; 35 + 60 = 95. Total 15 + 35 + 60 + 95 = 205.</p>
+    <p class="ans">Answer: 205</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="93">
+  <div class="q-head"><span class="q-num">W10</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>Six sorted lists have lengths 2, 3, 5, 7, 9, 13. Using the optimal two-way merge order, what is the total number of record moves?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>2 + 3 = 5; 5 + 5 = 10; 7 + 9 = 16; 10 + 13 = 23; 16 + 23 = 39. Total 5 + 10 + 16 + 23 + 39 = 93.</p>
+    <p class="ans">Answer: 93</p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">W11</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Coins of value 1, 3 and 4 are available in unlimited supply. For the amount 6, the greedy "largest coin first" method and the optimum use respectively</p>
+  <ol class="opts"><li>2 and 2 coins</li><li>3 and 3 coins</li><li>3 and 2 coins</li><li>2 and 3 coins</li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Greedy: 4, then 1, then 1 → 3 coins. Optimum: 3 + 3 → 2 coins. The system {1, 3, 4} is not canonical.</p>
+    <p class="ans">Answer: (C)</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="3">
+  <div class="q-head"><span class="q-num">W12</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>All the activities of Figure 17.2 (A 1–3, B 2–5, C 4–7, D 1–8, E 5–9, F 8–10, G 9–11, H 11–14, I 13–16; half-open intervals) must be scheduled.
+  What is the minimum number of rooms?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>The minimum equals the maximum number of intervals containing a common instant. At t = 4.5: B, C, D. At t = 2.5: A, B, D. No instant lies in four intervals
+    (at t = 5.5: C, D, E; at t = 8.5: E, F). Depth 3, so 3 rooms.</p>
+    <p class="ans">Answer: 3</p>
+  </div></details>
+</div>
+
+<div class="q mcq msq" data-answer="A,B">
+  <div class="q-head"><span class="q-num">W13</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>For the activity-selection problem (maximise the number of non-overlapping intervals), which greedy rules always give an optimal answer?</p>
+  <ol class="opts"><li>Repeatedly pick the compatible activity that finishes earliest.</li><li>Repeatedly pick the compatible activity that starts latest.</li>
+  <li>Repeatedly pick the compatible activity of shortest duration.</li><li>Repeatedly pick the compatible activity that starts earliest.</li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>A is the standard rule. B is A applied to the time-reversed problem (reversing time turns starts into finishes), so it is also optimal.
+    C fails on [0, 5), [4, 6), [5, 10); D fails on [0, 10), [1, 2), [3, 4).</p>
+    <p class="ans">Answer: A, B</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="220">
+  <div class="q-head"><span class="q-num">W14</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>Capacity 50; items (weight, value): (10, 60), (20, 100), (30, 120). Items cannot be split. Greedy by value/weight yields value G and the optimum is V. Enter V.</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Greedy by ratio takes items 1 and 2 (weight 30, value 160 = G); item 3 does not fit. The feasible pairs: {1, 2} 160, {1, 3} 180, {2, 3} 220 (weight 50).
+    V = 220. (With fractions allowed the answer would be 240.)</p>
+    <p class="ans">Answer: 220</p>
+  </div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="practice">
+<h2>Practice set</h2>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P1</span><span class="q-tag">MCQ</span></div>
+  <p>The time complexity of the greedy activity-selection algorithm on n activities given in arbitrary order is</p>
+  <ol class="opts"><li>Θ(n)</li><li>Θ(log n)</li><li>Θ(n log n)</li><li>Θ(n²)</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Sorting by finish time dominates; the selection scan is linear. <span class="ans">(C)</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="240">
+  <div class="q-head"><span class="q-num">P2</span><span class="q-tag nat">NAT</span></div>
+  <p>Fractional knapsack, W = 50, items (weight, value) (10, 60), (20, 100), (30, 120). Maximum value?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Take items 1 and 2 whole (160), then 20 of item 3's 30 kg: 120 × 2/3 = 80. Total 240. <span class="ans">240</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P3</span><span class="q-tag">MCQ</span></div>
+  <p>Huffman's algorithm on n symbols performs how many merge (combine) operations?</p>
+  <ol class="opts"><li>n</li><li>n − 1</li><li>⌈log₂ n⌉</li><li>2n − 1</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Each merge reduces the number of trees by one, from n to 1. <span class="ans">(B)</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="1.75" data-tol="0.001">
+  <div class="q-head"><span class="q-num">P4</span><span class="q-tag nat">NAT</span></div>
+  <p>Frequencies a 50, b 25, c 15, d 10. Average Huffman code length (bits per symbol)?</p>
+  <details class="solution"><summary>Solution</summary><div><p>10 + 15 = 25; 25 + 25 = 50; 50 + 50 = 100. Cost 25 + 50 + 100 = 175 over 100 symbols = 1.75 (lengths 1, 2, 3, 3). <span class="ans">1.75</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="1">
+  <div class="q-head"><span class="q-num">P5</span><span class="q-tag nat">NAT</span></div>
+  <p>Frequencies a 5, b 9, c 12, d 13, e 16, f 45. Length of f's Huffman codeword?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Merges: 14, 25, 30, 55; f (45) is smaller than 55 and is merged with it at the last step, directly under the root: 1 bit. <span class="ans">1</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P6</span><span class="q-tag">MCQ</span></div>
+  <p>Which is always true of a Huffman tree for n ≥ 2 symbols?</p>
+  <ol class="opts"><li>It is a full binary tree.</li><li>It is a complete binary tree.</li><li>It is height balanced.</li><li>Its height is ⌈log₂ n⌉.</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Every internal node is created by merging two trees. It need not be complete or balanced (Fibonacci frequencies give a chain). <span class="ans">(A)</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="142">
+  <div class="q-head"><span class="q-num">P7</span><span class="q-tag nat">NAT</span></div>
+  <p>Jobs (deadline, profit): J1 (2, 100), J2 (1, 19), J3 (2, 27), J4 (1, 25), J5 (3, 15). Maximum profit with unit-time jobs?</p>
+  <details class="solution"><summary>Solution</summary><div><p>By profit: J1 → slot 2; J3 → slot 1; J4 (d1) rejected; J2 (d1) rejected; J5 → slot 3. 100 + 27 + 15 = 142. <span class="ans">142</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">P8</span><span class="q-tag">MCQ</span></div>
+  <p>Which set of codewords is a prefix code?</p>
+  <ol class="opts"><li>{0, 01, 11}</li><li>{1, 10, 110}</li><li>{00, 01, 0}</li><li>{0, 10, 110, 111}</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>A: 0 is a prefix of 01. B: 1 prefixes 10. C: 0 prefixes 00. D has no codeword that starts another. <span class="ans">(D)</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="190">
+  <div class="q-head"><span class="q-num">P9</span><span class="q-tag nat">NAT</span></div>
+  <p>Optimal merge cost for sorted files of sizes 10, 20, 30, 40?</p>
+  <details class="solution"><summary>Solution</summary><div><p>10 + 20 = 30; 30 + 30 = 60; 40 + 60 = 100. Total 30 + 60 + 100 = 190. <span class="ans">190</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P10</span><span class="q-tag">MCQ</span></div>
+  <p>For which coin system does "largest coin first" always minimise the number of coins?</p>
+  <ol class="opts"><li>{1, 2, 5, 10}</li><li>{1, 3, 4}</li><li>{1, 7, 10}</li><li>{1, 5, 6, 9}</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Counterexamples: {1, 3, 4} at 6; {1, 7, 10} at 14 (5 coins vs 2); {1, 5, 6, 9} at 11 (3 vs 2). {1, 2, 5, 10} is canonical. <span class="ans">(A)</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="2.25" data-tol="0.001">
+  <div class="q-head"><span class="q-num">P11</span><span class="q-tag nat">NAT</span></div>
+  <p>Symbols with probabilities 0.35, 0.10, 0.20, 0.20, 0.15. Average Huffman codeword length?</p>
+  <details class="solution"><summary>Solution</summary><div><p>0.10 + 0.15 = 0.25; 0.20 + 0.20 = 0.40; 0.25 + 0.35 = 0.60; 0.40 + 0.60 = 1.00. Sum of internal nodes = 2.25. <span class="ans">2.25</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P12</span><span class="q-tag">MCQ</span></div>
+  <p>With codes a 0, b 101, c 100, d 111, e 1101, f 1100, the bit string <code>1001011100</code> decodes to</p>
+  <ol class="opts"><li>cad</li><li>cbf</li><li>cbe</li><li>bcf</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>100 = c, 101 = b, 1100 = f. <span class="ans">(B)</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="4">
+  <div class="q-head"><span class="q-num">P13</span><span class="q-tag nat">NAT</span></div>
+  <p>Activities (start, finish): (1, 2), (3, 4), (0, 6), (5, 7), (8, 9), (5, 9). Maximum number of compatible activities?</p>
+  <details class="solution"><summary>Solution</summary><div><p>By finish: (1, 2) ✓, (3, 4) ✓, (0, 6) ✗, (5, 7) ✓, (8, 9) ✓, (5, 9) ✗. <span class="ans">4</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P14</span><span class="q-tag">MCQ</span></div>
+  <p>Huffman coding of n symbols implemented with a binary min-heap takes</p>
+  <ol class="opts"><li>Θ(n)</li><li>Θ(n²)</li><li>Θ(n log n)</li><li>Θ(log n)</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Build the heap in O(n), then n − 1 rounds of two EXTRACT-MIN and one INSERT, each O(log n). <span class="ans">(C)</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="2.25" data-tol="0.001">
+  <div class="q-head"><span class="q-num">P15</span><span class="q-tag nat">NAT</span></div>
+  <p>Frequencies x 20, y 30, z 10, w 25, v 15. Average Huffman code length?</p>
+  <details class="solution"><summary>Solution</summary><div><p>10 + 15 = 25; 20 + 25 = 45 (w, the earlier 25); 25 + 30 = 55; 45 + 55 = 100. Cost 25 + 45 + 55 + 100 = 225 over 100 = 2.25. <span class="ans">2.25</span></p></div></details>
+</div>
+
+<div class="q mcq msq" data-answer="A,C">
+  <div class="q-head"><span class="q-num">P16</span><span class="q-tag msq">MSQ</span></div>
+  <p>Which statements about greedy job sequencing with unit-time jobs are correct?</p>
+  <ol class="opts"><li>Jobs are considered in decreasing order of profit.</li><li>Each job is placed in the earliest free slot.</li>
+  <li>A set of jobs is feasible iff, sorted by deadline, the i-th job has deadline ≥ i.</li><li>The greedy algorithm may miss the optimum when two jobs have equal deadlines.</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Jobs go in the <em>latest</em> free slot ≤ deadline (B false). The algorithm is optimal for any deadlines (D false). <span class="ans">A, C</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">P17</span><span class="q-tag">MCQ</span></div>
+  <p>Which problem is <b>not</b> solved optimally by a greedy algorithm?</p>
+  <ol class="opts"><li>Fractional knapsack</li><li>Minimum spanning tree</li><li>Optimal merge pattern</li><li>Weighted interval scheduling</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Weighted interval scheduling needs DP: OPT(j) = max(vⱼ + OPT(p(j)), OPT(j − 1)). <span class="ans">(D)</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="3">
+  <div class="q-head"><span class="q-num">P18</span><span class="q-tag nat">NAT</span></div>
+  <p>Trains arrive at 9:00, 9:40, 9:50, 11:00, 15:00, 18:00 and leave at 9:10, 12:00, 11:20, 11:30, 19:00, 20:00 respectively. Minimum platforms needed?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Intervals: [9:00, 9:10], [9:40, 12:00], [9:50, 11:20], [11:00, 11:30], [15:00, 19:00], [18:00, 20:00]. At 11:00 the trains 2, 3 and 4 are all present; no instant has four. <span class="ans">3</span></p></div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="traps">
+<h2>Traps and night-before revision</h2>
+
+<div class="callout trap">
+  <div class="callout-title">Mistakes that cost marks</div>
+  <ul>
+    <li>Using greedy for 0/1 knapsack, weighted interval scheduling or arbitrary coin systems; it is only correct for the fractional / unweighted / canonical versions.</li>
+    <li>Sorting activities by start time or duration instead of finish time.</li>
+    <li>Putting a job in the earliest free slot; it goes in the latest free slot not after its deadline.</li>
+    <li>Taking the fractional part of the lightest remaining item instead of the next item in ratio order.</li>
+    <li>Computing Huffman average length from one particular set of codewords and doubting it when an option shows other lengths: the total cost is unique, the lengths are not.</li>
+    <li>Forgetting that the cost of a Huffman or merge tree is the sum of the internal nodes (includes the root).</li>
+    <li>Dividing total Huffman bits by the number of distinct symbols instead of by the total frequency.</li>
+    <li>Assuming the Huffman tree is balanced or complete; it is only full.</li>
+    <li>Calling Bellman–Ford or Floyd–Warshall greedy; they are dynamic programming.</li>
+  </ul>
+</div>
+
+<div class="quick-rev">
+  <h3>Night-before list</h3>
+  <ol>
+    <li>Greedy is correct iff greedy-choice property + optimal substructure; prove with an exchange argument.</li>
+    <li>Greedy fails: 0/1 knapsack, coin change {1, 3, 4}, weighted intervals, TSP, longest path.</li>
+    <li>Activity selection: sort by finish, take if start ≥ last finish. Θ(n log n). Latest-start-first also works.</li>
+    <li>Interval partitioning: rooms = maximum overlap (depth).</li>
+    <li>Fractional knapsack: sort by p/w, take whole items, at most one fractional item.</li>
+    <li>Job sequencing: profit order, latest free slot ≤ deadline; O(n²), O(n log n) with union–find.</li>
+    <li>Prefix code = binary tree with symbols at leaves; codeword length = depth.</li>
+    <li>Huffman: merge the two least frequent n − 1 times; Θ(n log n) with a heap.</li>
+    <li>Huffman cost = Σ f·depth = sum of internal node weights. Average = cost / Σf.</li>
+    <li>Huffman tree is full; two rarest symbols are deepest siblings; max code length n − 1 (Fibonacci frequencies).</li>
+    <li>Ties change codewords (even lengths) but never the total cost.</li>
+    <li>Fixed-length code needs ⌈log₂ n⌉ bits; bits saved = fixed total − Huffman total.</li>
+    <li>CLRS a45 b13 c12 d16 e9 f5 → cost 224, average 2.24.</li>
+    <li>Optimal merge = Huffman on file sizes; cost = sum of internal nodes. 20 30 10 5 30 → 205.</li>
+    <li>Canonical coin systems (1, 2, 5, 10 …): greedy optimal. Otherwise DP.</li>
+    <li>Kruskal, Prim and Dijkstra are greedy; Bellman–Ford and Floyd–Warshall are DP.</li>
+    <li>Min lateness: earliest deadline first. Min total completion time: shortest job first.</li>
+  </ol>
+</div>
+</section>
+
+</main>
+
+<aside id="toc" aria-label="On this page"></aside>
+</div>
+
+<script src="assets/dsa-core.js"></script>
+<script src="assets/dsa-ds.js"></script>
+<script src="assets/dsa-graph.js"></script>
+<script src="assets/dsa-algo.js"></script>
+</body>
+</html>

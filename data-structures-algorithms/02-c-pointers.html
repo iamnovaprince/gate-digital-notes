@@ -1,0 +1,954 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>02 · Pointers, Strings &amp; Structures — GATE CSE Data Structures &amp; Algorithms</title>
+<script>(function(){try{var t=localStorage.getItem('dsa-theme');if(!t)t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.setAttribute('data-theme',t);}catch(e){}})();</script>
+<link rel="stylesheet" href="assets/dsa.css">
+</head>
+<body data-page="02">
+<svg class="svg-defs" aria-hidden="true" focusable="false"><defs>
+  <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c1" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c2" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c3" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c4" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c5" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c6" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c6" d="M0,0 L10,5 L0,10 z"/></marker>
+</defs></svg>
+
+<div class="app">
+<nav id="sidebar" aria-label="Chapters"></nav>
+
+<main class="content">
+
+<header class="chapter-hero">
+  <div class="eyebrow">Chapter 02 · Programming</div>
+  <h1>Pointers, Arrays, Strings &amp; Structures</h1>
+  <p class="lede">Most GATE C questions that look hard are pointer questions in disguise: an array that decays to a pointer, a
+  2-D array indexed with stars, a string walked with <code>*p++</code>, a structure reached through <code>-&gt;</code>, or a
+  function that receives a copy of a pointer and tries to redirect it. This chapter builds an exact memory model (addresses,
+  types, and what <code>+1</code> means for each type), the right–left rule for reading declarations, structure padding,
+  unions, dynamic memory and its bugs, and the parameter-passing mechanisms (value, reference, value-result, name) whose
+  outputs GATE asks you to compare.</p>
+  <div class="meta-row">
+    <span class="chip c1"><b>Syllabus</b> Programming in C</span>
+    <span class="chip c4"><b>GATE weight</b> ≈ 1–2 questions / year</span>
+    <span class="chip c2"><b>Reading</b> ~2.5 h + practice</span>
+  </div>
+</header>
+
+<div class="radar">
+  <div class="radar-title">🎯 Exam radar: how GATE tests this chapter</div>
+  <ul>
+    <li><span class="r-topic">Pointer / array output</span><span class="r-bar" style="--v:95%"></span><span class="r-note"><code>*p++</code>, <code>*(a+i)</code>, 2-D arrays with stars, <code>char **</code> puzzles. NAT or MCQ on the printed value.</span></li>
+    <li><span class="r-topic">Passing pointers to functions</span><span class="r-bar" style="--v:70%"></span><span class="r-note">A function changes <code>p</code> (a copy) versus <code>*p</code> (the caller's object). Swap that fails vs works.</span></li>
+    <li><span class="r-topic">Strings</span><span class="r-bar" style="--v:55%"></span><span class="r-note"><code>strlen</code> vs <code>sizeof</code>, printing <code>s + k</code>, loops on <code>'\0'</code>, modifying a literal (UB).</span></li>
+    <li><span class="r-topic">Parameter-passing mechanisms</span><span class="r-bar" style="--v:45%"></span><span class="r-note">Outputs under call by value / reference / value-result / name for the same program.</span></li>
+    <li><span class="r-topic">Declarations, structs, unions</span><span class="r-bar" style="--v:35%"></span><span class="r-note">"p is a pointer to a function returning …", sizeof with padding, union overlap.</span></li>
+  </ul>
+</div>
+
+<!-- ============================================================ -->
+<section id="pointer-basics">
+<h2>Pointer basics</h2>
+
+<div class="callout def">
+  <div class="callout-title">Pointer</div>
+  <p>A variable whose value is the <strong>address</strong> of another object. <code>&amp;x</code> gives the address of <code>x</code>; <code>*p</code> (dereference) is the object
+  that <code>p</code> points to. The pointer's <strong>type</strong> (<code>int *</code>, <code>char *</code>, …) tells the compiler how many bytes to read at that address and how far
+  <code>p + 1</code> moves.</p>
+</div>
+
+<pre><code>int x = 25;
+int *p = &amp;x;        /* p holds 1000, the address of x        */
+int **pp = &amp;p;      /* pp holds 2000, the address of p       */
+*p = 30;            /* x becomes 30                          */
+**pp = 40;          /* *pp is p, **pp is x: x becomes 40     */
+printf("%d %d %d", x, *p, **pp);    /* 40 40 40 */</code></pre>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 170" role="img" aria-label="x, p and pp in memory">
+  <text class="txt small muted" x="70" y="24">address 3000</text>
+  <rect class="box c4" x="40" y="34" width="130" height="50" rx="6"/><text class="txt mid mono bold" x="105" y="64">2000</text><text class="txt mid bold c4" x="105" y="106">pp (int **)</text>
+  <text class="txt small muted" x="330" y="24">address 2000</text>
+  <rect class="box c1" x="300" y="34" width="130" height="50" rx="6"/><text class="txt mid mono bold" x="365" y="64">1000</text><text class="txt mid bold c1" x="365" y="106">p (int *)</text>
+  <text class="txt small muted" x="590" y="24">address 1000</text>
+  <rect class="box c2" x="560" y="34" width="130" height="50" rx="6"/><text class="txt mid mono bold" x="625" y="64">40</text><text class="txt mid bold c2" x="625" y="106">x (int)</text>
+  <line class="ln c4 thick" x1="170" y1="59" x2="298" y2="59" marker-end="url(#arr-c4)"/>
+  <line class="ln c1 thick" x1="430" y1="59" x2="558" y2="59" marker-end="url(#arr-c1)"/>
+  <text class="txt small mid" x="234" y="50">*pp = p</text><text class="txt small mid" x="494" y="50">*p = x</text>
+  <text class="txt small" x="40" y="146">&amp;x = 1000 · p = 1000 · *p = 40 · &amp;p = 2000 · pp = 2000 · *pp = 1000 · **pp = 40 · &amp;pp = 3000</text>
+</svg>
+<figcaption><b>Figure 2.1</b> Each star follows one arrow. <code>&amp;</code> and <code>*</code> are inverses: <code>*&amp;x</code> is <code>x</code>, <code>&amp;*p</code> is <code>p</code>.</figcaption>
+</figure>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Concept</th><th>Rule</th></tr></thead>
+<tbody>
+<tr><td>Size of a pointer</td><td>Same for all object pointer types on a machine: 4 bytes (32-bit) or 8 bytes (64-bit). <code>sizeof(char *) == sizeof(double *)</code>.</td></tr>
+<tr><td><code>NULL</code></td><td>A null pointer constant (<code>(void *)0</code>); points to no object. Dereferencing it is UB (usually a crash).</td></tr>
+<tr><td><code>void *</code></td><td>Generic pointer: any object pointer converts to and from it without a cast in C. It cannot be dereferenced and (standard C) no arithmetic on it. <code>malloc</code> returns <code>void *</code>.</td></tr>
+<tr><td>Uninitialised pointer</td><td><code>int *p; *p = 5;</code> writes to a garbage address: UB ("wild pointer").</td></tr>
+<tr><td>Declaration trap</td><td><code>int *p, q;</code> declares p as <code>int *</code> and q as plain <code>int</code>; the star binds to the name, not the type.</td></tr>
+<tr><td>Format</td><td><code>printf("%p", (void *)p)</code> prints an address.</td></tr>
+</tbody></table></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="pointer-arithmetic">
+<h2>Pointer arithmetic</h2>
+<p>Adding an integer to a pointer moves it by that many <strong>elements</strong>, not bytes: <code>p + k</code> is the address <code>p + k·sizeof(*p)</code>.
+Subtracting two pointers into the same array gives the number of elements between them (type <code>ptrdiff_t</code>). Pointers into the same array can be compared with
+<code>&lt; &gt; ==</code>. Adding two pointers, or multiplying them, is a compile error.</p>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Declaration (p = 1000)</th><th><code>p + 1</code></th><th><code>p + 3</code></th><th><code>p - 1</code></th></tr></thead>
+<tbody>
+<tr><td><code>char *p</code></td><td>1001</td><td>1003</td><td>999</td></tr>
+<tr><td><code>short *p</code></td><td>1002</td><td>1006</td><td>998</td></tr>
+<tr><td><code>int *p</code></td><td>1004</td><td>1012</td><td>996</td></tr>
+<tr><td><code>double *p</code></td><td>1008</td><td>1024</td><td>992</td></tr>
+<tr><td><code>int (*p)[5]</code> (pointer to array of 5 int)</td><td>1020</td><td>1060</td><td>980</td></tr>
+<tr><td><code>struct S *p</code> with <code>sizeof(struct S) = 12</code></td><td>1012</td><td>1036</td><td>988</td></tr>
+</tbody></table></div>
+
+<pre><code>int a[10];
+int *p = &amp;a[2], *q = &amp;a[7];
+printf("%d", q - p);                        /* 5 elements                 */
+printf("%d", (char *)q - (char *)p);        /* 20 bytes (4-byte int)      */</code></pre>
+
+<h3>The four look-alikes: <code>*p++</code>, <code>*++p</code>, <code>++*p</code>, <code>(*p)++</code></h3>
+<p>Postfix <code>++</code> binds tighter than unary <code>*</code>; prefix <code>++</code> and <code>*</code> are both unary and associate right to left.</p>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Expression</th><th>Parsed as</th><th>Value of the expression</th><th>Side effect</th></tr></thead>
+<tbody>
+<tr><td><code>*p++</code></td><td><code>*(p++)</code></td><td>the element p pointed to</td><td>p moves to the next element</td></tr>
+<tr><td><code>*++p</code></td><td><code>*(++p)</code></td><td>the next element</td><td>p moves first</td></tr>
+<tr><td><code>++*p</code></td><td><code>++(*p)</code></td><td>element + 1</td><td>the element is incremented</td></tr>
+<tr><td><code>(*p)++</code></td><td>—</td><td>old element value</td><td>the element is incremented</td></tr>
+</tbody></table></div>
+
+<pre><code>int a[] = {10, 20, 30, 40, 50};
+int *p = a;
+int x = *p++;      /* x = 10, p → a[1]               */
+int y = *++p;      /* p → a[2], y = 30               */
+int z = ++*p;      /* a[2] = 31, z = 31              */
+int w = (*p)++;    /* w = 31, a[2] = 32              */
+printf("%d", x + y + z + w + *p);   /* 10 + 30 + 31 + 31 + 32 = 134 */</code></pre>
+</section>
+
+<!-- ============================================================ -->
+<section id="arrays-pointers">
+<h2>Arrays and pointers</h2>
+
+<div class="formula">
+  <div class="f-name">The subscript identity</div>
+  <div class="f-expr">a[i] ≡ *(a + i) ≡ *(i + a) ≡ i[a]</div>
+  <div class="f-where">So <code>2["GATE"]</code> is <code>'T'</code>: subscripting is defined through pointer arithmetic.</div>
+</div>
+
+<p>In almost every expression an array name <strong>decays</strong> to a pointer to its first element (<code>a</code> becomes <code>&amp;a[0]</code>, type <code>int *</code>). Three exceptions:
+the operand of <code>sizeof</code> (whole array size), the operand of unary <code>&amp;</code> (<code>&amp;a</code> is a pointer to the whole array), and a string literal
+used to initialise a <code>char</code> array. An array name is not a variable: <code>a = p;</code> and <code>a++</code> are compile errors.</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 200" role="img" aria-label="a, &amp;a[0] and &amp;a for int a[5]">
+  <g>
+    <rect class="box c1" x="120" y="70" width="100" height="44"/><text class="txt mid mono" x="170" y="97">10</text><text class="txt tiny mid muted" x="170" y="130">2000</text>
+    <rect class="box c1" x="220" y="70" width="100" height="44"/><text class="txt mid mono" x="270" y="97">20</text><text class="txt tiny mid muted" x="270" y="130">2004</text>
+    <rect class="box c1" x="320" y="70" width="100" height="44"/><text class="txt mid mono" x="370" y="97">30</text><text class="txt tiny mid muted" x="370" y="130">2008</text>
+    <rect class="box c1" x="420" y="70" width="100" height="44"/><text class="txt mid mono" x="470" y="97">40</text><text class="txt tiny mid muted" x="470" y="130">2012</text>
+    <rect class="box c1" x="520" y="70" width="100" height="44"/><text class="txt mid mono" x="570" y="97">50</text><text class="txt tiny mid muted" x="570" y="130">2016</text>
+    <rect class="box dash" x="620" y="70" width="70" height="44"/><text class="txt tiny mid muted" x="655" y="130">2020</text>
+  </g>
+  <path class="ln c3 thick" d="M 170 40 L 170 66" marker-end="url(#arr-c3)"/><text class="txt small c3" x="100" y="34">a, &amp;a[0], &amp;a (all 2000)</text>
+  <path class="ln c2 thick" d="M 270 40 L 270 66" marker-end="url(#arr-c2)"/><text class="txt small c2" x="250" y="34">a + 1 = &amp;a[0] + 1 = 2004</text>
+  <path class="ln c5 thick" d="M 170 150 Q 420 200 650 120" marker-end="url(#arr-c5)"/><text class="txt small c5" x="420" y="190">&amp;a + 1 = 2020 (skips the whole 20-byte array)</text>
+  <text class="txt small" x="20" y="97">int a[5]</text>
+</svg>
+<figcaption><b>Figure 2.2</b> Same address, different types: <code>a</code> and <code>&amp;a[0]</code> are <code>int *</code> (step 4 bytes); <code>&amp;a</code> is <code>int (*)[5]</code> (step 20 bytes).</figcaption>
+</figure>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Expression (int a[5], base 2000)</th><th>Type</th><th>Value</th></tr></thead>
+<tbody>
+<tr><td><code>a</code> / <code>&amp;a[0]</code></td><td><code>int *</code></td><td>2000</td></tr>
+<tr><td><code>a + 1</code></td><td><code>int *</code></td><td>2004</td></tr>
+<tr><td><code>&amp;a</code></td><td><code>int (*)[5]</code></td><td>2000</td></tr>
+<tr><td><code>&amp;a + 1</code></td><td><code>int (*)[5]</code></td><td>2020</td></tr>
+<tr><td><code>*(&amp;a + 1) - 1</code></td><td><code>int *</code></td><td>2016 = &amp;a[4] (a trick to reach the last element)</td></tr>
+<tr><td><code>sizeof(a)</code>, <code>sizeof(&amp;a)</code>, <code>sizeof(*a)</code></td><td><code>size_t</code></td><td>20, pointer size, 4</td></tr>
+</tbody></table></div>
+
+<h3>Passing an array to a function</h3>
+<p>A parameter declared <code>int a[]</code> or <code>int a[100]</code> is really <code>int *a</code>. The function receives only the address, so it can modify the caller's
+elements, but it cannot know the length: <code>sizeof(a)</code> inside the function is the pointer size. Always pass the length separately.</p>
+<pre><code>void f(int a[10]) { printf("%d ", (int)sizeof(a)); a[0] = 99; }   /* prints 4 (or 8) */
+int main() { int b[10] = {0}; printf("%d ", (int)sizeof(b)); f(b); printf("%d", b[0]); }
+/* output with 4-byte pointers: 40 4 99 */</code></pre>
+</section>
+
+<!-- ============================================================ -->
+<section id="two-d">
+<h2>2-D arrays and pointers to arrays</h2>
+
+<p><code>int a[3][4]</code> is an array of 3 elements, each of which is an array of 4 ints, stored row after row (row-major). So <code>a</code> decays to
+<code>int (*)[4]</code>: a pointer to a row. One star turns a row pointer into an <code>int *</code> to the row's first element; a second star reads the int.</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 240" role="img" aria-label="int a[3][4] in memory">
+  <text class="txt small bold" x="20" y="24">int a[3][4] = {{1,2,3,4},{5,6,7,8},{9,10,11,12}};  base 1000, int = 4 bytes</text>
+  <g>
+    <rect class="box c1" x="40" y="60" width="52" height="40"/><text class="txt mid mono" x="66" y="85">1</text>
+    <rect class="box c1" x="92" y="60" width="52" height="40"/><text class="txt mid mono" x="118" y="85">2</text>
+    <rect class="box c1" x="144" y="60" width="52" height="40"/><text class="txt mid mono" x="170" y="85">3</text>
+    <rect class="box c1" x="196" y="60" width="52" height="40"/><text class="txt mid mono" x="222" y="85">4</text>
+    <rect class="box c2" x="248" y="60" width="52" height="40"/><text class="txt mid mono" x="274" y="85">5</text>
+    <rect class="box c2" x="300" y="60" width="52" height="40"/><text class="txt mid mono" x="326" y="85">6</text>
+    <rect class="box c3" x="352" y="60" width="52" height="40"/><text class="txt mid mono" x="378" y="85">7</text>
+    <rect class="box c2" x="404" y="60" width="52" height="40"/><text class="txt mid mono" x="430" y="85">8</text>
+    <rect class="box c4" x="456" y="60" width="52" height="40"/><text class="txt mid mono" x="482" y="85">9</text>
+    <rect class="box c4" x="508" y="60" width="52" height="40"/><text class="txt mid mono" x="534" y="85">10</text>
+    <rect class="box c4" x="560" y="60" width="52" height="40"/><text class="txt mid mono" x="586" y="85">11</text>
+    <rect class="box c4" x="612" y="60" width="52" height="40"/><text class="txt mid mono" x="638" y="85">12</text>
+  </g>
+  <text class="txt tiny mid muted" x="66" y="114">1000</text><text class="txt tiny mid muted" x="274" y="114">1016</text><text class="txt tiny mid muted" x="378" y="114">1024</text><text class="txt tiny mid muted" x="482" y="114">1032</text><text class="txt tiny mid muted" x="690" y="114">1048</text>
+  <text class="txt small mid c1" x="144" y="52">row a[0]</text><text class="txt small mid c2" x="352" y="52">row a[1]</text><text class="txt small mid c4" x="560" y="52">row a[2]</text>
+  <path class="ln c2" d="M 274 150 L 274 104" marker-end="url(#arr-c2)"/><text class="txt small c2" x="200" y="166">a + 1 = *(a + 1) = a[1] = 1016</text>
+  <path class="ln c3" d="M 378 196 L 378 104" marker-end="url(#arr-c3)"/><text class="txt small c3" x="300" y="210">*(a + 1) + 2 = &amp;a[1][2] = 1024 → value 7</text>
+  <path class="ln c5" d="M 690 150 L 670 104" marker-end="url(#arr-c5)"/><text class="txt small c5" x="560" y="166">&amp;a + 1 = 1048</text>
+</svg>
+<figcaption><b>Figure 2.3</b> Row-major storage. <code>a + 1</code> jumps one row (16 bytes); <code>*(a + 1) + 2</code> then moves 2 ints inside that row.</figcaption>
+</figure>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Expression</th><th>Type</th><th>Value (base 1000)</th><th>Meaning</th></tr></thead>
+<tbody>
+<tr><td><code>a</code></td><td><code>int (*)[4]</code></td><td>1000</td><td>address of row 0</td></tr>
+<tr><td><code>a + 2</code></td><td><code>int (*)[4]</code></td><td>1032</td><td>address of row 2</td></tr>
+<tr><td><code>*a</code>, <code>a[0]</code></td><td><code>int *</code></td><td>1000</td><td>address of a[0][0]</td></tr>
+<tr><td><code>*a + 1</code></td><td><code>int *</code></td><td>1004</td><td>&amp;a[0][1]</td></tr>
+<tr><td><code>a[1] + 2</code>, <code>*(a + 1) + 2</code></td><td><code>int *</code></td><td>1024</td><td>&amp;a[1][2]</td></tr>
+<tr><td><code>*(*(a + 1) + 2)</code></td><td><code>int</code></td><td>7</td><td>a[1][2]</td></tr>
+<tr><td><code>**a</code></td><td><code>int</code></td><td>1</td><td>a[0][0]</td></tr>
+<tr><td><code>*(*a + 5)</code></td><td><code>int</code></td><td>6</td><td>a[1][1]: rows are contiguous</td></tr>
+<tr><td><code>&amp;a</code>, <code>&amp;a + 1</code></td><td><code>int (*)[3][4]</code></td><td>1000, 1048</td><td>whole array, one past it</td></tr>
+<tr><td><code>sizeof(a)</code>, <code>sizeof(a[0])</code>, <code>sizeof(**a)</code></td><td></td><td>48, 16, 4</td><td></td></tr>
+</tbody></table></div>
+
+<div class="arr-addr" data-base="1000" data-w="4" data-dims="3, 4" data-index="1, 2" data-order="row" data-title="Address of a[i][j] in int a[3][4] (C is row-major)"></div>
+
+<h3>Pointer to an array vs array of pointers</h3>
+<div class="grid-2">
+  <div class="card c1"><h4><code>int (*p)[4];</code></h4><p>One pointer (4 bytes) to a whole row of 4 ints. <code>p = a;</code> is legal, <code>p + 1</code> skips 16 bytes, <code>p[i][j]</code> = <code>a[i][j]</code>.
+  This is how a 2-D array parameter is declared: <code>void f(int m[][4])</code> ≡ <code>void f(int (*m)[4])</code>; the column count is required.</p></div>
+  <div class="card c3"><h4><code>int *q[4];</code></h4><p>An array of 4 pointers (16 bytes with 4-byte pointers). Each <code>q[i]</code> may point to a row of a different length (a "jagged"
+  array). <code>q[i][j]</code> also works, but the rows need not be contiguous and <code>q</code> decays to <code>int **</code>, not <code>int (*)[4]</code>.</p></div>
+</div>
+<p>An <code>int **</code> is <b>not</b> compatible with <code>int a[3][4]</code>: passing <code>a</code> to <code>void g(int **m)</code> is a type error, and forcing it with a cast makes
+<code>m[1][2]</code> read garbage, because <code>m[1]</code> would be read as a stored pointer.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="declarations">
+<h2>Reading complex declarations: the right–left rule</h2>
+<ol class="steps">
+  <li>Start at the identifier and say "<em>name</em> is".</li>
+  <li>Look right: <code>[n]</code> → "array of n", <code>(params)</code> → "function taking params returning". Keep going right until a <code>)</code> or the end.</li>
+  <li>Then look left: <code>*</code> → "pointer to", <code>const</code> → "const". Keep going left until a <code>(</code>.</li>
+  <li>Jump out of the parentheses and repeat. Finish with the base type on the far left.</li>
+</ol>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Declaration</th><th>Reading</th><th>sizeof (4-byte int / pointer)</th></tr></thead>
+<tbody>
+<tr><td><code>int *p[5];</code></td><td>p is an array of 5 pointers to int</td><td>20</td></tr>
+<tr><td><code>int (*p)[5];</code></td><td>p is a pointer to an array of 5 ints</td><td>4</td></tr>
+<tr><td><code>int *f(int);</code></td><td>f is a function taking int returning pointer to int</td><td>—</td></tr>
+<tr><td><code>int (*f)(int);</code></td><td>f is a pointer to a function taking int returning int</td><td>4</td></tr>
+<tr><td><code>int (*a[5])(void);</code></td><td>a is an array of 5 pointers to functions taking nothing returning int</td><td>20</td></tr>
+<tr><td><code>int *(*f)(int);</code></td><td>f is a pointer to a function taking int returning pointer to int</td><td>4</td></tr>
+<tr><td><code>char **argv;</code></td><td>argv is a pointer to pointer to char</td><td>4</td></tr>
+<tr><td><code>int (*(*f)(int))[10];</code></td><td>f is a pointer to a function taking int returning a pointer to an array of 10 ints</td><td>4</td></tr>
+<tr><td><code>int (*q)[3][4];</code></td><td>q is a pointer to a 3 × 4 array of ints</td><td>4</td></tr>
+<tr><td><code>void (*signal(int, void (*)(int)))(int);</code></td><td>signal is a function taking (int, pointer to function(int) returning void) returning a pointer to a function(int) returning void</td><td>—</td></tr>
+<tr><td><code>char (*(*x())[5])();</code></td><td>x is a function returning a pointer to an array of 5 pointers to functions returning char</td><td>—</td></tr>
+</tbody></table></div>
+
+<div class="drill" data-options="array of pointers|pointer to array|function returning pointer|pointer to function" data-title="Drill: what is the declared name?">
+  <div class="drill-item" data-a="array of pointers" data-why="[5] is read first (right), then * (left): array of 5 pointers to int."><code>int *p[5];</code></div>
+  <div class="drill-item" data-a="pointer to array" data-why="Parentheses force * first: p is a pointer, to an array of 5 ints."><code>int (*p)[5];</code></div>
+  <div class="drill-item" data-a="function returning pointer" data-why="(int) is read first: f is a function taking int, returning int *."><code>int *f(int);</code></div>
+  <div class="drill-item" data-a="pointer to function" data-why="(*f) first: f is a pointer, to a function taking int returning int."><code>int (*f)(int);</code></div>
+  <div class="drill-item" data-a="array of pointers" data-why="a[3] first: an array of 3 pointers, each to a function taking int returning int."><code>int (*a[3])(int);</code></div>
+  <div class="drill-item" data-a="pointer to function" data-why="(*g) first, then (void): pointer to a function returning float *."><code>float *(*g)(void);</code></div>
+  <div class="drill-item" data-a="array of pointers" data-why="argv[] first: array of pointers to char (as a parameter it adjusts to char **)."><code>char *argv[];</code></div>
+  <div class="drill-item" data-a="pointer to array" data-why="(*q) first, then [3][4]: pointer to a 3×4 array of int."><code>int (*q)[3][4];</code></div>
+  <div class="drill-item" data-a="function returning pointer" data-why="h(int) first, then **: function taking int returning double ** (a pointer)."><code>double **h(int);</code></div>
+  <div class="drill-item" data-a="function returning pointer" data-why="x() first: a function returning a pointer (to an array of 5 pointers to functions returning char)."><code>char (*(*x())[5])();</code></div>
+</div>
+
+<h3><code>const</code> and pointers</h3>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Declaration</th><th>Read as</th><th><code>*p = 5;</code></th><th><code>p = &amp;y;</code></th></tr></thead>
+<tbody>
+<tr><td><code>const int *p;</code> ≡ <code>int const *p;</code></td><td>pointer to const int</td><td class="no">error</td><td class="yes">ok</td></tr>
+<tr><td><code>int *const p = &amp;x;</code></td><td>const pointer to int</td><td class="yes">ok</td><td class="no">error</td></tr>
+<tr><td><code>const int *const p = &amp;x;</code></td><td>const pointer to const int</td><td class="no">error</td><td class="no">error</td></tr>
+</tbody></table></div>
+<p>Rule: <code>const</code> applies to what is immediately to its left (or to its right if nothing is on the left). "Pointer to const" only forbids changes <em>through this pointer</em>;
+the object may still change through another name.</p>
+
+<h3>Function pointers</h3>
+<pre><code>int add(int a, int b) { return a + b; }
+int mul(int a, int b) { return a * b; }
+int (*op[2])(int, int) = {add, mul};      /* array of 2 function pointers   */
+int (*fp)(int, int) = add;                /* &amp;add also works; so does fp()  */
+printf("%d %d", fp(2, 3), op[1](op[0](2, 3), 4));    /* 5 20 */</code></pre>
+<p>A function name decays to a pointer to the function, so <code>fp = add</code> and <code>fp = &amp;add</code> are the same, and <code>fp(2, 3)</code>, <code>(*fp)(2, 3)</code> are the same call.
+Typical uses: callbacks such as <code>qsort</code>'s comparator, dispatch tables.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="strings">
+<h2>Strings</h2>
+<p>A C string is a <code>char</code> array terminated by <code>'\0'</code>. There is no string type; every string function walks memory until it finds the zero byte.</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 210" role="img" aria-label="char array versus pointer to string literal">
+  <text class="txt small bold c1" x="20" y="24">char s[] = "GATE";   (an array of 5 chars on the stack, writable)</text>
+  <g>
+    <rect class="box c1" x="40" y="36" width="50" height="40"/><text class="txt mid mono" x="65" y="61">G</text>
+    <rect class="box c1" x="90" y="36" width="50" height="40"/><text class="txt mid mono" x="115" y="61">A</text>
+    <rect class="box c1" x="140" y="36" width="50" height="40"/><text class="txt mid mono" x="165" y="61">T</text>
+    <rect class="box c1" x="190" y="36" width="50" height="40"/><text class="txt mid mono" x="215" y="61">E</text>
+    <rect class="box c5" x="240" y="36" width="50" height="40"/><text class="txt mid mono" x="265" y="61">\0</text>
+  </g>
+  <text class="txt small" x="320" y="62">sizeof(s) = 5 · strlen(s) = 4 · s[0] = 'g' is fine</text>
+  <text class="txt small bold c3" x="20" y="116">char *t = "GATE";   (a pointer on the stack to a read-only literal)</text>
+  <rect class="box c3" x="40" y="132" width="70" height="40"/><text class="txt mid mono small" x="75" y="157">t</text>
+  <g>
+    <rect class="box c6" x="200" y="132" width="50" height="40"/><text class="txt mid mono" x="225" y="157">G</text>
+    <rect class="box c6" x="250" y="132" width="50" height="40"/><text class="txt mid mono" x="275" y="157">A</text>
+    <rect class="box c6" x="300" y="132" width="50" height="40"/><text class="txt mid mono" x="325" y="157">T</text>
+    <rect class="box c6" x="350" y="132" width="50" height="40"/><text class="txt mid mono" x="375" y="157">E</text>
+    <rect class="box c5" x="400" y="132" width="50" height="40"/><text class="txt mid mono" x="425" y="157">\0</text>
+  </g>
+  <line class="ln c3 thick" x1="110" y1="152" x2="198" y2="152" marker-end="url(#arr-c3)"/>
+  <text class="txt small" x="480" y="150">sizeof(t) = 4 (pointer) · strlen(t) = 4</text>
+  <text class="txt small c5" x="480" y="170">t[0] = 'g' → UB (literal) · t = "CS" is fine</text>
+</svg>
+<figcaption><b>Figure 2.4</b> The array owns a writable copy; the pointer only refers to the literal. <code>s = "CS";</code> is an error (arrays cannot be assigned); <code>t = "CS";</code> is fine.</figcaption>
+</figure>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Code</th><th>Result</th></tr></thead>
+<tbody>
+<tr><td><code>char s[10] = "abc";</code> <code>sizeof(s)</code>, <code>strlen(s)</code></td><td>10, 3 (remaining bytes are zero)</td></tr>
+<tr><td><code>char s[] = {'a','b','c'};</code> <code>strlen(s)</code></td><td>UB: no terminator, strlen reads past the array</td></tr>
+<tr><td><code>char s[3] = "abc";</code></td><td>legal in C (no room for '\0', so it is not a string); error in C++</td></tr>
+<tr><td><code>printf("%s", "GATE2026" + 4);</code></td><td>2026</td></tr>
+<tr><td><code>printf("%c", *("GATE" + 1));</code>, <code>printf("%c", 3["GATE"]);</code></td><td>A, E</td></tr>
+<tr><td><code>printf("%d", "abc" == "abc");</code></td><td>unspecified (compares addresses; identical literals may or may not be merged)</td></tr>
+<tr><td><code>strcmp("abc", "abd")</code></td><td>negative ('c' &lt; 'd'); 0 only when equal; compares characters, not lengths</td></tr>
+<tr><td><code>strcpy(d, s)</code>, <code>strcat(d, s)</code></td><td>copy / append including '\0'; d must be large enough (no bounds check)</td></tr>
+</tbody></table></div>
+
+<h3>Classic string loops</h3>
+<pre><code>int my_strlen(const char *s) { const char *p = s; while (*p) p++; return p - s; }
+
+void my_strcpy(char *d, const char *s) { while ((*d++ = *s++)) ; }   /* copies the '\0' too */
+
+void reverse(char *s) {                       /* two-pointer reverse in place */
+    int i = 0, j = strlen(s) - 1;
+    while (i &lt; j) { char t = s[i]; s[i] = s[j]; s[j] = t; i++; j--; }
+}
+
+int is_pal(const char *s) {                   /* 1 if palindrome */
+    int i = 0, j = strlen(s) - 1;
+    while (i &lt; j) if (s[i++] != s[j--]) return 0;
+    return 1;
+}
+
+void rprint(const char *s) { if (*s) { rprint(s + 1); putchar(*s); } }   /* prints s reversed */</code></pre>
+
+<div class="rec-sim" data-call='rprint("GATE", 0)' data-trace="rprint" data-title="Recursive reverse print: rprint(&quot;GATE&quot;)">
+// JavaScript mirror of rprint: index i plays the role of the pointer s
+function rprint(s, i) {
+  if (i &lt; s.length) {        // *s != '\0'
+    rprint(s, i + 1);        // rprint(s + 1)
+    print(s[i]);             // putchar(*s) runs while unwinding
+  }
+}
+</div>
+<p>The characters are printed on the way <em>back</em> from the recursion, so the output is E T A G. Moving the <code>putchar</code> before the recursive call would print the string forwards.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="structures">
+<h2>Structures, unions, enums, typedef</h2>
+<pre><code>struct point { int x, y; };
+struct point p = {3, 4}, *pp = &amp;p;
+p.x = 5;            /* member access through the object                     */
+pp-&gt;y = 6;          /* member access through a pointer: pp-&gt;y ≡ (*pp).y      */
+/* *pp.y is wrong: . binds tighter than *, so it means *(pp.y)                */
+
+struct node { int data; struct node *next; };   /* self-referential: a pointer to its own type */
+struct node n3 = {3, NULL}, n2 = {2, &amp;n3}, n1 = {1, &amp;n2};
+struct node *h = &amp;n1;
+printf("%d", h-&gt;next-&gt;next-&gt;data + (*h).next-&gt;data);    /* 3 + 2 = 5 */</code></pre>
+<ul>
+  <li>A structure cannot contain a member of its own type (infinite size), only a pointer to it.</li>
+  <li>Structures can be assigned (<code>q = p;</code> copies all members, including arrays inside), passed and returned by value; they cannot be compared with <code>==</code>.</li>
+  <li>Arrays of structures: <code>struct point pts[10];</code> then <code>pts[i].x</code> or <code>(pts + i)-&gt;x</code>.</li>
+  <li><code>typedef struct node Node;</code> gives an alias; <code>typedef int *IntPtr;</code> then <code>IntPtr a, b;</code> makes <b>both</b> pointers (unlike <code>#define IntPtr int *</code>, which makes only a a pointer).</li>
+</ul>
+
+<h3>Padding and alignment</h3>
+<p>Each member is placed at an offset that is a multiple of its alignment (typically its size for basic types: char 1, short 2, int 4, double 8). The total size is then rounded
+up to a multiple of the <b>largest</b> member alignment, so that arrays of the structure keep every element aligned. Members are never reordered.</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 220" role="img" aria-label="structure padding layouts">
+  <text class="txt small bold" x="20" y="22">struct A { char c; int i; char d; };   sizeof = 12</text>
+  <g>
+    <rect class="box c1" x="20" y="32" width="40" height="32"/><text class="txt mid small" x="40" y="53">c</text>
+    <rect class="box dash" x="60" y="32" width="120" height="32"/><text class="txt mid tiny muted" x="120" y="53">pad 3</text>
+    <rect class="box c2" x="180" y="32" width="160" height="32"/><text class="txt mid small" x="260" y="53">i (offset 4)</text>
+    <rect class="box c1" x="340" y="32" width="40" height="32"/><text class="txt mid small" x="360" y="53">d</text>
+    <rect class="box dash" x="380" y="32" width="120" height="32"/><text class="txt mid tiny muted" x="440" y="53">pad 3</text>
+  </g>
+  <text class="txt small bold" x="20" y="92">struct B { int i; char c; char d; };   sizeof = 8</text>
+  <g>
+    <rect class="box c2" x="20" y="102" width="160" height="32"/><text class="txt mid small" x="100" y="123">i</text>
+    <rect class="box c1" x="180" y="102" width="40" height="32"/><text class="txt mid small" x="200" y="123">c</text>
+    <rect class="box c1" x="220" y="102" width="40" height="32"/><text class="txt mid small" x="240" y="123">d</text>
+    <rect class="box dash" x="260" y="102" width="80" height="32"/><text class="txt mid tiny muted" x="300" y="123">pad 2</text>
+  </g>
+  <text class="txt small bold" x="20" y="162">struct C { char c; double d; int i; };   sizeof = 24 (one cell = 4 bytes here)</text>
+  <g>
+    <rect class="box c1" x="20" y="172" width="20" height="32"/><text class="txt mid tiny" x="30" y="193">c</text>
+    <rect class="box dash" x="40" y="172" width="140" height="32"/><text class="txt mid tiny muted" x="110" y="193">pad 7</text>
+    <rect class="box c4" x="180" y="172" width="160" height="32"/><text class="txt mid small" x="260" y="193">d (offset 8)</text>
+    <rect class="box c2" x="340" y="172" width="80" height="32"/><text class="txt mid small" x="380" y="193">i (16)</text>
+    <rect class="box dash" x="420" y="172" width="80" height="32"/><text class="txt mid tiny muted" x="460" y="193">pad 4</text>
+  </g>
+  <text class="txt small muted" x="530" y="56">offsets 0, 4, 8; round 9 → 12</text>
+  <text class="txt small muted" x="530" y="126">offsets 0, 4, 5; round 6 → 8</text>
+  <text class="txt small muted" x="530" y="196">0, 8, 16; round 20 → 24</text>
+</svg>
+<figcaption><b>Figure 2.5</b> Padding depends on member order. Sorting members from largest to smallest alignment minimises the size.</figcaption>
+</figure>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Structure</th><th>Offsets</th><th>sizeof</th></tr></thead>
+<tbody>
+<tr><td><code>struct { char c; int i; char d; }</code></td><td>0, 4, 8</td><td>12</td></tr>
+<tr><td><code>struct { int i; char c; char d; }</code></td><td>0, 4, 5</td><td>8</td></tr>
+<tr><td><code>struct { char c; double d; int i; }</code></td><td>0, 8, 16</td><td>24</td></tr>
+<tr><td><code>struct { double d; int i; char c; }</code></td><td>0, 8, 12</td><td>16</td></tr>
+<tr><td><code>struct { char a; short b; char c; }</code></td><td>0, 2, 4</td><td>6</td></tr>
+<tr><td><code>struct { char a[5]; int b; }</code></td><td>0, 8</td><td>12</td></tr>
+<tr><td><code>struct { char a, b, c; }</code></td><td>0, 1, 2</td><td>3 (no padding: alignment 1)</td></tr>
+</tbody></table></div>
+<p><code>#pragma pack(1)</code> (compiler-specific) removes padding: <code>struct A</code> would then be 6 bytes, at the cost of slower or illegal unaligned access on some CPUs.
+If a question says "no padding", simply add the member sizes.</p>
+
+<h3>Unions</h3>
+<p>All members of a union start at offset 0 and share the same bytes; only one is meaningful at a time. <b>sizeof(union) = size of the largest member, rounded up to the largest alignment</b>.</p>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Union</th><th>sizeof</th></tr></thead>
+<tbody>
+<tr><td><code>union { int i; char c; double d; }</code></td><td>8</td></tr>
+<tr><td><code>union { int i; char c[5]; }</code></td><td>8 (5 rounded up to a multiple of 4)</td></tr>
+<tr><td><code>union { char c[3]; short s; }</code></td><td>4</td></tr>
+</tbody></table></div>
+<pre><code>union u { int i; char c[4]; } x;
+x.i = 0x41424344;               /* bytes 41 42 43 44 (A B C D)                          */
+printf("%c", x.c[0]);           /* little-endian (x86): lowest byte first → 0x44 = 'D'  */</code></pre>
+
+<h3>Enums and bit-fields</h3>
+<p><code>enum color { RED, GREEN = 5, BLUE };</code> gives RED = 0, GREEN = 5, BLUE = 6: each unspecified value is the previous one plus 1. Enumerators are <code>int</code> constants.
+Bit-fields (<code>struct { unsigned a : 3; unsigned b : 5; }</code>) pack members into bits; you cannot take their address, and their layout is implementation-defined.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="dynamic-memory">
+<h2>Dynamic memory and pointer bugs</h2>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Function</th><th>Does</th><th>Notes</th></tr></thead>
+<tbody>
+<tr><td><code>malloc(n)</code></td><td>allocates n bytes on the heap</td><td>contents are garbage; returns <code>NULL</code> on failure</td></tr>
+<tr><td><code>calloc(k, s)</code></td><td>allocates k × s bytes</td><td>zero-filled</td></tr>
+<tr><td><code>realloc(p, n)</code></td><td>resizes the block</td><td>may move it (copying the old contents) and return a new address; the old pointer must not be used afterwards</td></tr>
+<tr><td><code>free(p)</code></td><td>releases the block</td><td>p still holds the old address (now dangling); <code>free(NULL)</code> is a no-op</td></tr>
+</tbody></table></div>
+
+<pre><code>int n = 5;
+int *a = malloc(n * sizeof *a);          /* dynamic array of 5 ints               */
+int **m = malloc(3 * sizeof *m);          /* dynamic 2-D: 3 row pointers ...        */
+for (int i = 0; i &lt; 3; i++) m[i] = malloc(4 * sizeof **m);   /* ... each to 4 ints */
+free(a); a = NULL;                         /* good habit: no dangling pointer        */</code></pre>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Bug</th><th>Example</th><th>Consequence</th></tr></thead>
+<tbody>
+<tr><td>Dangling pointer (use after free)</td><td><code>free(p); *p = 3;</code></td><td>UB</td></tr>
+<tr><td>Returning address of a local</td><td><code>int *f(void) { int x = 5; return &amp;x; }</code></td><td>UB when used: x's frame is gone</td></tr>
+<tr><td>Wild (uninitialised) pointer</td><td><code>int *p; *p = 5;</code></td><td>UB</td></tr>
+<tr><td>Memory leak</td><td><code>p = malloc(4); p = malloc(8);</code></td><td>first block unreachable; not UB, but memory is lost</td></tr>
+<tr><td>Double free</td><td><code>free(p); free(p);</code></td><td>UB (heap corruption)</td></tr>
+<tr><td>Freeing non-heap memory</td><td><code>int x; free(&amp;x);</code></td><td>UB</td></tr>
+<tr><td>Buffer overflow</td><td><code>char s[4]; strcpy(s, "GATE");</code></td><td>UB: 5 bytes written into 4</td></tr>
+</tbody></table></div>
+<p>The heap and the stack: local variables (and the pointer variable itself) are on the stack and die with the function; <code>malloc</code>ed blocks live on the heap until
+<code>free</code>. So a function may safely return a pointer to a <code>malloc</code>ed block or to a <code>static</code> local, but never to an automatic local.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="parameter-passing">
+<h2>Parameter passing</h2>
+
+<h3>What C does: always by value</h3>
+<pre><code>void swap1(int a, int b)   { int t = a; a = b; b = t; }        /* swaps copies: no effect          */
+void swap2(int *a, int *b) { int t = *a; *a = *b; *b = t; }    /* swaps the caller's variables     */
+void swap3(int *a, int *b) { int *t = a; a = b; b = t; }       /* swaps the local pointer copies:  */
+                                                               /* no effect on the caller          */</code></pre>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 200" role="img" aria-label="pointer copied into a function">
+  <rect class="box c2" x="40" y="40" width="120" height="44" rx="6"/><text class="txt mid mono" x="100" y="67">i = 0</text><text class="txt tiny mid muted" x="100" y="100">main: &amp;i = 100</text>
+  <rect class="box c2" x="40" y="120" width="120" height="44" rx="6"/><text class="txt mid mono" x="100" y="147">j = 1 → 2</text><text class="txt tiny mid muted" x="100" y="180">main: &amp;j = 104</text>
+  <rect class="box c1" x="360" y="40" width="120" height="44" rx="6"/><text class="txt mid mono" x="420" y="67">p = 100 → 104</text><text class="txt tiny mid muted" x="420" y="100">f's copy</text>
+  <rect class="box c1" x="360" y="120" width="120" height="44" rx="6"/><text class="txt mid mono" x="420" y="147">q = 104</text><text class="txt tiny mid muted" x="420" y="180">f's copy</text>
+  <path class="ln c1 dash" d="M 360 62 L 162 62" marker-end="url(#arr-c1)"/>
+  <path class="ln c5 thick" d="M 360 70 Q 250 110 162 136" marker-end="url(#arr-c5)"/>
+  <path class="ln c1" d="M 360 142 L 162 142" marker-end="url(#arr-c1)"/>
+  <text class="txt small" x="520" y="50">void f(int *p, int *q) {</text>
+  <text class="txt small" x="520" y="70">    p = q;    /* only f's copy */</text>
+  <text class="txt small" x="520" y="90">    *p = 2;   /* writes j      */</text>
+  <text class="txt small" x="520" y="110">}</text>
+  <text class="txt small" x="520" y="140">f(&amp;i, &amp;j); printf("%d %d", i, j);</text>
+  <text class="txt small c5 bold" x="520" y="164">→ 0 2</text>
+</svg>
+<figcaption><b>Figure 2.6</b> The function receives copies of the addresses. Redirecting the copy (<code>p = q</code>) never affects the caller; writing through it (<code>*p = 2</code>) does.</figcaption>
+</figure>
+
+<p>To let a function change the caller's <em>pointer</em> (e.g. insert at the head of a linked list), pass a pointer to the pointer:</p>
+<pre><code>void redirect(int **pp, int *q) { *pp = q; }
+int a = 1, b = 2, *p = &amp;a;
+redirect(&amp;p, &amp;b);     /* p now points to b */
+*p = 5;                 /* b = 5             */
+printf("%d %d", a, b);  /* 1 5               */</code></pre>
+
+<h3>Parameter-passing mechanisms in general (language concepts GATE asks)</h3>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Mechanism</th><th>What the parameter is</th><th>When the caller sees changes</th><th>Languages</th></tr></thead>
+<tbody>
+<tr><td>Call by value</td><td>a copy of the argument's value</td><td>never</td><td>C, Java (for primitives and references)</td></tr>
+<tr><td>Call by reference</td><td>an alias of the argument's location (address computed once at the call)</td><td>immediately, on every assignment</td><td>C++ <code>&amp;</code>, Pascal <code>var</code>, Fortran</td></tr>
+<tr><td>Call by value-result (copy-in copy-out)</td><td>a local copy; copied back to the argument's location when the function returns</td><td>only at return</td><td>Ada <code>in out</code> (for scalars)</td></tr>
+<tr><td>Call by name</td><td>the argument expression itself, re-evaluated in the caller's environment at every use (like a thunk / macro)</td><td>immediately; index expressions are re-evaluated each time</td><td>Algol 60</td></tr>
+</tbody></table></div>
+
+<div class="callout exam">
+  <div class="callout-title">Worked comparison 1: aliasing</div>
+<pre><code>int n = 10;
+void f(int a) { a = a + 1; print(n); }   /* prints the global n */
+f(n); print(n);</code></pre>
+  <p>By value: <b>10 10</b>. By reference: a is n, so n becomes 11 before the print: <b>11 11</b>.
+  By value-result: a is a copy; n is still 10 inside f; at return 11 is copied back: <b>10 11</b>. By name: every use of a means n: <b>11 11</b>.</p>
+</div>
+
+<div class="callout exam">
+  <div class="callout-title">Worked comparison 2: the same variable passed twice</div>
+<pre><code>int x = 5;
+void p(int a, int b) { a = a + 1; b = b * 2; }
+p(x, x); print(x);</code></pre>
+  <p>By value: <b>5</b>. By reference: a and b both alias x: x = 6, then x = 12 → <b>12</b>. By name: same as reference here → <b>12</b>.
+  By value-result: a = 6, b = 10 locally; copy-out left to right writes x = 6 then x = 10 → <b>10</b> (copying right to left would give 6, so a question must state the order).</p>
+</div>
+
+<div class="callout exam">
+  <div class="callout-title">Worked comparison 3: why call by name breaks swap</div>
+<pre><code>int i = 0; int a[2] = {1, 5};
+void swap(int x, int y) { int t = x; x = y; y = t; }
+swap(i, a[i]);</code></pre>
+  <p>By reference: x ≡ i, y ≡ a[0] (index fixed at the call). t = 0; i = a[0] = 1; a[0] = 0. Result <b>i = 1, a = {0, 5}</b>: a correct swap.</p>
+  <p>By name: every y means <code>a[i]</code> with the <em>current</em> i. t = i = 0; i = a[i] = a[0] = 1; then <code>a[i] = t</code> is a[1] = 0. Result <b>i = 1, a = {1, 0}</b>: a[0] was never changed.</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="worked">
+<h2>Worked GATE-style problems</h2>
+
+<div class="q nat" data-answer="134">
+  <div class="q-head"><span class="q-num">W1</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+<pre><code>int a[] = {10, 20, 30, 40, 50};
+int *p = a;
+int x = *p++;
+int y = *++p;
+int z = ++*p;
+int w = (*p)++;
+printf("%d", x + y + z + w + *p);</code></pre>
+  <details class="solution"><summary>Solution</summary><div>
+    <p><code>*p++</code>: x = a[0] = 10, p → a[1]. <code>*++p</code>: p → a[2], y = 30. <code>++*p</code>: a[2] = 31, z = 31. <code>(*p)++</code>: w = 31, a[2] = 32. *p = 32.</p>
+    <p>10 + 30 + 31 + 31 + 32 = 134.</p>
+    <p class="ans">Answer: 134</p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W2</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark · PYQ pattern</span></div>
+<pre><code>void f(int *p, int *q) { p = q; *p = 2; }
+int i = 0, j = 1;
+int main() { f(&amp;i, &amp;j); printf("%d %d", i, j); return 0; }</code></pre>
+  <ol class="opts"><li>2 2</li><li>0 2</li><li>0 1</li><li>2 1</li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>p and q are copies of &amp;i and &amp;j. <code>p = q</code> makes f's p point to j; <code>*p = 2</code> sets j = 2. i is never written (Figure 2.6).</p>
+    <p class="ans">Answer: (B) 0 2</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="19">
+  <div class="q-head"><span class="q-num">W3</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+<pre><code>int a[3][4] = {{1,2,3,4},{5,6,7,8},{9,10,11,12}};
+printf("%d", *(*(a + 2) + 1) + *(a[1] + 3) + **a);</code></pre>
+  <details class="solution"><summary>Solution</summary><div>
+    <p><code>*(*(a + 2) + 1)</code> = a[2][1] = 10. <code>*(a[1] + 3)</code> = a[1][3] = 8. <code>**a</code> = a[0][0] = 1. Sum 19.</p>
+    <p class="ans">Answer: 19</p>
+  </div></details>
+</div>
+
+<div class="q mcq msq" data-answer="A,B,D">
+  <div class="q-head"><span class="q-num">W4</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p><code>int a[3][4];</code> starts at address 1000 and an int is 4 bytes. Which statements are true?</p>
+  <ol class="opts"><li><code>a + 2</code> has value 1032</li><li><code>*(a + 2) + 3</code> has value 1044</li><li><code>&amp;a + 1</code> has value 1016</li><li><code>a[1] + 1</code> and <code>*a + 5</code> have the same value</li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>(A) a + 2 skips two rows of 16 bytes: 1032. (B) row 2 starts at 1032, + 3 ints = 1044. (C) &amp;a + 1 skips the whole 48-byte array: 1048, so false.
+    (D) a[1] + 1 = 1016 + 4 = 1020; *a + 5 = 1000 + 20 = 1020: true.</p>
+    <p class="ans">Answer: A, B, D</p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">W5</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks · PYQ pattern</span></div>
+<pre><code>char *c[] = {"GATE", "QUIZ", "EXAM", "TEST"};
+char **cp[] = {c + 3, c + 2, c + 1, c};
+char ***cpp = cp;
+printf("%s ", **++cpp);
+printf("%s ", *--*++cpp + 3);
+printf("%s", *cpp[-2] + 3);</code></pre>
+  <ol class="opts"><li>EXAM GATE TEST</li><li>QUIZ E T</li><li>EXAM E T</li><li>EXAM TE ST</li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <ol class="steps">
+      <li><code>++cpp</code> → &amp;cp[1]; <code>*cpp</code> = cp[1] = c + 2; <code>**cpp</code> = c[2] = "EXAM".</li>
+      <li><code>++cpp</code> → &amp;cp[2]; <code>*cpp</code> = cp[2] = c + 1; <code>--*cpp</code> changes cp[2] to c; <code>*</code> gives c[0] = "GATE"; + 3 → "E".</li>
+      <li>cpp is &amp;cp[2], so <code>cpp[-2]</code> = cp[0] = c + 3; <code>*</code> gives "TEST"; + 3 → "T".</li>
+    </ol>
+    <p>Unary operators group right to left and <code>[]</code> binds tighter than <code>*</code>, which is what makes each line work as traced.</p>
+    <p class="ans">Answer: (C) EXAM E T</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="24">
+  <div class="q-head"><span class="q-num">W6</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>With char 1, short 2, int 4, double 8 bytes and natural alignment, what is <code>sizeof(struct S)</code>?</p>
+<pre><code>struct S { char a; double b; short c; char d; int e; };</code></pre>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>a at 0; b needs a multiple of 8 → offset 8 (7 bytes padding), occupies 8–15; c at 16–17; d at 18; e needs a multiple of 4 → 20–23. Size so far 24, already a multiple of
+    the largest alignment 8.</p>
+    <p class="ans">Answer: 24</p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">W7</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p><code>int (*f)(int *, int);</code> declares f as</p>
+  <ol class="opts"><li>a pointer to a function taking (int *, int) and returning int</li><li>a function taking (int *, int) and returning a pointer to int</li><li>an array of pointers to functions</li><li>a pointer to an int array</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Inside the parentheses first: <code>*f</code> → f is a pointer. Then right: <code>(int *, int)</code> → to a function taking those. Then left: <code>int</code> → returning int.</p><p class="ans">Answer: (A)</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">W8</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+<pre><code>char s[] = "GATE2026";
+char *p = s;
+p += p[3] - p[1];
+printf("%s %d", p, (int)(sizeof(s) - strlen(p)));</code></pre>
+  <ol class="opts"><li>E2026 4</li><li>2026 4</li><li>E2026 5</li><li>2026 5</li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>p[3] = 'E' (69), p[1] = 'A' (65): p moves 4 characters to "2026". sizeof(s) = 9 (8 characters + '\0'), strlen(p) = 4 → 5.</p>
+    <p class="ans">Answer: (D)</p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W9</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks · PYQ pattern</span></div>
+<pre><code>int i = 0; int a[2] = {1, 5};
+void swap(int x, int y) { int t = x; x = y; y = t; }
+/* call: swap(i, a[i]); */</code></pre>
+  <p>Final values (i, a[0], a[1]) under call by reference and under call by name are, respectively:</p>
+  <ol class="opts"><li>(1, 0, 5) and (1, 0, 5)</li><li>(1, 0, 5) and (1, 1, 0)</li><li>(0, 1, 5) and (1, 1, 0)</li><li>(1, 1, 0) and (1, 0, 5)</li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Reference: y is bound to a[0] once. t = 0; i = 1; a[0] = 0 → (1, 0, 5).</p>
+    <p>Name: y is the text <code>a[i]</code>, re-evaluated. t = 0; i = a[0] = 1; <code>a[i] = t</code> now writes a[1] = 0 → (1, 1, 0).</p>
+    <p class="ans">Answer: (B)</p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">W10</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+<pre><code>int n = 10;
+void f(int a) { a = a + 1; printf("%d ", n); }
+int main() { f(n); printf("%d", n); }</code></pre>
+  <p>Treating the parameter of f under call by value, call by reference and call by value-result respectively, the outputs are</p>
+  <ol class="opts"><li>10 10, 11 11, 11 11</li><li>10 10, 10 11, 11 11</li><li>10 10, 11 11, 10 11</li><li>10 11, 11 11, 10 10</li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Value: n never changes → 10 10. Reference: a is n, so n = 11 before the print → 11 11. Value-result: inside f only the copy changes (prints 10); 11 is copied back at return → 10 11.</p>
+    <p class="ans">Answer: (C)</p>
+  </div></details>
+</div>
+
+<div class="q mcq msq" data-answer="A,B,C">
+  <div class="q-head"><span class="q-num">W11</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>Which fragments have undefined behaviour?</p>
+  <ol class="opts">
+    <li><code>int *p = malloc(sizeof(int)); free(p); *p = 3;</code></li>
+    <li><code>int *f(void) { int x = 5; return &amp;x; }</code> followed by <code>printf("%d", *f());</code></li>
+    <li><code>int *p; *p = 5;</code></li>
+    <li><code>int *p = malloc(4); p = malloc(8);</code></li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>(A) use after free, (B) dereferencing a pointer to a dead local, (C) writing through an uninitialised pointer: all UB. (D) leaks the first block, which is a bug but well defined.</p>
+    <p class="ans">Answer: A, B, C</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="20">
+  <div class="q-head"><span class="q-num">W12</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+<pre><code>int add(int a, int b) { return a + b; }
+int mul(int a, int b) { return a * b; }
+int main() {
+    int (*op[2])(int, int) = {add, mul};
+    printf("%d", op[1](op[0](2, 3), 4));
+}</code></pre>
+  <details class="solution"><summary>Solution</summary><div><p>op[0] is add: 2 + 3 = 5. op[1] is mul: 5 × 4 = 20.</p><p class="ans">Answer: 20</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">W13</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+<pre><code>union u { int i; char c[4]; } x;
+x.i = 0x41424344;
+printf("%c%c %d", x.c[0], x.c[3], (int)sizeof x);</code></pre>
+  <p>On a little-endian machine with 4-byte int, the output is</p>
+  <ol class="opts"><li>DA 4</li><li>AD 4</li><li>DA 8</li><li>AD 8</li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Little-endian stores the least significant byte at the lowest address: c[0] = 0x44 'D', c[3] = 0x41 'A'. Both members are 4 bytes, so sizeof is 4.</p>
+    <p class="ans">Answer: (A)</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="7">
+  <div class="q-head"><span class="q-num">W14</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+<pre><code>int a[3][4] = {{1,2,3,4},{5,6,7,8},{9,10,11,12}};
+int (*p)[4] = a;
+p++;
+printf("%d", (*p)[2]);</code></pre>
+  <details class="solution"><summary>Solution</summary><div><p>p is a pointer to a row; p++ moves to row 1. (*p)[2] = a[1][2] = 7.</p><p class="ans">Answer: 7</p></div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="practice">
+<h2>Practice set</h2>
+<p>Assume 4-byte int and 4-byte pointers unless stated, little-endian, natural alignment.</p>
+
+<div class="q nat" data-answer="20">
+  <div class="q-head"><span class="q-num">P1</span><span class="q-tag nat">NAT</span></div>
+  <p><code>int x = 5, *p = &amp;x, **pp = &amp;p; **pp = 10; *p = *p + **pp;</code> Final value of x?</p>
+  <details class="solution"><summary>Solution</summary><div><p>**pp = 10 sets x = 10; then x = 10 + 10 = 20. <span class="ans">20</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P2</span><span class="q-tag">MCQ</span></div>
+  <p><code>int a[10]; int *p = &amp;a[2], *q = &amp;a[7];</code> The values of <code>q - p</code> and <code>(char *)q - (char *)p</code> are</p>
+  <ol class="opts"><li>20 and 5</li><li>5 and 20</li><li>5 and 5</li><li>20 and 20</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Pointer difference counts elements (5); as char pointers it counts bytes (20). <span class="ans">(B)</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P3</span><span class="q-tag">MCQ</span></div>
+  <p><code>char s[] = "hello"; char *t = "hello";</code> Values of <code>sizeof(s)</code>, <code>strlen(s)</code>, <code>sizeof(t)</code>:</p>
+  <ol class="opts"><li>5 5 5</li><li>6 6 4</li><li>6 5 4</li><li>5 5 4</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>The array has 6 bytes including '\0'; strlen counts 5; t is a pointer. <span class="ans">(C)</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="6">
+  <div class="q-head"><span class="q-num">P4</span><span class="q-tag nat">NAT</span></div>
+  <p><code>char *p = "GATECS"; int n = 0; while (*p++) n++;</code> Final n?</p>
+  <details class="solution"><summary>Solution</summary><div><p>The loop counts characters until '\0': 6. (p ends one past the '\0'.) <span class="ans">6</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">P5</span><span class="q-tag">MCQ</span></div>
+  <p><code>printf("%c", 2["GATE"] + 1);</code> prints</p>
+  <ol class="opts"><li>A</li><li>B</li><li>E</li><li>U</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>2["GATE"] = "GATE"[2] = 'T'; 'T' + 1 = 'U'. <span class="ans">(D)</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="12">
+  <div class="q-head"><span class="q-num">P6</span><span class="q-tag nat">NAT</span></div>
+  <p><code>sizeof(struct { char c; int i; char d; })</code> with natural alignment?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Offsets 0, 4, 8 → 9 bytes, rounded to a multiple of 4 → 12. <span class="ans">12</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="16">
+  <div class="q-head"><span class="q-num">P7</span><span class="q-tag nat">NAT</span></div>
+  <p><code>sizeof(struct { double d; int i; char c; })</code> with natural alignment (double 8)?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Offsets 0, 8, 12 → 13 bytes, rounded to a multiple of 8 → 16. <span class="ans">16</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="8">
+  <div class="q-head"><span class="q-num">P8</span><span class="q-tag nat">NAT</span></div>
+  <p><code>sizeof(union { int i; char c[5]; })</code>?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Largest member 5 bytes, rounded up to the int alignment 4 → 8. <span class="ans">8</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P9</span><span class="q-tag">MCQ</span></div>
+  <p>With <code>int x = 1, y = 2; const int *p = &amp;x;</code> which line fails to compile?</p>
+  <ol class="opts"><li><code>*p = 5;</code></li><li><code>p = &amp;y;</code></li><li><code>x = 5;</code></li><li><code>int z = *p;</code></li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>p is a pointer to const int: writing through it is forbidden; redirecting it and changing x directly are fine. <span class="ans">(A)</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P10</span><span class="q-tag">MCQ</span></div>
+<pre><code>void g(int **pp, int *q) { *pp = q; }
+int a = 1, b = 2; int *p = &amp;a;
+g(&amp;p, &amp;b); *p = 5; printf("%d %d", a, b);</code></pre>
+  <ol class="opts"><li>5 2</li><li>1 5</li><li>5 5</li><li>1 2</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>g writes through pp, so main's p now points to b; *p = 5 sets b. <span class="ans">(B)</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="20">
+  <div class="q-head"><span class="q-num">P11</span><span class="q-tag nat">NAT</span></div>
+  <p>With 4-byte pointers, <code>sizeof(int *[5])</code>, i.e. of <code>int *p[5];</code>, is ___.</p>
+  <details class="solution"><summary>Solution</summary><div><p>An array of 5 pointers: 5 × 4 = 20. (<code>int (*q)[5]</code> would be one pointer: 4.) <span class="ans">20</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P12</span><span class="q-tag">MCQ</span></div>
+<pre><code>void f(int a[10]) { printf("%d ", (int)sizeof(a)); a[0] = 99; }
+int main() { int b[10] = {0}; printf("%d ", (int)sizeof(b)); f(b); printf("%d", b[0]); }</code></pre>
+  <ol class="opts"><li>40 40 99</li><li>40 4 0</li><li>40 4 99</li><li>4 4 99</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Inside f, a is an int * (4 bytes); writing a[0] changes the caller's array. <span class="ans">(C)</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="5">
+  <div class="q-head"><span class="q-num">P13</span><span class="q-tag nat">NAT</span></div>
+<pre><code>struct node { int v; struct node *next; };
+struct node n3 = {3, 0}, n2 = {2, &amp;n3}, n1 = {1, &amp;n2}, *p = &amp;n1;
+printf("%d", p-&gt;next-&gt;next-&gt;v + (*p).next-&gt;v);</code></pre>
+  <details class="solution"><summary>Solution</summary><div><p>p→next→next is n3 (3); (*p).next is n2 (2). Sum 5. <span class="ans">5</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">P14</span><span class="q-tag">MCQ</span></div>
+  <p><code>enum e { A, B = 4, C, D = 2, E };</code> The values of C and E are</p>
+  <ol class="opts"><li>2, 4</li><li>5, 5</li><li>2, 3</li><li>5, 3</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>A = 0, B = 4, C = 5, D = 2, E = 3 (each unspecified value is the previous + 1; duplicates are allowed). <span class="ans">(D)</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P15</span><span class="q-tag">MCQ</span></div>
+  <p>Under call by value-result with copy-out from left to right, after <code>void p(int a, int b) { a = a + 1; b = b * 2; }</code> is called as <code>p(x, x)</code> with x = 5, x is</p>
+  <ol class="opts"><li>6</li><li>10</li><li>12</li><li>5</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Locals become a = 6, b = 10; copying a then b back to x leaves x = 10. <span class="ans">(B)</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P16</span><span class="q-tag">MCQ</span></div>
+  <p><code>#define PTR int *</code> and <code>typedef int *IPTR;</code> Then in <code>PTR a, b; IPTR c, d;</code> how many are pointers?</p>
+  <ol class="opts"><li>4</li><li>2</li><li>3</li><li>1</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>The macro expands to <code>int * a, b;</code>: only a is a pointer. The typedef makes both c and d pointers. Total 3. <span class="ans">(C)</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="2020">
+  <div class="q-head"><span class="q-num">P17</span><span class="q-tag nat">NAT</span></div>
+  <p><code>int a[5];</code> starts at 2000 (4-byte int). Value of <code>&amp;a + 1</code> printed as an integer?</p>
+  <details class="solution"><summary>Solution</summary><div><p>&amp;a points to the whole 20-byte array; + 1 skips it: 2020. <span class="ans">2020</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P18</span><span class="q-tag">MCQ</span></div>
+<pre><code>char str[] = "abcde";
+char *p = str + strlen(str) - 1;
+while (p &gt;= str) putchar(*p--);</code></pre>
+  <ol class="opts"><li>edcba</li><li>abcde</li><li>edcb</li><li>dcba</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>p starts at 'e' and walks back to str[0], printing each character. (Strictly, the final <code>p--</code> forms a pointer before the array, which the standard does not bless, but every compiler prints edcba.) <span class="ans">(A)</span></p></div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="traps">
+<h2>Traps and night-before revision</h2>
+<div class="callout trap">
+  <div class="callout-title">Mistakes that cost marks</div>
+  <ul>
+    <li>Treating <code>p + 1</code> as one byte further: it is <code>sizeof(*p)</code> bytes further.</li>
+    <li>Confusing <code>a</code> (step one element) with <code>&amp;a</code> (step the whole array), and <code>a</code> in a 2-D array (step one row) with <code>*a</code> (step one int).</li>
+    <li>Reading <code>*p++</code> as incrementing the value; it moves the pointer.</li>
+    <li>Using <code>sizeof</code> on an array parameter to get its length (gives the pointer size).</li>
+    <li>Thinking <code>p = q</code> inside a function changes the caller's pointer; only <code>*p = …</code> reaches the caller.</li>
+    <li>Writing into a string literal through <code>char *</code> (UB), or forgetting the '\0' when sizing a char array.</li>
+    <li>Using <code>strlen</code> where <code>sizeof</code> was asked, or vice versa (they differ by 1 for a filled array; differ more for a pointer).</li>
+    <li>Ignoring padding: <code>sizeof(struct)</code> is not the sum of member sizes; the total is rounded to the largest alignment.</li>
+    <li>Treating <code>int **</code> and <code>int (*)[N]</code> as the same type.</li>
+    <li>For call by name, evaluating the argument expression once; it is re-evaluated at every use.</li>
+    <li>For value-result, updating the caller during the call; the copy happens only at return (and the copy-out order matters when one variable is passed twice).</li>
+  </ul>
+</div>
+
+<div class="quick-rev">
+  <h3>Night-before list</h3>
+  <ol>
+    <li><code>&amp;</code> gives an address; <code>*</code> follows it. <code>*&amp;x</code> = x.</li>
+    <li>All object pointers have the same size (4 or 8). <code>int *p, q;</code>: only p is a pointer.</li>
+    <li><code>p + k</code> moves k elements = k·sizeof(*p) bytes; <code>q − p</code> counts elements.</li>
+    <li><code>*p++</code> = *(p++); <code>++*p</code> and <code>(*p)++</code> change the value.</li>
+    <li><code>a[i]</code> = <code>*(a + i)</code> = <code>i[a]</code>.</li>
+    <li>Array name decays to &amp;a[0] except with sizeof, &amp;, and string initialisers. Arrays cannot be assigned.</li>
+    <li><code>&amp;a + 1</code> skips the whole array.</li>
+    <li>2-D <code>int a[R][C]</code>: a → int (*)[C]; <code>*(*(a+i)+j)</code> = a[i][j]; &amp;a[i][j] = base + (iC + j)·w.</li>
+    <li>Array parameters are pointers: sizeof gives the pointer size; pass the length.</li>
+    <li>Right–left rule: name → right ([] / ()) → left (*) → out of the parentheses.</li>
+    <li><code>int *p[5]</code> array of pointers; <code>int (*p)[5]</code> pointer to array; <code>int (*f)(int)</code> pointer to function.</li>
+    <li><code>const int *p</code>: can't write *p; <code>int *const p</code>: can't move p.</li>
+    <li>Strings end with '\0'; sizeof counts it, strlen does not. Literals are read-only.</li>
+    <li><code>s + k</code> prints the suffix from index k.</li>
+    <li><code>p-&gt;m</code> = <code>(*p).m</code>; <code>*p.m</code> is <code>*(p.m)</code>.</li>
+    <li>struct size: align each member to its size, round the total to the largest alignment. Order matters.</li>
+    <li>union size: largest member, rounded to the largest alignment. Little-endian: lowest byte first.</li>
+    <li>enum values continue from the previous value + 1.</li>
+    <li>malloc garbage, calloc zeros, realloc may move, free leaves a dangling pointer.</li>
+    <li>UB: use after free, double free, wild pointer, returning &amp;local, overflowing a buffer. Leak is not UB.</li>
+    <li>C is call by value; to change a caller's pointer pass <code>**</code>.</li>
+    <li>Reference: alias fixed at call. Value-result: copy back at return. Name: re-evaluate the expression at each use.</li>
+  </ol>
+</div>
+</section>
+
+</main>
+
+<aside id="toc" aria-label="On this page"></aside>
+</div>
+
+<script src="assets/dsa-core.js"></script>
+<script src="assets/dsa-ds.js"></script>
+<script src="assets/dsa-graph.js"></script>
+<script src="assets/dsa-algo.js"></script>
+</body>
+</html>

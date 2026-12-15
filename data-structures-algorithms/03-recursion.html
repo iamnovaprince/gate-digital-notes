@@ -1,0 +1,884 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>03 · Recursion — GATE CSE Data Structures &amp; Algorithms</title>
+<script>(function(){try{var t=localStorage.getItem('dsa-theme');if(!t)t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.setAttribute('data-theme',t);}catch(e){}})();</script>
+<link rel="stylesheet" href="assets/dsa.css">
+</head>
+<body data-page="03">
+<svg class="svg-defs" aria-hidden="true" focusable="false"><defs>
+  <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c1" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c2" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c3" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c4" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c5" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c6" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c6" d="M0,0 L10,5 L0,10 z"/></marker>
+</defs></svg>
+
+<div class="app">
+<nav id="sidebar" aria-label="Chapters"></nav>
+
+<main class="content">
+
+<header class="chapter-hero">
+  <div class="eyebrow">Chapter 03 · Programming</div>
+  <h1>Recursion: Call Stacks, Call Trees &amp; Tracing</h1>
+  <p class="lede">A recursive function solves a problem by calling itself on a smaller instance. GATE rarely asks you to write one; it asks
+  you to <em>trace</em> one: what it returns, what it prints and in which order, how many times it is called, how deep the stack gets,
+  and what a <code>static</code> variable holds when the dust settles. This chapter gives you two reliable tools, the <b>call stack</b>
+  (what is alive right now) and the <b>call tree</b> (everything that ever runs), and applies them to every classic: factorial,
+  Fibonacci with its call count, fast power, Euclid's GCD, Tower of Hanoi, printing patterns, nested and mutual recursion, and
+  recursion over arrays and strings.</p>
+  <div class="meta-row">
+    <span class="chip c1"><b>Syllabus</b> Recursion</span>
+    <span class="chip c4"><b>GATE weight</b> ≈ 1 question / year (often 2 marks)</span>
+    <span class="chip c2"><b>Reading</b> ~2 h + tracing practice</span>
+  </div>
+</header>
+
+<div class="radar">
+  <div class="radar-title">🎯 Exam radar: how GATE tests this chapter</div>
+  <ul>
+    <li><span class="r-topic">Return value of f(x)</span><span class="r-bar" style="--v:95%"></span><span class="r-note">Unwind the calls bottom-up; often a table of f(1), f(2), … is fastest.</span></li>
+    <li><span class="r-topic">Output order</span><span class="r-bar" style="--v:80%"></span><span class="r-note">printf before vs after the recursive call; two calls around a print (in-order pattern).</span></li>
+    <li><span class="r-topic">static / global in recursion</span><span class="r-bar" style="--v:65%"></span><span class="r-note">One shared copy across all levels: track its value along the execution order.</span></li>
+    <li><span class="r-topic">Counting calls / prints</span><span class="r-bar" style="--v:55%"></span><span class="r-note">Write the recurrence C(n) = C(n−1) + C(n−2) + 1, P(n) = 2P(n−1) + 1, … and solve it.</span></li>
+    <li><span class="r-topic">"What does f compute?"</span><span class="r-bar" style="--v:45%"></span><span class="r-note">Try n = 0, 1, 2, 3, 4 and recognise the pattern (product, gcd, popcount, reverse, base conversion).</span></li>
+  </ul>
+</div>
+
+<!-- ============================================================ -->
+<section id="idea">
+<h2>The idea: base case + smaller self-call</h2>
+<div class="callout def">
+  <div class="callout-title">Recursive function</div>
+  <p>A function that calls itself, directly (f calls f) or indirectly (f calls g, g calls f). It needs a <strong>base case</strong> answered without recursion and a
+  <strong>recursive case</strong> that moves strictly toward the base case. Missing or unreachable base case → infinite recursion → stack overflow.</p>
+</div>
+<pre><code>int fact(int n) {
+    if (n &lt;= 1) return 1;          /* base case           */
+    return n * fact(n - 1);        /* smaller instance    */
+}</code></pre>
+<p>Correctness is an induction argument: if the base case is right and "f(n − 1) is right ⇒ f(n) is right", then f is right for every n ≥ base. When tracing,
+you can use the same trust: once you know f(k) for small k, reuse those values instead of re-expanding (build a table bottom-up).</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="call-stack">
+<h2>How the call stack runs recursion</h2>
+<p>Every call pushes an <strong>activation record</strong> (stack frame) holding its parameters, automatic locals, the return address and saved registers. The frame
+lives until that call returns. So each level of a recursion has its <em>own</em> n and its own locals, and the stack depth equals the number of calls that have started
+but not yet returned.</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 250" role="img" aria-label="Stack frames of fact(3)">
+  <text class="txt small bold" x="20" y="20">Winding (calls)</text>
+  <g>
+    <rect class="box c1" x="20" y="186" width="150" height="40" rx="4"/><text class="txt small mid" x="95" y="211">main</text>
+    <rect class="box c2" x="190" y="186" width="150" height="40" rx="4"/><text class="txt small mid" x="265" y="211">main</text>
+    <rect class="box c2" x="190" y="146" width="150" height="40" rx="4"/><text class="txt small mid" x="265" y="171">fact n=3</text>
+    <rect class="box c2" x="360" y="186" width="150" height="40" rx="4"/><text class="txt small mid" x="435" y="211">main</text>
+    <rect class="box c2" x="360" y="146" width="150" height="40" rx="4"/><text class="txt small mid" x="435" y="171">fact n=3 (waits)</text>
+    <rect class="box c2" x="360" y="106" width="150" height="40" rx="4"/><text class="txt small mid" x="435" y="131">fact n=2 (waits)</text>
+    <rect class="box c3" x="360" y="66" width="150" height="40" rx="4"/><text class="txt small mid" x="435" y="91">fact n=1 → 1</text>
+  </g>
+  <text class="txt small bold" x="560" y="20">Unwinding (returns)</text>
+  <text class="txt small" x="560" y="96">fact(1) returns 1</text>
+  <text class="txt small" x="560" y="136">fact(2) = 2 × 1 = 2</text>
+  <text class="txt small" x="560" y="176">fact(3) = 3 × 2 = 6</text>
+  <path class="ln c3 thick" d="M 540 86 L 540 176" marker-end="url(#arr-c3)"/>
+  <text class="txt small muted" x="20" y="246">Each box is a frame: its own n, its own return address. Max depth here = 3 frames of fact (plus main).</text>
+</svg>
+<figcaption><b>Figure 3.1</b> The stack grows during the calls and shrinks as results flow back. The multiplication <code>n * fact(n − 1)</code> happens only after the inner call returns.</figcaption>
+</figure>
+
+<ul>
+  <li><b>Stack space</b> = O(maximum depth), not O(number of calls). fib(n) makes exponentially many calls but never has more than n frames alive.</li>
+  <li>Each level's locals are separate; <code>static</code> and global variables are <b>shared</b> by all levels (they are not in the frames).</li>
+  <li>Too deep a recursion exhausts the stack (stack overflow): e.g. a linear recursion over a million-element list.</li>
+</ul>
+</section>
+
+<!-- ============================================================ -->
+<section id="tracing">
+<h2>Tracing with a call tree</h2>
+<p>A <strong>call tree</strong> has one node per call; the children of a node are the calls it makes, left to right in execution order. Execution order is a
+<b>preorder</b> walk (a node is entered before its children); return values are known in <b>postorder</b> (after all children). Code that runs before the recursive
+calls appears in preorder; code after them appears in postorder.</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 250" role="img" aria-label="Call tree of fib(4)">
+  <line class="tedge" x1="380" y1="30" x2="220" y2="90"/><line class="tedge" x1="380" y1="30" x2="560" y2="90"/>
+  <line class="tedge" x1="220" y1="90" x2="130" y2="150"/><line class="tedge" x1="220" y1="90" x2="310" y2="150"/>
+  <line class="tedge" x1="560" y1="90" x2="500" y2="150"/><line class="tedge" x1="560" y1="90" x2="620" y2="150"/>
+  <line class="tedge" x1="130" y1="150" x2="80" y2="210"/><line class="tedge" x1="130" y1="150" x2="180" y2="210"/>
+  <circle class="tnode c1" cx="380" cy="30" r="18"/><text class="txt mid small bold" x="380" y="35">4</text><text class="txt tiny c4" x="404" y="34">→3</text>
+  <circle class="tnode c1" cx="220" cy="90" r="18"/><text class="txt mid small bold" x="220" y="95">3</text><text class="txt tiny c4" x="244" y="94">→2</text>
+  <circle class="tnode c1" cx="560" cy="90" r="18"/><text class="txt mid small bold" x="560" y="95">2</text><text class="txt tiny c4" x="584" y="94">→1</text>
+  <circle class="tnode c1" cx="130" cy="150" r="18"/><text class="txt mid small bold" x="130" y="155">2</text><text class="txt tiny c4" x="154" y="154">→1</text>
+  <circle class="tnode c2" cx="310" cy="150" r="18"/><text class="txt mid small bold" x="310" y="155">1</text>
+  <circle class="tnode c2" cx="500" cy="150" r="18"/><text class="txt mid small bold" x="500" y="155">1</text>
+  <circle class="tnode c2" cx="620" cy="150" r="18"/><text class="txt mid small bold" x="620" y="155">0</text>
+  <circle class="tnode c2" cx="80" cy="210" r="18"/><text class="txt mid small bold" x="80" y="215">1</text>
+  <circle class="tnode c2" cx="180" cy="210" r="18"/><text class="txt mid small bold" x="180" y="215">0</text>
+  <text class="txt small" x="420" y="200">9 calls = 2·F(5) − 1 = 2·5 − 1</text>
+  <text class="txt small" x="420" y="220">5 leaves (base cases), 4 internal nodes = 4 additions</text>
+  <text class="txt small" x="420" y="240">fib(2) computed twice, fib(1) three times</text>
+</svg>
+<figcaption><b>Figure 3.2</b> Call tree of fib(4) with fib(0) = 0, fib(1) = 1. Green nodes are base cases; the small numbers are return values. Repeated subtrees are why naive Fibonacci is exponential (and why DP / memoisation helps, chapter 18).</figcaption>
+</figure>
+
+<pre><code>int fib(int n) { if (n &lt;= 1) return n; return fib(n - 1) + fib(n - 2); }</code></pre>
+<div class="rec-sim" data-call="fib(5)" data-trace="fib" data-title="Recursion tracer: fib(5) — 15 calls, depth 5">
+function fib(n) {
+  if (n &lt;= 1) return n;
+  return fib(n - 1) + fib(n - 2);
+}
+</div>
+
+<div class="formula">
+  <div class="f-name">Number of calls made by fib(n) (base case n ≤ 1)</div>
+  <div class="f-expr">C(n) = C(n − 1) + C(n − 2) + 1, C(0) = C(1) = 1 ⇒ C(n) = 2·F(n + 1) − 1</div>
+  <div class="f-where">F(1) = F(2) = 1. Values: C(3) = 5, C(4) = 9, C(5) = 15, C(6) = 25, C(10) = 177. Additions = F(n + 1) − 1. Maximum depth = n frames. Time Θ(φⁿ), φ ≈ 1.618; space Θ(n).</div>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="head-tail">
+<h2>Head vs tail recursion: where the work sits</h2>
+<div class="grid-2">
+  <div class="card c1"><h4>Work before the call ("head" of the body runs on the way down)</h4>
+<pre><code>void down(int n) {
+    if (n == 0) return;
+    printf("%d ", n);
+    down(n - 1);
+}   /* down(3): 3 2 1 */</code></pre></div>
+  <div class="card c3"><h4>Work after the call (runs on the way back up)</h4>
+<pre><code>void up(int n) {
+    if (n == 0) return;
+    up(n - 1);
+    printf("%d ", n);
+}   /* up(3): 1 2 3 */</code></pre></div>
+</div>
+<p>Putting a print on both sides gives a mirror: </p>
+<pre><code>void f(int n) { if (n == 0) return; printf("%d ", n); f(n - 1); printf("%d ", n); }
+/* f(3): 3 2 1 1 2 3 */</code></pre>
+<div class="rec-sim" data-call="f(3)" data-trace="f" data-title="Recursion tracer: print before and after the call">
+function f(n) {
+  if (n == 0) return;
+  print(n);        // before: runs while winding
+  f(n - 1);
+  print(n);        // after: runs while unwinding
+}
+</div>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 160" role="img" aria-label="Winding and unwinding timeline">
+  <text class="txt small bold" x="20" y="22">time →</text>
+  <path class="ln c1 thick" d="M 40 40 L 140 70 L 240 100 L 340 130" marker-end="url(#arr-c1)"/>
+  <path class="ln c3 thick" d="M 380 130 L 480 100 L 580 70 L 680 40" marker-end="url(#arr-c3)"/>
+  <text class="txt small c1" x="40" y="60">f(3)</text><text class="txt small c1" x="140" y="90">f(2)</text><text class="txt small c1" x="240" y="120">f(1)</text><text class="txt small" x="345" y="150">f(0) base</text>
+  <text class="txt small c3" x="470" y="90">back in f(1)</text><text class="txt small c3" x="570" y="60">back in f(2)</text><text class="txt small c3" x="660" y="30">back in f(3)</text>
+  <text class="txt small c1" x="60" y="20">prints before the call: 3 2 1</text>
+  <text class="txt small c3" x="420" y="150">prints after the call: 1 2 3</text>
+</svg>
+<figcaption><b>Figure 3.3</b> Statements before the recursive call execute in calling order; statements after it execute in reverse order. This is why recursion naturally reverses things (strings, digits, linked lists).</figcaption>
+</figure>
+
+<h3>Tail recursion and its elimination</h3>
+<p>A call is a <b>tail call</b> if nothing remains to do after it returns (<code>return f(…);</code> with no further arithmetic). A tail-recursive function can be turned
+into a loop (the compiler may reuse the frame), giving O(1) stack. <code>n * fact(n − 1)</code> is <em>not</em> a tail call (the multiplication is pending); the
+accumulator version is:</p>
+<pre><code>int fact_acc(int n, int acc) { if (n &lt;= 1) return acc; return fact_acc(n - 1, n * acc); }   /* fact_acc(5, 1) = 120 */
+/* equivalent loop: */ int fact_it(int n) { int acc = 1; while (n &gt; 1) { acc = n * acc; n--; } return acc; }</code></pre>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th></th><th>Recursion</th><th>Iteration</th></tr></thead>
+<tbody>
+<tr><td>Space</td><td>O(depth) stack (O(1) if tail calls are eliminated)</td><td>O(1) extra</td></tr>
+<tr><td>Overhead</td><td>call / return per level</td><td>a jump per iteration</td></tr>
+<tr><td>Natural for</td><td>trees, divide &amp; conquer, backtracking, grammars</td><td>linear scans, counters</td></tr>
+<tr><td>Conversion</td><td colspan="2">Any recursion can be converted to iteration with an explicit stack (chapter 05); tail recursion needs no stack.</td></tr>
+</tbody></table></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="classics">
+<h2>Classic recursive programs</h2>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Function</th><th>Recurrence</th><th>Calls / work</th><th>Example</th></tr></thead>
+<tbody>
+<tr><td>factorial <code>n * fact(n-1)</code></td><td>T(n) = T(n − 1) + 1</td><td>n calls, n − 1 multiplications</td><td>fact(5) = 120</td></tr>
+<tr><td>sum of digits <code>n%10 + s(n/10)</code></td><td>digits + 1 calls</td><td>Θ(log₁₀ n)</td><td>s(98765) = 35 (6 calls)</td></tr>
+<tr><td>binary print <code>if (n&gt;1) bin(n/2); print(n%2)</code></td><td>⌊log₂ n⌋ + 1 calls</td><td>prints the bits MSB first</td><td>bin(13) → 1101</td></tr>
+<tr><td>multiply <code>a + x(a, b-1)</code></td><td>b + 1 calls</td><td>computes a·b</td><td>x(7, 4) = 28</td></tr>
+<tr><td>popcount <code>n%2 + h(n/2)</code></td><td>bits + 1 calls</td><td>number of 1 bits</td><td>h(29) = 4</td></tr>
+<tr><td>GCD <code>gcd(b, a%b)</code></td><td>O(log min(a, b)) calls</td><td>worst case: consecutive Fibonacci numbers (Lamé)</td><td>gcd(89, 55): 10 calls, 9 divisions</td></tr>
+<tr><td>fast power</td><td>T(n) = T(n/2) + O(1)</td><td>multiplications = (⌊log₂ n⌋ + 1) + popcount(n) for the version below</td><td>x¹³: 7 multiplications</td></tr>
+<tr><td>Tower of Hanoi</td><td>M(n) = 2M(n − 1) + 1</td><td>2ⁿ − 1 moves</td><td>n = 3: 7 moves</td></tr>
+</tbody></table></div>
+
+<h3>Fast exponentiation</h3>
+<pre><code>int mults = 0;
+long power(long x, int n) {
+    if (n == 0) return 1;
+    long t = power(x, n / 2);
+    if (n % 2 == 0) { mults += 1; return t * t; }
+    mults += 2; return x * t * t;
+}</code></pre>
+<div class="rec-sim" data-call="run()" data-trace="power" data-title="Recursion tracer: power(2, 13) and its multiplications">
+var mults = 0;
+function power(x, n) {
+  if (n == 0) return 1;
+  var t = power(x, Math.floor(n / 2));
+  if (n % 2 == 0) { mults += 1; return t * t; }
+  mults += 2; return x * t * t;
+}
+function run() { var v = power(2, 13); return v + " (mults = " + mults + ")"; }
+</div>
+<p>n = 13 → 6 → 3 → 1 → 0: four non-base levels (one per bit), each with one squaring, plus one extra multiplication at each odd level (13, 3, 1): 4 + 3 = 7.
+Compare with 12 multiplications for the naive loop.</p>
+
+<h3>Euclid's GCD</h3>
+<pre><code>int gcd(int a, int b) { if (b == 0) return a; return gcd(b, a % b); }</code></pre>
+<p>gcd(89, 55) → (55, 34) → (34, 21) → (21, 13) → (13, 8) → (8, 5) → (5, 3) → (3, 2) → (2, 1) → (1, 0): 10 calls, returns 1. Consecutive Fibonacci numbers are the worst case
+(Lamé): the number of division steps is at most about 5 × the number of decimal digits of the smaller argument, i.e. O(log min(a, b)). If a &lt; b initially, the first call simply swaps them.</p>
+
+<h3>Tower of Hanoi</h3>
+<pre><code>void hanoi(int n, char from, char to, char via) {
+    if (n == 0) return;
+    hanoi(n - 1, from, via, to);           /* park n−1 disks on the spare peg  */
+    printf("%c%c ", from, to);             /* move the largest disk            */
+    hanoi(n - 1, via, to, from);           /* bring the n−1 disks on top       */
+}</code></pre>
+<div class="rec-sim" data-call="hanoi(3, 'A', 'C', 'B')" data-trace="hanoi" data-title="Recursion tracer: hanoi(3, A → C via B); returns the move count">
+function hanoi(n, from, to, via) {
+  if (n === 0) return 0;
+  var a = hanoi(n - 1, from, via, to);
+  print(from + to);
+  return a + 1 + hanoi(n - 1, via, to, from);
+}
+</div>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 170" role="img" aria-label="Hanoi recursion structure">
+  <rect class="box c1" x="20" y="60" width="200" height="50" rx="8"/><text class="txt mid small" x="120" y="82">hanoi(n−1, A → B)</text><text class="txt mid tiny" x="120" y="98">2ⁿ⁻¹ − 1 moves</text>
+  <rect class="box c3" x="280" y="60" width="200" height="50" rx="8"/><text class="txt mid small bold" x="380" y="82">move disk n: A → C</text><text class="txt mid tiny" x="380" y="98">move number 2ⁿ⁻¹</text>
+  <rect class="box c1" x="540" y="60" width="200" height="50" rx="8"/><text class="txt mid small" x="640" y="82">hanoi(n−1, B → C)</text><text class="txt mid tiny" x="640" y="98">2ⁿ⁻¹ − 1 moves</text>
+  <line class="ln" x1="220" y1="85" x2="278" y2="85" marker-end="url(#arr)"/><line class="ln" x1="480" y1="85" x2="538" y2="85" marker-end="url(#arr)"/>
+  <text class="txt small" x="20" y="140">Total M(n) = 2M(n−1) + 1 = 2ⁿ − 1. The largest disk moves once (the middle move); disk k (1 = smallest) moves 2ⁿ⁻ᵏ times;</text>
+  <text class="txt small" x="20" y="160">the smallest disk moves on every odd-numbered move. n = 3 output: AC AB CB AC BA BC AC.</text>
+</svg>
+<figcaption><b>Figure 3.4</b> Hanoi as three blocks. The recursion depth is n + 1 frames including the base calls; the call tree has 2ⁿ⁺¹ − 1 nodes (15 for n = 3).</figcaption>
+</figure>
+
+<h3>Strings and arrays</h3>
+<pre><code>void rev(char *s) { if (*s) { rev(s + 1); putchar(*s); } }              /* prints s reversed      */
+int  pal(char *s, int i, int j) {                                        /* palindrome check       */
+    if (i &gt;= j) return 1;
+    return s[i] == s[j] &amp;&amp; pal(s, i + 1, j - 1);
+}
+int  amax(int a[], int n) {                                               /* max of a[0..n-1]       */
+    if (n == 1) return a[0];
+    int m = amax(a, n - 1);
+    return a[n - 1] &gt; m ? a[n - 1] : m;
+}
+int  bs(int a[], int lo, int hi, int key) {                                /* recursive binary search */
+    if (lo &gt; hi) return -1;
+    int mid = (lo + hi) / 2;
+    if (a[mid] == key) return mid;
+    return key &lt; a[mid] ? bs(a, lo, mid - 1, key) : bs(a, mid + 1, hi, key);
+}</code></pre>
+<p>Recursive binary search is a tail recursion with depth O(log n). Generating all subsets makes 2ⁿ leaves; generating all permutations makes n! leaves; counting binary trees
+satisfies the Catalan recursion Cₙ = Σ Cᵢ·Cₙ₋₁₋ᵢ (chapter 08).</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="nested-mutual">
+<h2>Nested and mutual recursion</h2>
+<div class="grid-2">
+  <div class="card c1"><h4>Nested recursion: the argument is itself a recursive call</h4>
+<pre><code>int M(int n) {                 /* McCarthy 91 */
+    if (n &gt; 100) return n - 10;
+    return M(M(n + 11));
+}   /* M(n) = 91 for every n ≤ 101 */</code></pre>
+  <p>Ackermann A(m, n): A(0, n) = n + 1, A(m, 0) = A(m − 1, 1), A(m, n) = A(m − 1, A(m, n − 1)). Total recursive but not primitive recursive; grows faster than any tower (A(1, 2) = 4, A(2, 2) = 7, A(3, 3) = 61).</p></div>
+  <div class="card c3"><h4>Mutual recursion: f calls g, g calls f</h4>
+<pre><code>int isEven(int n) { return n == 0 ? 1 : isOdd(n - 1); }
+int isOdd(int n)  { return n == 0 ? 0 : isEven(n - 1); }
+/* isEven(5) → isOdd(4) → isEven(3) → … → isOdd(0) = 0 */</code></pre>
+  <p>Needs a prototype of the second function before the first. Trace by alternating between the two definitions.</p></div>
+</div>
+
+<pre><code>int fb(int n);
+int fa(int n) { if (n &lt;= 1) return 1; return n * fb(n - 1); }
+int fb(int n) { if (n &lt;= 1) return 1; return n + fa(n - 1); }
+/* fa(5) = 5 · fb(4) = 5 · (4 + fa(3)) = 5 · (4 + 3 · fb(2)) = 5 · (4 + 3 · (2 + fa(1))) = 5 · (4 + 9) = 65 */</code></pre>
+<div class="rec-sim" data-call="fa(5)" data-trace="fa fb" data-title="Recursion tracer: mutual recursion fa(5)">
+function fa(n) { if (n &lt;= 1) return 1; return n * fb(n - 1); }
+function fb(n) { if (n &lt;= 1) return 1; return n + fa(n - 1); }
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="static-in-recursion">
+<h2>static and global variables inside recursion</h2>
+<p>All levels share one copy. Rule of thumb: <b>update it in execution order</b> (preorder for code before the recursive call, postorder for code after), and remember that
+an expression like <code>f(n − 1) + r</code> reads r after the call returns only if the compiler evaluates left to right; when r cannot change during the inner call
+(as below), the order does not matter. If it can change, the result is unspecified and GATE options say so.</p>
+
+<pre><code>int f(int n) {
+    static int r = 0;
+    if (n &lt;= 0) return 1;
+    if (n &gt; 3) { r = n; return f(n - 2) + 2; }
+    return f(n - 1) + r;
+}
+/* f(5) = ? */</code></pre>
+<div class="rec-sim" data-call="f(5)" data-trace="f" data-title="Recursion tracer: static r shared by all levels">
+var r = 0;                  // static int r = 0
+function f(n) {
+  if (n &lt;= 0) return 1;
+  if (n &gt; 3) { r = n; return f(n - 2) + 2; }
+  return f(n - 1) + r;
+}
+</div>
+<p>f(5): r = 5, returns f(3) + 2. f(3) = f(2) + 5, f(2) = f(1) + 5, f(1) = f(0) + 5 = 1 + 5 = 6. So f(2) = 11, f(3) = 16, f(5) = 18.</p>
+
+<div class="callout tip">
+  <div class="callout-title">Global counters for "how many calls"</div>
+<pre><code>int c = 0;
+void g(int n) { c++; if (n &lt;= 1) return; g(n / 2); g(n / 2); }
+/* after g(16): c = 31 */</code></pre>
+  <p>T(n) = 2T(n/2) + 1, T(1) = 1 ⇒ T(n) = 2n − 1 for n a power of 2: 31 for n = 16.</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="counting">
+<h2>Counting calls, prints and return values with recurrences</h2>
+<p>Write the recurrence directly from the code: one term per recursive call, plus the work done at this level. Solve by unrolling, or with the recurrence table below (chapter 12 has the general methods).</p>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Code shape</th><th>Quantity</th><th>Recurrence</th><th>Closed form</th></tr></thead>
+<tbody>
+<tr><td><code>if (n&gt;0) { p(n-1); print; p(n-1); }</code></td><td>prints</td><td>P(n) = 2P(n − 1) + 1, P(0) = 0</td><td>2ⁿ − 1</td></tr>
+<tr><td>same</td><td>calls</td><td>C(n) = 2C(n − 1) + 1, C(0) = 1</td><td>2ⁿ⁺¹ − 1</td></tr>
+<tr><td><code>return f(n-1) + f(n-1);</code>, f(1) = 1</td><td>value</td><td>V(n) = 2V(n − 1)</td><td>2ⁿ⁻¹</td></tr>
+<tr><td><code>return 2*g(n-1) + 1;</code>, g(0) = 1</td><td>value</td><td>G(n) = 2G(n − 1) + 1</td><td>2ⁿ⁺¹ − 1 (g(4) = 31)</td></tr>
+<tr><td><code>f(n/2); f(n/2);</code></td><td>calls</td><td>T(n) = 2T(n/2) + 1</td><td>2n − 1</td></tr>
+<tr><td><code>f(n-1) + f(n-2)</code></td><td>calls</td><td>C(n) = C(n − 1) + C(n − 2) + 1</td><td>2F(n + 1) − 1</td></tr>
+<tr><td><code>f(n-1)</code> once, O(1) work</td><td>calls</td><td>C(n) = C(n − 1) + 1</td><td>n + 1 (to reach 0)</td></tr>
+</tbody></table></div>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 200" role="img" aria-label="In-order printing pattern p(3)">
+  <line class="tedge" x1="380" y1="30" x2="220" y2="90"/><line class="tedge" x1="380" y1="30" x2="540" y2="90"/>
+  <line class="tedge" x1="220" y1="90" x2="150" y2="150"/><line class="tedge" x1="220" y1="90" x2="290" y2="150"/>
+  <line class="tedge" x1="540" y1="90" x2="470" y2="150"/><line class="tedge" x1="540" y1="90" x2="610" y2="150"/>
+  <circle class="tnode c3" cx="380" cy="30" r="17"/><text class="txt mid small bold" x="380" y="35">3</text>
+  <circle class="tnode c1" cx="220" cy="90" r="17"/><text class="txt mid small bold" x="220" y="95">2</text>
+  <circle class="tnode c1" cx="540" cy="90" r="17"/><text class="txt mid small bold" x="540" y="95">2</text>
+  <circle class="tnode c2" cx="150" cy="150" r="17"/><text class="txt mid small bold" x="150" y="155">1</text>
+  <circle class="tnode c2" cx="290" cy="150" r="17"/><text class="txt mid small bold" x="290" y="155">1</text>
+  <circle class="tnode c2" cx="470" cy="150" r="17"/><text class="txt mid small bold" x="470" y="155">1</text>
+  <circle class="tnode c2" cx="610" cy="150" r="17"/><text class="txt mid small bold" x="610" y="155">1</text>
+  <text class="txt small" x="20" y="190">p(n) { p(n−1); print n; p(n−1); } prints the in-order walk of this tree: 1 2 1 3 1 2 1 (2³ − 1 = 7 numbers; the p(0) leaves are omitted).</text>
+</svg>
+<figcaption><b>Figure 3.5</b> A print between two recursive calls is an inorder traversal of the call tree: each value n appears 2³⁻ⁿ times.</figcaption>
+</figure>
+</section>
+
+<!-- ============================================================ -->
+<section id="kinds">
+<h2>Kinds of recursion at a glance</h2>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Kind</th><th>Shape</th><th>Typical example</th><th>Calls / depth</th></tr></thead>
+<tbody>
+<tr><td>Linear</td><td>at most one recursive call per activation</td><td>factorial, sum of digits, list length</td><td>calls = depth</td></tr>
+<tr><td>Tail</td><td>linear, and the call is the very last action</td><td>gcd, accumulator factorial, binary search</td><td>can run in O(1) stack</td></tr>
+<tr><td>Binary / tree</td><td>two (or more) calls per activation</td><td>fib, Hanoi, merge sort, tree traversals</td><td>calls can be exponential in depth</td></tr>
+<tr><td>Nested</td><td>an argument is itself a recursive call</td><td>McCarthy 91, Ackermann</td><td>hard to bound; trace carefully</td></tr>
+<tr><td>Mutual / indirect</td><td>f → g → f</td><td>isEven / isOdd, recursive-descent parsers</td><td>count each function separately</td></tr>
+<tr><td>Head</td><td>the call is the first statement; work is done while unwinding</td><td>printing digits MSB first, reverse a string</td><td>output reversed w.r.t. call order</td></tr>
+</tbody></table></div>
+
+<div class="drill" data-options="Tail|Non-tail linear|Tree (binary)|Nested|Mutual" data-title="Drill: classify each recursive function">
+  <div class="drill-item" data-a="Tail" data-why="Nothing remains after gcd(b, a % b) returns.">int gcd(int a, int b) { return b == 0 ? a : gcd(b, a % b); }</div>
+  <div class="drill-item" data-a="Non-tail linear" data-why="One call, but the multiplication by n is pending after it returns.">int fact(int n) { return n &lt;= 1 ? 1 : n * fact(n - 1); }</div>
+  <div class="drill-item" data-a="Tree (binary)" data-why="Two calls per activation.">int fib(int n) { return n &lt;= 1 ? n : fib(n - 1) + fib(n - 2); }</div>
+  <div class="drill-item" data-a="Nested" data-why="The argument of the outer call is M(n + 11).">int M(int n) { return n &gt; 100 ? n - 10 : M(M(n + 11)); }</div>
+  <div class="drill-item" data-a="Mutual" data-why="isOdd calls isEven, which calls isOdd.">int isOdd(int n) { return n == 0 ? 0 : isEven(n - 1); }</div>
+  <div class="drill-item" data-a="Tail" data-why="The recursive call is returned directly; the accumulator carries the work.">int sum(int n, int acc) { return n == 0 ? acc : sum(n - 1, acc + n); }</div>
+  <div class="drill-item" data-a="Non-tail linear" data-why="putchar runs after the call returns.">void rev(char *s) { if (*s) { rev(s + 1); putchar(*s); } }</div>
+  <div class="drill-item" data-a="Tree (binary)" data-why="Two calls on halves: T(n) = 2T(n/2) + O(n).">void msort(int a[], int l, int r) { … msort(a, l, m); msort(a, m + 1, r); merge(…); }</div>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="generate">
+<h2>Recursion that generates: subsets, permutations, combinations</h2>
+<p>Many "count the outputs" questions come from recursive generators. At each level make a choice and recurse; the leaves of the call tree are the outputs.</p>
+
+<pre><code>void sub(char *s, int i, char *cur, int len) {      /* all subsets of s        */
+    if (s[i] == '\0') { cur[len] = '\0'; puts(len ? cur : "{}"); return; }
+    cur[len] = s[i]; sub(s, i + 1, cur, len + 1);    /* take s[i]               */
+    sub(s, i + 1, cur, len);                         /* skip s[i]               */
+}</code></pre>
+<figure class="diagram">
+<svg viewBox="0 0 760 240" role="img" aria-label="Subset generation tree for abc">
+  <line class="tedge" x1="380" y1="28" x2="200" y2="80"/><line class="tedge" x1="380" y1="28" x2="560" y2="80"/>
+  <line class="tedge" x1="200" y1="80" x2="110" y2="135"/><line class="tedge" x1="200" y1="80" x2="290" y2="135"/>
+  <line class="tedge" x1="560" y1="80" x2="470" y2="135"/><line class="tedge" x1="560" y1="80" x2="650" y2="135"/>
+  <line class="tedge" x1="110" y1="135" x2="65" y2="190"/><line class="tedge" x1="110" y1="135" x2="155" y2="190"/>
+  <line class="tedge" x1="290" y1="135" x2="245" y2="190"/><line class="tedge" x1="290" y1="135" x2="335" y2="190"/>
+  <line class="tedge" x1="470" y1="135" x2="425" y2="190"/><line class="tedge" x1="470" y1="135" x2="515" y2="190"/>
+  <line class="tedge" x1="650" y1="135" x2="605" y2="190"/><line class="tedge" x1="650" y1="135" x2="695" y2="190"/>
+  <circle class="tnode c1" cx="380" cy="28" r="15"/><text class="txt mid tiny" x="380" y="32">""</text>
+  <circle class="tnode c1" cx="200" cy="80" r="15"/><text class="txt mid tiny" x="200" y="84">a</text>
+  <circle class="tnode c1" cx="560" cy="80" r="15"/><text class="txt mid tiny" x="560" y="84">""</text>
+  <circle class="tnode c1" cx="110" cy="135" r="15"/><text class="txt mid tiny" x="110" y="139">ab</text>
+  <circle class="tnode c1" cx="290" cy="135" r="15"/><text class="txt mid tiny" x="290" y="139">a</text>
+  <circle class="tnode c1" cx="470" cy="135" r="15"/><text class="txt mid tiny" x="470" y="139">b</text>
+  <circle class="tnode c1" cx="650" cy="135" r="15"/><text class="txt mid tiny" x="650" y="139">""</text>
+  <circle class="tnode c2" cx="65" cy="190" r="15"/><text class="txt mid tiny" x="65" y="194">abc</text>
+  <circle class="tnode c2" cx="155" cy="190" r="15"/><text class="txt mid tiny" x="155" y="194">ab</text>
+  <circle class="tnode c2" cx="245" cy="190" r="15"/><text class="txt mid tiny" x="245" y="194">ac</text>
+  <circle class="tnode c2" cx="335" cy="190" r="15"/><text class="txt mid tiny" x="335" y="194">a</text>
+  <circle class="tnode c2" cx="425" cy="190" r="15"/><text class="txt mid tiny" x="425" y="194">bc</text>
+  <circle class="tnode c2" cx="515" cy="190" r="15"/><text class="txt mid tiny" x="515" y="194">b</text>
+  <circle class="tnode c2" cx="605" cy="190" r="15"/><text class="txt mid tiny" x="605" y="194">c</text>
+  <circle class="tnode c2" cx="695" cy="190" r="15"/><text class="txt mid tiny" x="695" y="194">{}</text>
+  <text class="txt tiny c1" x="270" y="50">take a</text><text class="txt tiny c3" x="470" y="50">skip a</text>
+  <text class="txt small" x="20" y="232">Level i decides s[i]. n = 3: 2³ = 8 leaves (outputs), 2⁴ − 1 = 15 calls, depth 3 below the root.</text>
+</svg>
+<figcaption><b>Figure 3.6</b> Include / exclude tree. Leaves are printed left to right: abc ab ac a bc b c {}.</figcaption>
+</figure>
+<div class="rec-sim" data-call="sub('abc', 0, '')" data-trace="sub" data-title="Recursion tracer: all subsets of abc">
+function sub(s, i, cur) {
+  if (i == s.length) { print(cur == '' ? '{}' : cur); return; }
+  sub(s, i + 1, cur + s[i]);   // take s[i]
+  sub(s, i + 1, cur);          // skip s[i]
+}
+</div>
+
+<h3>Permutations by swapping</h3>
+<pre><code>void perm(char a[], int l, int n) {
+    if (l == n - 1) { puts(a); return; }
+    for (int i = l; i &lt; n; i++) {
+        swap(&amp;a[l], &amp;a[i]); perm(a, l + 1, n); swap(&amp;a[l], &amp;a[i]);   /* choose, explore, un-choose */
+    }
+}   /* "ABC": ABC ACB BAC BCA CBA CAB — 3! = 6 leaves, 1 + 3 + 6 = 10 calls */</code></pre>
+<p>The "swap back" line is <b>backtracking</b>: undo the choice so the next branch starts from the same state. N-Queens, Sudoku and subset-sum search use exactly this
+choose / explore / un-choose skeleton, usually with pruning that cuts dead branches early.</p>
+
+<h3>Binomial coefficients (Pascal's rule)</h3>
+<pre><code>int C(int n, int k) { if (k == 0 || k == n) return 1; return C(n - 1, k - 1) + C(n - 1, k); }</code></pre>
+<p>Every leaf returns 1, so the number of leaves is C(n, k) and the number of calls is <b>2·C(n, k) − 1</b> (a full binary tree with C(n, k) leaves). C(5, 2) = 10 with 19 calls;
+C(6, 3) = 20 with 39 calls. Memoising on (n, k) reduces this to O(nk) (chapter 18).</p>
+<div class="rec-sim" data-call="C(5, 2)" data-trace="C" data-title="Recursion tracer: C(5, 2) by Pascal's rule">
+function C(n, k) {
+  if (k == 0 || k == n) return 1;
+  return C(n - 1, k - 1) + C(n - 1, k);
+}
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="what-computes">
+<h2>"What does this function compute?" gallery</h2>
+<p>Evaluate f on a few small inputs, write the results in a row, and match against the usual suspects. These are the patterns that recur in GATE options.</p>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Code</th><th>Small values</th><th>Computes</th></tr></thead>
+<tbody>
+<tr><td><code>rv(n, r) = n == 0 ? r : rv(n / 10, r * 10 + n % 10)</code></td><td>rv(1234, 0) = 4321</td><td>reverse of the decimal digits (tail recursive)</td></tr>
+<tr><td><code>lg(n) = n &lt;= 1 ? 0 : 1 + lg(n / 2)</code></td><td>lg(1) = 0, lg(8) = 3, lg(100) = 6</td><td>⌊log₂ n⌋</td></tr>
+<tr><td><code>b(n, k) { if (n &gt;= k) b(n / k, k); print(n % k); }</code></td><td>b(100, 3) prints 10201</td><td>n written in base k</td></tr>
+<tr><td><code>d(n) = n &lt; 10 ? 1 : 1 + d(n / 10)</code></td><td>d(7) = 1, d(2026) = 4</td><td>number of decimal digits</td></tr>
+<tr><td><code>x(a, b) = b == 0 ? 0 : a + x(a, b - 1)</code></td><td>x(7, 4) = 28</td><td>a · b</td></tr>
+<tr><td><code>e(a, b) = b == 0 ? 1 : a * e(a, b - 1)</code></td><td>e(2, 5) = 32</td><td>aᵇ</td></tr>
+<tr><td><code>h(n) = n == 0 ? 0 : n % 2 + h(n / 2)</code></td><td>h(29) = 4</td><td>popcount (number of 1 bits)</td></tr>
+<tr><td><code>t(n) = n == 0 ? 0 : n + t(n - 1)</code></td><td>t(4) = 10</td><td>n(n + 1)/2</td></tr>
+<tr><td><code>len(s) = *s ? 1 + len(s + 1) : 0</code></td><td>len("GATE") = 4</td><td>strlen</td></tr>
+<tr><td><code>m(a, n) = n == 1 ? a[0] : max(a[n-1], m(a, n-1))</code></td><td>m({3, 9, 2}, 3) = 9</td><td>maximum of the array</td></tr>
+</tbody></table></div>
+
+<h3>Turning recursion into iteration</h3>
+<p>Tail recursion becomes a loop by updating the parameters and jumping to the top. General recursion needs an explicit stack that stores what each pending frame still has to do
+(this is how a compiler implements it, and how iterative tree traversals work in chapter 08):</p>
+<pre><code>/* iterative version of: void up(int n) { if (n == 0) return; up(n - 1); printf("%d ", n); } */
+int st[100], top = -1;
+while (n &gt; 0) st[++top] = n--;          /* winding: push the pending frames      */
+while (top &gt;= 0) printf("%d ", st[top--]);  /* unwinding: pop and do the deferred work */</code></pre>
+</section>
+
+<!-- ============================================================ -->
+<section id="complexity">
+<h2>Complexity of recursive functions</h2>
+<ul>
+  <li><b>Time</b> = total work over all nodes of the call tree. Linear recursion with O(1) work per call: Θ(depth). Two calls on n − 1: Θ(2ⁿ). Two calls on n/2 with O(n) merge work: Θ(n log n) (merge sort).</li>
+  <li><b>Space</b> = maximum depth × frame size (+ any heap). Fibonacci: Θ(n) stack even though time is exponential. Quick sort: worst-case depth n unless you recurse on the smaller part first.</li>
+  <li>Recurrences and the master theorem are in chapter 12; memoisation turns overlapping recursions into polynomial algorithms (chapter 18).</li>
+</ul>
+</section>
+
+<!-- ============================================================ -->
+<section id="worked">
+<h2>Worked GATE-style problems</h2>
+
+<div class="q nat" data-answer="18">
+  <div class="q-head"><span class="q-num">W1</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks · PYQ pattern</span></div>
+<pre><code>int f(int n) {
+    static int r = 0;
+    if (n &lt;= 0) return 1;
+    if (n &gt; 3) { r = n; return f(n - 2) + 2; }
+    return f(n - 1) + r;
+}</code></pre>
+  <p>Value of f(5)?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>f(5) sets r = 5 and returns f(3) + 2. Nothing below n = 4 changes r. f(0) = 1, f(1) = 1 + 5 = 6, f(2) = 11, f(3) = 16, so f(5) = 18 (see the tracer above).</p>
+    <p class="ans">Answer: 18</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="51">
+  <div class="q-head"><span class="q-num">W2</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks · PYQ pattern</span></div>
+<pre><code>int fun(int n) {
+    int x = 1, k;
+    if (n == 1) return x;
+    for (k = 1; k &lt; n; ++k)
+        x = x + fun(k) * fun(n - k);
+    return x;
+}</code></pre>
+  <p>Value returned by fun(5)?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Build a table bottom-up instead of expanding the tree (81 calls). fun(1) = 1.</p>
+    <p>fun(2) = 1 + f1·f1 = 2. fun(3) = 1 + f1·f2 + f2·f1 = 1 + 2 + 2 = 5. fun(4) = 1 + f1·f3 + f2·f2 + f3·f1 = 1 + 5 + 4 + 5 = 15.
+    fun(5) = 1 + f1·f4 + f2·f3 + f3·f2 + f4·f1 = 1 + 15 + 10 + 10 + 15 = 51.</p>
+    <p class="ans">Answer: 51</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="25">
+  <div class="q-head"><span class="q-num">W3</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>With <code>int fib(int n) { if (n &lt;= 1) return n; return fib(n-1) + fib(n-2); }</code>, how many times is fib called (including the first call) when evaluating fib(6)?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>C(0) = C(1) = 1, C(n) = C(n − 1) + C(n − 2) + 1: C(2) = 3, C(3) = 5, C(4) = 9, C(5) = 15, C(6) = 25. Check: 2·F(7) − 1 = 2·13 − 1 = 25.</p>
+    <p class="ans">Answer: 25</p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W4</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+<pre><code>void p(int n) { if (n &gt; 0) { p(n - 1); printf("%d", n); p(n - 1); } }</code></pre>
+  <p>Output of p(3)?</p>
+  <ol class="opts"><li>3212123</li><li>1213121</li><li>1231213</li><li>3121312</li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>p(1) prints 1. p(2) prints p(1) 2 p(1) = 121. p(3) prints p(2) 3 p(2) = 121 3 121 (Figure 3.5).</p>
+    <p class="ans">Answer: (B) 1213121</p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">W5</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks · PYQ pattern</span></div>
+<pre><code>void foo(int n, int sum) {
+    int k = 0, j = 0;
+    if (n == 0) return;
+    k = n % 10; j = n / 10;
+    sum = sum + k;
+    foo(j, sum);
+    printf("%d,", k);
+}
+int main() { int sum = 0; foo(2048, sum); printf("%d", sum); }</code></pre>
+  <ol class="opts"><li>8,4,0,2,14</li><li>8,4,0,2,0</li><li>2,0,4,8,0</li><li>2,0,4,8,14</li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>The digits are peeled off from the right (8, 4, 0, 2) but printed after the recursive call, so they appear in reverse order of the calls: 2, 0, 4, 8.
+    <code>sum</code> is passed by value, so main's sum stays 0.</p>
+    <p class="ans">Answer: (C)</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="15">
+  <div class="q-head"><span class="q-num">W6</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks · PYQ pattern</span></div>
+<pre><code>int f(int *a, int n) {
+    if (n &lt;= 0) return 0;
+    else if (*a % 2 == 0) return *a + f(a + 1, n - 1);
+    else return *a - f(a + 1, n - 1);
+}
+int main() { int a[] = {12, 7, 13, 4, 11, 6}; printf("%d", f(a, 6)); }</code></pre>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Work from the end: f(6, …) = 6 + 0 = 6; f(11, …) = 11 − 6 = 5; f(4, …) = 4 + 5 = 9; f(13, …) = 13 − 9 = 4; f(7, …) = 7 − 4 = 3; f(12, …) = 12 + 3 = 15.</p>
+    <p class="ans">Answer: 15</p>
+  </div></details>
+  <div class="rec-sim" data-call="f([12, 7, 13, 4, 11, 6], 0, 6)" data-trace="f" data-title="Tracer for W6 (index i stands for the pointer a)">
+function f(a, i, n) {
+  if (n &lt;= 0) return 0;
+  if (a[i] % 2 == 0) return a[i] + f(a, i + 1, n - 1);
+  return a[i] - f(a, i + 1, n - 1);
+}
+  </div>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">W7</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+<pre><code>int h(int n) { if (n == 0) return 0; return (n % 2) + h(n / 2); }</code></pre>
+  <p>For n ≥ 0, h(n) returns</p>
+  <ol class="opts"><li>the number of 1s in the binary representation of n</li><li>⌊log₂ n⌋</li><li>the number of bits of n</li><li>n mod 2</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Each level adds the last bit and drops it: the sum of all bits. h(29) = h(11101₂) = 4.</p><p class="ans">Answer: (A)</p></div></details>
+</div>
+
+<div class="q nat" data-answer="7">
+  <div class="q-head"><span class="q-num">W8</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>Using the fast <code>power</code> function above (one multiplication at even levels, two at odd levels, none at n = 0), how many multiplications does power(x, 13) perform?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Levels: 13 (odd, 2), 6 (even, 1), 3 (odd, 2), 1 (odd, 2), 0 (base, 0). Total 7 = (⌊log₂ 13⌋ + 1) + popcount(13) = 4 + 3.</p>
+    <p class="ans">Answer: 7</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="10">
+  <div class="q-head"><span class="q-num">W9</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>How many calls of <code>gcd</code> (including the first) are made by <code>gcd(89, 55)</code> with <code>int gcd(int a, int b) { if (b == 0) return a; return gcd(b, a % b); }</code>?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>(89,55) (55,34) (34,21) (21,13) (13,8) (8,5) (5,3) (3,2) (2,1) (1,0): 10 calls. Consecutive Fibonacci numbers make Euclid take the longest.</p>
+    <p class="ans">Answer: 10</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="65">
+  <div class="q-head"><span class="q-num">W10</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>With <code>fa(n) = n * fb(n-1)</code>, <code>fb(n) = n + fa(n-1)</code>, both returning 1 for n ≤ 1, what is fa(5)?</p>
+  <details class="solution"><summary>Solution</summary><div><p>fa(1) = 1; fb(2) = 2 + fa(1) = 3; fa(3) = 3·fb(2) = 9; fb(4) = 4 + 9 = 13; fa(5) = 5·13 = 65.</p><p class="ans">Answer: 65</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">W11</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>In the Tower of Hanoi with 6 disks (optimal solution), which statement is false?</p>
+  <ol class="opts"><li>The total number of moves is 63.</li><li>The largest disk moves exactly once, on move 32.</li><li>The smallest disk moves 32 times.</li><li>The second-largest disk moves 4 times.</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>2⁶ − 1 = 63. Disk k moves 2ⁿ⁻ᵏ times: largest (k = 6) once (the middle move 2⁵ = 32), smallest 2⁵ = 32 times, second largest (k = 5) 2¹ = 2 times — so (D) is false.</p><p class="ans">Answer: (D)</p></div></details>
+</div>
+
+<div class="q nat" data-answer="31">
+  <div class="q-head"><span class="q-num">W12</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+<pre><code>int c = 0;
+void g(int n) { c++; if (n &lt;= 1) return; g(n / 2); g(n / 2); }</code></pre>
+  <p>Value of c after <code>g(16)</code> (c initially 0)?</p>
+  <details class="solution"><summary>Solution</summary><div><p>T(1) = 1, T(n) = 2T(n/2) + 1: T(2) = 3, T(4) = 7, T(8) = 15, T(16) = 31.</p><p class="ans">Answer: 31</p></div></details>
+</div>
+
+<div class="q mcq msq" data-answer="A,C">
+  <div class="q-head"><span class="q-num">W13</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>Which statements about recursion are true?</p>
+  <ol class="opts">
+    <li>The stack space used by naive recursive fib(n) is Θ(n).</li>
+    <li><code>return n * fact(n - 1);</code> is a tail call.</li>
+    <li>A function that ends with <code>return gcd(b, a % b);</code> can be executed with O(1) stack by a compiler that eliminates tail calls.</li>
+    <li>Every recursive function makes at least as many calls as its maximum depth squared.</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>(A) depth n, so Θ(n) stack. (B) the multiplication happens after the call returns: not a tail call. (C) true: nothing follows the call. (D) false: factorial makes n calls with depth n.</p>
+    <p class="ans">Answer: A, C</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="9">
+  <div class="q-head"><span class="q-num">W14</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+<pre><code>int f(int n) { if (n &lt;= 2) return 1; return f(n - 1) + f(n - 3); }</code></pre>
+  <p>Value of f(7)?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>f(0) = f(1) = f(2) = 1. f(3) = f(2) + f(0) = 2; f(4) = f(3) + f(1) = 3; f(5) = f(4) + f(2) = 4; f(6) = f(5) + f(3) = 6; f(7) = f(6) + f(4) = 9.</p>
+    <p class="ans">Answer: 9</p>
+  </div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="practice">
+<h2>Practice set</h2>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P1</span><span class="q-tag">MCQ</span></div>
+  <p><code>void f(int n) { if (n == 0) return; printf("%d ", n); f(n - 1); printf("%d ", n); }</code> — output of f(3)?</p>
+  <ol class="opts"><li>3 2 1</li><li>1 2 3 3 2 1</li><li>3 2 1 1 2 3</li><li>3 2 1 0 1 2 3</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Prints on the way down (3 2 1), then on the way up (1 2 3). <span class="ans">(C)</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P2</span><span class="q-tag">MCQ</span></div>
+  <p><code>void bin(int n) { if (n &gt; 1) bin(n / 2); printf("%d", n % 2); }</code> — output of bin(13)?</p>
+  <ol class="opts"><li>1101</li><li>1011</li><li>110</li><li>0110</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>The recursion reaches the most significant bit first and prints on the way back: 13 = 1101₂. <span class="ans">(A)</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="35">
+  <div class="q-head"><span class="q-num">P3</span><span class="q-tag nat">NAT</span></div>
+  <p><code>int s(int n) { if (n == 0) return 0; return n % 10 + s(n / 10); }</code> — s(98765)?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Sum of digits: 9 + 8 + 7 + 6 + 5 = 35. <span class="ans">35</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="15">
+  <div class="q-head"><span class="q-num">P4</span><span class="q-tag nat">NAT</span></div>
+  <p><code>void f(int n) { if (n &lt;= 0) return; printf("*"); f(n - 1); f(n - 1); }</code> — how many stars does f(4) print?</p>
+  <details class="solution"><summary>Solution</summary><div><p>S(n) = 2S(n − 1) + 1, S(0) = 0 → 2⁴ − 1 = 15. <span class="ans">15</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="31">
+  <div class="q-head"><span class="q-num">P5</span><span class="q-tag nat">NAT</span></div>
+  <p><code>int g(int n) { if (n == 0) return 1; return 2 * g(n - 1) + 1; }</code> — g(4)?</p>
+  <details class="solution"><summary>Solution</summary><div><p>1, 3, 7, 15, 31: g(n) = 2ⁿ⁺¹ − 1. <span class="ans">31</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="16">
+  <div class="q-head"><span class="q-num">P6</span><span class="q-tag nat">NAT</span></div>
+  <p><code>int f(int n) { if (n &lt;= 1) return 1; return f(n - 1) + f(n - 1); }</code> — f(5)?</p>
+  <details class="solution"><summary>Solution</summary><div><p>V(n) = 2V(n − 1), V(1) = 1 → 2⁴ = 16 (with 31 calls). <span class="ans">16</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P7</span><span class="q-tag">MCQ</span></div>
+  <p><code>int x(int a, int b) { if (b == 0) return 0; return a + x(a, b - 1); }</code> computes (b ≥ 0)</p>
+  <ol class="opts"><li>a + b</li><li>a × b</li><li>aᵇ</li><li>a − b</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Adds a, b times: x(7, 4) = 28. <span class="ans">(B)</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="91">
+  <div class="q-head"><span class="q-num">P8</span><span class="q-tag nat">NAT</span></div>
+  <p>McCarthy's function <code>M(n) = n &gt; 100 ? n - 10 : M(M(n + 11))</code>. Value of M(99)?</p>
+  <details class="solution"><summary>Solution</summary><div><p>M(99) = M(M(110)) = M(100) = M(M(111)) = M(101) = 91. <span class="ans">91</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="0">
+  <div class="q-head"><span class="q-num">P9</span><span class="q-tag nat">NAT</span></div>
+  <p>With <code>isEven(n) = n == 0 ? 1 : isOdd(n-1)</code> and <code>isOdd(n) = n == 0 ? 0 : isEven(n-1)</code>, what does isEven(5) return?</p>
+  <details class="solution"><summary>Solution</summary><div><p>isEven(5) → isOdd(4) → isEven(3) → isOdd(2) → isEven(1) → isOdd(0) = 0. <span class="ans">0</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="7">
+  <div class="q-head"><span class="q-num">P10</span><span class="q-tag nat">NAT</span></div>
+  <p>How many moves does the optimal Tower of Hanoi make for 3 disks?</p>
+  <details class="solution"><summary>Solution</summary><div><p>2³ − 1 = 7: AC AB CB AC BA BC AC. <span class="ans">7</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">P11</span><span class="q-tag">MCQ</span></div>
+  <p>The maximum number of activation records of <code>fact</code> on the stack while computing <code>fact(10)</code> (base case n ≤ 1) is</p>
+  <ol class="opts"><li>1</li><li>11</li><li>2¹⁰</li><li>10</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Calls fact(10), fact(9), …, fact(1) are all alive at once: 10 frames. <span class="ans">(D)</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="177">
+  <div class="q-head"><span class="q-num">P12</span><span class="q-tag nat">NAT</span></div>
+  <p>Number of calls made by naive fib(10) (base n ≤ 1, F(11) = 89)?</p>
+  <details class="solution"><summary>Solution</summary><div><p>2·F(11) − 1 = 177. <span class="ans">177</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P13</span><span class="q-tag">MCQ</span></div>
+<pre><code>int count = 0;
+int f(int n) { count++; if (n &lt; 2) return n; return f(n - 1) + f(n - 2); }
+int main() { int v = f(4); printf("%d %d", v, count); }</code></pre>
+  <ol class="opts"><li>3 9</li><li>3 8</li><li>5 9</li><li>2 9</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>f is Fibonacci: f(4) = 3, and fib(4) makes 9 calls (Figure 3.2). <span class="ans">(A)</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P14</span><span class="q-tag">MCQ</span></div>
+<pre><code>void r(char *s) { if (*s) { r(s + 1); putchar(*s); } }
+int main() { r("CS"); r("GATE"); }</code></pre>
+  <ol class="opts"><li>CSGATE</li><li>ETAGSC</li><li>SCETAG</li><li>GATECS</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Each call prints its string reversed: "SC" then "ETAG". <span class="ans">(C)</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="4">
+  <div class="q-head"><span class="q-num">P15</span><span class="q-tag nat">NAT</span></div>
+  <p>Ackermann's function A(0, n) = n + 1, A(m, 0) = A(m − 1, 1), A(m, n) = A(m − 1, A(m, n − 1)). Value of A(1, 2)?</p>
+  <details class="solution"><summary>Solution</summary><div><p>A(1, n) = n + 2 (A(1,0) = A(0,1) = 2, then +1 each step): A(1, 2) = 4. <span class="ans">4</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P16</span><span class="q-tag">MCQ</span></div>
+<pre><code>int f(int n) { static int i = 1; if (n &gt;= 5) return n; n = n + i; i++; return f(n); }
+int main() { printf("%d ", f(1)); printf("%d", f(1)); }</code></pre>
+  <ol class="opts"><li>7 7</li><li>7 5</li><li>7 6</li><li>5 7</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>First call: (1,1) → 2, (2,2) → 4, (4,3) → 7; returns 7 and leaves i = 4. Second call: n = 1 + 4 = 5, i = 5, then f(5) returns 5. <span class="ans">(B)</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="31">
+  <div class="q-head"><span class="q-num">P17</span><span class="q-tag nat">NAT</span></div>
+  <p>With the <code>hanoi</code> function of this chapter (base case <code>n == 0</code> returns immediately), how many calls of hanoi are made in total, including the base-case calls, by <code>hanoi(4, 'A', 'C', 'B')</code>?</p>
+  <details class="solution"><summary>Solution</summary><div><p>C(0) = 1, C(n) = 2C(n − 1) + 1 → C(4) = 2⁵ − 1 = 31 (16 of them are base calls, 15 actually move a disk). <span class="ans">31</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">P18</span><span class="q-tag">MCQ</span></div>
+  <p>The time complexity of the naive recursive fib(n) and the stack space it uses are respectively</p>
+  <ol class="opts"><li>Θ(n), Θ(n)</li><li>Θ(2ⁿ), Θ(2ⁿ)</li><li>Θ(n²), Θ(log n)</li><li>Θ(φⁿ), Θ(n)</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Calls grow like Fibonacci numbers (φ ≈ 1.618); only one root-to-leaf path is on the stack at a time. <span class="ans">(D)</span></p></div></details>
+</div>
+<div class="q nat" data-answer="19">
+  <div class="q-head"><span class="q-num">P19</span><span class="q-tag nat">NAT</span></div>
+  <p><code>int C(int n, int k) { if (k == 0 || k == n) return 1; return C(n-1, k-1) + C(n-1, k); }</code> — how many calls (including the first) does C(5, 2) make?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Every leaf returns 1 and each internal call adds two results, so there are C(5, 2) = 10 leaves and 9 internal calls: 2·10 − 1 = 19. <span class="ans">19</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="16">
+  <div class="q-head"><span class="q-num">P20</span><span class="q-tag nat">NAT</span></div>
+  <p>The include / exclude subset generator of this chapter is called on a string of 4 distinct characters. How many lines does it print (the empty set prints as {})?</p>
+  <details class="solution"><summary>Solution</summary><div><p>One line per leaf: 2⁴ = 16 (with 2⁵ − 1 = 31 calls in all). <span class="ans">16</span></p></div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="traps">
+<h2>Traps and night-before revision</h2>
+<div class="callout trap">
+  <div class="callout-title">Mistakes that cost marks</div>
+  <ul>
+    <li>Printing in calling order when the print is after the recursive call (it runs on the way back, in reverse order).</li>
+    <li>Giving each level its own copy of a <code>static</code> or global variable; there is exactly one.</li>
+    <li>Counting only the non-base calls when asked "how many times is f called"; base-case calls count too.</li>
+    <li>Equating stack space with the number of calls; it is the maximum depth.</li>
+    <li>Expanding a huge call tree by hand when a bottom-up table of f(1), f(2), … gives the answer in seconds.</li>
+    <li>Assuming a parameter passed by value is updated in the caller (sum in W5 stays 0).</li>
+    <li>Calling <code>n * fact(n − 1)</code> tail recursive; the multiplication is pending.</li>
+    <li>Forgetting that <code>f(n − 1) + r</code> evaluates its operands in unspecified order when the call can change r.</li>
+  </ul>
+</div>
+<div class="quick-rev">
+  <h3>Night-before list</h3>
+  <ol>
+    <li>Recursion = base case + strictly smaller self-call; no base case → stack overflow.</li>
+    <li>Each call gets a frame (params, locals, return address); statics and globals are shared.</li>
+    <li>Stack space = max depth; time = total work in the call tree.</li>
+    <li>Code before the call runs in calling order; code after it runs in reverse.</li>
+    <li>print between two calls → inorder pattern: p(3) prints 1213121.</li>
+    <li>fib calls: 2F(n+1) − 1 (fib(5): 15, fib(6): 25, fib(10): 177); depth n.</li>
+    <li>Hanoi: 2ⁿ − 1 moves; disk k moves 2ⁿ⁻ᵏ times; largest moves once (middle move).</li>
+    <li>Two calls on n − 1: 2ⁿ-type counts. Two calls on n/2: 2n − 1 calls.</li>
+    <li>Fast power: Θ(log n) multiplications = bits + popcount for the shown version (x¹³: 7).</li>
+    <li>Euclid: gcd(b, a % b); worst case consecutive Fibonacci; O(log min(a, b)).</li>
+    <li>Tail call = nothing after the call; can be turned into a loop (O(1) stack).</li>
+    <li>Mutual recursion needs a prototype; trace by alternating.</li>
+    <li>McCarthy 91: M(n) = 91 for n ≤ 101. A(1, n) = n + 2, A(2, n) = 2n + 3.</li>
+    <li>What does f compute? Evaluate f(0..4) and match: product, gcd, popcount, digit sum, reverse, binary.</li>
+    <li>Subsets 2ⁿ leaves (2ⁿ⁺¹ − 1 calls); permutations n! leaves; C(n, k) by Pascal: 2·C(n, k) − 1 calls; binary trees Catalan.</li>
+    <li>Backtracking = choose, explore, un-choose. Tail recursion → loop; other recursion → explicit stack.</li>
+    <li>Recursive binary search: depth O(log n). Array recursion with pointer a + 1 ≡ index i + 1.</li>
+  </ol>
+</div>
+</section>
+
+</main>
+
+<aside id="toc" aria-label="On this page"></aside>
+</div>
+
+<script src="assets/dsa-core.js"></script>
+<script src="assets/dsa-ds.js"></script>
+<script src="assets/dsa-graph.js"></script>
+<script src="assets/dsa-algo.js"></script>
+</body>
+</html>

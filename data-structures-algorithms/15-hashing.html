@@ -1,0 +1,782 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>15 · Hashing — GATE CSE Data Structures &amp; Algorithms</title>
+<script>(function(){try{var t=localStorage.getItem('dsa-theme');if(!t)t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.setAttribute('data-theme',t);}catch(e){}})();</script>
+<link rel="stylesheet" href="assets/dsa.css">
+</head>
+<body data-page="15">
+<svg class="svg-defs" aria-hidden="true" focusable="false"><defs>
+  <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c1" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c2" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c3" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c4" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c5" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c6" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c6" d="M0,0 L10,5 L0,10 z"/></marker>
+</defs></svg>
+
+<div class="app">
+<nav id="sidebar" aria-label="Chapters"></nav>
+
+<main class="content">
+<header class="chapter-hero">
+  <div class="eyebrow">Chapter 15 · Searching &amp; sorting</div>
+  <h1>Hashing: Hash Functions, Collisions &amp; Probing</h1>
+  <p class="lede">A hash table turns a key into an array index in O(1) time, so search, insert and delete take expected constant time.
+  The price is collisions. GATE questions are mechanical but unforgiving: fill a table with linear / quadratic / double hashing, count probes,
+  decide which insertion order produced a given table, compute a collision probability or an expected number of empty slots, and know the load-factor
+  formulas. This chapter covers each method with full tables you can check in the simulator.</p>
+  <div class="meta-row">
+    <span class="chip c1"><b>Syllabus</b> hashing</span>
+    <span class="chip c4"><b>GATE weight</b> ≈ 1 question / year</span>
+    <span class="chip c2"><b>Reading</b> ~1.5 h + practice</span>
+  </div>
+</header>
+
+<div class="radar">
+  <div class="radar-title">🎯 Exam radar: how GATE tests this chapter</div>
+  <ul>
+    <li><span class="r-topic">Fill the table</span><span class="r-bar" style="--v:90%"></span><span class="r-note">Linear probing above all; also chaining, quadratic and double hashing. "In which slot is key k?" / "final table?"</span></li>
+    <li><span class="r-topic">Insertion order from a final table</span><span class="r-bar" style="--v:65%"></span><span class="r-note">"Which sequence could have produced this table?" and "how many sequences produce it?"</span></li>
+    <li><span class="r-topic">Probability</span><span class="r-bar" style="--v:60%"></span><span class="r-note">All keys in distinct slots, expected empty slots, chance the next key lands in a slot under linear probing.</span></li>
+    <li><span class="r-topic">Load factor formulas</span><span class="r-bar" style="--v:45%"></span><span class="r-note">1 + α for chaining, 1/(1 − α) for open addressing, clustering effects.</span></li>
+    <li><span class="r-topic">Probe counts / clustering</span><span class="r-bar" style="--v:35%"></span><span class="r-note">Primary vs secondary clustering, which h₂ is valid, why m should be prime.</span></li>
+  </ul>
+</div>
+
+<!-- ============================================================ -->
+<section id="idea">
+<h2>From direct addressing to hashing</h2>
+<p>If keys come from a small universe U = {0, …, |U| − 1}, a <b>direct-address table</b> T[0..|U|−1] stores key k in T[k]: every operation is O(1) worst case. When U is huge
+(all 64-bit integers, all strings) but only n ≪ |U| keys are stored, we use a table of m ≈ n slots and a <b>hash function</b> h : U → {0, …, m − 1}. Since |U| &gt; m,
+two keys can hash to the same slot — a <b>collision</b> — and the pigeonhole principle says collisions cannot be avoided in general.</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 210" role="img" aria-label="Hash function mapping a large universe into a small table">
+  <ellipse class="box c6" cx="150" cy="105" rx="135" ry="90"/>
+  <text class="txt small bold" x="150" y="36" text-anchor="middle">universe U (huge)</text>
+  <text class="txt small mono" x="80" y="80">k₁ = 12</text><text class="txt small mono" x="150" y="110">k₂ = 18</text>
+  <text class="txt small mono" x="70" y="140">k₃ = 2</text><text class="txt small mono" x="170" y="160">k₄ = 33</text>
+  <rect class="box c1" x="460" y="20" width="120" height="170" rx="4"/>
+  <g>
+  <text class="txt tiny muted" x="445" y="38">0</text><text class="txt tiny muted" x="445" y="55">1</text><text class="txt tiny muted" x="445" y="72">2</text>
+  <text class="txt tiny muted" x="445" y="89">3</text><text class="txt tiny muted" x="445" y="106">4</text><text class="txt tiny muted" x="445" y="123">5</text>
+  <text class="txt tiny muted" x="445" y="140">6</text><text class="txt tiny muted" x="445" y="157">7</text><text class="txt tiny muted" x="445" y="174">8</text>
+  </g>
+  <line class="ln c2" x1="140" y1="76" x2="460" y2="70" marker-end="url(#arr-c2)"/>
+  <line class="ln c2" x1="210" y1="106" x2="460" y2="170" marker-end="url(#arr-c2)"/>
+  <line class="ln c5" x1="120" y1="136" x2="460" y2="74" marker-end="url(#arr-c5)"/>
+  <line class="ln c2" x1="230" y1="156" x2="460" y2="88" marker-end="url(#arr-c2)"/>
+  <text class="txt small c5" x="600" y="72">12 and 2 both</text><text class="txt small c5" x="600" y="90">hash to slot 2:</text><text class="txt small c5" x="600" y="108">a collision</text>
+  <text class="txt small" x="300" y="200">h(k) = k mod 10, table of m = 10 slots (0–8 shown)</text>
+</svg>
+<figcaption><b>Figure 15.1</b> A hash function compresses a huge key universe into m slots; distinct keys may collide.</figcaption>
+</figure>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Operation</th><th>Hash table (good h)</th><th>Hash table worst</th><th>Balanced BST</th><th>Sorted array</th></tr></thead>
+<tbody>
+<tr><td>search / insert / delete</td><td>Θ(1) expected</td><td>Θ(n)</td><td>Θ(log n)</td><td>Θ(log n) / Θ(n) / Θ(n)</td></tr>
+<tr><td>min, max, successor, range query, sorted output</td><td>Θ(n) (no order)</td><td>Θ(n)</td><td>Θ(log n) (+ output)</td><td>Θ(1) / Θ(log n)</td></tr>
+</tbody></table></div>
+<p>Typical uses: compiler symbol tables, database hash joins and hash indexes, caches (key → cached value), detecting duplicates in O(n) expected time,
+the two-sum problem (for each x look up target − x), counting word frequencies, and string matching with rolling hashes (Rabin–Karp).</p>
+<p>So hash tables win for pure dictionary operations (symbol tables, caches, sets, counting frequencies, detecting duplicates) and lose whenever order matters.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="functions">
+<h2>Hash functions</h2>
+<p>A good hash function is deterministic, fast, and spreads keys <b>uniformly</b> over the m slots (simple uniform hashing: every key equally likely to go to any slot,
+independently of the others). Common methods:</p>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Method</th><th>Formula</th><th>Example</th><th>Notes</th></tr></thead>
+<tbody>
+<tr><td><b>Division</b></td><td>h(k) = k mod m</td><td>m = 13, k = 1234 → 1234 − 13·94 = 12</td><td>Choose m prime, not close to a power of 2. m = 2ᵖ keeps only the low p bits of k; m = 10ʳ only the last r decimal digits.</td></tr>
+<tr><td><b>Multiplication</b></td><td>h(k) = ⌊m · (kA mod 1)⌋, 0 &lt; A &lt; 1</td><td>A = 0.6180339887, m = 1000, k = 100: kA = 61.8034, fraction 0.8034 → 803</td><td>m can be a power of 2; Knuth suggests A ≈ (√5 − 1)/2.</td></tr>
+<tr><td><b>Mid-square</b></td><td>square k, take the middle r digits</td><td>k = 3121, k² = 9740641 → middle 3 digits 406</td><td>Middle digits depend on all digits of k.</td></tr>
+<tr><td><b>Folding</b></td><td>split k into parts and add them</td><td>123456789 → 123 + 456 + 789 = 1368 → mod 1000 = 368</td><td>Shift folding (as shown) or boundary folding (reverse alternate parts).</td></tr>
+<tr><td><b>Strings</b></td><td>h(s) = (s₀·bⁿ⁻¹ + … + sₙ₋₁) mod m, by Horner's rule</td><td>b = 31: h = ((s₀·31 + s₁)·31 + s₂) … mod m</td><td>Summing characters alone is bad: anagrams collide.</td></tr>
+</tbody></table></div>
+
+<div class="callout note">
+  <div class="callout-title">Universal hashing</div>
+  <p>For any fixed h an adversary can choose keys that all collide. Universal hashing picks h at random (at run time) from a family H such that for any two distinct keys
+  Pr[h(x) = h(y)] ≤ 1/m. Example family: h<sub>a,b</sub>(k) = ((ak + b) mod p) mod m with p prime &gt; |U|, a ∈ {1..p−1}, b ∈ {0..p−1}. Then the expected chain length for any key set is
+  1 + α, whatever the input.</p>
+</div>
+<p><b>Perfect hashing</b>: for a <i>static</i> set of n keys, a two-level scheme (a secondary table of size nᵢ² for the nᵢ keys of slot i, using universal hashing) gives O(1)
+<b>worst-case</b> search with O(n) expected total space.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="chaining">
+<h2>Separate chaining</h2>
+<p>Each slot holds a linked list of all keys that hash there. Insert puts the key at the head of its list (O(1), CLRS) — many textbook questions append at the tail
+instead; the question will say. Search and delete scan one list.</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 230" role="img" aria-label="Separate chaining with m = 9">
+  <text class="txt small bold" x="10" y="18">h(k) = k mod 9; keys 5 28 19 15 20 33 12 17 10 inserted at the tail</text>
+  <g>
+  <rect class="box c1" x="20" y="30" width="40" height="20"/><text class="txt tiny mid" x="40" y="44">0</text>
+  <rect class="box c1" x="20" y="50" width="40" height="20"/><text class="txt tiny mid" x="40" y="64">1</text>
+  <rect class="box c1" x="20" y="70" width="40" height="20"/><text class="txt tiny mid" x="40" y="84">2</text>
+  <rect class="box c1" x="20" y="90" width="40" height="20"/><text class="txt tiny mid" x="40" y="104">3</text>
+  <rect class="box c1" x="20" y="110" width="40" height="20"/><text class="txt tiny mid" x="40" y="124">4</text>
+  <rect class="box c1" x="20" y="130" width="40" height="20"/><text class="txt tiny mid" x="40" y="144">5</text>
+  <rect class="box c1" x="20" y="150" width="40" height="20"/><text class="txt tiny mid" x="40" y="164">6</text>
+  <rect class="box c1" x="20" y="170" width="40" height="20"/><text class="txt tiny mid" x="40" y="184">7</text>
+  <rect class="box c1" x="20" y="190" width="40" height="20"/><text class="txt tiny mid" x="40" y="204">8</text>
+  </g>
+  <text class="txt tiny muted" x="70" y="44">/</text>
+  <rect class="box c2" x="90" y="52" width="40" height="16" rx="3"/><text class="txt tiny mid mono" x="110" y="64">28</text>
+  <rect class="box c2" x="150" y="52" width="40" height="16" rx="3"/><text class="txt tiny mid mono" x="170" y="64">19</text>
+  <rect class="box c2" x="210" y="52" width="40" height="16" rx="3"/><text class="txt tiny mid mono" x="230" y="64">10</text>
+  <line class="ln" x1="60" y1="60" x2="88" y2="60" marker-end="url(#arr)"/><line class="ln" x1="130" y1="60" x2="148" y2="60" marker-end="url(#arr)"/><line class="ln" x1="190" y1="60" x2="208" y2="60" marker-end="url(#arr)"/>
+  <rect class="box c2" x="90" y="72" width="40" height="16" rx="3"/><text class="txt tiny mid mono" x="110" y="84">20</text><line class="ln" x1="60" y1="80" x2="88" y2="80" marker-end="url(#arr)"/>
+  <rect class="box c2" x="90" y="92" width="40" height="16" rx="3"/><text class="txt tiny mid mono" x="110" y="104">12</text><line class="ln" x1="60" y1="100" x2="88" y2="100" marker-end="url(#arr)"/>
+  <text class="txt tiny muted" x="70" y="124">/</text>
+  <rect class="box c2" x="90" y="132" width="40" height="16" rx="3"/><text class="txt tiny mid mono" x="110" y="144">5</text><line class="ln" x1="60" y1="140" x2="88" y2="140" marker-end="url(#arr)"/>
+  <rect class="box c2" x="90" y="152" width="40" height="16" rx="3"/><text class="txt tiny mid mono" x="110" y="164">15</text>
+  <rect class="box c2" x="150" y="152" width="40" height="16" rx="3"/><text class="txt tiny mid mono" x="170" y="164">33</text>
+  <line class="ln" x1="60" y1="160" x2="88" y2="160" marker-end="url(#arr)"/><line class="ln" x1="130" y1="160" x2="148" y2="160" marker-end="url(#arr)"/>
+  <text class="txt tiny muted" x="70" y="184">/</text>
+  <rect class="box c2" x="90" y="192" width="40" height="16" rx="3"/><text class="txt tiny mid mono" x="110" y="204">17</text><line class="ln" x1="60" y1="200" x2="88" y2="200" marker-end="url(#arr)"/>
+  <text class="txt small" x="330" y="60">n = 9 keys, m = 9 slots, α = n/m = 1</text>
+  <text class="txt small" x="330" y="84">Longest chain: slot 1 (28, 19, 10), length 3</text>
+  <text class="txt small" x="330" y="108">Empty slots: 0, 4, 7</text>
+  <text class="txt small" x="330" y="132">Successful search for 10: 3 key comparisons</text>
+  <text class="txt small" x="330" y="156">Unsuccessful search in slot 1: 3 comparisons</text>
+  <text class="txt small muted" x="330" y="190">α may exceed 1: chains just get longer.</text>
+</svg>
+<figcaption><b>Figure 15.2</b> Separate chaining (CLRS exercise keys). Insertion never fails; performance depends on chain lengths.</figcaption>
+</figure>
+
+<div class="formula">
+  <div class="f-name">Chaining under simple uniform hashing (load factor α = n/m)</div>
+  <div class="f-expr">unsuccessful search Θ(1 + α) &nbsp;·&nbsp; successful search 1 + α/2 − α/(2n) ≈ 1 + α/2</div>
+  <div class="f-where">An unsuccessful search scans a whole chain of expected length α (+1 for hashing). Worst case: all n keys in one chain → Θ(n). If m = Θ(n), α = O(1) and every operation is O(1) expected.</div>
+</div>
+
+<div class="hash-sim" data-m="9" data-method="chain" data-keys="5 28 19 15 20 33 12 17 10" data-h1="k mod 9"></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="open-addressing">
+<h2>Open addressing</h2>
+<p>All keys live in the table itself (so α = n/m ≤ 1). On a collision we probe a sequence of slots h(k, 0), h(k, 1), …, h(k, m − 1) until an empty slot is found;
+search follows the same sequence until it finds the key or an empty slot. A <b>probe</b> is one slot examined; the first slot counts as probe 1.</p>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Scheme</th><th>i-th probe (i = 0, 1, 2, …)</th><th>Distinct sequences</th><th>Problem</th></tr></thead>
+<tbody>
+<tr><td>Linear probing</td><td>(h(k) + i) mod m</td><td>m</td><td><b>primary clustering</b>: long runs of occupied slots grow and merge</td></tr>
+<tr><td>Quadratic probing</td><td>(h(k) + c₁i + c₂i²) mod m; usually (h(k) + i²) mod m</td><td>m</td><td><b>secondary clustering</b>: keys with the same h(k) follow the same sequence; may not reach every slot</td></tr>
+<tr><td>Double hashing</td><td>(h₁(k) + i·h₂(k)) mod m</td><td>≈ m²</td><td>h₂(k) must never be 0 and must be relatively prime to m</td></tr>
+</tbody></table></div>
+
+<h3>Linear probing</h3>
+<p>Running example: m = 10, h(k) = k mod 10, insert 12, 18, 13, 2, 3, 23, 5, 15.</p>
+<div class="tbl-wrap"><table class="tbl dense">
+<thead><tr><th>Key</th><th>h(k)</th><th>Probe sequence</th><th>Slot</th><th>Probes</th></tr></thead>
+<tbody>
+<tr><td>12</td><td>2</td><td>2</td><td>2</td><td>1</td></tr>
+<tr><td>18</td><td>8</td><td>8</td><td>8</td><td>1</td></tr>
+<tr><td>13</td><td>3</td><td>3</td><td>3</td><td>1</td></tr>
+<tr><td>2</td><td>2</td><td>2 → 3 → 4</td><td>4</td><td>3</td></tr>
+<tr><td>3</td><td>3</td><td>3 → 4 → 5</td><td>5</td><td>3</td></tr>
+<tr><td>23</td><td>3</td><td>3 → 4 → 5 → 6</td><td>6</td><td>4</td></tr>
+<tr><td>5</td><td>5</td><td>5 → 6 → 7</td><td>7</td><td>3</td></tr>
+<tr><td>15</td><td>5</td><td>5 → 6 → 7 → 8 → 9</td><td>9</td><td>5</td></tr>
+</tbody></table></div>
+<p>Final table: slots 0–9 = −, −, 12, 13, 2, 3, 23, 5, 18, 15. Total 21 probes, average 21/8 = 2.625. Notice how one cluster (slots 2–9) swallowed everything.</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 170" role="img" aria-label="Primary clustering in linear probing">
+  <text class="txt small bold" x="10" y="18">Primary clustering: an empty slot right after a run is hit by every key hashing into the run</text>
+  <g>
+  <rect class="box" x="40" y="40" width="60" height="36"/><text class="txt tiny mid muted" x="70" y="92">0</text>
+  <rect class="box c5" x="100" y="40" width="60" height="36"/><text class="txt tiny mid muted" x="130" y="92">1</text>
+  <rect class="box c5" x="160" y="40" width="60" height="36"/><text class="txt tiny mid muted" x="190" y="92">2</text>
+  <rect class="box c5" x="220" y="40" width="60" height="36"/><text class="txt tiny mid muted" x="250" y="92">3</text>
+  <rect class="box c3" x="280" y="40" width="60" height="36"/><text class="txt tiny mid muted" x="310" y="92">4</text>
+  <rect class="box" x="340" y="40" width="60" height="36"/><text class="txt tiny mid muted" x="370" y="92">5</text>
+  <rect class="box c5" x="400" y="40" width="60" height="36"/><text class="txt tiny mid muted" x="430" y="92">6</text>
+  <rect class="box c3" x="460" y="40" width="60" height="36"/><text class="txt tiny mid muted" x="490" y="92">7</text>
+  <rect class="box" x="520" y="40" width="60" height="36"/><text class="txt tiny mid muted" x="550" y="92">8</text>
+  <rect class="box" x="580" y="40" width="60" height="36"/><text class="txt tiny mid muted" x="610" y="92">9</text>
+  </g>
+  <text class="txt small mid c3 bold" x="310" y="63">4/10</text><text class="txt small mid c3 bold" x="490" y="63">2/10</text>
+  <text class="txt small mid" x="70" y="63">1/10</text><text class="txt small mid" x="370" y="63">1/10</text><text class="txt small mid" x="550" y="63">1/10</text><text class="txt small mid" x="610" y="63">1/10</text>
+  <text class="txt small" x="40" y="120">Red = occupied (1, 2, 3, 6). Next key with uniform h: slot 4 receives h ∈ {1, 2, 3, 4} → probability 0.4; slot 7 receives h ∈ {6, 7} → 0.2;</text>
+  <text class="txt small" x="40" y="140">every other empty slot only its own hash value → 0.1. Big clusters attract keys and grow faster: "the rich get richer".</text>
+  <text class="txt small muted" x="40" y="160">Expected probes for this insertion = (1 + 4 + 3 + 2 + 1 + 1 + 2 + 1 + 1 + 1)/10 = 1.7.</text>
+</svg>
+<figcaption><b>Figure 15.3</b> Primary clustering. Probabilities that the next inserted key lands in each empty slot.</figcaption>
+</figure>
+<div class="hash-sim" data-m="10" data-method="linear" data-keys="12 18 13 2 3 23 5 15" data-h1="k mod 10"></div>
+
+<h3>Quadratic probing</h3>
+<p>Probe h, h + 1, h + 4, h + 9, … (mod m). It jumps over clusters, eliminating primary clustering, but two keys with the same home slot still follow the identical
+sequence (<b>secondary clustering</b>). Worse, it may not visit every slot: for m = 10 the offsets i² mod 10 are only {0, 1, 4, 9, 6, 5}, six of the ten slots. If m is
+<b>prime</b>, the first ⌈m/2⌉ probes are all distinct, so an insertion always succeeds when the table is at most half full.</p>
+<p>Example (Weiss): m = 10, h(k) = k mod 10, keys 89, 18, 49, 58, 69: 89 → 9; 18 → 8; 49 → 9, 9 + 1 = 0; 58 → 8, 9, 8 + 4 = 12 mod 10 = 2; 69 → 9, 0, 9 + 4 = 13 mod 10 = 3.
+Table: 0: 49, 2: 58, 3: 69, 8: 18, 9: 89.</p>
+<div class="hash-sim" data-m="10" data-method="quadratic" data-keys="89 18 49 58 69" data-h1="k mod 10"></div>
+
+<h3>Double hashing</h3>
+<p>The step size h₂(k) depends on the key, so keys with the same home slot usually take different paths. Requirements: h₂(k) ≠ 0 for every k, and gcd(h₂(k), m) = 1
+so the sequence visits all m slots. Typical choices: m prime and h₂(k) = R − (k mod R) for a prime R &lt; m, or h₂(k) = 1 + (k mod (m − 1)); or m = 2ᵖ with h₂ always odd.</p>
+<p>Example (Weiss): m = 10, h₁(k) = k mod 10, h₂(k) = 7 − (k mod 7). 49: h₁ = 9 (taken), h₂ = 7 − 0 = 7 → 9 + 7 = 16 mod 10 = 6. 58: h₁ = 8 (taken), h₂ = 7 − 2 = 5 → 13 mod 10 = 3.
+69: h₁ = 9 (taken), h₂ = 7 − 6 = 1 → 0. Table: 0: 69, 3: 58, 6: 49, 8: 18, 9: 89.</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 170" role="img" aria-label="Probe paths of linear, quadratic and double hashing for key 69">
+  <text class="txt small bold" x="10" y="18">Key 69 after 89, 18, 49, 58 (m = 10): the probe path under each scheme</text>
+  <text class="txt small" x="10" y="50">linear:</text><text class="txt small mono" x="120" y="50">9 (89) → 0 (49) → 1 ✓</text>
+  <text class="txt small" x="10" y="80">quadratic:</text><text class="txt small mono" x="120" y="80">9 → 9+1 = 0 (49) → 9+4 = 3 ✓</text>
+  <text class="txt small" x="10" y="110">double (h₂ = 1):</text><text class="txt small mono" x="120" y="110">9 → 0 ✓ (empty in that table, because 49 went to slot 6)</text>
+  <text class="txt small muted" x="10" y="146">Each scheme changes where earlier keys went too, so always rebuild the whole table in order — never shortcut from another scheme's table.</text>
+</svg>
+<figcaption><b>Figure 15.4</b> Three probe paths for the same key.</figcaption>
+</figure>
+<div class="hash-sim" data-m="11" data-method="double" data-keys="10 22 31 4 15 28 17 88 59" data-h1="k mod 11" data-h2="1 + (k mod 10)"></div>
+
+<h3>One key set, three schemes</h3>
+<p>CLRS-style exercise: m = 11, keys 10, 22, 31, 4, 15, 28, 17, 88, 59, h₁(k) = k mod 11; double hashing uses h₂(k) = 1 + (k mod 10). The first four keys sit in their home slots; collisions start with 15.</p>
+<div class="tbl-wrap"><table class="tbl dense center-cols">
+<thead><tr><th>Key</th><th>h₁</th><th>Linear: probes</th><th>Quadratic (h + i²): probes</th><th>Double: h₂, probes</th></tr></thead>
+<tbody>
+<tr><td>10</td><td>10</td><td>10</td><td>10</td><td>1 · 10</td></tr>
+<tr><td>22</td><td>0</td><td>0</td><td>0</td><td>3 · 0</td></tr>
+<tr><td>31</td><td>9</td><td>9</td><td>9</td><td>2 · 9</td></tr>
+<tr><td>4</td><td>4</td><td>4</td><td>4</td><td>5 · 4</td></tr>
+<tr><td>15</td><td>4</td><td>4 → 5</td><td>4 → 5</td><td>6 · 4 → 10 → 5</td></tr>
+<tr><td>28</td><td>6</td><td>6</td><td>6</td><td>9 · 6</td></tr>
+<tr><td>17</td><td>6</td><td>6 → 7</td><td>6 → 7</td><td>8 · 6 → 3</td></tr>
+<tr><td>88</td><td>0</td><td>0 → 1</td><td>0 → 1</td><td>9 · 0 → 9 → 7</td></tr>
+<tr><td>59</td><td>4</td><td>4 → 5 → 6 → 7 → 8</td><td>4 → 5 → 8</td><td>10 · 4 → 3 → 2</td></tr>
+<tr><td colspan="2"><b>total probes</b></td><td>16</td><td>14</td><td>16</td></tr>
+</tbody></table></div>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 190" role="img" aria-label="Final tables of linear, quadratic and double hashing for the same keys">
+  <text class="txt small bold" x="10" y="18">Final tables (slots 0 – 10)</text>
+  <g>
+  <text class="txt tiny mid muted" x="165" y="38">0</text><text class="txt tiny mid muted" x="215" y="38">1</text><text class="txt tiny mid muted" x="265" y="38">2</text>
+  <text class="txt tiny mid muted" x="315" y="38">3</text><text class="txt tiny mid muted" x="365" y="38">4</text><text class="txt tiny mid muted" x="415" y="38">5</text>
+  <text class="txt tiny mid muted" x="465" y="38">6</text><text class="txt tiny mid muted" x="515" y="38">7</text><text class="txt tiny mid muted" x="565" y="38">8</text>
+  <text class="txt tiny mid muted" x="615" y="38">9</text><text class="txt tiny mid muted" x="665" y="38">10</text>
+  </g>
+  <text class="txt small" x="10" y="68">linear</text>
+  <rect class="box c1" x="140" y="48" width="550" height="30"/>
+  <text class="txt small mono mid" x="165" y="68">22</text><text class="txt small mono mid c5" x="215" y="68">88</text><text class="txt small mono mid muted" x="265" y="68">—</text>
+  <text class="txt small mono mid muted" x="315" y="68">—</text><text class="txt small mono mid" x="365" y="68">4</text><text class="txt small mono mid c5" x="415" y="68">15</text>
+  <text class="txt small mono mid" x="465" y="68">28</text><text class="txt small mono mid c5" x="515" y="68">17</text><text class="txt small mono mid c5" x="565" y="68">59</text>
+  <text class="txt small mono mid" x="615" y="68">31</text><text class="txt small mono mid" x="665" y="68">10</text>
+  <text class="txt small" x="10" y="108">quadratic</text>
+  <rect class="box c4" x="140" y="88" width="550" height="30"/>
+  <text class="txt small mono mid" x="165" y="108">22</text><text class="txt small mono mid c5" x="215" y="108">88</text><text class="txt small mono mid muted" x="265" y="108">—</text>
+  <text class="txt small mono mid muted" x="315" y="108">—</text><text class="txt small mono mid" x="365" y="108">4</text><text class="txt small mono mid c5" x="415" y="108">15</text>
+  <text class="txt small mono mid" x="465" y="108">28</text><text class="txt small mono mid c5" x="515" y="108">17</text><text class="txt small mono mid c5" x="565" y="108">59</text>
+  <text class="txt small mono mid" x="615" y="108">31</text><text class="txt small mono mid" x="665" y="108">10</text>
+  <text class="txt small" x="10" y="148">double</text>
+  <rect class="box c2" x="140" y="128" width="550" height="30"/>
+  <text class="txt small mono mid" x="165" y="148">22</text><text class="txt small mono mid muted" x="215" y="148">—</text><text class="txt small mono mid c5" x="265" y="148">59</text>
+  <text class="txt small mono mid c5" x="315" y="148">17</text><text class="txt small mono mid" x="365" y="148">4</text><text class="txt small mono mid c5" x="415" y="148">15</text>
+  <text class="txt small mono mid" x="465" y="148">28</text><text class="txt small mono mid c5" x="515" y="148">88</text><text class="txt small mono mid muted" x="565" y="148">—</text>
+  <text class="txt small mono mid" x="615" y="148">31</text><text class="txt small mono mid" x="665" y="148">10</text>
+  <text class="txt small muted" x="10" y="180">Red keys were displaced from their home slot. Linear and quadratic give the same table here, but quadratic reaches slot 8 for 59 in 3 probes instead of 5.</text>
+</svg>
+<figcaption><b>Figure 15.7</b> The same insertions under the three open-addressing schemes.</figcaption>
+</figure>
+<div class="hash-sim" data-m="11" data-method="quadratic" data-keys="10 22 31 4 15 28 17 88 59" data-h1="k mod 11"></div>
+
+<h3>Chaining vs open addressing</h3>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th></th><th>Separate chaining</th><th>Open addressing</th></tr></thead>
+<tbody>
+<tr><td>Where keys live</td><td>linked lists outside the array</td><td>inside the array</td></tr>
+<tr><td>Load factor</td><td>any α (may exceed 1)</td><td>α ≤ 1, keep ≤ 0.5–0.75</td></tr>
+<tr><td>Extra memory</td><td>one pointer per key + list nodes</td><td>none, but empty slots must be kept</td></tr>
+<tr><td>Deletion</td><td>easy (unlink)</td><td>tombstones</td></tr>
+<tr><td>Cache behaviour</td><td>poor (pointer chasing)</td><td>good, best for linear probing</td></tr>
+<tr><td>Degradation as α grows</td><td>gradual, linear in α</td><td>sharp, like 1/(1 − α)</td></tr>
+<tr><td>Table full?</td><td>never</td><td>insertion fails at n = m (or earlier with quadratic probing)</td></tr>
+</tbody></table></div>
+
+</section>
+
+<!-- ============================================================ -->
+<section id="deletion">
+<h2>Deletion in open addressing: tombstones</h2>
+<p>Simply emptying a slot breaks searches: a later key that probed <i>past</i> that slot would no longer be found, because search stops at the first empty slot.
+So deletion writes a special marker DELETED (a <b>tombstone</b>). Search treats a tombstone as occupied (keep probing); insert may reuse it.</p>
+<figure class="diagram">
+<svg viewBox="0 0 760 160" role="img" aria-label="Tombstone deletion">
+  <text class="txt small bold" x="10" y="18">Linear probing table (m = 10): slots 2..6 = 12 13 2 3 23. Delete 13, then search for 23.</text>
+  <text class="txt small mono" x="10" y="50">Wrong (slot 3 emptied):   2: 12 | 3: —  | 4: 2 | 5: 3 | 6: 23</text>
+  <text class="txt small c5" x="10" y="70">search(23): h = 3 → empty → "not found"  ✗ (23 is in slot 6)</text>
+  <text class="txt small mono" x="10" y="100">Right (tombstone ⊗):        2: 12 | 3: ⊗ | 4: 2 | 5: 3 | 6: 23</text>
+  <text class="txt small c2" x="10" y="120">search(23): 3 (⊗, continue) → 4 → 5 → 6 found ✓</text>
+  <text class="txt small muted" x="10" y="148">Many tombstones lengthen searches; periodic rebuilding removes them. Chaining needs no tombstones: just unlink the node.</text>
+</svg>
+<figcaption><b>Figure 15.5</b> Why open addressing deletes lazily.</figcaption>
+</figure>
+</section>
+
+<!-- ============================================================ -->
+<section id="code">
+<h2>C implementation</h2>
+<p>Chaining with head insertion, and linear probing with tombstones (EMPTY = −1, DELETED = −2, keys non-negative).</p>
+<pre><code>#define M 11
+struct node { int key; struct node *next; };
+struct node *T[M];                       /* all NULL initially */
+
+int h(int k) { return k % M; }
+
+void chain_insert(int k) {               /* O(1): push at the head */
+    struct node *p = malloc(sizeof *p);
+    p-&gt;key = k; p-&gt;next = T[h(k)]; T[h(k)] = p;
+}
+struct node *chain_search(int k) {       /* O(1 + chain length) */
+    for (struct node *p = T[h(k)]; p; p = p-&gt;next)
+        if (p-&gt;key == k) return p;
+    return NULL;
+}
+
+#define EMPTY  -1
+#define DELETED -2
+int A[M];                                /* fill with EMPTY first */
+
+int lp_insert(int k) {
+    for (int i = 0; i &lt; M; i++) {
+        int j = (h(k) + i) % M;
+        if (A[j] == EMPTY || A[j] == DELETED) { A[j] = k; return j; }
+    }
+    return -1;                           /* table full */
+}
+int lp_search(int k) {
+    for (int i = 0; i &lt; M; i++) {
+        int j = (h(k) + i) % M;
+        if (A[j] == EMPTY) return -1;    /* stop only at a truly empty slot */
+        if (A[j] == k) return j;         /* DELETED: keep going */
+    }
+    return -1;
+}
+void lp_delete(int k) { int j = lp_search(k); if (j &gt;= 0) A[j] = DELETED; }</code></pre>
+<p>For quadratic probing replace <code>(h(k) + i) % M</code> by <code>(h(k) + i*i) % M</code>; for double hashing by <code>(h1(k) + i*h2(k)) % M</code>. A production insert would first search
+for k so that a key reinserted after a tombstone is not stored twice.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="analysis">
+<h2>Load factor and expected probes</h2>
+<div class="formula-grid">
+<div class="formula">
+  <div class="f-name">Open addressing, uniform hashing</div>
+  <div class="f-expr">unsuccessful ≤ 1/(1 − α) &nbsp;·&nbsp; successful ≤ (1/α) ln (1/(1 − α))</div>
+  <div class="f-where">Unsuccessful: the i-th probe is needed with probability ≤ αⁱ⁻¹, and Σ αⁱ = 1/(1 − α). Inserting is an unsuccessful search plus a write.</div>
+</div>
+<div class="formula">
+  <div class="f-name">Linear probing (Knuth)</div>
+  <div class="f-expr">unsuccessful ≈ ½ (1 + 1/(1 − α)²) &nbsp;·&nbsp; successful ≈ ½ (1 + 1/(1 − α))</div>
+  <div class="f-where">Worse than uniform hashing because of primary clustering.</div>
+</div>
+</div>
+<div class="tbl-wrap"><table class="tbl center-cols">
+<thead><tr><th>Expected probes</th><th>α = 0.5</th><th>α = 0.75</th><th>α = 0.9</th></tr></thead>
+<tbody>
+<tr><td>Chaining, unsuccessful 1 + α</td><td>1.5</td><td>1.75</td><td>1.9</td></tr>
+<tr><td>Chaining, successful 1 + α/2</td><td>1.25</td><td>1.375</td><td>1.45</td></tr>
+<tr><td>Uniform open addressing, unsuccessful 1/(1 − α)</td><td>2</td><td>4</td><td>10</td></tr>
+<tr><td>Uniform open addressing, successful (1/α) ln(1/(1 − α))</td><td>1.386</td><td>1.848</td><td>2.558</td></tr>
+<tr><td>Linear probing, unsuccessful</td><td>2.5</td><td>8.5</td><td>50.5</td></tr>
+<tr><td>Linear probing, successful</td><td>1.5</td><td>2.5</td><td>5.5</td></tr>
+</tbody></table></div>
+<p>Moral: open addressing degrades sharply as α → 1, so tables are kept at α ≤ 0.5–0.75; chaining degrades gracefully and tolerates α &gt; 1.</p>
+
+<h3>Rehashing</h3>
+<p>When α crosses a threshold (say 0.75), allocate a table about twice as large (a prime near 2m), and re-insert every key with the new hash function (positions change because m
+changes). One rehash costs Θ(n), but doubling makes the cost <b>amortised O(1)</b> per insertion (same argument as a dynamic array).</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="probability">
+<h2>Probability questions</h2>
+<p>Assume n keys hashed independently and uniformly into m slots (each key: probability 1/m per slot).</p>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Quantity</th><th>Formula</th><th>Example</th></tr></thead>
+<tbody>
+<tr><td>All n keys in distinct slots (no collision)</td><td>m(m − 1)…(m − n + 1) / mⁿ</td><td>n = 4, m = 10: 10·9·8·7 / 10⁴ = 0.504</td></tr>
+<tr><td>At least one collision</td><td>1 − the above</td><td>n = 3, m = 10: 1 − 0.72 = 0.28</td></tr>
+<tr><td>A given slot stays empty</td><td>(1 − 1/m)ⁿ</td><td>n = m = 5: (4/5)⁵ = 0.32768</td></tr>
+<tr><td>Expected number of empty slots</td><td>m(1 − 1/m)ⁿ</td><td>n = m = 10: 10 × 0.9¹⁰ ≈ 3.487 (≈ m/e for n = m)</td></tr>
+<tr><td>Expected keys in a given slot</td><td>n/m = α</td><td></td></tr>
+<tr><td>Expected number of colliding pairs</td><td>C(n, 2)/m</td><td>n = 20, m = 100: 190/100 = 1.9</td></tr>
+<tr><td>First key that collides (birthday)</td><td>≈ √(πm/2) keys</td><td>m = 365: 50 % chance of a shared slot by n = 23</td></tr>
+</tbody></table></div>
+<p>Derivation of expected empty slots: let Xᵢ = 1 if slot i is empty. Pr[Xᵢ = 1] = (1 − 1/m)ⁿ (every key misses slot i); by linearity of expectation E[Σ Xᵢ] = m(1 − 1/m)ⁿ.
+For colliding pairs: each of the C(n, 2) pairs collides with probability 1/m.</p>
+<p>For <b>linear probing</b> "where does the next key go" questions, do not use uniform slot probabilities: an empty slot that ends a run of r occupied slots receives the next key with
+probability (r + 1)/m (Figure 15.3).</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="orders">
+<h2>Reconstructing insertion orders</h2>
+<p>Given a final linear-probing table, a key placed d slots after its home slot h(k) proves that slots h(k), …, slot − 1 were all occupied <b>before</b> it was inserted.
+Turn every such fact into "must come after" constraints, then test the options or count the orders.</p>
+<figure class="diagram">
+<svg viewBox="0 0 760 200" role="img" aria-label="Constraints from a final linear probing table">
+  <text class="txt small bold" x="10" y="18">m = 10, h(k) = k mod 10, final table: 2: 42, 3: 23, 4: 34, 5: 52, 6: 46, 7: 33</text>
+  <rect class="box c2" x="20" y="40" width="70" height="36"/><text class="txt mid mono small" x="55" y="63">42</text>
+  <rect class="box c2" x="90" y="40" width="70" height="36"/><text class="txt mid mono small" x="125" y="63">23</text>
+  <rect class="box c2" x="160" y="40" width="70" height="36"/><text class="txt mid mono small" x="195" y="63">34</text>
+  <rect class="box c3" x="230" y="40" width="70" height="36"/><text class="txt mid mono small" x="265" y="63">52</text>
+  <rect class="box c2" x="300" y="40" width="70" height="36"/><text class="txt mid mono small" x="335" y="63">46</text>
+  <rect class="box c3" x="370" y="40" width="70" height="36"/><text class="txt mid mono small" x="405" y="63">33</text>
+  <text class="txt tiny mid muted" x="55" y="90">2</text><text class="txt tiny mid muted" x="125" y="90">3</text><text class="txt tiny mid muted" x="195" y="90">4</text>
+  <text class="txt tiny mid muted" x="265" y="90">5</text><text class="txt tiny mid muted" x="335" y="90">6</text><text class="txt tiny mid muted" x="405" y="90">7</text>
+  <path class="ln c3" d="M 55 40 Q 160 10 262 38" marker-end="url(#arr-c3)"/>
+  <path class="ln c4" d="M 125 78 Q 265 120 402 78" marker-end="url(#arr-c4)"/>
+  <text class="txt small" x="470" y="48">42, 23, 34, 46 sit in their home slots.</text>
+  <text class="txt small c3" x="470" y="72">52 (home 2) is in slot 5 ⇒ inserted after 42, 23, 34.</text>
+  <text class="txt small c4" x="470" y="96">33 (home 3) is in slot 7 ⇒ after 23, 34, 52, 46.</text>
+  <text class="txt small" x="20" y="140">Hence 33 is last (it needs 52, which needs 42). 52 is last among {42, 23, 34, 52}: 3! = 6 orders of these;</text>
+  <text class="txt small" x="20" y="160">46 is free to go in any of 5 positions among them: 6 × 5 = 30 valid insertion sequences.</text>
+  <text class="txt small muted" x="20" y="186">Also check: each home-slot key must arrive while its slot is still empty (no earlier key could have been pushed into it).</text>
+</svg>
+<figcaption><b>Figure 15.6</b> Deriving "inserted after" constraints from a final table.</figcaption>
+</figure>
+</section>
+
+<!-- ============================================================ -->
+<section id="worked">
+<h2>Worked GATE-style problems</h2>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">W1</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark · PYQ pattern</span></div>
+  <p>Keys 12, 18, 13, 2, 3, 23, 5, 15 are inserted in this order into an initially empty table of size 10 with h(k) = k mod 10 and linear probing. The final table (slots 0 to 9, − = empty) is</p>
+  <ol class="opts"><li>−, −, 12, 13, 2, 3, 23, 5, 15, 18</li><li>15, −, 12, 13, 2, 3, 23, 5, 18, −</li><li>−, −, 12, 2, 13, 3, 23, 5, 18, 15</li><li>−, −, 12, 13, 2, 3, 23, 5, 18, 15</li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>12 → 2, 18 → 8, 13 → 3, 2 → 2, 3 taken → 4, 3 → 3, 4 taken → 5, 23 → 3, 4, 5 taken → 6, 5 → 5, 6 taken → 7, 15 → 5, 6, 7, 8 taken → 9. Option A puts 18 in slot 9 though it was placed at 8 early.</p>
+    <p class="ans">Answer: (D)</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="21">
+  <div class="q-head"><span class="q-num">W2</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>For the insertions of W1, what is the total number of probes (slots examined, the home slot counting as one)?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Per key: 12: 1, 18: 1, 13: 1, 2: 3, 3: 3, 23: 4, 5: 3, 15: 5. Sum 21.</p>
+    <p class="ans">Answer: 21</p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">W3</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks · PYQ pattern</span></div>
+  <p>A table of size 10 uses h(k) = k mod 10 and linear probing. After inserting six keys into an empty table it holds 2: 42, 3: 23, 4: 34, 5: 52, 6: 46, 7: 33, other slots empty. Which insertion sequence is possible?</p>
+  <ol class="opts"><li>46, 42, 34, 52, 23, 33</li><li>34, 42, 23, 52, 33, 46</li><li>46, 34, 42, 23, 52, 33</li><li>42, 46, 33, 23, 34, 52</li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Constraints (Figure 15.6): 52 after 42, 23, 34; 33 after 23, 34, 52, 46. (A) 52 arrives before 23, so it would stop at slot 3. (B) 33 arrives before 46 and would take slot 6.
+    (D) 33 arrives when slot 3 is empty. (C) satisfies both: 52 is fifth and 33 last.</p>
+    <p class="ans">Answer: (C)</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="30">
+  <div class="q-head"><span class="q-num">W4</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>For the final table of W3, how many different insertion sequences of the six keys produce exactly that table?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>33 must come after 52, and 52 after 42, 23, 34; 33 also after 46. So 33 is last. Among 42, 23, 34, 52, the key 52 is last: 3! = 6 orders. 46 has no constraint except preceding 33,
+    so it can be inserted into any of the 5 gaps of the 4-key order: 6 × 5 = 30. (Each home-slot key always finds its slot empty, since no other key is displaced into slots 2, 3, 4 or 6.)</p>
+    <p class="ans">Answer: 30</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="3">
+  <div class="q-head"><span class="q-num">W5</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Keys 5, 28, 19, 15, 20, 33, 12, 17, 10 are inserted into a chained hash table with 9 slots and h(k) = k mod 9. What is the length of the longest chain?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Hash values: 5 → 5, 28 → 1, 19 → 1, 15 → 6, 20 → 2, 33 → 6, 12 → 3, 17 → 8, 10 → 1. Slot 1 receives 28, 19, 10.</p>
+    <p class="ans">Answer: 3</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="3">
+  <div class="q-head"><span class="q-num">W6</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Keys 89, 18, 49, 58, 69 are inserted into a table of size 10 with h(k) = k mod 10 and quadratic probing (h(k) + i²) mod 10. In which slot does 69 end up?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>89 → 9, 18 → 8, 49 → 9, 0. 58 → 8, 9, (8 + 4) mod 10 = 2. 69 → 9 (89), 0 (49), (9 + 4) mod 10 = 3, empty.</p>
+    <p class="ans">Answer: 3</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="2">
+  <div class="q-head"><span class="q-num">W7</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>Insert 10, 22, 31, 4, 15, 28, 17, 88, 59 into a table of size 11 using double hashing h(k, i) = (h₁(k) + i·h₂(k)) mod 11 with h₁(k) = k mod 11 and h₂(k) = 1 + (k mod 10). In which slot is 59 stored?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>10 → 10; 22 → 0; 31 → 9; 4 → 4; 15: h₁ = 4 (taken), h₂ = 6 → 10 (taken) → 16 mod 11 = 5; 28 → 6; 17: h₁ = 6 (taken), h₂ = 8 → 14 mod 11 = 3; 88: h₁ = 0 (taken), h₂ = 9 → 9 (taken) → 18 mod 11 = 7;
+    59: h₁ = 4 (taken), h₂ = 10 → 14 mod 11 = 3 (taken) → 24 mod 11 = 2, empty.</p>
+    <p class="ans">Answer: 2</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="0.504" data-tol="0.001">
+  <div class="q-head"><span class="q-num">W8</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Four keys are hashed independently and uniformly into a table of 10 slots. What is the probability that no two keys share a slot?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>The first key goes anywhere; the second must avoid 1 slot (9/10), the third 2 (8/10), the fourth 3 (7/10): 0.9 × 0.8 × 0.7 = 0.504.</p>
+    <p class="ans">Answer: 0.504</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="3.48,3.50">
+  <div class="q-head"><span class="q-num">W9</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>Ten keys are inserted into a chained hash table of 10 slots under simple uniform hashing. The expected number of empty slots is ____ (two decimals).</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>A slot stays empty with probability (9/10)¹⁰ = 0.3487; by linearity the expected number is 10 × 0.3487 = 3.487 ≈ 3.49.</p>
+    <p class="ans">Answer: 3.49 (3.48 – 3.50)</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="0.4">
+  <div class="q-head"><span class="q-num">W10</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks · PYQ pattern</span></div>
+  <p>A linear-probing table of size 10 has keys in slots 1, 2, 3 and 6; all other slots are empty. Assuming uniform hashing, what is the probability that the next inserted key goes into slot 4?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>The key lands in slot 4 if its home slot is 1, 2 or 3 (it probes forward through the run) or 4 itself: 4 of the 10 equally likely home slots.</p>
+    <p class="ans">Answer: 0.4</p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W11</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>An open-addressing table with uniform hashing has load factor 0.75. The expected number of probes in an unsuccessful search is at most</p>
+  <ol class="opts"><li>1.75</li><li>4</li><li>1.85</li><li>8.5</li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>1/(1 − α) = 1/0.25 = 4. (1.75 is chaining, 1.85 is the successful bound, 8.5 is the linear-probing estimate.)</p>
+    <p class="ans">Answer: (B)</p>
+  </div></details>
+</div>
+
+<div class="q mcq msq" data-answer="B,C">
+  <div class="q-head"><span class="q-num">W12</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>Double hashing with table size m = 13 (prime) and h₁(k) = k mod 13. Which secondary functions h₂ are acceptable?</p>
+  <ol class="opts"><li>h₂(k) = k mod 13</li><li>h₂(k) = 1 + (k mod 12)</li><li>h₂(k) = 7 − (k mod 7)</li><li>h₂(k) = 2(k mod 7)</li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>h₂ must never be 0 and must be coprime to 13. (A) is 0 for k = 13. (B) ranges 1..12 and (C) ranges 1..7: never 0, all coprime to the prime 13. (D) is 0 when k is a multiple of 7.</p>
+    <p class="ans">Answer: B, C</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="2">
+  <div class="q-head"><span class="q-num">W13</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>A table of size 11 uses h(k) = (2k + 3) mod 11 and linear probing. Keys 43, 165, 62, 123, 142 are inserted in that order. In which slot is 142?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>43 → 89 mod 11 = 1; 165 → 333 mod 11 = 3; 62 → 127 mod 11 = 6; 123 → 249 mod 11 = 7; 142 → 287 mod 11 = 1 (taken) → 2.</p>
+    <p class="ans">Answer: 2</p>
+  </div></details>
+</div>
+
+<p class="muted">Replay W13 (note the hash function (2k + 3) mod 11):</p>
+  <div class="hash-sim" data-m="11" data-method="linear" data-keys="43 165 62 123 142" data-h1="(2*k + 3) mod 11"></div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">W14</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>In the table of W1 the key 13 (slot 3) is deleted by simply setting slot 3 to empty. A search for 23 now</p>
+  <ol class="opts"><li>reports "not found" after 1 probe</li><li>finds 23 after 4 probes</li><li>finds 23 after 1 probe</li><li>loops forever</li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>23 hashes to 3, which is now empty, so the search stops immediately — a wrong answer, since 23 is in slot 6. That is why open addressing deletes with a tombstone.</p>
+    <p class="ans">Answer: (A)</p>
+  </div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="practice">
+<h2>Practice set</h2>
+
+<div class="q nat" data-answer="12">
+  <div class="q-head"><span class="q-num">P1</span><span class="q-tag nat">NAT</span></div>
+  <p>Division method with m = 13: h(1234) = ?</p>
+  <details class="solution"><summary>Solution</summary><div><p>13 × 94 = 1222; 1234 − 1222 = 12. <span class="ans">12</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="803">
+  <div class="q-head"><span class="q-num">P2</span><span class="q-tag nat">NAT</span></div>
+  <p>Multiplication method with A = 0.6180339887 and m = 1000: h(100) = ?</p>
+  <details class="solution"><summary>Solution</summary><div><p>100A = 61.80339887; fractional part 0.80339887; × 1000 = 803.4; floor 803. <span class="ans">803</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="368">
+  <div class="q-head"><span class="q-num">P3</span><span class="q-tag nat">NAT</span></div>
+  <p>Shift folding of 123456789 into 3-digit parts for a table of 1000 slots (sum mod 1000) gives slot ____.</p>
+  <details class="solution"><summary>Solution</summary><div><p>123 + 456 + 789 = 1368; mod 1000 = 368. <span class="ans">368</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="0">
+  <div class="q-head"><span class="q-num">P4</span><span class="q-tag nat">NAT</span></div>
+  <p>m = 7, h(k) = k mod 7, linear probing; insert 23, 43, 13, 27. Slot of 27?</p>
+  <details class="solution"><summary>Solution</summary><div><p>23 → 2, 43 → 1, 13 → 6, 27 → 6 (taken) → (6 + 1) mod 7 = 0, empty. Wrap-around is part of linear probing. <span class="ans">0</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="1.4">
+  <div class="q-head"><span class="q-num">P5</span><span class="q-tag nat">NAT</span></div>
+  <p>Chaining with load factor 0.8: approximate expected number of elements examined in a successful search (1 + α/2)?</p>
+  <details class="solution"><summary>Solution</summary><div><p>1 + 0.4 = 1.4. <span class="ans">1.4</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="1.38,1.39">
+  <div class="q-head"><span class="q-num">P6</span><span class="q-tag nat">NAT</span></div>
+  <p>Uniform open addressing at α = 0.5: expected probes for a successful search, (1/α) ln(1/(1 − α))?</p>
+  <details class="solution"><summary>Solution</summary><div><p>2 ln 2 = 1.386. <span class="ans">≈ 1.39</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="2.5">
+  <div class="q-head"><span class="q-num">P7</span><span class="q-tag nat">NAT</span></div>
+  <p>Linear probing, α = 0.5: Knuth's estimate of probes for an unsuccessful search?</p>
+  <details class="solution"><summary>Solution</summary><div><p>½(1 + 1/0.25) = ½ × 5 = 2.5. <span class="ans">2.5</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="1.7">
+  <div class="q-head"><span class="q-num">P8</span><span class="q-tag nat">NAT</span></div>
+  <p>Same table as W10 (slots 1, 2, 3, 6 occupied, m = 10, linear probing). Expected number of probes for the next insertion, under uniform hashing?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Probes for home slot h = 0..9: 1, 4, 3, 2, 1, 1, 2, 1, 1, 1; sum 17; average 1.7. <span class="ans">1.7</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="1.9">
+  <div class="q-head"><span class="q-num">P9</span><span class="q-tag nat">NAT</span></div>
+  <p>20 keys are hashed uniformly into 100 slots. Expected number of pairs of keys that collide?</p>
+  <details class="solution"><summary>Solution</summary><div><p>C(20, 2) × 1/100 = 190/100 = 1.9. <span class="ans">1.9</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="6">
+  <div class="q-head"><span class="q-num">P10</span><span class="q-tag nat">NAT</span></div>
+  <p>With m = 10 and quadratic probing (h + i²) mod 10, how many distinct slots can the probe sequence of a key ever visit?</p>
+  <details class="solution"><summary>Solution</summary><div><p>i² mod 10 for i = 0, 1, 2, … takes the values 0, 1, 4, 9, 6, 5 and then repeats (squares mod 10 end in 0, 1, 4, 5, 6, 9). Six slots. <span class="ans">6</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P11</span><span class="q-tag">MCQ</span></div>
+  <p>Which statement about the load factor α = n/m is correct?</p>
+  <ol class="opts"><li>α ≤ 1 for chaining</li><li>α ≤ 1 for open addressing; chaining allows α &gt; 1</li><li>α must be exactly 1 for O(1) search</li><li>α does not affect expected search time</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Open addressing stores one key per slot. Chains can hold any number. <span class="ans">(B)</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">P12</span><span class="q-tag">MCQ</span></div>
+  <p>Worst-case time to search a chained hash table with n keys (lists unsorted) is</p>
+  <ol class="opts"><li>Θ(1)</li><li>Θ(log n)</li><li>Θ(1 + α)</li><li>Θ(n)</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>All keys may hash to one slot. Θ(1 + α) is the expected time. <span class="ans">(D)</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P13</span><span class="q-tag">MCQ</span></div>
+  <p>Primary clustering is a problem of</p>
+  <ol class="opts"><li>linear probing</li><li>quadratic probing only</li><li>double hashing</li><li>separate chaining</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Runs of consecutive occupied slots arise only when the probe step is constant 1. Quadratic probing has secondary clustering. <span class="ans">(A)</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="7">
+  <div class="q-head"><span class="q-num">P14</span><span class="q-tag nat">NAT</span></div>
+  <p>In W7 (double hashing, m = 11), in which slot is 88 stored?</p>
+  <details class="solution"><summary>Solution</summary><div><p>h₁(88) = 0 (22 there), h₂ = 1 + 8 = 9 → 9 (31 there) → 18 mod 11 = 7, empty. <span class="ans">7</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="0.28">
+  <div class="q-head"><span class="q-num">P15</span><span class="q-tag nat">NAT</span></div>
+  <p>Three keys hashed uniformly into 10 slots. Probability of at least one collision?</p>
+  <details class="solution"><summary>Solution</summary><div><p>1 − (10·9·8)/10³ = 1 − 0.72 = 0.28. <span class="ans">0.28</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="9">
+  <div class="q-head"><span class="q-num">P16</span><span class="q-tag nat">NAT</span></div>
+  <p>A table of 11 slots is rehashed as soon as α exceeds 0.75. Inserting keys one by one into the empty table, which insertion (1st, 2nd, …) triggers the first rehash?</p>
+  <details class="solution"><summary>Solution</summary><div><p>8/11 = 0.727 ≤ 0.75; 9/11 = 0.818 &gt; 0.75. The 9th insertion. <span class="ans">9</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="0.33" data-tol="0.005">
+  <div class="q-head"><span class="q-num">P17</span><span class="q-tag nat">NAT</span></div>
+  <p>Five keys hashed uniformly into 5 slots. Probability that slot 0 is empty (two decimals)?</p>
+  <details class="solution"><summary>Solution</summary><div><p>(4/5)⁵ = 0.32768 ≈ 0.33. <span class="ans">0.33</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P18</span><span class="q-tag">MCQ</span></div>
+  <p>Which operation is efficient on a balanced BST but not on a hash table?</p>
+  <ol class="opts"><li>insert</li><li>exact-match search</li><li>print all keys between 20 and 50 in order</li><li>delete</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Hashing destroys order; a range query needs a scan of the whole table (Θ(m + n)), versus O(log n + output) in a BST. <span class="ans">(C)</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P19</span><span class="q-tag">MCQ</span></div>
+  <p>Why is m = 2ᵖ a poor choice for the division method h(k) = k mod m?</p>
+  <ol class="opts"><li>The modulo operation is slow</li><li>h(k) then depends only on the p lowest-order bits of k</li><li>It causes secondary clustering</li><li>It makes α &gt; 1</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>k mod 2ᵖ is just the low p bits; patterns in those bits (e.g. all even keys) leave slots unused. A prime away from powers of 2 uses all bits. <span class="ans">(B)</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">P20</span><span class="q-tag">MCQ</span></div>
+  <p>In open addressing with tombstones, a slot marked DELETED is treated as</p>
+  <ol class="opts"><li>empty by search and by insert</li><li>occupied by search and by insert</li><li>empty by search, occupied by insert</li><li>occupied by search, available by insert</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Search must continue past it (keys beyond may exist); insert may reuse it (after checking the key is not already present). <span class="ans">(D)</span></p></div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="traps">
+<h2>Traps and night-before revision</h2>
+<div class="callout trap">
+  <div class="callout-title">Mistakes that cost marks</div>
+  <ul>
+    <li>Forgetting wrap-around: in a table of 10, the slot after 9 is 0.</li>
+    <li>Computing quadratic probes as h + i instead of h + i²; or adding i² to the previous probe instead of to h(k).</li>
+    <li>Taking h₂(k) as the first probe in double hashing; the first probe is h₁(k), then h₁ + h₂, h₁ + 2h₂, …</li>
+    <li>Counting probes from 0; the home slot is probe 1 (unless the question defines "collisions", which is probes − 1).</li>
+    <li>Using uniform probabilities for "next key lands in slot s" under linear probing — runs attract keys.</li>
+    <li>Emptying a slot on delete in open addressing.</li>
+    <li>Claiming chaining requires α ≤ 1, or open addressing can exceed it.</li>
+    <li>Choosing an h₂ that can be 0 or shares a factor with m.</li>
+    <li>Building one scheme's table from another's: every scheme must be replayed from the empty table.</li>
+  </ul>
+</div>
+<div class="quick-rev">
+  <h3>Night-before list</h3>
+  <ol>
+    <li>Hashing: O(1) expected search / insert / delete; Θ(n) worst; no order.</li>
+    <li>Division h = k mod m: m prime, not near 2ᵖ. Multiplication ⌊m·frac(kA)⌋, A ≈ 0.618, m may be 2ᵖ.</li>
+    <li>Universal family: Pr[collision] ≤ 1/m for any two keys; ((ak + b) mod p) mod m.</li>
+    <li>Chaining: unsuccessful Θ(1 + α), successful ≈ 1 + α/2, α may exceed 1.</li>
+    <li>Open addressing: α ≤ 1; unsuccessful ≤ 1/(1 − α), successful ≤ (1/α) ln(1/(1 − α)).</li>
+    <li>Linear probing: (h + i) mod m; primary clustering; Knuth ½(1 + 1/(1 − α)²) and ½(1 + 1/(1 − α)).</li>
+    <li>Quadratic: (h + i²) mod m; secondary clustering; m prime and α ≤ ½ guarantees insertion.</li>
+    <li>Double: (h₁ + i·h₂) mod m; h₂ ≠ 0 and coprime to m; ≈ m² probe sequences.</li>
+    <li>α = 0.5 / 0.75 / 0.9 → 1/(1 − α) = 2 / 4 / 10.</li>
+    <li>Delete in open addressing with a tombstone; search skips it, insert reuses it.</li>
+    <li>Rehash when α crosses a threshold: double m, reinsert all, amortised O(1).</li>
+    <li>No collision among n keys: m(m − 1)…(m − n + 1)/mⁿ.</li>
+    <li>Expected empty slots m(1 − 1/m)ⁿ; expected colliding pairs C(n, 2)/m.</li>
+    <li>Linear probing: an empty slot after a run of r keys receives the next key with probability (r + 1)/m.</li>
+    <li>Final table → constraints "key displaced d slots ⇒ inserted after the keys in those d slots".</li>
+    <li>Perfect hashing: O(1) worst-case search for a static set.</li>
+  </ol>
+</div>
+</section>
+
+</main>
+
+<aside id="toc" aria-label="On this page"></aside>
+</div>
+
+<script src="assets/dsa-core.js"></script>
+<script src="assets/dsa-ds.js"></script>
+<script src="assets/dsa-graph.js"></script>
+<script src="assets/dsa-algo.js"></script>
+</body>
+</html>

@@ -1,0 +1,900 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>05 · Stacks — GATE CSE Data Structures &amp; Algorithms</title>
+<script>(function(){try{var t=localStorage.getItem('dsa-theme');if(!t)t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.setAttribute('data-theme',t);}catch(e){}})();</script>
+<link rel="stylesheet" href="assets/dsa.css">
+</head>
+<body data-page="05">
+<svg class="svg-defs" aria-hidden="true" focusable="false"><defs>
+  <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c1" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c2" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c3" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c4" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c5" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c6" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c6" d="M0,0 L10,5 L0,10 z"/></marker>
+</defs></svg>
+
+<div class="app">
+<nav id="sidebar" aria-label="Chapters"></nav>
+
+
+<main class="content">
+
+<header class="chapter-hero">
+  <div class="eyebrow">Chapter 05 · Linear structures</div>
+  <h1>Stacks: LIFO, Expression Conversion &amp; Stack Permutations</h1>
+  <p class="lede">A stack lets you touch only its top. That single restriction makes it the natural structure for anything that must be
+  undone in reverse order: function calls, matching brackets, backtracking, and above all expressions. GATE asks stacks in three ways:
+  converting and evaluating infix / prefix / postfix expressions (often "what is on the stack at step k" or "maximum stack depth"),
+  deciding which output sequences a stack can produce, and implementing one structure with another (two stacks in one array, a queue
+  from two stacks). This chapter covers all of them with full trace tables.</p>
+  <div class="meta-row">
+    <span class="chip c1"><b>Syllabus</b> stacks</span>
+    <span class="chip c4"><b>GATE weight</b> ≈ 1 question / year (expressions, permutations, implementations)</span>
+    <span class="chip c2"><b>Reading</b> ~1.5 h + practice</span>
+  </div>
+</header>
+
+<div class="radar">
+  <div class="radar-title">🎯 Exam radar: how GATE tests this chapter</div>
+  <ul>
+    <li><span class="r-topic">Postfix / prefix evaluation</span><span class="r-bar" style="--v:90%"></span><span class="r-note">"Value of this postfix expression", "top two elements after the first * is applied", operand order for − and /.</span></li>
+    <li><span class="r-topic">Infix → postfix / prefix</span><span class="r-bar" style="--v:80%"></span><span class="r-note">Convert, or ask the stack contents / maximum stack size during conversion. ^ is right-associative.</span></li>
+    <li><span class="r-topic">Stack permutations</span><span class="r-bar" style="--v:55%"></span><span class="r-note">Which output order is impossible with push order 1, 2, …, n; how many are possible (Catalan).</span></li>
+    <li><span class="r-topic">Implementations</span><span class="r-bar" style="--v:50%"></span><span class="r-note">Two stacks in one array (overflow condition), queue using two stacks (number of operations), stack using queues.</span></li>
+    <li><span class="r-topic">Operation sequences</span><span class="r-bar" style="--v:40%"></span><span class="r-note">A sequence of push / pop: what is popped, what remains, what is the top.</span></li>
+  </ul>
+</div>
+
+<!-- ============================================================ -->
+<section id="adt">
+<h2>The stack ADT</h2>
+
+<div class="callout def">
+  <div class="callout-title">Stack</div>
+  <p>An ordered collection in which insertion (<b>push</b>) and deletion (<b>pop</b>) happen at the same end, the <b>top</b>. The last element
+  pushed is the first one popped: <b>LIFO</b> (last in, first out). Other operations: <code>peek</code> / <code>top</code> (read the top without removing it),
+  <code>isEmpty</code>, <code>isFull</code> (bounded array version), <code>size</code>.</p>
+</div>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 210" role="img" aria-label="Push and pop on a stack">
+  <text class="txt small bold" x="20" y="20">push(10), push(20), push(30), pop(), push(40)</text>
+  <g>
+    <line class="ln" x1="40" y1="60" x2="40" y2="190"/><line class="ln" x1="100" y1="60" x2="100" y2="190"/><line class="ln" x1="40" y1="190" x2="100" y2="190"/>
+    <rect class="box c1" x="44" y="158" width="52" height="28" rx="4"/><text class="txt mid small" x="70" y="177">10</text>
+    <text class="txt tiny mid muted" x="70" y="205">push 10</text>
+  </g>
+  <g>
+    <line class="ln" x1="150" y1="60" x2="150" y2="190"/><line class="ln" x1="210" y1="60" x2="210" y2="190"/><line class="ln" x1="150" y1="190" x2="210" y2="190"/>
+    <rect class="box c1" x="154" y="158" width="52" height="28" rx="4"/><text class="txt mid small" x="180" y="177">10</text>
+    <rect class="box c1" x="154" y="126" width="52" height="28" rx="4"/><text class="txt mid small" x="180" y="145">20</text>
+    <text class="txt tiny mid muted" x="180" y="205">push 20</text>
+  </g>
+  <g>
+    <line class="ln" x1="260" y1="60" x2="260" y2="190"/><line class="ln" x1="320" y1="60" x2="320" y2="190"/><line class="ln" x1="260" y1="190" x2="320" y2="190"/>
+    <rect class="box c1" x="264" y="158" width="52" height="28" rx="4"/><text class="txt mid small" x="290" y="177">10</text>
+    <rect class="box c1" x="264" y="126" width="52" height="28" rx="4"/><text class="txt mid small" x="290" y="145">20</text>
+    <rect class="box c3" x="264" y="94" width="52" height="28" rx="4"/><text class="txt mid small" x="290" y="113">30</text>
+    <text class="txt tiny mid muted" x="290" y="205">push 30</text>
+  </g>
+  <g>
+    <line class="ln" x1="370" y1="60" x2="370" y2="190"/><line class="ln" x1="430" y1="60" x2="430" y2="190"/><line class="ln" x1="370" y1="190" x2="430" y2="190"/>
+    <rect class="box c1" x="374" y="158" width="52" height="28" rx="4"/><text class="txt mid small" x="400" y="177">10</text>
+    <rect class="box c1" x="374" y="126" width="52" height="28" rx="4"/><text class="txt mid small" x="400" y="145">20</text>
+    <rect class="box c5 dash" x="374" y="56" width="52" height="28" rx="4"/><text class="txt mid small c5" x="400" y="75">30</text>
+    <line class="ln c5" x1="400" y1="94" x2="400" y2="88" marker-end="url(#arr-c5)"/>
+    <text class="txt tiny mid muted" x="400" y="205">pop → 30</text>
+  </g>
+  <g>
+    <line class="ln" x1="480" y1="60" x2="480" y2="190"/><line class="ln" x1="540" y1="60" x2="540" y2="190"/><line class="ln" x1="480" y1="190" x2="540" y2="190"/>
+    <rect class="box c1" x="484" y="158" width="52" height="28" rx="4"/><text class="txt mid small" x="510" y="177">10</text>
+    <rect class="box c1" x="484" y="126" width="52" height="28" rx="4"/><text class="txt mid small" x="510" y="145">20</text>
+    <rect class="box c3" x="484" y="94" width="52" height="28" rx="4"/><text class="txt mid small" x="510" y="113">40</text>
+    <text class="txt tiny mid muted" x="510" y="205">push 40</text>
+  </g>
+  <text class="txt small" x="570" y="100">top always points</text>
+  <text class="txt small" x="570" y="118">at the newest item</text>
+  <line class="ln c3" x1="566" y1="108" x2="542" y2="108" marker-end="url(#arr-c3)"/>
+  <text class="txt small c4" x="570" y="160">popped order: 30</text>
+  <text class="txt small c4" x="570" y="178">(reverse of arrival)</text>
+</svg>
+<figcaption><b>Figure 5.1</b> Every push and pop happens at the top. Popping everything at the end would give 40, 20, 10: the reverse of the order in which the survivors arrived.</figcaption>
+</figure>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Operation</th><th>Array implementation</th><th>Linked implementation (push / pop at head)</th><th>Error case</th></tr></thead>
+<tbody>
+<tr><td>push(x)</td><td>O(1)</td><td>O(1)</td><td>overflow (array full)</td></tr>
+<tr><td>pop()</td><td>O(1)</td><td>O(1)</td><td>underflow (stack empty)</td></tr>
+<tr><td>peek()</td><td>O(1)</td><td>O(1)</td><td>empty</td></tr>
+<tr><td>isEmpty / size</td><td>O(1)</td><td>O(1) (keep a counter for size)</td><td>—</td></tr>
+<tr><td>search for a key</td><td>O(n)</td><td>O(n)</td><td>— (not a stack operation)</td></tr>
+</tbody></table></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="implementation">
+<h2>Implementations in C</h2>
+
+<h3>Array implementation (top = −1 means empty)</h3>
+<div class="grid-2">
+<pre><code>#define MAX 100
+int s[MAX];
+int top = -1;                 /* empty stack */
+
+void push(int x) {
+    if (top == MAX - 1) { printf("overflow"); return; }
+    s[++top] = x;             /* increment first, then store */
+}
+int pop(void) {
+    if (top == -1) { printf("underflow"); return -1; }
+    return s[top--];          /* read first, then decrement */
+}
+int peek(void) { return s[top]; }
+int isEmpty(void) { return top == -1; }</code></pre>
+<div>
+<figure class="diagram">
+<svg viewBox="0 0 330 170" role="img" aria-label="Array stack with top index">
+  <g>
+    <rect class="box c1" x="20" y="40" width="44" height="34"/><text class="txt mid small" x="42" y="62">10</text>
+    <rect class="box c1" x="64" y="40" width="44" height="34"/><text class="txt mid small" x="86" y="62">20</text>
+    <rect class="box c3" x="108" y="40" width="44" height="34"/><text class="txt mid small" x="130" y="62">40</text>
+    <rect class="box plain" x="152" y="40" width="44" height="34"/><rect class="box plain" x="196" y="40" width="44" height="34"/><rect class="box plain" x="240" y="40" width="44" height="34"/>
+    <text class="txt tiny mid muted" x="42" y="90">0</text><text class="txt tiny mid muted" x="86" y="90">1</text><text class="txt tiny mid muted" x="130" y="90">2</text>
+    <text class="txt tiny mid muted" x="174" y="90">3</text><text class="txt tiny mid muted" x="218" y="90">4</text><text class="txt tiny mid muted" x="262" y="90">5 = MAX−1</text>
+  </g>
+  <line class="ln c3" x1="130" y1="130" x2="130" y2="98" marker-end="url(#arr-c3)"/>
+  <text class="txt small mid c3" x="130" y="146">top = 2</text>
+  <text class="txt tiny muted" x="20" y="24">size = top + 1 = 3</text>
+  <text class="txt tiny muted" x="170" y="146">full when top = MAX − 1</text>
+  <text class="txt tiny muted" x="170" y="160">empty when top = −1</text>
+</svg>
+<figcaption><b>Figure 5.2</b> Array stack. Elements above <code>top</code> are garbage; <code>pop</code> only moves the index.</figcaption>
+</figure>
+</div>
+</div>
+
+<div class="callout note">
+  <div class="callout-title">The other convention: top = 0 means empty</div>
+  <p>Some books keep <code>top</code> as the index of the next free slot: empty when top = 0, full when top = MAX, push is <code>s[top++] = x</code>, pop is
+  <code>return s[--top]</code>. Both are correct; GATE questions state which one they use. With either, size = number of pushes − number of successful pops.</p>
+</div>
+
+<h3>Linked implementation</h3>
+<p>Push and pop at the <b>head</b> of a singly linked list: both are O(1), and the stack never overflows until memory runs out. (Pushing at the tail would make
+pop O(n), because removing the last node needs its predecessor.)</p>
+<pre><code>struct node { int data; struct node *next; };
+struct node *top = NULL;
+
+void push(int x) {
+    struct node *t = malloc(sizeof *t);
+    t-&gt;data = x;
+    t-&gt;next = top;            /* new node points to the old top */
+    top = t;
+}
+int pop(void) {
+    if (top == NULL) { printf("underflow"); return -1; }
+    struct node *t = top;
+    int x = t-&gt;data;
+    top = top-&gt;next;
+    free(t);
+    return x;
+}</code></pre>
+</section>
+
+<!-- ============================================================ -->
+<section id="two-stacks">
+<h2>Two (or more) stacks in one array</h2>
+<p>To share one array of size n between two stacks without wasting space, let them grow <b>toward each other</b>: stack 1 from the left end,
+stack 2 from the right end. Neither overflows until the array is completely full.</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 170" role="img" aria-label="Two stacks growing toward each other in one array">
+  <rect class="box c1" x="40" y="50" width="50" height="40"/><text class="txt mid small" x="65" y="75">a</text>
+  <rect class="box c1" x="90" y="50" width="50" height="40"/><text class="txt mid small" x="115" y="75">b</text>
+  <rect class="box c1" x="140" y="50" width="50" height="40"/><text class="txt mid small" x="165" y="75">c</text>
+  <rect class="box plain" x="190" y="50" width="50" height="40"/><rect class="box plain" x="240" y="50" width="50" height="40"/>
+  <rect class="box plain" x="290" y="50" width="50" height="40"/><rect class="box plain" x="340" y="50" width="50" height="40"/><rect class="box plain" x="390" y="50" width="50" height="40"/>
+  <rect class="box c4" x="440" y="50" width="50" height="40"/><text class="txt mid small" x="465" y="75">z</text>
+  <rect class="box c4" x="490" y="50" width="50" height="40"/><text class="txt mid small" x="515" y="75">y</text>
+  <rect class="box c4" x="540" y="50" width="50" height="40"/><text class="txt mid small" x="565" y="75">x</text>
+  <text class="txt tiny mid muted" x="65" y="106">0</text><text class="txt tiny mid muted" x="565" y="106">n−1</text>
+  <line class="ln c1 thick" x1="165" y1="130" x2="165" y2="96" marker-end="url(#arr-c1)"/><text class="txt small mid c1" x="165" y="148">top1 (starts at −1)</text>
+  <line class="ln c4 thick" x1="465" y1="130" x2="465" y2="96" marker-end="url(#arr-c4)"/><text class="txt small mid c4" x="465" y="148">top2 (starts at n)</text>
+  <line class="ln c1" x1="200" y1="36" x2="300" y2="36" marker-end="url(#arr-c1)"/><text class="txt tiny c1" x="200" y="28">stack 1 grows right</text>
+  <line class="ln c4" x1="430" y1="36" x2="330" y2="36" marker-end="url(#arr-c4)"/><text class="txt tiny c4 end" x="430" y="28">stack 2 grows left</text>
+  <text class="txt small c5" x="610" y="66">overflow when</text>
+  <text class="txt small bold c5" x="610" y="86">top1 + 1 = top2</text>
+</svg>
+<figcaption><b>Figure 5.3</b> Two stacks share one array. A push to either stack fails only when the two tops are adjacent, i.e. when all n cells are used.</figcaption>
+</figure>
+
+<ul>
+  <li>0-based array A[0..n−1]: top1 = −1, top2 = n initially. push1: <code>A[++top1] = x</code>; push2: <code>A[--top2] = x</code>. Full when <b>top1 = top2 − 1</b>.</li>
+  <li>1-based array A[1..n]: top1 = 0, top2 = n + 1 initially; full again when top1 = top2 − 1.</li>
+  <li>The naive alternative, splitting the array into halves [0..n/2 − 1] and [n/2..n−1], can report overflow in one half while the other is empty.</li>
+  <li><b>k stacks</b> in one array: divide the array into k fixed regions (simple, wastes space), or keep a free list plus "next" indices so any stack can use any free cell
+  (O(1) operations, extra arrays of size n).</li>
+</ul>
+</section>
+
+<!-- ============================================================ -->
+<section id="applications">
+<h2>Applications</h2>
+
+<div class="grid-3">
+  <div class="card c1"><h4>Function calls</h4><p>Each call pushes an activation record (parameters, locals, return address); return pops it. Recursion depth = maximum stack height (chapter 03).</p></div>
+  <div class="card c3"><h4>Matching brackets</h4><p>Push every opening bracket; on a closing bracket, pop and check that it matches. Balanced iff every pop matches and the stack ends empty.</p></div>
+  <div class="card c4"><h4>Undo / backtracking</h4><p>Editors keep an undo stack; maze solving and DFS push choices and pop to backtrack (DFS with an explicit stack, chapter 19).</p></div>
+</div>
+
+<h3>Balanced parentheses</h3>
+<pre><code>int balanced(const char *e) {
+    char st[100]; int top = -1;
+    for (; *e; e++) {
+        if (*e == '(' || *e == '[' || *e == '{') st[++top] = *e;
+        else if (*e == ')' || *e == ']' || *e == '}') {
+            if (top == -1) return 0;                       /* closer with nothing open */
+            char o = st[top--];
+            if ((*e == ')' &amp;&amp; o != '(') || (*e == ']' &amp;&amp; o != '[') || (*e == '}' &amp;&amp; o != '{')) return 0;
+        }
+    }
+    return top == -1;                                      /* nothing left open */
+}</code></pre>
+<p>For a single bracket type a counter is enough (depth +1 on '(' and −1 on ')', never negative, ends at 0); the <b>maximum depth</b> reached is the maximum stack size.
+For "((())(()))" the depth goes 1, 2, 3, 2, 1, 2, 3, 2, 1, 0: maximum 3.</p>
+
+<h3>Removing recursion with an explicit stack</h3>
+<p>Any recursive procedure can be made iterative by pushing what the recursion would have kept in its frames. Example: preorder traversal of a binary tree.</p>
+<pre><code>void preorder(struct tnode *root) {
+    struct tnode *st[100]; int top = -1;
+    if (root) st[++top] = root;
+    while (top &gt;= 0) {
+        struct tnode *p = st[top--];
+        printf("%d ", p-&gt;key);
+        if (p-&gt;right) st[++top] = p-&gt;right;   /* push right first … */
+        if (p-&gt;left)  st[++top] = p-&gt;left;    /* … so left is popped first */
+    }
+}</code></pre>
+
+<h3>Min-stack: getMin() in O(1)</h3>
+<p>Keep a second stack whose top is always the minimum of the main stack: on push(x), push min(x, current min) onto it; on pop, pop both. Every operation stays O(1)
+at the cost of O(n) extra space.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="notation">
+<h2>Infix, prefix and postfix notation</h2>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Notation</th><th>Operator position</th><th>Example for (a + b) × c</th><th>Needs parentheses / precedence?</th></tr></thead>
+<tbody>
+<tr><td>Infix</td><td>between operands</td><td><code>(a + b) * c</code></td><td>Yes</td></tr>
+<tr><td>Prefix (Polish)</td><td>before its operands</td><td><code>* + a b c</code></td><td>No</td></tr>
+<tr><td>Postfix (reverse Polish)</td><td>after its operands</td><td><code>a b + c *</code></td><td>No</td></tr>
+</tbody></table></div>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 220" role="img" aria-label="Expression tree and the three traversals">
+  <line class="tedge" x1="180" y1="40" x2="110" y2="100"/><line class="tedge" x1="180" y1="40" x2="250" y2="100"/>
+  <line class="tedge" x1="110" y1="100" x2="70" y2="160"/><line class="tedge" x1="110" y1="100" x2="150" y2="160"/>
+  <line class="tedge" x1="250" y1="100" x2="210" y2="160"/><line class="tedge" x1="250" y1="100" x2="290" y2="160"/>
+  <circle class="tnode c3" cx="180" cy="40" r="18"/><text class="tlabel" x="180" y="45">−</text>
+  <circle class="tnode c3" cx="110" cy="100" r="18"/><text class="tlabel" x="110" y="105">*</text>
+  <circle class="tnode c3" cx="250" cy="100" r="18"/><text class="tlabel" x="250" y="105">/</text>
+  <circle class="tnode c3" cx="70" cy="160" r="18"/><text class="tlabel" x="70" y="165">+</text>
+  <circle class="tnode" cx="150" cy="160" r="18"/><text class="tlabel" x="150" y="165">c</text>
+  <circle class="tnode" cx="210" cy="160" r="18"/><text class="tlabel" x="210" y="165">d</text>
+  <circle class="tnode" cx="290" cy="160" r="18"/><text class="tlabel" x="290" y="165">e</text>
+  <line class="tedge" x1="70" y1="160" x2="40" y2="205"/><line class="tedge" x1="70" y1="160" x2="100" y2="205"/>
+  <circle class="tnode" cx="40" cy="205" r="13"/><text class="tlabel" x="40" y="210">a</text>
+  <circle class="tnode" cx="100" cy="205" r="13"/><text class="tlabel" x="100" y="210">b</text>
+  <text class="txt small" x="360" y="60">Infix (inorder + brackets):  (a + b) * c − d / e</text>
+  <text class="txt small" x="360" y="100">Prefix  (preorder):  − * + a b c / d e</text>
+  <text class="txt small" x="360" y="140">Postfix (postorder): a b + c * d e / −</text>
+  <text class="txt small muted" x="360" y="180">Operators are internal nodes, operands are leaves.</text>
+</svg>
+<figcaption><b>Figure 5.4</b> The expression tree of <code>(a + b) * c − d / e</code>. Preorder, inorder and postorder traversals give the three notations (chapter 08).</figcaption>
+</figure>
+
+<h3>Precedence and associativity used in conversion</h3>
+<div class="tbl-wrap"><table class="tbl center-cols">
+<thead><tr><th>Operator</th><th>Precedence</th><th>Associativity</th><th>Effect on conversion</th></tr></thead>
+<tbody>
+<tr><td><code>^</code> (power; GATE sometimes writes <code>$</code> or ↑)</td><td>3 (highest)</td><td>right → left</td><td><code>a^b^c</code> = <code>a^(b^c)</code> → <code>abc^^</code></td></tr>
+<tr><td><code>* / %</code></td><td>2</td><td>left → right</td><td><code>a/b*c</code> = <code>(a/b)*c</code> → <code>ab/c*</code></td></tr>
+<tr><td><code>+ −</code></td><td>1</td><td>left → right</td><td><code>a-b-c</code> = <code>(a-b)-c</code> → <code>ab-c-</code></td></tr>
+</tbody></table></div>
+
+<div class="callout tip">
+  <div class="callout-title">Fast hand method: fully parenthesise, then move each operator</div>
+  <p>Insert brackets according to precedence and associativity: <code>a + b * c − d</code> → <code>((a + (b * c)) − d)</code>. For postfix, move each operator to just before its closing
+  bracket and drop the brackets: <code>a b c * + d −</code>. For prefix, move it to just after its opening bracket: <code>− + a * b c d</code>. Use this to check the stack algorithm.</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="infix-postfix">
+<h2>Infix → postfix with an operator stack</h2>
+
+<ol class="steps">
+  <li>Scan the infix expression left to right.</li>
+  <li><b>Operand</b> → append to the output.</li>
+  <li><b>(</b> → push.</li>
+  <li><b>)</b> → pop and output operators until the matching <b>(</b>; pop the ( and discard both brackets.</li>
+  <li><b>Operator o</b> → while the top of the stack is an operator t (not a bracket) with <i>prec(t) &gt; prec(o)</i>, or <i>prec(t) = prec(o)</i> and o is <b>left</b>-associative,
+  pop t to the output. Then push o. (For right-associative ^ an equal-precedence ^ on top is <b>not</b> popped.)</li>
+  <li>At the end, pop all remaining operators to the output.</li>
+</ol>
+
+<p>Trace for <code>a + b * (c − d) / e</code>:</p>
+<div class="tbl-wrap"><table class="tbl dense">
+<thead><tr><th>#</th><th>Symbol</th><th>Action</th><th>Stack (bottom → top)</th><th>Output</th></tr></thead>
+<tbody>
+<tr><td>1</td><td>a</td><td>operand → output</td><td></td><td>a</td></tr>
+<tr><td>2</td><td>+</td><td>push +</td><td>+</td><td>a</td></tr>
+<tr><td>3</td><td>b</td><td>operand → output</td><td>+</td><td>ab</td></tr>
+<tr><td>4</td><td>*</td><td>* &gt; + : push</td><td>+ *</td><td>ab</td></tr>
+<tr><td>5</td><td>(</td><td>push (</td><td>+ * (</td><td>ab</td></tr>
+<tr><td>6</td><td>c</td><td>operand → output</td><td>+ * (</td><td>abc</td></tr>
+<tr><td>7</td><td>−</td><td>top is ( : push</td><td>+ * ( −</td><td>abc</td></tr>
+<tr><td>8</td><td>d</td><td>operand → output</td><td>+ * ( −</td><td>abcd</td></tr>
+<tr><td>9</td><td>)</td><td>pop to ( : output −</td><td>+ *</td><td>abcd−</td></tr>
+<tr><td>10</td><td>/</td><td>* has equal precedence, left-assoc: pop *, push /</td><td>+ /</td><td>abcd−*</td></tr>
+<tr><td>11</td><td>e</td><td>operand → output</td><td>+ /</td><td>abcd−*e</td></tr>
+<tr class="hl"><td>12</td><td>end</td><td>pop / then +</td><td></td><td>abcd−*e/+</td></tr>
+</tbody></table></div>
+<p>The stack held at most 4 symbols (step 7–8: <code>+ * ( −</code>). Questions about the "maximum size of the stack during conversion" count the brackets too, unless they say otherwise.</p>
+
+<div class="expr-sim" data-mode="in2post" data-expr="a+b*(c^d-e)^(f+g*h)-i" data-title="Infix → postfix (try your own expression)"></div>
+<p>The widget's default is the classic textbook expression <code>a+b*(c^d-e)^(f+g*h)-i</code> → <code>abcd^e-fgh*+^*+i-</code>; its operator stack reaches 6 symbols
+(<code>+ * ^ ( + *</code> while reading h).</p>
+
+<div class="callout trap">
+  <div class="callout-title">Associativity traps</div>
+  <ul>
+    <li><code>a − b − c</code> → <code>ab−c−</code> (left-assoc: the first − is popped when the second arrives). Writing <code>abc−−</code> means a − (b − c): wrong.</li>
+    <li><code>a ^ b ^ c</code> → <code>abc^^</code> (right-assoc: the first ^ is not popped). Writing <code>ab^c^</code> means (a^b)^c: wrong.</li>
+    <li><code>a ^ b ^ c * d</code> → <code>abc^^d*</code>: the * pops both ^ (they have higher precedence).</li>
+  </ul>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="infix-prefix">
+<h2>Infix → prefix</h2>
+<p>Two standard methods give the same answer:</p>
+<div class="grid-2">
+  <div class="card c1"><h4>Reverse method (stack)</h4><ol>
+    <li>Reverse the infix expression, swapping ( and ).</li>
+    <li>Run the postfix algorithm with one change: pop an equal-precedence operator only if the incoming operator is <b>right</b>-associative (^); for + − * / push without popping equals.</li>
+    <li>Reverse the output.</li></ol></div>
+  <div class="card c3"><h4>Parenthesise method (by hand)</h4><p>Fully bracket the expression, then move each operator just after its opening bracket. Example:
+  <code>((a + b) * c) − (d / e)</code> → <code>− * + a b c / d e</code>.</p></div>
+</div>
+
+<p>Trace of the reverse method for <code>(a + b) * c − d / e</code>. Reversed with brackets swapped: <code>e / d − c * ( b + a )</code>.</p>
+<div class="tbl-wrap"><table class="tbl dense">
+<thead><tr><th>Symbol</th><th>Action</th><th>Stack</th><th>Output</th></tr></thead>
+<tbody>
+<tr><td>e</td><td>operand</td><td></td><td>e</td></tr>
+<tr><td>/</td><td>push</td><td>/</td><td>e</td></tr>
+<tr><td>d</td><td>operand</td><td>/</td><td>ed</td></tr>
+<tr><td>−</td><td>/ is higher: pop /, push −</td><td>−</td><td>ed/</td></tr>
+<tr><td>c</td><td>operand</td><td>−</td><td>ed/c</td></tr>
+<tr><td>*</td><td>* higher than −: push</td><td>− *</td><td>ed/c</td></tr>
+<tr><td>(</td><td>push</td><td>− * (</td><td>ed/c</td></tr>
+<tr><td>b</td><td>operand</td><td>− * (</td><td>ed/cb</td></tr>
+<tr><td>+</td><td>push</td><td>− * ( +</td><td>ed/cb</td></tr>
+<tr><td>a</td><td>operand</td><td>− * ( +</td><td>ed/cba</td></tr>
+<tr><td>)</td><td>pop to (: output +</td><td>− *</td><td>ed/cba+</td></tr>
+<tr class="hl"><td>end</td><td>pop * then −</td><td></td><td>ed/cba+*−</td></tr>
+</tbody></table></div>
+<p>Reverse the output: <code>−*+abc/de</code>. Check with the tree in Figure 5.4: preorder is − * + a b c / d e. ✓</p>
+
+<div class="expr-sim" data-mode="in2pre" data-expr="(a+b)*(c-d)/e^f^g" data-title="Infix → prefix"></div>
+<p>For <code>(a+b)*(c-d)/e^f^g</code> the widget gives <code>/*+ab-cd^e^fg</code> (and the postfix is <code>ab+cd-*efg^^/</code>).</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="evaluation">
+<h2>Evaluating postfix and prefix expressions</h2>
+
+<div class="grid-2">
+<div>
+<h3>Postfix: scan left → right</h3>
+<pre><code>int evalPostfix(char *tok[], int n) {
+    int st[100], top = -1;
+    for (int i = 0; i &lt; n; i++) {
+        if (isOperand(tok[i])) st[++top] = atoi(tok[i]);
+        else {
+            int b = st[top--];     /* first pop = RIGHT operand */
+            int a = st[top--];     /* second pop = LEFT operand */
+            st[++top] = apply(tok[i], a, b);
+        }
+    }
+    return st[top];                /* exactly one value must remain */
+}</code></pre>
+</div>
+<div>
+<h3>Prefix: scan right → left</h3>
+<p>Same idea, but the scan runs from the right end, and now the <b>first</b> value popped is the <b>left</b> operand:
+<code>a = pop(); b = pop(); push(a op b)</code>.</p>
+<p>Example <code>− * + 4 3 2 5</code>: from the right push 5, 2, 3, 4; + pops 4, 3 → 7; * pops 7, 2 → 14; − pops 14, 5 → 9.</p>
+<p>Alternatively a prefix expression can be evaluated left to right with recursion: <code>eval()</code> reads an operator and calls itself twice.</p>
+</div>
+</div>
+
+<p>Trace for the postfix <code>5 6 2 + * 12 4 / −</code>:</p>
+<div class="tbl-wrap"><table class="tbl dense">
+<thead><tr><th>#</th><th>Symbol</th><th>Action</th><th>Stack (bottom → top)</th></tr></thead>
+<tbody>
+<tr><td>1</td><td>5</td><td>push</td><td>5</td></tr>
+<tr><td>2</td><td>6</td><td>push</td><td>5 6</td></tr>
+<tr><td>3</td><td>2</td><td>push</td><td>5 6 2</td></tr>
+<tr><td>4</td><td>+</td><td>pop 2, pop 6 → 6 + 2 = 8</td><td>5 8</td></tr>
+<tr><td>5</td><td>*</td><td>pop 8, pop 5 → 5 * 8 = 40</td><td>40</td></tr>
+<tr><td>6</td><td>12</td><td>push</td><td>40 12</td></tr>
+<tr><td>7</td><td>4</td><td>push</td><td>40 12 4</td></tr>
+<tr><td>8</td><td>/</td><td>pop 4, pop 12 → 12 / 4 = 3</td><td>40 3</td></tr>
+<tr class="hl"><td>9</td><td>−</td><td>pop 3, pop 40 → 40 − 3 = 37</td><td>37</td></tr>
+</tbody></table></div>
+
+<div class="expr-sim" data-mode="evalpost" data-expr="8 2 3 ^ / 2 3 * + 5 1 * -" data-title="Postfix evaluator"></div>
+<p>The default expression <code>8 2 3 ^ / 2 3 * + 5 1 * −</code> evaluates to 8 / 8 + 6 − 5 = <b>2</b>, with a maximum stack depth of 3. Switch the mode to "evaluate prefix" to try
+<code>- * + 4 3 2 5</code>.</p>
+
+<div class="callout remember">
+  <div class="callout-title">Facts GATE uses</div>
+  <ul>
+    <li>A valid postfix (or prefix) expression with binary operators has <b>operands = operators + 1</b>, and every prefix of a postfix expression has more operands than operators.</li>
+    <li>Evaluation needs only an <b>operand</b> stack; conversion needs only an <b>operator</b> stack.</li>
+    <li>Maximum operand-stack depth = the largest number of values waiting at any point. <code>1 2 3 4 5 + + + +</code> needs 5; <code>1 2 + 3 + 4 + 5 +</code> needs only 2.</li>
+    <li>With n operands, both conversion and evaluation are O(length): every symbol is pushed and popped at most once.</li>
+  </ul>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="permutations">
+<h2>Stack permutations</h2>
+<p>Push the numbers 1, 2, …, n in this order; at any moment you may pop instead of pushing the next number. Which output orders are possible?</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 210" role="img" aria-label="Railway shunting model of stack permutations">
+  <line class="ln thick" x1="20" y1="60" x2="300" y2="60"/><line class="ln thick" x1="460" y1="60" x2="740" y2="60"/>
+  <path class="ln thick" d="M 300 60 L 360 60 L 360 190 L 400 190 L 400 60 L 460 60"/>
+  <text class="txt small mid" x="380" y="205">stack (siding)</text>
+  <rect class="box c1" x="40" y="40" width="34" height="28" rx="4"/><text class="txt mid small" x="57" y="59">5</text>
+  <rect class="box c1" x="80" y="40" width="34" height="28" rx="4"/><text class="txt mid small" x="97" y="59">4</text>
+  <rect class="box c1" x="120" y="40" width="34" height="28" rx="4"/><text class="txt mid small" x="137" y="59">3</text>
+  <rect class="box c1" x="160" y="40" width="34" height="28" rx="4"/><text class="txt mid small" x="177" y="59">2</text>
+  <rect class="box c1" x="200" y="40" width="34" height="28" rx="4"/><text class="txt mid small" x="217" y="59">1</text>
+  <text class="txt small mid c1" x="137" y="96">input: 1 enters first</text>
+  <line class="ln c1" x1="250" y1="40" x2="330" y2="40" marker-end="url(#arr-c1)"/><text class="txt tiny c1" x="250" y="32">push</text>
+  <line class="ln c3" x1="420" y1="40" x2="500" y2="40" marker-end="url(#arr-c3)"/><text class="txt tiny c3" x="440" y="32">pop</text>
+  <rect class="box c3" x="520" y="40" width="34" height="28" rx="4"/><text class="txt mid small" x="537" y="59">?</text>
+  <rect class="box c3" x="560" y="40" width="34" height="28" rx="4"/><text class="txt mid small" x="577" y="59">?</text>
+  <text class="txt small mid c3" x="620" y="96">output (left = first out)</text>
+  <text class="txt small c5" x="460" y="140">Impossible pattern: if k comes out</text>
+  <text class="txt small c5" x="460" y="158">first among i &lt; j &lt; k, then i cannot</text>
+  <text class="txt small c5" x="460" y="176">come out before j ("3 … 1 … 2").</text>
+</svg>
+<figcaption><b>Figure 5.5</b> The railway picture: cars enter the siding in order 1, 2, …, n and leave from its open end. Once k leaves, every smaller car still inside is stacked in increasing order from the bottom, so they must leave in decreasing order.</figcaption>
+</figure>
+
+<div class="callout thm">
+  <div class="callout-title">Characterisation and count</div>
+  <p>An output sequence is a stack permutation <b>iff</b> it has no indices i &lt; j &lt; k (by value) appearing in the order <b>k, i, j</b> (the "312" pattern).
+  The number of stack permutations of n elements is the Catalan number</p>
+  <p class="m">Cₙ = (2n choose n) / (n + 1): 1, 1, 2, 5, 14, 42, 132, 429 for n = 0 … 7.</p>
+  <p>Every valid permutation corresponds to one sequence of n pushes and n pops in which no prefix has more pops than pushes (a Dyck word).</p>
+</div>
+
+<p><b>Checking a sequence greedily.</b> Keep a counter <i>next</i> = 1. For each wanted output x: push next, next + 1, … while next ≤ x; then the top must be x (pop it). If the
+top is some other value, x is buried below it and the sequence is impossible.</p>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>n = 5, wanted</th><th>Script</th><th>Possible?</th></tr></thead>
+<tbody>
+<tr><td>3 2 4 1 5</td><td>push 1 2 3, pop 3, pop 2, push 4, pop 4, pop 1, push 5, pop 5</td><td class="yes">yes</td></tr>
+<tr><td>4 5 3 2 1</td><td>push 1–4, pop 4, push 5, pop 5, pop 3, pop 2, pop 1</td><td class="yes">yes</td></tr>
+<tr><td>3 1 2 4 5</td><td>push 1 2 3, pop 3; want 1 but top is 2</td><td class="no">no (pattern 3,1,2)</td></tr>
+<tr><td>4 3 5 1 2</td><td>… pop 4, pop 3, push 5, pop 5; want 1 but top is 2</td><td class="no">no (pattern 5,1,2 / 4,1,2)</td></tr>
+</tbody></table></div>
+
+<div class="sq-sim" data-kind="perm" data-n="5" data-seq="3 2 4 1 5"></div>
+
+<h3>Sequences of operations</h3>
+<div class="sq-sim" data-kind="stack">push 10; push 20; pop; push 30; push 40; pop; pop; push 50; pop; pop</div>
+<p>The pops return 20, 40, 30, 50, 10 and the stack ends empty. Questions of this type are solved by drawing the stack after each operation, exactly as the widget does.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="stack-queue">
+<h2>Stacks from queues and queues from stacks</h2>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 200" role="img" aria-label="Queue implemented with two stacks">
+  <text class="txt small bold" x="20" y="22">Queue using two stacks: enqueue → push on S1; dequeue → pop from S2 (refill S2 from S1 only when S2 is empty)</text>
+  <line class="ln" x1="120" y1="50" x2="120" y2="180"/><line class="ln" x1="190" y1="50" x2="190" y2="180"/><line class="ln" x1="120" y1="180" x2="190" y2="180"/>
+  <rect class="box c1" x="124" y="148" width="62" height="28" rx="4"/><text class="txt mid small" x="155" y="167">1</text>
+  <rect class="box c1" x="124" y="116" width="62" height="28" rx="4"/><text class="txt mid small" x="155" y="135">2</text>
+  <rect class="box c1" x="124" y="84" width="62" height="28" rx="4"/><text class="txt mid small" x="155" y="103">3</text>
+  <text class="txt small mid" x="155" y="196">S1 (inbox)</text>
+  <path class="ln c3 thick" d="M 200 110 C 260 110, 300 110, 340 110" marker-end="url(#arr-c3)"/>
+  <text class="txt tiny mid c3" x="270" y="98">move all when S2 empty</text>
+  <text class="txt tiny mid c3" x="270" y="128">(order reverses)</text>
+  <line class="ln" x1="350" y1="50" x2="350" y2="180"/><line class="ln" x1="420" y1="50" x2="420" y2="180"/><line class="ln" x1="350" y1="180" x2="420" y2="180"/>
+  <rect class="box c2" x="354" y="148" width="62" height="28" rx="4"/><text class="txt mid small" x="385" y="167">3</text>
+  <rect class="box c2" x="354" y="116" width="62" height="28" rx="4"/><text class="txt mid small" x="385" y="135">2</text>
+  <rect class="box c2" x="354" y="84" width="62" height="28" rx="4"/><text class="txt mid small" x="385" y="103">1</text>
+  <text class="txt small mid" x="385" y="196">S2 (outbox)</text>
+  <line class="ln c2" x1="430" y1="98" x2="490" y2="98" marker-end="url(#arr-c2)"/><text class="txt small c2" x="496" y="102">dequeue → 1 (oldest)</text>
+  <text class="txt small" x="496" y="140">Each element is pushed and popped at most</text>
+  <text class="txt small" x="496" y="158">twice in total: 4 stack operations, so</text>
+  <text class="txt small" x="496" y="176">amortised O(1) per queue operation.</text>
+</svg>
+<figcaption><b>Figure 5.6</b> Two stacks make a FIFO queue. A single dequeue can cost O(n) (moving everything), but n operations cost O(n) altogether.</figcaption>
+</figure>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Construction</th><th>Costly operation</th><th>Worst single op</th><th>Amortised</th></tr></thead>
+<tbody>
+<tr><td>Queue from 2 stacks (lazy transfer, as above)</td><td>dequeue when S2 is empty</td><td>O(n)</td><td>O(1)</td></tr>
+<tr><td>Queue from 2 stacks (eager: keep S1 in queue order)</td><td>enqueue: move all to S2, push, move back</td><td>O(n)</td><td>O(n)</td></tr>
+<tr><td>Stack from 2 queues, push-costly</td><td>push x: enqueue x to Q2, dequeue all of Q1 into Q2, swap names</td><td>O(n)</td><td>O(n) (pop O(1))</td></tr>
+<tr><td>Stack from 2 queues, pop-costly</td><td>pop: move n − 1 elements to Q2, dequeue the last one, swap</td><td>O(n)</td><td>O(n) (push O(1))</td></tr>
+<tr><td>Stack from 1 queue</td><td>push x: enqueue x, then dequeue + enqueue the other n elements (rotate)</td><td>O(n)</td><td>O(n)</td></tr>
+</tbody></table></div>
+<p>A queue built from stacks is cheap on average because each element crosses from S1 to S2 only once. A stack built from queues has no such saving: queues cannot reverse order
+without moving everything, so one of push / pop is always Θ(n).</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="worked">
+<h2>Worked GATE-style problems</h2>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W1</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>The postfix form of <code>a + b * c − d / e * f</code> is</p>
+  <ol class="opts"><li><code>abc*+def*/−</code></li><li><code>abc*+de/f*−</code></li><li><code>ab+c*de/f*−</code></li><li><code>abc*de/f*−+</code></li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Bracket by precedence and left associativity: <code>((a + (b * c)) − ((d / e) * f))</code>. Moving each operator behind its bracket: <code>a b c * + d e / f * −</code>.</p>
+    <p>Option A would mean d / (e * f); D would mean a + (…) with + applied last.</p>
+    <p class="ans">Answer: (B)</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="2">
+  <div class="q-head"><span class="q-num">W2</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark · PYQ pattern</span></div>
+  <p>Evaluate the postfix expression <code>8 2 3 ^ / 2 3 * + 5 1 * −</code> (^ is exponentiation).</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Stack: 8, 2, 3 → ^ pops 3, 2 → 2³ = 8 → [8, 8] → / → 8 / 8 = 1 → [1] → push 2, 3 → * → 6 → [1, 6] → + → 7 → push 5, 1 → * → 5 → [7, 5] → − → 7 − 5 = 2.</p>
+    <p class="ans">Answer: 2</p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">W3</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks · PYQ pattern</span></div>
+  <p>The postfix expression <code>6 2 3 + − 3 8 2 / + * 2 ^ 3 +</code> is evaluated with a stack. Just before the first <code>*</code> is applied, the top two elements of the
+  stack (top first) are</p>
+  <ol class="opts"><li>6, 1</li><li>5, 7</li><li>7, 1</li><li>3, 2</li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>6 2 3 + → [6, 5]; − → 6 − 5 = 1 → [1]; 3 8 2 → [1, 3, 8, 2]; / → 8 / 2 = 4 → [1, 3, 4]; + → 7 → [1, 7]. Now * comes: top is 7, below it 1.
+    (It then gives 7, then 7² = 49, then 49 + 3 = 52.)</p>
+    <p class="ans">Answer: (C)</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="142">
+  <div class="q-head"><span class="q-num">W4</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Value of the postfix expression <code>10 5 + 60 6 / * 8 −</code>.</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>10 + 5 = 15; 60 / 6 = 10; 15 × 10 = 150; 150 − 8 = 142.</p>
+    <p class="ans">Answer: 142</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="9">
+  <div class="q-head"><span class="q-num">W5</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Value of the prefix expression <code>− * + 4 3 2 5</code>.</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Scan right to left: push 5, 2, 3, 4. <code>+</code>: pop 4 (left), pop 3 → 7. <code>*</code>: pop 7, pop 2 → 14. <code>−</code>: pop 14 (left), pop 5 → 14 − 5 = 9.
+    Equivalent infix: ((4 + 3) * 2) − 5.</p>
+    <p class="ans">Answer: 9</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="6">
+  <div class="q-head"><span class="q-num">W6</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>The infix expression <code>a * (b + c * (d − e))</code> is converted to postfix with the operator-stack algorithm. What is the maximum number of symbols
+  (operators and left parentheses) on the stack at any time?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>a → out; * → [*]; ( → [* (]; b → out; + → [* ( +]; c → out; * → higher than + : [* ( + *]; ( → [* ( + * (]; d → out; − → [* ( + * ( −] (6 symbols); e → out;
+    ) → pop − and ( → [* ( + *]; ) → pop *, +, ( → [*]; end → pop *. Output <code>abcde−*+*</code>. Maximum 6.</p>
+    <p class="ans">Answer: 6</p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">W7</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>The prefix form of <code>(a + b) * (c − d) / e ^ f ^ g</code> is</p>
+  <ol class="opts"><li><code>/*+ab−cd^e^fg</code></li><li><code>*+ab/−cd^^efg</code></li><li><code>/*+ab−cd^^efg</code></li><li><code>*/+ab−cd^e^fg</code></li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>^ is right-associative and highest: <code>e^(f^g)</code>. * and / are left-associative: <code>((a+b)*(c−d)) / (e^(f^g))</code>. Operators to the front of their brackets:
+    <code>/ * + a b − c d ^ e ^ f g</code>. Option C writes <code>^^efg</code>, which means (e^f)^g.</p>
+    <p class="ans">Answer: (A)</p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">W8</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark · PYQ pattern</span></div>
+  <p>The numbers 1, 2, 3, 4, 5 are pushed onto a stack in this order; pops may be interleaved with the pushes. Which output sequence is <b>not</b> possible?</p>
+  <ol class="opts"><li>3 2 4 1 5</li><li>5 4 3 2 1</li><li>3 1 2 4 5</li><li>1 5 4 3 2</li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>For 3 to come out first, 1 and 2 must already be on the stack with 2 above 1. So after 3, the next of {1, 2} to leave must be 2. "3 1 2" is the forbidden pattern.
+    The others: A push 1–3, pop 3, 2, push 4, pop 4, pop 1, push/pop 5. B push all, pop all. D push/pop 1, push 2–5, pop all.</p>
+    <p class="ans">Answer: (C)</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="14">
+  <div class="q-head"><span class="q-num">W9</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>How many distinct output sequences can be produced by pushing 1, 2, 3, 4 in order onto an initially empty stack, with pops interleaved arbitrarily (every element
+  is eventually popped)?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>The count is the Catalan number C₄ = (8 choose 4) / 5 = 70 / 5 = 14. (Of the 24 permutations, the 10 containing the 312 pattern are impossible.)</p>
+    <p class="ans">Answer: 14</p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">W10</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark · PYQ pattern</span></div>
+  <p>Two stacks share an array A[1..n]. Stack 1 starts at the left with top1 = 0 and grows right; stack 2 starts at the right with top2 = n + 1 and grows left.
+  For best use of space, the condition for "stack full" is</p>
+  <ol class="opts"><li>top1 = n/2 and top2 = n/2 + 1</li><li>top1 + top2 = n</li><li>top1 = n or top2 = 1</li><li>top1 = top2 − 1</li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>The array is full exactly when no free cell remains between the two tops, i.e. the tops are adjacent: top1 + 1 = top2. Option A wastes space (it fixes halves);
+    C allows one stack to overrun the other's elements.</p>
+    <p class="ans">Answer: (D)</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="12">
+  <div class="q-head"><span class="q-num">W11</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>A queue is implemented with two stacks S1, S2: enqueue pushes on S1; dequeue pops from S2, and if S2 is empty it first pops every element of S1 and pushes it on S2.
+  Starting empty, the operations <code>enq 1, enq 2, deq, enq 3, deq, deq</code> are performed. How many stack push and pop operations are executed in total?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <div class="tbl-wrap"><table class="tbl dense"><thead><tr><th>Operation</th><th>Stack operations</th><th>Count</th></tr></thead><tbody>
+    <tr><td>enq 1, enq 2</td><td>push S1, push S1</td><td>2</td></tr>
+    <tr><td>deq</td><td>S2 empty: pop 2 / push S2, pop 1 / push S2 (4), then pop S2 → 1</td><td>5</td></tr>
+    <tr><td>enq 3</td><td>push S1</td><td>1</td></tr>
+    <tr><td>deq</td><td>pop S2 → 2</td><td>1</td></tr>
+    <tr><td>deq</td><td>S2 empty: pop 3 / push S2 (2), pop S2 → 3</td><td>3</td></tr>
+    </tbody></table></div>
+    <p>Total 2 + 5 + 1 + 1 + 3 = 12. In general each element costs at most 4 stack operations.</p>
+    <p class="ans">Answer: 12</p>
+  </div></details>
+</div>
+
+<div class="q mcq msq" data-answer="A,C">
+  <div class="q-head"><span class="q-num">W12</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>A stack is implemented with two queues Q1, Q2 so that <code>pop</code> is O(1). Which statements are correct for a stack currently holding n elements?</p>
+  <ol class="opts"><li>A push performs n + 1 enqueues and n dequeues.</li><li>A push performs one enqueue only.</li><li>After every push, Q1 holds the elements with the most recently pushed one at its front.</li><li>The amortised cost of push is O(1).</li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>For O(1) pop the newest element must be at the front of a queue. Push x: enqueue x into the empty Q2 (1 enqueue), then dequeue each of the n elements of Q1 and enqueue it
+    into Q2 (n dequeues, n enqueues), then swap names. That is n + 1 enqueues and n dequeues (A), and Q1 now has x at its front (C). Push stays Θ(n) every time, so D is false.</p>
+    <p class="ans">Answer: A, C</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="3">
+  <div class="q-head"><span class="q-num">W13</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>The string <code>((())(()))</code> is checked for balance with a stack. What is the maximum number of elements on the stack during the check?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Depth after each character: 1, 2, 3, 2, 1, 2, 3, 2, 1, 0. Maximum 3, and it ends at 0 with no negative step, so the string is balanced.</p>
+    <p class="ans">Answer: 3</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="90">
+  <div class="q-head"><span class="q-num">W14</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>On an empty stack: <code>push 10, push 20, pop, push 30, push 40, pop, pop, push 50, pop, pop</code>. What is the sum of the second and fourth values popped?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Pops in order: 20, 40, 30, 50, 10 (check with the stack widget above). Second + fourth = 40 + 50 = 90.</p>
+    <p class="ans">Answer: 90</p>
+  </div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="practice">
+<h2>Practice set</h2>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P1</span><span class="q-tag">MCQ</span></div>
+  <p>Postfix of <code>a − b + c * d / e</code>:</p>
+  <ol class="opts"><li><code>ab−cd*e/+</code></li><li><code>abc−+d*e/</code></li><li><code>ab−cde/*+</code></li><li><code>abcd*e/+−</code></li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><code>((a − b) + ((c * d) / e))</code> → <code>ab− cd* e/ +</code>. <span class="ans">(A)</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P2</span><span class="q-tag">MCQ</span></div>
+  <p>Prefix of <code>a − b + c * d / e</code>:</p>
+  <ol class="opts"><li><code>−a+b/*cde</code></li><li><code>+−ab*c/de</code></li><li><code>+−ab/*cde</code></li><li><code>−+ab/*cde</code></li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><code>((a − b) + ((c * d) / e))</code> → <code>+ − a b / * c d e</code>. Option B would be c * (d / e). <span class="ans">(C)</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="37">
+  <div class="q-head"><span class="q-num">P3</span><span class="q-tag nat">NAT</span></div>
+  <p>Evaluate <code>5 6 2 + * 12 4 / −</code>.</p>
+  <details class="solution"><summary>Solution</summary><div><p>5 × (6 + 2) − 12 / 4 = 40 − 3 = 37 (trace table in the evaluation section). <span class="ans">37</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="21">
+  <div class="q-head"><span class="q-num">P4</span><span class="q-tag nat">NAT</span></div>
+  <p>Evaluate the prefix expression <code>+ 9 * 2 6</code>.</p>
+  <details class="solution"><summary>Solution</summary><div><p>9 + (2 × 6) = 21. <span class="ans">21</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="4">
+  <div class="q-head"><span class="q-num">P5</span><span class="q-tag nat">NAT</span></div>
+  <p>Evaluate the prefix expression <code>/ − 20 * 2 4 3</code> (integer division).</p>
+  <details class="solution"><summary>Solution</summary><div><p>Right to left: push 3, 4, 2; * → 2 × 4 = 8; push 20; − → 20 − 8 = 12; / → 12 / 3 = 4. Infix: (20 − 2 × 4) / 3. <span class="ans">4</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="42">
+  <div class="q-head"><span class="q-num">P6</span><span class="q-tag nat">NAT</span></div>
+  <p>Number of stack permutations of 1, 2, 3, 4, 5.</p>
+  <details class="solution"><summary>Solution</summary><div><p>C₅ = (10 choose 5) / 6 = 252 / 6 = 42. <span class="ans">42</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">P7</span><span class="q-tag">MCQ</span></div>
+  <p>Push order 1, 2, 3, 4, 5. Which output is impossible?</p>
+  <ol class="opts"><li>4 5 3 2 1</li><li>1 5 4 3 2</li><li>3 2 4 1 5</li><li>4 3 5 1 2</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>In D, after 4, 3 and 5 leave, the stack holds 1 (bottom) and 2 (top), so 1 cannot come before 2. <span class="ans">(D)</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P8</span><span class="q-tag">MCQ</span></div>
+  <p>Postfix of <code>a ^ b ^ c * d</code>:</p>
+  <ol class="opts"><li><code>ab^c^d*</code></li><li><code>abc^^d*</code></li><li><code>abcd*^^</code></li><li><code>ab^cd*^</code></li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>^ is right-associative and above *: <code>(a ^ (b ^ c)) * d</code> → <code>a b c ^ ^ d *</code>. <span class="ans">(B)</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="5">
+  <div class="q-head"><span class="q-num">P9</span><span class="q-tag nat">NAT</span></div>
+  <p>Maximum operand-stack depth while evaluating <code>1 2 3 4 5 + + + +</code>.</p>
+  <details class="solution"><summary>Solution</summary><div><p>All five operands are pushed before the first operator. (The left-leaning form <code>1 2 + 3 + 4 + 5 +</code> needs only 2.) <span class="ans">5</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="3">
+  <div class="q-head"><span class="q-num">P10</span><span class="q-tag nat">NAT</span></div>
+  <p>An array stack uses <code>top = −1</code> for empty. After 7 pushes and 3 pops (no errors), what is the value of <code>top</code>?</p>
+  <details class="solution"><summary>Solution</summary><div><p>4 elements remain at indices 0 … 3, so top = 3 (size = top + 1). <span class="ans">3</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P11</span><span class="q-tag">MCQ</span></div>
+  <p>A stack is implemented with a singly linked list that has only a head pointer. For both push and pop to be O(1), they should operate</p>
+  <ol class="opts"><li>at the head</li><li>at the tail</li><li>push at the tail, pop at the head</li><li>impossible with a singly linked list</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Inserting and deleting the first node is O(1). Deleting the last node needs its predecessor: O(n). <span class="ans">(A)</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P12</span><span class="q-tag">MCQ</span></div>
+  <p>Postfix of <code>((a + b) * c − (d − e)) ^ (f + g)</code>:</p>
+  <ol class="opts"><li><code>ab+c*de−fg+^−</code></li><li><code>ab+c*−de−fg+^</code></li><li><code>ab+c*de−−fg+^</code></li><li><code>abc+*de−−fg+^</code></li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><code>(((a + b) * c) − (d − e))</code> → <code>ab+c*de−−</code>; then <code>fg+</code>; then <code>^</code>. <span class="ans">(C)</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P13</span><span class="q-tag">MCQ</span></div>
+  <p>The infix form of the postfix expression <code>a b + c d − *</code> is</p>
+  <ol class="opts"><li><code>a + b * c − d</code></li><li><code>(a + b) * (c − d)</code></li><li><code>a + (b * c) − d</code></li><li><code>(a + b * c) − d</code></li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Evaluate symbolically: ab+ → (a+b); cd− → (c−d); * combines them. <span class="ans">(B)</span></p></div></details>
+</div>
+
+<div class="q mcq msq" data-answer="A,B,D">
+  <div class="q-head"><span class="q-num">P14</span><span class="q-tag msq">MSQ</span></div>
+  <p>Which strings are balanced?</p>
+  <ol class="opts"><li><code>{[()()]}</code></li><li><code>(()[]){}</code></li><li><code>([)]</code></li><li><code>[(){()}]</code></li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>In C, after <code>( [</code> the closer <code>)</code> meets <code>[</code> on top: mismatch. The others close in reverse order of opening. <span class="ans">A, B, D</span></p></div></details>
+</div>
+
+<div class="q mcq msq" data-answer="A,D">
+  <div class="q-head"><span class="q-num">P15</span><span class="q-tag msq">MSQ</span></div>
+  <p>A queue is built from two stacks with lazy transfer (Figure 5.6). Which are true for a sequence of m enqueue / dequeue operations starting from empty?</p>
+  <ol class="opts"><li>The total number of stack operations is O(m).</li><li>Every dequeue is O(1).</li><li>Every enqueue is O(n).</li><li>A single dequeue can take Θ(n) time.</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Each element is pushed and popped at most twice: O(m) total, amortised O(1). The dequeue that triggers a transfer of n elements costs Θ(n). Enqueue is one push. <span class="ans">A, D</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="50">
+  <div class="q-head"><span class="q-num">P16</span><span class="q-tag nat">NAT</span></div>
+  <p>For the operation sequence of W14, which value is popped fourth?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Pops: 20, 40, 30, 50, 10. <span class="ans">50</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="5">
+  <div class="q-head"><span class="q-num">P17</span><span class="q-tag nat">NAT</span></div>
+  <p>A valid postfix expression uses only binary operators and contains 4 operators. How many operands does it contain?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Each binary operator turns two stack values into one, reducing the count by 1; one value must remain: operands = operators + 1 = 5. <span class="ans">5</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">P18</span><span class="q-tag">MCQ</span></div>
+  <p>Which data structure is most natural for converting a recursive function into an iterative one?</p>
+  <ol class="opts"><li>Queue</li><li>Priority queue</li><li>Hash table</li><li>Stack</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>The call stack is a stack of activation records; an explicit stack replaces it. <span class="ans">(D)</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="-4">
+  <div class="q-head"><span class="q-num">P19</span><span class="q-tag nat">NAT</span></div>
+  <p>Evaluate the postfix expression <code>2 3 1 * + 9 −</code>.</p>
+  <details class="solution"><summary>Solution</summary><div><p>3 × 1 = 3; 2 + 3 = 5; 5 − 9 = −4. Note the order: the first popped value (9) is the right operand. <span class="ans">−4</span></p></div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="traps">
+<h2>Traps and night-before revision</h2>
+
+<div class="callout trap">
+  <div class="callout-title">Mistakes that cost marks</div>
+  <ul>
+    <li>Reversing the operands of − and / in postfix evaluation: the <b>first</b> value popped is the <b>right</b> operand (in prefix evaluation, it is the left operand).</li>
+    <li>Treating ^ as left-associative: <code>a^b^c</code> → <code>abc^^</code>, not <code>ab^c^</code>.</li>
+    <li>Popping an equal-precedence operator when converting to prefix with the reverse method (only ^ pops equals there).</li>
+    <li>Forgetting to count the left parentheses when asked for the maximum stack size during conversion.</li>
+    <li>Using fixed halves for two stacks in one array; the space-efficient overflow condition is top1 + 1 = top2.</li>
+    <li>Calling every stack permutation possible: the pattern "k … i … j" with i &lt; j &lt; k is impossible.</li>
+    <li>Saying a queue from two stacks has O(n) amortised dequeue; it is O(1) amortised (Θ(n) worst single operation).</li>
+    <li>Confusing <code>s[++top] = x</code> (top = −1 convention) with <code>s[top++] = x</code> (top = 0 convention).</li>
+  </ul>
+</div>
+
+<div class="quick-rev">
+  <h3>Night-before list</h3>
+  <ol>
+    <li>Stack = LIFO; push, pop, peek all O(1) in array and linked forms.</li>
+    <li>Array stack: top = −1 empty, top = MAX − 1 full; push <code>s[++top] = x</code>, pop <code>s[top--]</code>.</li>
+    <li>Linked stack: push and pop at the head.</li>
+    <li>Two stacks in A[0..n−1]: top1 = −1, top2 = n; overflow when top1 + 1 = top2.</li>
+    <li>Precedence ^ &gt; * / % &gt; + −. ^ right-associative, the rest left-associative.</li>
+    <li>Infix → postfix: operands out; ( push; ) pop to (; operator pops higher (and equal if left-assoc), then pushes.</li>
+    <li>Infix → prefix: reverse (swap brackets), convert popping equals only for ^, reverse the output.</li>
+    <li>Hand check: fully parenthesise, move operators to the right bracket (postfix) or left bracket (prefix).</li>
+    <li>Postfix evaluation: left → right; b = pop, a = pop, push a op b.</li>
+    <li>Prefix evaluation: right → left; a = pop, b = pop, push a op b.</li>
+    <li>Operands = binary operators + 1 in a valid postfix / prefix expression.</li>
+    <li>Conversion uses an operator stack; evaluation uses an operand stack; both O(length).</li>
+    <li>Expression tree: preorder = prefix, inorder = infix, postorder = postfix.</li>
+    <li>Stack permutations of n = Catalan Cₙ: 1, 2, 5, 14, 42, 132.</li>
+    <li>Impossible output pattern: k before i before j with i &lt; j &lt; k ("312").</li>
+    <li>Greedy check: push up to the wanted value, then it must be on top.</li>
+    <li>Queue from 2 stacks: enqueue O(1), dequeue amortised O(1), worst Θ(n); ≤ 4 stack ops per element.</li>
+    <li>Stack from 2 queues: either push or pop is Θ(n); push-costly version does n + 1 enqueues and n dequeues.</li>
+    <li>Balanced brackets: push openers, pop and match closers, end empty; max depth = max stack size.</li>
+    <li>Recursion = implicit stack; any recursion can be removed with an explicit stack.</li>
+    <li>Min-stack: auxiliary stack of running minima gives O(1) getMin.</li>
+  </ol>
+</div>
+</section>
+
+</main>
+
+<aside id="toc" aria-label="On this page"></aside>
+</div>
+
+<script src="assets/dsa-core.js"></script>
+<script src="assets/dsa-ds.js"></script>
+<script src="assets/dsa-graph.js"></script>
+<script src="assets/dsa-algo.js"></script>
+</body>
+</html>

@@ -1,0 +1,865 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>20 · Minimum Spanning Trees — GATE CSE Data Structures &amp; Algorithms</title>
+<script>(function(){try{var t=localStorage.getItem('dsa-theme');if(!t)t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.setAttribute('data-theme',t);}catch(e){}})();</script>
+<link rel="stylesheet" href="assets/dsa.css">
+</head>
+<body data-page="20">
+<svg class="svg-defs" aria-hidden="true" focusable="false"><defs>
+  <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c1" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c2" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c3" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c4" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c5" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c6" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c6" d="M0,0 L10,5 L0,10 z"/></marker>
+</defs></svg>
+
+<div class="app">
+<nav id="sidebar" aria-label="Chapters"></nav>
+
+<main class="content">
+
+<header class="chapter-hero">
+  <div class="eyebrow">Chapter 20 · Graph algorithms</div>
+  <h1>Minimum Spanning Trees: Cut Property, Kruskal, Prim &amp; the Properties GATE Loves</h1>
+  <p class="lede">A minimum spanning tree connects every vertex of a weighted undirected graph using the cheapest possible set of edges.
+  Two greedy algorithms find it, and both are justified by one lemma, the <b>cut property</b>. GATE rarely asks you to just run
+  Kruskal; it asks what <em>must</em>, <em>may</em> or <em>cannot</em> be in an MST, how many MSTs exist when weights tie, what happens
+  when weights are changed, and how fast each implementation runs. This chapter gives you the two properties that answer almost all of
+  those questions, the algorithms with full traces (union–find included), counting spanning trees, and a long MSQ-style practice set.</p>
+  <div class="meta-row">
+    <span class="chip c1"><b>Syllabus</b> minimum spanning trees</span>
+    <span class="chip c4"><b>GATE weight</b> ≈ 1 question / year (often 2 marks, often MSQ)</span>
+    <span class="chip c2"><b>Reading</b> ~1.5 h + practice</span>
+  </div>
+</header>
+
+<div class="radar">
+  <div class="radar-title">🎯 Exam radar: how GATE tests this chapter</div>
+  <ul>
+    <li><span class="r-topic">Must / may / never in an MST</span><span class="r-bar" style="--v:90%"></span><span class="r-note">Lightest edge, heaviest edge of a cycle, edges of a cut, bridges. Answer every one with the cut or cycle property.</span></li>
+    <li><span class="r-topic">MST weight of a given graph</span><span class="r-bar" style="--v:75%"></span><span class="r-note">Run Kruskal on a small graph, or reason about a structured graph (complete graph with w(i, j) = |i − j| or i + j).</span></li>
+    <li><span class="r-topic">Order of edges / vertices picked</span><span class="r-bar" style="--v:55%"></span><span class="r-note">"Which sequence can Prim / Kruskal produce?" Kruskal: non-decreasing weights; Prim: always a connected tree.</span></li>
+    <li><span class="r-topic">Number of MSTs / spanning trees</span><span class="r-bar" style="--v:45%"></span><span class="r-note">Ties in weights, Cayley's nⁿ⁻², small Kirchhoff determinants.</span></li>
+    <li><span class="r-topic">Complexity per data structure</span><span class="r-bar" style="--v:40%"></span><span class="r-note">Prim with array vs binary heap vs Fibonacci heap; Kruskal's sort + union–find.</span></li>
+    <li><span class="r-topic">Weight changes</span><span class="r-bar" style="--v:40%"></span><span class="r-note">Add a constant, square, negate, decrease one edge: does the MST change and by how much?</span></li>
+  </ul>
+</div>
+
+<!-- ============================================================ -->
+<section id="spanning-trees">
+<h2>Spanning trees and how many there are</h2>
+
+<div class="callout def">
+  <div class="callout-title">Spanning tree, minimum spanning tree</div>
+  <p>A <b>spanning tree</b> of a connected undirected graph G = (V, E) is a subgraph that is a tree and contains every vertex: it has exactly
+  |V| − 1 edges, is connected and acyclic. For a weighted graph, a <b>minimum spanning tree (MST)</b> is a spanning tree whose total edge weight is
+  as small as possible. A disconnected graph with k components has no spanning tree; it has a <b>minimum spanning forest</b> with |V| − k edges.</p>
+</div>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 210" role="img" aria-label="A graph and two of its spanning trees">
+  <text class="txt small bold mid" x="110" y="20">G: square + diagonal 1–3</text>
+  <line class="ln" x1="50" y1="50" x2="170" y2="50"/><line class="ln" x1="170" y1="50" x2="170" y2="170"/>
+  <line class="ln" x1="170" y1="170" x2="50" y2="170"/><line class="ln" x1="50" y1="170" x2="50" y2="50"/><line class="ln" x1="50" y1="50" x2="170" y2="170"/>
+  <circle class="tn" cx="50" cy="50" r="15"/><text class="txt mid bold" x="50" y="55">1</text>
+  <circle class="tn" cx="170" cy="50" r="15"/><text class="txt mid bold" x="170" y="55">2</text>
+  <circle class="tn" cx="170" cy="170" r="15"/><text class="txt mid bold" x="170" y="175">3</text>
+  <circle class="tn" cx="50" cy="170" r="15"/><text class="txt mid bold" x="50" y="175">4</text>
+  <text class="txt small bold mid c2" x="350" y="20">spanning tree {12, 23, 34}</text>
+  <line class="ln c2 thick" x1="290" y1="50" x2="410" y2="50"/><line class="ln c2 thick" x1="410" y1="50" x2="410" y2="170"/><line class="ln c2 thick" x1="410" y1="170" x2="290" y2="170"/>
+  <line class="ln dash faint" x1="290" y1="170" x2="290" y2="50"/><line class="ln dash faint" x1="290" y1="50" x2="410" y2="170"/>
+  <circle class="tn c2" cx="290" cy="50" r="15"/><text class="txt mid bold" x="290" y="55">1</text>
+  <circle class="tn c2" cx="410" cy="50" r="15"/><text class="txt mid bold" x="410" y="55">2</text>
+  <circle class="tn c2" cx="410" cy="170" r="15"/><text class="txt mid bold" x="410" y="175">3</text>
+  <circle class="tn c2" cx="290" cy="170" r="15"/><text class="txt mid bold" x="290" y="175">4</text>
+  <text class="txt small bold mid c4" x="590" y="20">spanning tree {13, 12, 14}</text>
+  <line class="ln c4 thick" x1="530" y1="50" x2="650" y2="170"/><line class="ln c4 thick" x1="530" y1="50" x2="650" y2="50"/><line class="ln c4 thick" x1="530" y1="50" x2="530" y2="170"/>
+  <line class="ln dash faint" x1="650" y1="50" x2="650" y2="170"/><line class="ln dash faint" x1="650" y1="170" x2="530" y2="170"/>
+  <circle class="tn c4" cx="530" cy="50" r="15"/><text class="txt mid bold" x="530" y="55">1</text>
+  <circle class="tn c4" cx="650" cy="50" r="15"/><text class="txt mid bold" x="650" y="55">2</text>
+  <circle class="tn c4" cx="650" cy="170" r="15"/><text class="txt mid bold" x="650" y="175">3</text>
+  <circle class="tn c4" cx="530" cy="170" r="15"/><text class="txt mid bold" x="530" y="175">4</text>
+  <text class="txt small mid muted" x="380" y="204">5 edges, choose 3 = 10 subsets; the 2 triangles {12, 23, 13} and {13, 34, 14} are cycles → 8 spanning trees</text>
+</svg>
+<figcaption><b>Figure 20.1</b> Every spanning tree of a 4-vertex graph has 3 edges. Count by "subsets of n − 1 edges minus those containing a cycle" for tiny graphs, by Kirchhoff's theorem otherwise.</figcaption>
+</figure>
+
+<h3>Counting spanning trees</h3>
+<div class="formula-grid">
+  <div class="formula"><div class="f-name">Cayley's formula</div><div class="f-expr">τ(Kₙ) = nⁿ⁻²</div><div class="f-where">Labelled trees on n vertices = spanning trees of the complete graph: K₃ → 3, K₄ → 16, K₅ → 125, K₆ → 1296.</div></div>
+  <div class="formula"><div class="f-name">Complete bipartite</div><div class="f-expr">τ(Kₘ,ₙ) = mⁿ⁻¹ · nᵐ⁻¹</div><div class="f-where">K₂,₂ (a 4-cycle) → 2·2 = 4. A cycle Cₙ has n spanning trees (drop any one edge).</div></div>
+  <div class="formula"><div class="f-name">Kirchhoff's matrix-tree theorem</div><div class="f-expr">τ(G) = any cofactor of L = D − A</div><div class="f-where">L is the Laplacian: degrees on the diagonal, −1 for each edge. Delete any one row and the same column; the determinant is the number of spanning trees.</div></div>
+</div>
+
+<div class="callout exam">
+  <div class="callout-title">Matrix-tree theorem on Figure 20.1</div>
+  <p>Degrees: d(1) = 3, d(2) = 2, d(3) = 3, d(4) = 2. Laplacian with rows/columns 1–4:</p>
+  <pre><code>      1   2   3   4
+L = [ 3  -1  -1  -1 ]     delete row 1 and column 1:   | 2  -1   0 |
+    [-1   2  -1   0 ]                                  |-1   3  -1 |
+    [-1  -1   3  -1 ]     det = 2(3·2 − 1) − (−1)((−1)·2 − 0) + 0
+    [-1   0  -1   2 ]         = 2·5 − 2 = 8</code></pre>
+  <p>8 spanning trees, matching the direct count in the figure.</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="cut-cycle">
+<h2>The two properties: cut and cycle</h2>
+
+<p>A <b>cut</b> (S, V − S) splits the vertices into two non-empty parts. An edge <b>crosses</b> the cut if it has one end in each part.
+A <b>light edge</b> of a cut is a crossing edge of minimum weight. Every MST question can be settled with one of these two lemmas.</p>
+
+<div class="grid-2">
+<div class="callout thm">
+  <div class="callout-title">Cut property</div>
+  <p>For any cut, a light edge crossing it belongs to <b>some</b> MST. If the light edge is <b>unique</b> (strictly lighter than every other crossing edge), it belongs to <b>every</b> MST.</p>
+  <p class="small"><b>Proof (exchange).</b> Let T be an MST without the light edge e = (u, v). Adding e to T creates a cycle; the cycle crosses the cut an even number of times, so it
+  contains another crossing edge f. T − f + e is a spanning tree of weight w(T) − w(f) + w(e) ≤ w(T), so it is also an MST and contains e.
+  If e is strictly lighter, the new tree is strictly lighter, contradicting minimality, so every MST contains e.</p>
+</div>
+<div class="callout thm">
+  <div class="callout-title">Cycle property</div>
+  <p>For any cycle C, if an edge e on C is <b>strictly heavier</b> than every other edge of C, then e is in <b>no</b> MST. If it is only "a heaviest" (ties), some MST avoids it.</p>
+  <p class="small"><b>Proof (exchange).</b> Suppose an MST T contains e. Removing e splits T into two parts (a cut). The rest of C, a path between the ends of e, must cross that
+  cut through some edge f ≠ e with w(f) &lt; w(e). T − e + f is a spanning tree that is strictly lighter. Contradiction.</p>
+</div>
+</div>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 240" role="img" aria-label="Cut property and cycle property">
+  <text class="txt bold c1" x="20" y="22">Cut property</text>
+  <rect class="box c1" x="20" y="36" width="140" height="180" rx="16"/><text class="txt small mid c1" x="90" y="56">S</text>
+  <rect class="box c4" x="230" y="36" width="140" height="180" rx="16"/><text class="txt small mid c4" x="300" y="56">V − S</text>
+  <circle class="tn" cx="80" cy="90" r="13"/><circle class="tn" cx="110" cy="150" r="13"/><circle class="tn" cx="70" cy="190" r="13"/>
+  <circle class="tn" cx="290" cy="80" r="13"/><circle class="tn" cx="310" cy="140" r="13"/><circle class="tn" cx="280" cy="195" r="13"/>
+  <line class="ln dash" x1="93" y1="90" x2="277" y2="80"/><text class="txt small mid" x="185" y="78">9</text>
+  <line class="ln c3 thick" x1="123" y1="150" x2="297" y2="140"/><text class="txt small mid c3 bold" x="210" y="138">3 (light)</text>
+  <line class="ln dash" x1="83" y1="190" x2="267" y2="195"/><text class="txt small mid" x="175" y="186">7</text>
+  <text class="txt tiny mid muted" x="195" y="232">the lightest crossing edge is safe to add</text>
+  <text class="txt bold c5" x="430" y="22">Cycle property</text>
+  <circle class="tn" cx="480" cy="70" r="14"/><text class="txt mid bold" x="480" y="75">a</text>
+  <circle class="tn" cx="680" cy="70" r="14"/><text class="txt mid bold" x="680" y="75">b</text>
+  <circle class="tn" cx="680" cy="190" r="14"/><text class="txt mid bold" x="680" y="195">c</text>
+  <circle class="tn" cx="480" cy="190" r="14"/><text class="txt mid bold" x="480" y="195">d</text>
+  <line class="ln c2 thick" x1="494" y1="70" x2="666" y2="70"/><text class="txt small mid" x="580" y="62">4</text>
+  <line class="ln c2 thick" x1="680" y1="84" x2="680" y2="176"/><text class="txt small" x="690" y="134">2</text>
+  <line class="ln c2 thick" x1="666" y1="190" x2="494" y2="190"/><text class="txt small mid" x="580" y="208">5</text>
+  <line class="ln c5 thick dash" x1="480" y1="84" x2="480" y2="176"/><text class="txt small c5 bold end" x="470" y="134">8</text>
+  <text class="txt tiny mid muted" x="580" y="232">8 is the unique maximum of the cycle → in no MST</text>
+</svg>
+<figcaption><b>Figure 20.2</b> Left: among the edges crossing the cut, the 3 is light, so some MST uses it. Right: on the cycle a–b–c–d, the edge of weight 8 is strictly heaviest, so no MST uses it: replacing it by any other cycle edge would be cheaper.</figcaption>
+</figure>
+
+<h3>Consequences you can quote</h3>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Statement</th><th>True?</th><th>Reason</th></tr></thead>
+<tbody>
+<tr><td>Distinct edge weights ⇒ the MST is unique.</td><td class="yes">yes</td><td>Every cut has a unique light edge; two different MSTs would disagree on some cut.</td></tr>
+<tr><td>Unique MST ⇒ distinct edge weights.</td><td class="no">no</td><td>A tree whose edges all weigh 1 has exactly one spanning tree.</td></tr>
+<tr><td>The minimum-weight edge of the graph is in some MST (in every MST if unique).</td><td class="yes">yes</td><td>Cut separating its two ends.</td></tr>
+<tr><td>With distinct weights, the two lightest edges are in the MST.</td><td class="yes">yes</td><td>Two edges cannot form a cycle, and Kruskal accepts its first two edges. The third lightest may be rejected (triangle).</td></tr>
+<tr><td>For every vertex v, the lightest edge incident to v is in some MST.</td><td class="yes">yes</td><td>Cut ({v}, V − {v}).</td></tr>
+<tr><td>The maximum-weight edge of the graph is never in an MST.</td><td class="no">no</td><td>If it is a bridge (the only connection), every spanning tree needs it.</td></tr>
+<tr><td>The unique heaviest edge of any cycle is in no MST.</td><td class="yes">yes</td><td>Cycle property.</td></tr>
+<tr><td>A bridge is in every spanning tree, hence in every MST.</td><td class="yes">yes</td><td>Removing it disconnects the graph.</td></tr>
+<tr><td>Negative edge weights break Kruskal / Prim.</td><td class="no">no</td><td>Only comparisons of weights are used; adding a constant to make them positive changes nothing.</td></tr>
+<tr><td>An MST minimises the maximum edge weight too (it is a bottleneck spanning tree).</td><td class="yes">yes</td><td>Every MST is a minimum bottleneck spanning tree; the converse is false.</td></tr>
+<tr><td>The path between u and v in an MST is a shortest u–v path.</td><td class="no">no</td><td>An MST minimises the total, not pairwise distances (Figure 20.6).</td></tr>
+</tbody></table></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="generic">
+<h2>The generic greedy algorithm</h2>
+<p>Both algorithms keep a set A of edges that is always a subset of some MST and repeatedly add a <b>safe edge</b>: a light edge across some cut that no edge of A
+crosses. The cut property guarantees safety. They differ only in which cut they look at.</p>
+<pre><code>GENERIC-MST(G, w)
+    A = ∅
+    while A does not form a spanning tree
+        find an edge (u, v) that is safe for A     // light edge of a cut that respects A
+        A = A ∪ {(u, v)}
+    return A</code></pre>
+<div class="grid-2">
+  <div class="card c1"><h4>Kruskal: grow a forest</h4><p>Scan edges in increasing weight. Accept an edge if its ends are in different trees of the current forest (the cut is "that tree vs the rest").
+  The accepted edges form a forest that merges into one tree.</p></div>
+  <div class="card c3"><h4>Prim: grow one tree</h4><p>Start from a root. The cut is "tree vs non-tree vertices"; add the lightest edge leaving the tree. The accepted edges always form a single connected tree.</p></div>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="kruskal">
+<h2>Kruskal's algorithm</h2>
+<pre><code>KRUSKAL(G, w)
+    A = ∅
+    for each vertex v: MAKE-SET(v)
+    sort the edges into non-decreasing order of weight        // O(E log E)
+    for each edge (u, v) in that order
+        if FIND-SET(u) ≠ FIND-SET(v)          // different trees: no cycle
+            A = A ∪ {(u, v)}
+            UNION(u, v)
+        // stop early once |A| = |V| − 1
+    return A</code></pre>
+
+<p>Run it on the textbook graph below (ties broken by the order the edges are listed: c–i before f–g, a–b before c–f, a–h before b–c).
+Step through and watch each edge being accepted (green) or rejected because it would close a cycle.</p>
+
+<div class="graph-sim" data-algo="kruskal" data-directed="0" data-title="Kruskal on the CLRS graph">
+a b 4
+a h 8
+b c 8
+b h 11
+c d 7
+c f 4
+c i 2
+d e 9
+d f 14
+e f 10
+f g 2
+g h 1
+g i 6
+h i 7
+pos a 40 180
+pos b 150 70
+pos c 300 70
+pos d 450 70
+pos e 560 180
+pos f 450 290
+pos g 300 290
+pos h 150 290
+pos i 240 180
+</div>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>#</th><th>Edge</th><th>Weight</th><th>Action</th><th>Components after the step</th></tr></thead>
+<tbody>
+<tr><td>1</td><td>g–h</td><td>1</td><td class="yes">accept</td><td>{g, h}</td></tr>
+<tr><td>2</td><td>c–i</td><td>2</td><td class="yes">accept</td><td>{g, h}, {c, i}</td></tr>
+<tr><td>3</td><td>f–g</td><td>2</td><td class="yes">accept</td><td>{f, g, h}, {c, i}</td></tr>
+<tr><td>4</td><td>a–b</td><td>4</td><td class="yes">accept</td><td>{f, g, h}, {c, i}, {a, b}</td></tr>
+<tr><td>5</td><td>c–f</td><td>4</td><td class="yes">accept</td><td>{c, f, g, h, i}, {a, b}</td></tr>
+<tr><td>6</td><td>g–i</td><td>6</td><td class="no">reject (cycle)</td><td>same</td></tr>
+<tr><td>7</td><td>c–d</td><td>7</td><td class="yes">accept</td><td>{c, d, f, g, h, i}, {a, b}</td></tr>
+<tr><td>8</td><td>h–i</td><td>7</td><td class="no">reject</td><td>same</td></tr>
+<tr><td>9</td><td>a–h</td><td>8</td><td class="yes">accept</td><td>{a, b, c, d, f, g, h, i}</td></tr>
+<tr><td>10</td><td>b–c</td><td>8</td><td class="no">reject</td><td>same</td></tr>
+<tr><td>11</td><td>d–e</td><td>9</td><td class="yes">accept</td><td>all 9 vertices: 8 edges, stop</td></tr>
+</tbody></table></div>
+<p>MST weight = 1 + 2 + 2 + 4 + 4 + 7 + 8 + 9 = <b>37</b>. Had b–c been listed before a–h, Kruskal would pick b–c instead: a different MST of the same weight 37
+(the two edges of weight 8 tie on the cycle a–b–c–…–h–a).</p>
+
+<h3>Union–find (disjoint sets)</h3>
+<p>Kruskal needs two operations on the forest: FIND-SET (which tree is this vertex in?) and UNION (merge two trees). The standard structure stores each set as a rooted tree
+of parent pointers; the root is the representative.</p>
+<ul>
+  <li><b>Union by rank</b> (or by size): attach the root of smaller rank under the root of larger rank; on a tie pick one and increase its rank by 1.
+  A tree of rank r has at least 2ʳ nodes, so heights stay ≤ ⌊log₂ n⌋.</li>
+  <li><b>Path compression</b>: during FIND, make every node on the path point directly to the root.</li>
+  <li>Together: m operations on n elements cost O(m · α(n)), where α is the inverse Ackermann function (≤ 4 for any practical n), i.e. effectively constant per operation.</li>
+</ul>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 250" role="img" aria-label="Union by rank and path compression">
+  <text class="txt small bold" x="20" y="20">union(1,2), union(3,4), union(1,3)  (tie → first root wins)</text>
+  <circle class="tn c1" cx="90" cy="60" r="15"/><text class="txt mid bold" x="90" y="65">1</text><text class="txt tiny c4" x="110" y="52">rank 2</text>
+  <circle class="tn" cx="50" cy="125" r="15"/><text class="txt mid bold" x="50" y="130">2</text>
+  <circle class="tn" cx="130" cy="125" r="15"/><text class="txt mid bold" x="130" y="130">3</text>
+  <circle class="tn" cx="130" cy="190" r="15"/><text class="txt mid bold" x="130" y="195">4</text>
+  <line class="ln" x1="58" y1="112" x2="81" y2="73" marker-end="url(#arr)"/>
+  <line class="ln" x1="130" y1="110" x2="99" y2="73" marker-end="url(#arr)"/>
+  <line class="ln" x1="130" y1="175" x2="130" y2="141" marker-end="url(#arr)"/>
+  <text class="txt small" x="20" y="236">height 2 = ⌊log₂ 4⌋: union by rank keeps trees shallow</text>
+  <text class="txt small bold" x="400" y="20">FIND(6) with path compression</text>
+  <circle class="tn c1" cx="460" cy="60" r="15"/><text class="txt mid bold" x="460" y="65">r</text>
+  <circle class="tn" cx="460" cy="115" r="15"/><text class="txt mid bold" x="460" y="120">5</text>
+  <circle class="tn" cx="460" cy="170" r="15"/><text class="txt mid bold" x="460" y="175">7</text>
+  <circle class="tn c3" cx="460" cy="225" r="15"/><text class="txt mid bold" x="460" y="230">6</text>
+  <line class="ln" x1="460" y1="100" x2="460" y2="76" marker-end="url(#arr)"/>
+  <line class="ln" x1="460" y1="155" x2="460" y2="131" marker-end="url(#arr)"/>
+  <line class="ln" x1="460" y1="210" x2="460" y2="186" marker-end="url(#arr)"/>
+  <text class="txt bold" x="510" y="145">⇒</text>
+  <circle class="tn c1" cx="640" cy="70" r="15"/><text class="txt mid bold" x="640" y="75">r</text>
+  <circle class="tn" cx="570" cy="150" r="15"/><text class="txt mid bold" x="570" y="155">5</text>
+  <circle class="tn" cx="640" cy="150" r="15"/><text class="txt mid bold" x="640" y="155">7</text>
+  <circle class="tn c3" cx="710" cy="150" r="15"/><text class="txt mid bold" x="710" y="155">6</text>
+  <line class="ln c2" x1="578" y1="137" x2="630" y2="82" marker-end="url(#arr-c2)"/>
+  <line class="ln c2" x1="640" y1="135" x2="640" y2="86" marker-end="url(#arr-c2)"/>
+  <line class="ln c2" x1="702" y1="137" x2="650" y2="82" marker-end="url(#arr-c2)"/>
+  <text class="txt small" x="540" y="200">every node on the path now</text>
+  <text class="txt small" x="540" y="218">points straight at the root</text>
+</svg>
+<figcaption><b>Figure 20.3</b> Left: union by rank after union(1,2), union(3,4), union(1,3). Right: one FIND flattens the whole path, so later FINDs are O(1).</figcaption>
+</figure>
+
+<h3>Kruskal's running time</h3>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Step</th><th>Cost</th></tr></thead>
+<tbody>
+<tr><td>Sort E edges</td><td>O(E log E) = O(E log V) (since E ≤ V², log E ≤ 2 log V)</td></tr>
+<tr><td>V MAKE-SET, 2E FIND, V − 1 UNION</td><td>O((V + E) α(V)) with rank + compression; O(E log V) with rank only</td></tr>
+<tr><td>Total</td><td><b>O(E log E)</b>, dominated by sorting. If the edges arrive already sorted (or weights are small integers and counting sort applies), it is O(E α(V)).</td></tr>
+</tbody></table></div>
+
+<p>A second graph to practise on (the classic seven-vertex example). Predict the accepted edges before stepping through.</p>
+<div class="graph-sim" data-algo="kruskal" data-directed="0" data-title="Kruskal on a seven-vertex graph">
+A B 7
+A D 5
+B C 8
+B D 9
+B E 7
+C E 5
+D E 15
+D F 6
+E F 8
+E G 9
+F G 11
+pos A 60 60
+pos B 260 40
+pos C 470 60
+pos D 110 200
+pos E 310 190
+pos F 190 320
+pos G 440 320
+</div>
+<p>Accepted: A–D 5, C–E 5, D–F 6, A–B 7, B–E 7, E–G 9; total <b>39</b>. B–C, E–F, B–D, F–G and D–E are rejected (each is strictly heavier than every edge on the tree path between its ends, so this MST is unique despite the ties).</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="prim">
+<h2>Prim's algorithm</h2>
+<pre><code>PRIM(G, w, r)
+    for each u in V: key[u] = ∞; parent[u] = NIL
+    key[r] = 0
+    Q = all vertices (min-priority queue on key)
+    while Q ≠ ∅
+        u = EXTRACT-MIN(Q)                   // u joins the tree via edge (parent[u], u)
+        for each v adjacent to u
+            if v ∈ Q and w(u, v) &lt; key[v]
+                parent[v] = u
+                key[v] = w(u, v)             // DECREASE-KEY</code></pre>
+<p><code>key[v]</code> is the weight of the lightest edge from v to the current tree. Unlike Dijkstra, the key is the <b>single edge weight</b>, not a path length.</p>
+
+<h3>Key-array trace</h3>
+<p>Graph G₆: A–B 4, A–C 2, B–C 1, B–D 5, C–D 8, C–E 10, D–E 2, D–F 6, E–F 3. Start at A. Each row shows the keys <em>after</em> the extracted vertex has updated its neighbours (— = already in the tree).</p>
+<div class="tbl-wrap"><table class="tbl center-cols">
+<thead><tr><th>Extracted</th><th>A</th><th>B</th><th>C</th><th>D</th><th>E</th><th>F</th><th>Edge added</th></tr></thead>
+<tbody>
+<tr><td>A (key 0)</td><td>—</td><td>4</td><td class="hl">2</td><td>∞</td><td>∞</td><td>∞</td><td>—</td></tr>
+<tr><td>C (key 2)</td><td>—</td><td class="hl">1</td><td>—</td><td>8</td><td>10</td><td>∞</td><td>A–C 2</td></tr>
+<tr><td>B (key 1)</td><td>—</td><td>—</td><td>—</td><td class="hl">5</td><td>10</td><td>∞</td><td>C–B 1</td></tr>
+<tr><td>D (key 5)</td><td>—</td><td>—</td><td>—</td><td>—</td><td class="hl">2</td><td>6</td><td>B–D 5</td></tr>
+<tr><td>E (key 2)</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td class="hl">3</td><td>D–E 2</td></tr>
+<tr><td>F (key 3)</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>E–F 3</td></tr>
+</tbody></table></div>
+<p>Order of vertices: A, C, B, D, E, F. MST weight 2 + 1 + 5 + 2 + 3 = <b>13</b> (Kruskal gives the same 13: B–C, A–C, D–E, E–F, B–D).
+Notice Prim adds weight 5 before weight 2: Prim's edges are <b>not</b> in sorted order, but they always form one connected tree.</p>
+
+<div class="graph-sim" data-algo="prim" data-directed="0" data-start="A" data-title="Prim on G₆ from A">
+A B 4
+A C 2
+B C 1
+B D 5
+C D 8
+C E 10
+D E 2
+D F 6
+E F 3
+pos A 60 180
+pos B 210 70
+pos C 210 290
+pos D 400 70
+pos E 400 290
+pos F 540 180
+</div>
+
+<div class="graph-sim" data-algo="prim" data-directed="0" data-start="a" data-title="Prim on the CLRS graph from a">
+a b 4
+a h 8
+b c 8
+b h 11
+c d 7
+c f 4
+c i 2
+d e 9
+d f 14
+e f 10
+f g 2
+g h 1
+g i 6
+h i 7
+pos a 40 180
+pos b 150 70
+pos c 300 70
+pos d 450 70
+pos e 560 180
+pos f 450 290
+pos g 300 290
+pos h 150 290
+pos i 240 180
+</div>
+<p>From a, the tie between a–h (8) and b–c (8) at the second step is broken in favour of b (label order), giving the order a, b, c, i, f, g, h, d, e and again total 37.</p>
+
+<h3>Prim's running time by priority-queue implementation</h3>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Implementation</th><th>EXTRACT-MIN × V</th><th>DECREASE-KEY × E</th><th>Total</th><th>Best for</th></tr></thead>
+<tbody>
+<tr><td>Adjacency matrix + plain array of keys</td><td>O(V) each → O(V²)</td><td>O(1) each</td><td><b>O(V²)</b></td><td>dense graphs (E ≈ V²)</td></tr>
+<tr><td>Adjacency list + binary heap</td><td>O(log V) each</td><td>O(log V) each</td><td><b>O((V + E) log V) = O(E log V)</b></td><td>sparse graphs</td></tr>
+<tr><td>Adjacency list + Fibonacci heap</td><td>O(log V) amortised</td><td>O(1) amortised</td><td><b>O(E + V log V)</b></td><td>theoretical best</td></tr>
+<tr><td>Adjacency list + d-ary heap</td><td>O(d log_d V)</td><td>O(log_d V)</td><td>O((V d + E) log_d V)</td><td>choose d ≈ E/V</td></tr>
+</tbody></table></div>
+<div class="callout tip"><div class="callout-title">Which to prefer</div>
+<p>Dense graph (E = Θ(V²)): array-based Prim, O(V²), beats both heap Prim, O(V² log V), and Kruskal, O(V² log V). Sparse graph (E = O(V)): heap Prim and Kruskal are both O(V log V).</p></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="other-algorithms">
+<h2>Borůvka and reverse-delete</h2>
+<div class="grid-2">
+  <div class="card c4"><h4>Borůvka (Sollin)</h4><p>Start with every vertex as its own component. In each <b>phase</b>, every component picks its cheapest outgoing edge, and all of these are added at once
+  (with distinct weights no cycle can form). Each phase at least halves the number of components, so there are at most ⌈log₂ V⌉ phases of O(E) work:
+  <b>O(E log V)</b>. Naturally parallel; it is the basis of the fastest randomised MST algorithms.</p></div>
+  <div class="card c5"><h4>Reverse-delete</h4><p>Consider edges in <b>decreasing</b> weight; delete an edge if the graph stays connected without it. It is the cycle property applied greedily.
+  Correct but slow (a connectivity check per edge).</p></div>
+</div>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th></th><th>Kruskal</th><th>Prim</th><th>Borůvka</th></tr></thead>
+<tbody>
+<tr><td>Grows</td><td>a forest (many trees)</td><td>one tree from a root</td><td>all components at once</td></tr>
+<tr><td>Edge order</td><td>non-decreasing weight</td><td>not sorted; always adjacent to the tree</td><td>per phase</td></tr>
+<tr><td>Key structure</td><td>sort + union–find</td><td>priority queue on keys</td><td>component labels</td></tr>
+<tr><td>Time</td><td>O(E log E)</td><td>O(V²) / O(E log V) / O(E + V log V)</td><td>O(E log V)</td></tr>
+<tr><td>Disconnected graph</td><td>gives a minimum spanning forest</td><td>only the root's component</td><td>forest</td></tr>
+<tr><td>Intermediate result is connected</td><td>no</td><td>yes</td><td>no</td></tr>
+</tbody></table></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="counting-msts">
+<h2>Counting MSTs when weights tie</h2>
+<p>With ties there can be several MSTs, all of the same total weight. The <b>multiset of edge weights</b> is the same in every MST of a graph. To count them, group edges by weight
+in increasing order; for each weight class, count how many ways that class can connect the components formed by all lighter edges, and multiply.</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 220" role="img" aria-label="Counting MSTs with equal weights">
+  <line class="ln c1 thick" x1="70" y1="60" x2="170" y2="60"/><text class="txt small mid c1" x="120" y="52">1</text>
+  <line class="ln c1 thick" x1="70" y1="60" x2="120" y2="150"/><text class="txt small c1" x="78" y="112">1</text>
+  <line class="ln c1 thick" x1="170" y1="60" x2="120" y2="150"/><text class="txt small c1" x="152" y="112">1</text>
+  <line class="ln c2 thick" x1="120" y1="150" x2="280" y2="150"/><text class="txt small mid c2" x="200" y="142">2</text>
+  <line class="ln c3 thick" x1="280" y1="150" x2="360" y2="70"/><text class="txt small c3" x="328" y="102">3</text>
+  <line class="ln c3 thick" x1="120" y1="150" x2="360" y2="70"/><text class="txt small c3" x="230" y="100">3</text>
+  <circle class="tn" cx="70" cy="60" r="15"/><text class="txt mid bold" x="70" y="65">A</text>
+  <circle class="tn" cx="170" cy="60" r="15"/><text class="txt mid bold" x="170" y="65">B</text>
+  <circle class="tn" cx="120" cy="150" r="15"/><text class="txt mid bold" x="120" y="155">C</text>
+  <circle class="tn" cx="280" cy="150" r="15"/><text class="txt mid bold" x="280" y="155">D</text>
+  <circle class="tn" cx="360" cy="70" r="15"/><text class="txt mid bold" x="360" y="75">E</text>
+  <text class="txt small" x="420" y="50">weight 1: triangle A–B–C needs 2 of its 3 edges → 3 ways</text>
+  <text class="txt small" x="420" y="80">weight 2: C–D is the only link to D → 1 way</text>
+  <text class="txt small" x="420" y="110">weight 3: D–E or C–E (both join E to {A,B,C,D}) → 2 ways</text>
+  <text class="txt bold c4" x="420" y="150">number of MSTs = 3 × 1 × 2 = 6, each of weight 7</text>
+  <text class="txt small muted" x="420" y="180">K₄ with all weights equal: every spanning tree is an MST → 4² = 16</text>
+</svg>
+<figcaption><b>Figure 20.4</b> Count weight class by weight class; the choices multiply because the classes are independent once lighter edges have fixed the components.</figcaption>
+</figure>
+</section>
+
+<!-- ============================================================ -->
+<section id="properties">
+<h2>Weight changes and other GATE properties</h2>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Change applied to every edge</th><th>MST (as a set of edges)</th><th>Shortest-path tree</th></tr></thead>
+<tbody>
+<tr><td>Add a constant c (any sign)</td><td class="yes">unchanged (every spanning tree has V − 1 edges; weight rises by (V − 1)c)</td><td class="no">may change (paths have different edge counts)</td></tr>
+<tr><td>Multiply by a positive constant</td><td class="yes">unchanged</td><td class="yes">unchanged</td></tr>
+<tr><td>Any strictly increasing function (square of positive weights, log, eʷ)</td><td class="yes">unchanged (only the order of weights matters)</td><td class="no">may change</td></tr>
+<tr><td>Negate all weights</td><td>MST algorithm now returns a <b>maximum</b> spanning tree of the original</td><td>—</td></tr>
+</tbody></table></div>
+
+<h3>Changing one edge (T is the current MST)</h3>
+<ul>
+  <li><b>Decrease the weight of a tree edge</b>: T stays an MST.</li>
+  <li><b>Increase the weight of a non-tree edge</b>: T stays an MST.</li>
+  <li><b>Decrease a non-tree edge (u, v) to w′</b>: add it to T, which closes the cycle "tree path u ⇝ v + (u, v)"; drop the heaviest edge on that cycle. If the heaviest tree-path edge
+  weighs more than w′, the MST weight falls by (that weight − w′).</li>
+  <li><b>Increase a tree edge</b>: removing it splits T into two parts; the new MST uses the lightest edge across that cut (possibly the same edge).</li>
+  <li><b>Second-best MST</b>: for every non-tree edge (u, v), cost = w(T) + w(u, v) − (max edge on the tree path u ⇝ v); take the minimum. It differs from T by exactly one swap.</li>
+</ul>
+
+<h3>MST vs shortest-path tree</h3>
+<figure class="diagram">
+<svg viewBox="0 0 760 200" role="img" aria-label="MST differs from shortest path tree">
+  <text class="txt small bold mid c2" x="150" y="20">MST (weight 5)</text>
+  <line class="ln c2 thick" x1="150" y1="50" x2="70" y2="160"/><text class="txt small c2" x="92" y="100">3</text>
+  <line class="ln dash faint" x1="150" y1="50" x2="230" y2="160"/><text class="txt small" x="200" y="100">3</text>
+  <line class="ln c2 thick" x1="70" y1="160" x2="230" y2="160"/><text class="txt small mid c2" x="150" y="178">2</text>
+  <circle class="tn c2" cx="150" cy="50" r="15"/><text class="txt mid bold" x="150" y="55">A</text>
+  <circle class="tn c2" cx="70" cy="160" r="15"/><text class="txt mid bold" x="70" y="165">B</text>
+  <circle class="tn c2" cx="230" cy="160" r="15"/><text class="txt mid bold" x="230" y="165">C</text>
+  <text class="txt small bold mid c3" x="450" y="20">Shortest-path tree from A (weight 6)</text>
+  <line class="ln c3 thick" x1="450" y1="50" x2="370" y2="160"/><text class="txt small c3" x="392" y="100">3</text>
+  <line class="ln c3 thick" x1="450" y1="50" x2="530" y2="160"/><text class="txt small c3" x="500" y="100">3</text>
+  <line class="ln dash faint" x1="370" y1="160" x2="530" y2="160"/><text class="txt small mid" x="450" y="178">2</text>
+  <circle class="tn c3" cx="450" cy="50" r="15"/><text class="txt mid bold" x="450" y="55">A</text>
+  <circle class="tn c3" cx="370" cy="160" r="15"/><text class="txt mid bold" x="370" y="165">B</text>
+  <circle class="tn c3" cx="530" cy="160" r="15"/><text class="txt mid bold" x="530" y="165">C</text>
+  <text class="txt small" x="590" y="80">In the MST, A to C costs</text>
+  <text class="txt small" x="590" y="98">3 + 2 = 5, but the</text>
+  <text class="txt small" x="590" y="116">shortest A–C path is 3.</text>
+</svg>
+<figcaption><b>Figure 20.5</b> An MST minimises the total weight; a shortest-path tree minimises each distance from the source. They can differ even on a triangle.</figcaption>
+</figure>
+
+<h3>Structured graphs that GATE likes</h3>
+<ul>
+  <li>Complete graph on vertices 1 … n with w(i, j) = |i − j|: the path 1–2–…–n uses n − 1 edges of weight 1, the minimum possible, so the MST weight is <b>n − 1</b>.</li>
+  <li>w(i, j) = i + j: every vertex j ≥ 2 is cheapest to connect to vertex 1 (weight 1 + j), and the star at 1 is an MST: weight Σⱼ₌₂ⁿ (1 + j) = (n − 1) + n(n + 1)/2 − 1.
+  n = 5 → 18; n = 6 → 25.</li>
+  <li>A graph that is itself a tree: the MST is the graph (weight = sum of all edges).</li>
+  <li>Unit weights: every spanning tree is an MST (weight V − 1); the number of MSTs equals the number of spanning trees.</li>
+</ul>
+</section>
+
+<!-- ============================================================ -->
+<section id="worked">
+<h2>Worked GATE-style problems</h2>
+
+<div class="q nat" data-answer="37">
+  <div class="q-head"><span class="q-num">W1</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>The undirected graph has edges a–b 4, a–h 8, b–c 8, b–h 11, c–d 7, c–f 4, c–i 2, d–e 9, d–f 14, e–f 10, f–g 2, g–h 1, g–i 6, h–i 7. The weight of a minimum spanning tree is ____.</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Kruskal in sorted order: g–h 1 ✓, c–i 2 ✓, f–g 2 ✓, a–b 4 ✓, c–f 4 ✓ (joins {c,i} with {f,g,h}), g–i 6 ✗ (cycle), c–d 7 ✓, h–i 7 ✗, a–h 8 ✓ (joins {a,b}), b–c 8 ✗, d–e 9 ✓. Eight edges.</p>
+    <p>Total 1 + 2 + 2 + 4 + 4 + 7 + 8 + 9 = 37.</p>
+    <p class="ans">Answer: 37</p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">W2</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Kruskal's algorithm runs on the graph of W1, breaking ties between equal weights by the order in which the edges are listed there. The <b>7th</b> edge added to the tree is:</p>
+  <ol class="opts"><li>a–h</li><li>b–c</li><li>c–d</li><li>d–e</li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Accepted in order: g–h, c–i, f–g, a–b, c–f, c–d, a–h, d–e. The 7th is a–h (listed before b–c, which is then rejected because a, b and c are already connected).</p>
+    <p class="ans">Answer: (A)</p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">W3</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Prim's algorithm starts at A on G₆ (A–B 4, A–C 2, B–C 1, B–D 5, C–D 8, C–E 10, D–E 2, D–F 6, E–F 3). The order in which vertices join the tree is:</p>
+  <ol class="opts"><li>A, C, B, D, F, E</li><li>A, B, C, D, E, F</li><li>A, C, B, D, E, F</li><li>A, C, B, E, D, F</li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>From A: keys B 4, C 2 → C. C lowers B to 1, sets D 8, E 10 → B. B lowers D to 5 → D. D lowers E to 2, sets F 6 → E. E lowers F to 3 → F.
+    Option (D) is impossible because E is not adjacent to the tree {A, B, C} through any edge lighter than D's key of 5 (its key is 10 then).</p>
+    <p class="ans">Answer: (C)</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="5">
+  <div class="q-head"><span class="q-num">W4</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>In the run of W3, what is key[D] at the moment D is extracted from the priority queue?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>key[D] became 8 when C joined, then 5 when B joined (edge B–D 5). Nothing lowers it before extraction.</p>
+    <p class="ans">Answer: 5</p>
+  </div></details>
+</div>
+
+<div class="q mcq msq" data-answer="A,C,D">
+  <div class="q-head"><span class="q-num">W5</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks · PYQ pattern</span></div>
+  <p>G is a connected undirected graph with <b>distinct</b> edge weights and at least 3 vertices. Which statements are always true?</p>
+  <ol class="opts"><li>G has exactly one MST.</li><li>The maximum-weight edge of G is not in the MST.</li><li>The minimum-weight edge of G is in the MST.</li><li>If an edge is the heaviest edge on some cycle of G, it is not in the MST.</li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>(A) distinct weights give a unique MST. (B) false: if the heaviest edge is a bridge, every spanning tree contains it. (C) true by the cut property on the cut separating its ends.
+    (D) true: with distinct weights "heaviest on the cycle" means strictly heaviest, so the cycle property excludes it.</p>
+    <p class="ans">Answer: A, C, D</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="8">
+  <div class="q-head"><span class="q-num">W6</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>The graph on vertices 1, 2, 3, 4 has edges 1–2, 2–3, 3–4, 4–1 and 1–3. The number of distinct spanning trees is ____.</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Matrix-tree theorem: delete row and column 1 of the Laplacian to get [[2, −1, 0], [−1, 3, −1], [0, −1, 2]], whose determinant is 2(6 − 1) + 1·(−2) = 8.
+    Check: C(5, 3) = 10 three-edge subsets minus the 2 triangles = 8.</p>
+    <p class="ans">Answer: 8</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="6">
+  <div class="q-head"><span class="q-num">W7</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>Edges: A–B 1, B–C 1, A–C 1, C–D 2, D–E 3, C–E 3. How many distinct minimum spanning trees does the graph have?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Weight 1: the triangle A–B–C must contribute exactly 2 edges: 3 ways. Weight 2: C–D is forced. Weight 3: E must be joined by D–E or C–E: 2 ways. 3 × 1 × 2 = 6 MSTs, each of weight 7.</p>
+    <p class="ans">Answer: 6</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="18">
+  <div class="q-head"><span class="q-num">W8</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks · PYQ pattern</span></div>
+  <p>A complete graph has vertices 1, 2, 3, 4, 5, and the edge between i and j has weight i + j. The weight of its minimum spanning tree is ____.</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>For any vertex j ≥ 2, its cheapest edge goes to vertex 1 (weight 1 + j &lt; i + j for i ≥ 2). By the cut property each of these edges is in the MST, and together they form the star at 1:
+    3 + 4 + 5 + 6 = 18. The same idea gives Σⱼ₌₂ⁿ (1 + j) in general.</p>
+    <p class="ans">Answer: 18</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="42">
+  <div class="q-head"><span class="q-num">W9</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>T is an MST of G with weight 50. Edge (u, v) of weight 20 is not in T; the path from u to v in T has edge weights 5, 12 and 18. The weight of (u, v) is reduced to 10. The weight of an MST of the new graph is ____.</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Adding (u, v) to T closes the cycle with weights 5, 12, 18, 10. The heaviest is 18, which is now heavier than 10, so swap it out: 50 − 18 + 10 = 42.
+    (If the new weight had been 19, nothing would change.)</p>
+    <p class="ans">Answer: 42</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="15">
+  <div class="q-head"><span class="q-num">W10</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>For G₆ (MST weight 13 with edges B–C 1, A–C 2, D–E 2, E–F 3, B–D 5), what is the weight of the second-best spanning tree (the lightest spanning tree different from the MST)?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Try each non-tree edge, removing the heaviest edge on its tree cycle:</p>
+    <div class="tbl-wrap"><table class="tbl center-cols"><thead><tr><th>Add</th><th>Tree path</th><th>Max on path</th><th>New weight</th></tr></thead><tbody>
+    <tr><td>A–B 4</td><td>A–C–B (2, 1)</td><td>2</td><td>13 + 4 − 2 = 15</td></tr>
+    <tr><td>D–F 6</td><td>D–E–F (2, 3)</td><td>3</td><td>16</td></tr>
+    <tr><td>C–D 8</td><td>C–B–D (1, 5)</td><td>5</td><td>16</td></tr>
+    <tr><td>C–E 10</td><td>C–B–D–E (1, 5, 2)</td><td>5</td><td>18</td></tr>
+    </tbody></table></div>
+    <p class="ans">Answer: 15</p>
+  </div></details>
+</div>
+
+<div class="q mcq msq" data-answer="A,B,C">
+  <div class="q-head"><span class="q-num">W11</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>G is connected with positive, distinct edge weights; T is its MST and P is the shortest-path tree from a vertex s. Which statements are true?</p>
+  <ol class="opts"><li>If every weight is increased by 10, T is still the MST.</li><li>If every weight is replaced by its square, T is still the MST.</li><li>Running Kruskal on the negated weights gives a maximum-weight spanning tree of G.</li><li>If every weight is increased by 10, P is still the shortest-path tree from s.</li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>(A) Every spanning tree gains exactly 10(V − 1). (B) Squaring positive numbers preserves their order; Kruskal sees the same order. (C) Negation reverses the order.
+    (D) False: a path with more edges gains more. Example: s–a 1, a–t 1, s–t 3: P uses s–a–t (2 &lt; 3); after +10 it costs 22 against 13.</p>
+    <p class="ans">Answer: A, B, C</p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W12</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>For a dense graph with E = Θ(V²) given as an adjacency matrix, the asymptotically fastest of these MST implementations is:</p>
+  <ol class="opts"><li>Kruskal with union–find</li><li>Prim with a plain array of keys</li><li>Prim with a binary heap</li><li>All are Θ(V² log V)</li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Array Prim: V extractions of O(V) plus O(1) key updates = O(V²). Kruskal: sorting Θ(V²) edges costs Θ(V² log V). Binary-heap Prim: O(E log V) = O(V² log V).</p>
+    <p class="ans">Answer: (B)</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="17">
+  <div class="q-head"><span class="q-num">W13</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>An undirected graph has 20 vertices and 3 connected components. Kruskal's algorithm, run to completion over all edges, outputs how many edges?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>It builds a minimum spanning forest: each component with nᵢ vertices contributes nᵢ − 1 edges, total 20 − 3 = 17.</p>
+    <p class="ans">Answer: 17</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="3">
+  <div class="q-head"><span class="q-num">W14</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>Elements 1 … 8 start in singleton sets. Union by rank is used (on equal ranks the root of the first argument becomes the parent and its rank increases), without path compression.
+  The operations are union(1, 2), union(3, 4), union(5, 6), union(7, 8), union(1, 3), union(5, 7), union(5, 1). What is the height (in edges) of the final tree?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>After the first four unions: four trees of rank 1 rooted at 1, 3, 5, 7. union(1, 3): equal ranks → 3 under 1, rank(1) = 2. union(5, 7): 7 under 5, rank(5) = 2.
+    union(5, 1): equal ranks 2 → root 1 goes under 5, rank(5) = 3. The deepest node is 4 (4 → 3 → 1 → 5): height 3.</p>
+    <p>The rank bound says the height is at most ⌊log₂ 8⌋ = 3; this sequence of equal-rank unions reaches it.</p>
+    <p class="ans">Answer: 3</p>
+  </div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="practice">
+<h2>Practice set</h2>
+
+<div class="q nat" data-answer="125">
+  <div class="q-head"><span class="q-num">P1</span><span class="q-tag nat">NAT</span></div>
+  <p>Number of spanning trees of K₅.</p>
+  <details class="solution"><summary>Solution</summary><div><p>Cayley: 5³ = 125. <span class="ans">125</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="49">
+  <div class="q-head"><span class="q-num">P2</span><span class="q-tag nat">NAT</span></div>
+  <p>A connected graph has 50 vertices and 300 edges. How many edges does its MST have?</p>
+  <details class="solution"><summary>Solution</summary><div><p>V − 1 = 49, whatever E is. <span class="ans">49</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P3</span><span class="q-tag">MCQ</span></div>
+  <p>The running time of Kruskal's algorithm with a comparison sort and union–find is</p>
+  <ol class="opts"><li>O(V²)</li><li>O(E + V log V)</li><li>O(E log E)</li><li>O(V E)</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Sorting dominates. <span class="ans">(C)</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="39">
+  <div class="q-head"><span class="q-num">P4</span><span class="q-tag nat">NAT</span></div>
+  <p>MST weight of the seven-vertex graph in the Kruskal section (A–B 7, A–D 5, B–C 8, B–D 9, B–E 7, C–E 5, D–E 15, D–F 6, E–F 8, E–G 9, F–G 11).</p>
+  <details class="solution"><summary>Solution</summary><div><p>5 + 5 + 6 + 7 + 7 + 9 = 39. <span class="ans">39</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P5</span><span class="q-tag">MCQ</span></div>
+  <p>Prim's algorithm starts at D on the graph of P4. The order in which vertices join the tree is</p>
+  <ol class="opts"><li>D, A, B, F, E, C, G</li><li>D, A, F, B, E, C, G</li><li>D, F, A, B, E, C, G</li><li>D, A, F, B, C, E, G</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>From D: A 5 → A. Then F 6 (D–F) beats B 7 → F. Then B 7 (A–B) beats E 8 (F–E) → B. B gives E 7 → E. E gives C 5 → C. Finally G 9 (E–G). <span class="ans">(B)</span></p></div></details>
+</div>
+
+<div class="q mcq msq" data-answer="A,B,D">
+  <div class="q-head"><span class="q-num">P6</span><span class="q-tag msq">MSQ</span></div>
+  <p>For the graph of P4, which edges belong to <b>every</b> minimum spanning tree?</p>
+  <ol class="opts"><li>A–D</li><li>C–E</li><li>B–D</li><li>E–G</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Every non-tree edge is strictly heavier than every edge on its tree path (B–C 8 vs path 7, 5; B–D 9 vs 7, 5; E–F 8 vs 7, 7, 5, 6; F–G 11 vs …, 9; D–E 15), so the MST is unique and contains A–D, C–E and E–G; B–D is never in it. <span class="ans">A, B, D</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">P7</span><span class="q-tag">MCQ</span></div>
+  <p>Which statement is false?</p>
+  <ol class="opts"><li>Distinct weights imply a unique MST.</li><li>All MSTs of a graph have the same multiset of edge weights.</li><li>Every MST is a minimum bottleneck spanning tree.</li><li>A unique MST implies the edge weights are distinct.</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>A tree with equal weights has one spanning tree but repeated weights. <span class="ans">(D)</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="15">
+  <div class="q-head"><span class="q-num">P8</span><span class="q-tag nat">NAT</span></div>
+  <p>A cycle on 6 vertices has edge weights 1, 2, 3, 4, 5, 6. Weight of its MST?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Drop the heaviest edge of the only cycle: 21 − 6 = 15. <span class="ans">15</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P9</span><span class="q-tag">MCQ</span></div>
+  <p>With union by rank and path compression, the amortised cost per union–find operation on n elements is</p>
+  <ol class="opts"><li>O(α(n))</li><li>O(log n)</li><li>O(log log n)</li><li>O(1) worst case for every single operation</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Inverse Ackermann, amortised. A single FIND can still take O(log n). <span class="ans">(A)</span></p></div></details>
+</div>
+
+<div class="q mcq msq" data-answer="A,B,C">
+  <div class="q-head"><span class="q-num">P10</span><span class="q-tag msq">MSQ</span></div>
+  <p>Which algorithms are greedy?</p>
+  <ol class="opts"><li>Prim</li><li>Kruskal</li><li>Borůvka</li><li>Floyd–Warshall</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Floyd–Warshall is dynamic programming. <span class="ans">A, B, C</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="16">
+  <div class="q-head"><span class="q-num">P11</span><span class="q-tag nat">NAT</span></div>
+  <p>Number of distinct MSTs of K₄ when every edge has weight 3.</p>
+  <details class="solution"><summary>Solution</summary><div><p>Every spanning tree is minimum: 4² = 16. <span class="ans">16</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="33">
+  <div class="q-head"><span class="q-num">P12</span><span class="q-tag nat">NAT</span></div>
+  <p>Weight of a <b>maximum</b> spanning tree of G₆.</p>
+  <details class="solution"><summary>Solution</summary><div><p>Kruskal in decreasing order: C–E 10, C–D 8, D–F 6, B–D 5, A–B 4 (all accepted, 5 edges): 33. <span class="ans">33</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P13</span><span class="q-tag">MCQ</span></div>
+  <p>Prim's algorithm with adjacency lists and a binary min-heap runs in</p>
+  <ol class="opts"><li>O(V²)</li><li>O(E + V log V)</li><li>O(E log V)</li><li>O(E α(V))</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>V extract-min and up to E decrease-key, each O(log V). <span class="ans">(C)</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="59">
+  <div class="q-head"><span class="q-num">P14</span><span class="q-tag nat">NAT</span></div>
+  <p>A connected graph on 10 vertices has an MST of weight 50. Every edge weight is increased by 1. The new MST weight is ____.</p>
+  <details class="solution"><summary>Solution</summary><div><p>Same tree, 9 edges each +1: 59. <span class="ans">59</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="9">
+  <div class="q-head"><span class="q-num">P15</span><span class="q-tag nat">NAT</span></div>
+  <p>Complete graph on vertices 1 … 10 with w(i, j) = |i − j|. MST weight?</p>
+  <details class="solution"><summary>Solution</summary><div><p>The path 1–2–…–10 uses nine edges of weight 1, the least possible. <span class="ans">9</span></p></div></details>
+</div>
+
+<div class="q mcq msq" data-answer="A,B">
+  <div class="q-head"><span class="q-num">P16</span><span class="q-tag msq">MSQ</span></div>
+  <p>G has distinct edge weights and at least 3 vertices. Which edges are guaranteed to be in its MST?</p>
+  <ol class="opts"><li>The lightest edge</li><li>The second-lightest edge</li><li>The third-lightest edge</li><li>The lightest edge not incident to the lightest edge's endpoints</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Kruskal accepts its first two edges (two edges cannot form a cycle). The third can close a triangle with them. (D) can still close a cycle with lighter edges. <span class="ans">A, B</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="4">
+  <div class="q-head"><span class="q-num">P17</span><span class="q-tag nat">NAT</span></div>
+  <p>Maximum number of Borůvka phases on a connected graph with 16 vertices and distinct weights.</p>
+  <details class="solution"><summary>Solution</summary><div><p>Each phase at least halves the components: 16 → 8 → 4 → 2 → 1. <span class="ans">4</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P18</span><span class="q-tag">MCQ</span></div>
+  <p>Which sequence of edge weights <b>cannot</b> be the order in which Kruskal's algorithm adds edges?</p>
+  <ol class="opts"><li>1, 2, 2, 5</li><li>1, 3, 2, 4</li><li>2, 2, 2, 2</li><li>1, 1, 4, 6</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Kruskal adds edges in non-decreasing weight; 3 before 2 is impossible (Prim could do it). <span class="ans">(B)</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P19</span><span class="q-tag">MCQ</span></div>
+  <p>In the triangle A–B 3, A–C 3, B–C 2, the MST weight and the weight of the shortest-path tree from A are</p>
+  <ol class="opts"><li>5 and 6</li><li>5 and 5</li><li>6 and 6</li><li>6 and 5</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>MST: B–C 2 + one 3 = 5. SPT from A: A–B 3 and A–C 3 = 6 (going via B to reach C would cost 5 &gt; 3). <span class="ans">(A)</span></p></div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="traps">
+<h2>Traps and night-before revision</h2>
+
+<div class="callout trap">
+  <div class="callout-title">Mistakes that cost marks</div>
+  <ul>
+    <li>Saying the heaviest edge of the graph is never in an MST: it is, if it is a bridge.</li>
+    <li>Using "a heaviest edge of a cycle" (ties) to exclude an edge from <em>every</em> MST; only a <em>strictly</em> heaviest one is excluded.</li>
+    <li>Assuming Prim adds edges in sorted order (only Kruskal does) or that Kruskal's partial result is connected (only Prim's is).</li>
+    <li>Using Dijkstra-style keys in Prim: key[v] is one edge weight, not d[u] + w(u, v).</li>
+    <li>Believing negative weights break MST algorithms: they do not.</li>
+    <li>Thinking adding a constant to all weights changes the MST (it does not) or leaves shortest paths unchanged (it may not).</li>
+    <li>Confusing "unique MST" with "distinct weights": distinct ⇒ unique, not the converse.</li>
+    <li>Forgetting that Kruskal on a disconnected graph returns a forest of V − k edges, while Prim covers only the start's component.</li>
+    <li>Quoting O(E log E) as worse than O(E log V): they are the same order.</li>
+    <li>In tie questions, counting MSTs by trying trees one by one; multiply choices per weight class instead.</li>
+  </ul>
+</div>
+
+<div class="quick-rev">
+  <h3>Night-before list</h3>
+  <ol>
+    <li>Spanning tree: V − 1 edges, connected, acyclic. Forest of a k-component graph: V − k edges.</li>
+    <li>Cayley: Kₙ has nⁿ⁻² spanning trees (K₄ 16, K₅ 125). Cycle Cₙ: n. Kirchhoff: cofactor of D − A.</li>
+    <li>Cut property: the light edge across any cut is in some MST (every MST if strictly lightest).</li>
+    <li>Cycle property: the strictly heaviest edge of any cycle is in no MST.</li>
+    <li>Distinct weights ⇒ unique MST; converse false. All MSTs share the same weight multiset.</li>
+    <li>Lightest edge always in an MST; with distinct weights the two lightest are always in it.</li>
+    <li>Heaviest edge of the graph is in the MST iff it is a bridge (distinct weights).</li>
+    <li>Kruskal: sort edges, accept if ends in different sets. O(E log E). Forest grows, edges in sorted order.</li>
+    <li>Union–find: rank + path compression → O(α(n)) amortised; rank alone keeps height ≤ log₂ n.</li>
+    <li>Prim: grow one tree; key[v] = lightest edge to the tree.</li>
+    <li>Prim cost: array O(V²) (dense), binary heap O(E log V), Fibonacci heap O(E + V log V).</li>
+    <li>Borůvka: ≤ log₂ V phases, O(E log V). Reverse-delete: cycle property in decreasing order.</li>
+    <li>Add constant / multiply by positive / any increasing function: MST unchanged. Negate: maximum spanning tree.</li>
+    <li>Add constant: shortest-path tree may change. MST ≠ SPT.</li>
+    <li>Lower a non-tree edge: add it, delete the max on its cycle. Raise a tree edge: re-cut.</li>
+    <li>Second-best MST = one swap: min over non-tree e of w(T) + w(e) − max on its tree path.</li>
+    <li>Counting MSTs with ties: multiply the number of choices per weight class.</li>
+    <li>w(i, j) = |i − j| on Kₙ → MST n − 1; w(i, j) = i + j → star at 1.</li>
+    <li>Every MST is a minimum bottleneck spanning tree.</li>
+  </ol>
+</div>
+</section>
+
+</main>
+
+<aside id="toc" aria-label="On this page"></aside>
+</div>
+
+<script src="assets/dsa-core.js"></script>
+<script src="assets/dsa-ds.js"></script>
+<script src="assets/dsa-graph.js"></script>
+<script src="assets/dsa-algo.js"></script>
+</body>
+</html>

@@ -1,0 +1,664 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>09 · BST &amp; AVL Trees — GATE CSE Data Structures &amp; Algorithms</title>
+<script>(function(){try{var t=localStorage.getItem('dsa-theme');if(!t)t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.setAttribute('data-theme',t);}catch(e){}})();</script>
+<link rel="stylesheet" href="assets/dsa.css">
+</head>
+<body data-page="09">
+<svg class="svg-defs" aria-hidden="true" focusable="false"><defs>
+  <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c1" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c2" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c3" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c4" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c5" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c6" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c6" d="M0,0 L10,5 L0,10 z"/></marker>
+</defs></svg>
+
+<div class="app">
+<nav id="sidebar" aria-label="Chapters"></nav>
+
+<main class="content">
+
+<header class="chapter-hero">
+  <div class="eyebrow">Chapter 09 · Trees</div>
+  <h1>Binary Search Trees &amp; AVL Trees</h1>
+  <p class="lede">A binary search tree keeps keys in sorted order inside a tree, so search, insert and delete cost one root-to-leaf walk: O(h). Everything GATE asks
+  follows from two facts: <em>the inorder traversal of a BST is sorted</em>, and <em>h can be anything from ⌊log₂ n⌋ to n − 1</em>. The first fact lets you rebuild a
+  BST from one traversal, check search paths and count trees. The second is why balanced trees exist: an AVL tree keeps h ≤ 1.44 log₂ n using rotations.</p>
+  <div class="meta-row">
+    <span class="chip c1"><b>Syllabus</b> binary search trees</span>
+    <span class="chip c4"><b>GATE weight</b> ≈ 1–2 questions / year (with heaps and trees)</span>
+    <span class="chip c2"><b>Reading</b> ~2.5 h + practice</span>
+  </div>
+</header>
+
+<div class="radar">
+  <div class="radar-title">🎯 Exam radar: how GATE tests this chapter</div>
+  <ul>
+    <li><span class="r-topic">Insert sequence → traversal</span><span class="r-bar" style="--v:90%"></span><span class="r-note">Insert keys into an empty BST / AVL tree, report a traversal, the height or the root.</span></li>
+    <li><span class="r-topic">One traversal → BST</span><span class="r-bar" style="--v:80%"></span><span class="r-note">Given preorder or postorder, find the other; is this a valid preorder or a valid search path?</span></li>
+    <li><span class="r-topic">Counting</span><span class="r-bar" style="--v:60%"></span><span class="r-note">Number of BSTs on n keys (Catalan), number of insertion orders giving a tree, chains.</span></li>
+    <li><span class="r-topic">AVL height bounds</span><span class="r-bar" style="--v:55%"></span><span class="r-note">Minimum nodes for height h, maximum height for n nodes. NAT.</span></li>
+    <li><span class="r-topic">Complexity statements</span><span class="r-bar" style="--v:50%"></span><span class="r-note">Worst case of search / insert / delete in BST vs AVL vs red-black; sorted input.</span></li>
+  </ul>
+</div>
+
+<!-- ============================================================ -->
+<section id="bst-basics">
+<h2>The BST property, search and insert</h2>
+<div class="callout def">
+  <div class="callout-title">Binary search tree</div>
+  <p>A binary tree in which, for <b>every</b> node x, every key in x's left subtree is <b>less</b> than x.key and every key in its right subtree is <b>greater</b>
+  than x.key. (With duplicates allowed, one side gets ≤; GATE questions assume distinct keys unless they say otherwise.)</p>
+  <p>Equivalent definition: <b>a binary tree is a BST if and only if its inorder traversal is strictly increasing.</b></p>
+</div>
+<p>The property is about whole subtrees, not just children. In Figure 9.1, 65 sits in the left subtree of 70 (so 65 &lt; 70) but also in the right subtree of 50
+(so 65 &gt; 50). Every node therefore lives in an <em>interval</em> fixed by its ancestors; that interval view is what makes path and preorder questions easy.</p>
+<figure class="diagram">
+<svg viewBox="0 0 780 296" role="img" aria-label="A binary search tree and its sorted projection"><line class="ln faint dot" x1="60" y1="167" x2="60" y2="236"/><rect class="box plain" x="38" y="236" width="44" height="28"/><text class="txt mid bold mono" x="60" y="255">20</text><line class="ln faint dot" x1="122" y1="109" x2="122" y2="236"/><rect class="box plain" x="100" y="236" width="44" height="28"/><text class="txt mid bold mono" x="122" y="255">30</text><line class="ln faint dot" x1="184" y1="167" x2="184" y2="236"/><rect class="box plain" x="162" y="236" width="44" height="28"/><text class="txt mid bold mono" x="184" y="255">40</text><line class="ln faint dot" x1="246" y1="51" x2="246" y2="236"/><rect class="box plain" x="224" y="236" width="44" height="28"/><text class="txt mid bold mono" x="246" y="255">50</text><line class="ln faint dot" x1="308" y1="167" x2="308" y2="236"/><rect class="box plain" x="286" y="236" width="44" height="28"/><text class="txt mid bold mono" x="308" y="255">60</text><line class="ln faint dot" x1="370" y1="225" x2="370" y2="236"/><rect class="box plain" x="348" y="236" width="44" height="28"/><text class="txt mid bold mono" x="370" y="255">65</text><line class="ln faint dot" x1="432" y1="109" x2="432" y2="236"/><rect class="box plain" x="410" y="236" width="44" height="28"/><text class="txt mid bold mono" x="432" y="255">70</text><line class="ln faint dot" x1="494" y1="167" x2="494" y2="236"/><rect class="box plain" x="472" y="236" width="44" height="28"/><text class="txt mid bold mono" x="494" y="255">80</text><text class="txt small muted" x="60" y="284">Drop every node straight down: the keys appear sorted. Inorder of a BST = sorted order.</text><line class="ln" x1="246" y1="36" x2="122" y2="94"/><line class="ln" x1="122" y1="94" x2="60" y2="152"/><line class="ln" x1="122" y1="94" x2="184" y2="152"/><line class="ln c3 thick" x1="246" y1="36" x2="432" y2="94"/><line class="ln c3 thick" x1="432" y1="94" x2="308" y2="152"/><line class="ln c3 thick" x1="308" y1="152" x2="370" y2="210"/><line class="ln" x1="432" y1="94" x2="494" y2="152"/><circle class="tn c1" cx="60" cy="152" r="15"/><text class="txt mid bold" x="60" y="157">20</text><circle class="tn c1" cx="122" cy="94" r="15"/><text class="txt mid bold" x="122" y="99">30</text><circle class="tn c1" cx="184" cy="152" r="15"/><text class="txt mid bold" x="184" y="157">40</text><circle class="tn c3" cx="246" cy="36" r="15"/><text class="txt mid bold" x="246" y="41">50</text><circle class="tn c3" cx="308" cy="152" r="15"/><text class="txt mid bold" x="308" y="157">60</text><circle class="tn c3" cx="370" cy="210" r="15"/><text class="txt mid bold" x="370" y="215">65</text><circle class="tn c3" cx="432" cy="94" r="15"/><text class="txt mid bold" x="432" y="99">70</text><circle class="tn c1" cx="494" cy="152" r="15"/><text class="txt mid bold" x="494" y="157">80</text><text class="txt small bold c3" x="560" y="40">search(65):</text><text class="txt small mono" x="560" y="58">65 &gt; 50 → right</text><text class="txt small mono" x="560" y="76">65 &lt; 70 → left</text><text class="txt small mono" x="560" y="94">65 &gt; 60 → right</text><text class="txt small mono c3" x="560" y="112">found: 4 comparisons</text><text class="txt small c4" x="560" y="146">interval of 65: (60, 70)</text><text class="txt small" x="560" y="164">min = 20 (leftmost)</text><text class="txt small" x="560" y="182">max = 80 (rightmost)</text></svg>
+<figcaption><b>Figure 9.1</b> The BST built by inserting 50 30 70 20 40 60 80 65. Nodes are placed left to right in inorder, so the vertical projection is the sorted list. The orange path is the search for 65.</figcaption>
+</figure>
+<h3>Search</h3>
+<p>Compare the key with the root: equal, stop; smaller, go left; larger, go right. Each comparison discards one whole subtree, so the walk visits at most h + 1
+nodes. Minimum is the leftmost node (keep going left), maximum the rightmost.</p>
+<pre><code>struct node { int key; struct node *left, *right; };
+
+struct node *search(struct node *t, int k) {      /* iterative: O(h) time, O(1) space */
+    while (t != NULL &amp;&amp; t-&gt;key != k)
+        t = (k &lt; t-&gt;key) ? t-&gt;left : t-&gt;right;
+    return t;                                      /* NULL if absent */
+}
+struct node *findMin(struct node *t) {
+    while (t &amp;&amp; t-&gt;left) t = t-&gt;left;
+    return t;
+}</code></pre>
+<h3>Insert</h3>
+<p>Search for the key; the search ends at a NULL link, and the new node goes exactly there, as a <b>leaf</b>. Insertion never moves existing nodes, so the
+<em>first</em> key inserted is the root forever, and the shape depends on the insertion order.</p>
+<pre><code>struct node *insert(struct node *t, int k) {
+    if (t == NULL) {                       /* reached the empty spot */
+        t = malloc(sizeof *t);
+        t-&gt;key = k; t-&gt;left = t-&gt;right = NULL;
+        return t;
+    }
+    if (k &lt; t-&gt;key)      t-&gt;left  = insert(t-&gt;left, k);
+    else if (k &gt; t-&gt;key) t-&gt;right = insert(t-&gt;right, k);
+    return t;                              /* duplicate: ignored */
+}</code></pre>
+<div class="callout tip">
+  <div class="callout-title">Fast hand method for "insert these keys, give the traversal"</div>
+  <p>Do not draw the tree node by node and then traverse it. Use the recursive split: the first key is the root; the keys <em>after</em> it that are smaller form
+  the left subtree <em>in the same relative order</em>; the larger ones form the right subtree. Recurse. For 15 10 12 11 20 18 16 19: root 15, left sequence
+  10 12 11, right sequence 20 18 16 19. Left: root 10, right part 12 11 (a chain 10 → 12 → 11). Right: root 20, left part 18 16 19 → 18 with children 16 and 19.</p>
+</div>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Operation</th><th>Time</th><th>Best case shape (h = ⌊log₂ n⌋)</th><th>Worst case shape (h = n − 1)</th></tr></thead>
+<tbody>
+<tr><td>Search, insert, delete, min, max, successor</td><td>O(h)</td><td>O(log n)</td><td>O(n)</td></tr>
+<tr><td>Build by n insertions</td><td>Σ depths</td><td>Θ(n log n)</td><td>Θ(n²): sorted or reverse-sorted input</td></tr>
+<tr><td>Inorder / any traversal</td><td>Θ(n)</td><td>Θ(n)</td><td>Θ(n)</td></tr>
+<tr><td>Average over random insertion orders</td><td colspan="3">expected height Θ(log n); expected search cost ≈ 1.39 log₂ n comparisons</td></tr>
+</tbody></table></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="bst-delete">
+<h2>Deletion: the three cases</h2>
+<p>Find the node z holding the key, then:</p>
+<ol>
+  <li><b>z is a leaf</b>: set the parent's link to NULL.</li>
+  <li><b>z has one child</b>: splice it out; the parent's link now points to z's only child (the whole subtree moves up one level).</li>
+  <li><b>z has two children</b>: copy into z the key of its <b>inorder successor</b> s (the minimum of z's right subtree) and then delete s from the right
+  subtree. s has no left child, so deleting it is case 1 or 2. (Using the <b>inorder predecessor</b>, the maximum of the left subtree, is equally correct and gives
+  a different tree; GATE states which one, and the default in textbooks and in this course is the successor.)</li>
+</ol>
+<figure class="diagram">
+<svg viewBox="0 0 790 242" role="img" aria-label="The three deletion cases"><text class="txt small bold c5" x="20" y="22">① delete 20: leaf</text><text class="txt small bold c5" x="212" y="22">② delete 30: one child</text><text class="txt small bold c5" x="412" y="22">③ delete 50: two children</text><text class="txt small bold c2" x="618" y="22">result</text><text class="txt tiny muted" x="212" y="216">40 (green) moves up into 30's place</text><text class="txt tiny muted" x="412" y="216">successor 60 = min of right subtree</text><text class="txt tiny muted" x="412" y="230">60 is copied up; 65 replaces 60</text><text class="txt tiny mono c2" x="618" y="216">pre: 60 40 70 65 80</text><line class="ln faint" x1="200" y1="10" x2="200" y2="236"/><line class="ln faint" x1="400" y1="10" x2="400" y2="236"/><line class="ln faint" x1="600" y1="10" x2="600" y2="236"/><line class="ln" x1="88" y1="52" x2="44" y2="96"/><line class="ln" x1="44" y1="96" x2="22" y2="140"/><line class="ln" x1="44" y1="96" x2="66" y2="140"/><line class="ln" x1="88" y1="52" x2="154" y2="96"/><line class="ln" x1="154" y1="96" x2="110" y2="140"/><line class="ln" x1="110" y1="140" x2="132" y2="184"/><line class="ln" x1="154" y1="96" x2="176" y2="140"/><circle class="tn c5" cx="22" cy="140" r="12"/><text class="txt mid bold small" x="22" y="144">20</text><circle class="tn c1" cx="44" cy="96" r="12"/><text class="txt mid bold small" x="44" y="100">30</text><circle class="tn c1" cx="66" cy="140" r="12"/><text class="txt mid bold small" x="66" y="144">40</text><circle class="tn c1" cx="88" cy="52" r="12"/><text class="txt mid bold small" x="88" y="56">50</text><circle class="tn c1" cx="110" cy="140" r="12"/><text class="txt mid bold small" x="110" y="144">60</text><circle class="tn c1" cx="132" cy="184" r="12"/><text class="txt mid bold small" x="132" y="188">65</text><circle class="tn c1" cx="154" cy="96" r="12"/><text class="txt mid bold small" x="154" y="100">70</text><circle class="tn c1" cx="176" cy="140" r="12"/><text class="txt mid bold small" x="176" y="144">80</text><line class="ln" x1="270" y1="52" x2="222" y2="96"/><line class="ln" x1="222" y1="96" x2="246" y2="140"/><line class="ln" x1="270" y1="52" x2="342" y2="96"/><line class="ln" x1="342" y1="96" x2="294" y2="140"/><line class="ln" x1="294" y1="140" x2="318" y2="184"/><line class="ln" x1="342" y1="96" x2="366" y2="140"/><circle class="tn c5" cx="222" cy="96" r="12"/><text class="txt mid bold small" x="222" y="100">30</text><circle class="tn c2" cx="246" cy="140" r="12"/><text class="txt mid bold small" x="246" y="144">40</text><circle class="tn c1" cx="270" cy="52" r="12"/><text class="txt mid bold small" x="270" y="56">50</text><circle class="tn c1" cx="294" cy="140" r="12"/><text class="txt mid bold small" x="294" y="144">60</text><circle class="tn c1" cx="318" cy="184" r="12"/><text class="txt mid bold small" x="318" y="188">65</text><circle class="tn c1" cx="342" cy="96" r="12"/><text class="txt mid bold small" x="342" y="100">70</text><circle class="tn c1" cx="366" cy="140" r="12"/><text class="txt mid bold small" x="366" y="144">80</text><line class="ln" x1="446" y1="52" x2="420" y2="96"/><line class="ln" x1="446" y1="52" x2="524" y2="96"/><line class="ln" x1="524" y1="96" x2="472" y2="140"/><line class="ln" x1="472" y1="140" x2="498" y2="184"/><line class="ln" x1="524" y1="96" x2="550" y2="140"/><circle class="tn c1" cx="420" cy="96" r="12"/><text class="txt mid bold small" x="420" y="100">40</text><circle class="tn c5" cx="446" cy="52" r="12"/><text class="txt mid bold small" x="446" y="56">50</text><circle class="tn c2" cx="472" cy="140" r="12"/><text class="txt mid bold small" x="472" y="144">60</text><circle class="tn c1" cx="498" cy="184" r="12"/><text class="txt mid bold small" x="498" y="188">65</text><circle class="tn c1" cx="524" cy="96" r="12"/><text class="txt mid bold small" x="524" y="100">70</text><circle class="tn c1" cx="550" cy="140" r="12"/><text class="txt mid bold small" x="550" y="144">80</text><line class="ln" x1="652" y1="52" x2="622" y2="96"/><line class="ln" x1="652" y1="52" x2="712" y2="96"/><line class="ln" x1="712" y1="96" x2="682" y2="140"/><line class="ln" x1="712" y1="96" x2="742" y2="140"/><circle class="tn c1" cx="622" cy="96" r="12"/><text class="txt mid bold small" x="622" y="100">40</text><circle class="tn c2" cx="652" cy="52" r="12"/><text class="txt mid bold small" x="652" y="56">60</text><circle class="tn c2" cx="682" cy="140" r="12"/><text class="txt mid bold small" x="682" y="144">65</text><circle class="tn c1" cx="712" cy="96" r="12"/><text class="txt mid bold small" x="712" y="100">70</text><circle class="tn c1" cx="742" cy="140" r="12"/><text class="txt mid bold small" x="742" y="144">80</text></svg>
+<figcaption><b>Figure 9.2</b> Deleting 20, then 30, then 50 from the tree of Figure 9.1, each panel showing the tree just before that deletion (red: the node being deleted). A two-child deletion is turned into a deletion of the successor, which has at most one child.</figcaption>
+</figure>
+<pre><code>struct node *delete(struct node *t, int k) {
+    if (t == NULL) return NULL;                         /* not found */
+    if (k &lt; t-&gt;key)      t-&gt;left  = delete(t-&gt;left, k);
+    else if (k &gt; t-&gt;key) t-&gt;right = delete(t-&gt;right, k);
+    else if (t-&gt;left &amp;&amp; t-&gt;right) {                    /* case 3 */
+        struct node *s = findMin(t-&gt;right);           /* inorder successor */
+        t-&gt;key = s-&gt;key;
+        t-&gt;right = delete(t-&gt;right, s-&gt;key);
+    } else {                                            /* cases 1 and 2 */
+        struct node *child = t-&gt;left ? t-&gt;left : t-&gt;right;
+        free(t);
+        return child;                                   /* NULL for a leaf */
+    }
+    return t;
+}</code></pre>
+<p>Try it: the simulator below starts from the tree of Figure 9.1 and runs the three deletions of Figure 9.2. Step back and forth, or type your own keys; the
+selector switches to predecessor deletion so you can compare the two conventions.</p>
+<div class="bst-sim" data-mode="bst" data-keys="50 30 70 20 40 60 80 65" data-ops="del 20; del 30; del 50" data-title="BST simulator: deletions on the tree of Figure 9.1"></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="succ-pred">
+<h2>Inorder successor and predecessor</h2>
+<p>The <b>successor</b> of x is the node with the smallest key greater than x.key (the next node in inorder).</p>
+<ul>
+  <li>If x has a right subtree: the successor is the <b>leftmost node of the right subtree</b>. (Successor of 50 in Figure 9.1 is 60.)</li>
+  <li>Otherwise: it is the <b>lowest ancestor of x whose left subtree contains x</b>: go up until you arrive from a left child. (Successor of 40 is 50: from 40 go
+  up to 30 arriving from the right, then up to 50 arriving from the left.) If no such ancestor exists, x is the maximum and has no successor.</li>
+</ul>
+<p>The predecessor is the mirror image: rightmost node of the left subtree, otherwise the lowest ancestor reached from a right child. Without parent pointers,
+search from the root and remember the last node where you turned left (for the successor) or right (for the predecessor); both cost O(h).</p>
+<pre><code>struct node *successor(struct node *root, int k) {   /* k is in the tree */
+    struct node *succ = NULL, *t = root;
+    while (t != NULL) {
+        if (k &lt; t-&gt;key) { succ = t; t = t-&gt;left; }   /* candidate: we turned left here */
+        else t = t-&gt;right;                         /* k &gt;= t-&gt;key: answer is further right */
+    }
+    return succ;
+}</code></pre>
+</section>
+
+<!-- ============================================================ -->
+<section id="one-traversal">
+<h2>One traversal determines a BST</h2>
+<p>For a general binary tree you need inorder plus one more traversal. For a BST the inorder is free: it is the keys sorted. So <b>preorder alone, postorder
+alone or level order alone determines a BST uniquely</b> (with distinct keys). Inorder alone does not: every BST on the same keys has the same inorder.</p>
+<h3>Rebuilding from preorder or postorder</h3>
+<ul>
+  <li><b>Preorder</b>: the first key is the root; the following keys smaller than it are the left subtree's preorder, the rest the right subtree's. This is the
+  same as inserting the preorder sequence into an empty BST.</li>
+  <li><b>Postorder</b>: the <em>last</em> key is the root; the keys smaller than it (a prefix) are the left subtree's postorder, the larger ones (just before the
+  root) the right subtree's. Example: post 10 25 20 35 50 40 30 → root 30; left post 10 25 20 (root 20, children 10 and 25); right post 35 50 40 (root 40, children
+  35 and 50). Preorder: 30 20 10 25 40 35 50.</li>
+  <li>Level order: insert the keys in level order; the result is the same BST.</li>
+</ul>
+<figure class="diagram">
+<svg viewBox="0 0 780 250" role="img" aria-label="Rebuilding a BST from postorder, with node intervals"><line class="ln" x1="232" y1="40" x2="104" y2="108"/><line class="ln" x1="104" y1="108" x2="40" y2="176"/><line class="ln" x1="104" y1="108" x2="168" y2="176"/><line class="ln" x1="232" y1="40" x2="360" y2="108"/><line class="ln" x1="360" y1="108" x2="296" y2="176"/><line class="ln" x1="360" y1="108" x2="424" y2="176"/><circle class="tn c1" cx="40" cy="176" r="15"/><text class="txt mid bold" x="40" y="181">10</text><text class="txt tiny mid c4" x="40" y="203">(−∞, 20)</text><circle class="tn c1" cx="104" cy="108" r="15"/><text class="txt mid bold" x="104" y="113">20</text><text class="txt tiny mid c4" x="104" y="135">(−∞, 30)</text><circle class="tn c1" cx="168" cy="176" r="15"/><text class="txt mid bold" x="168" y="181">25</text><text class="txt tiny mid c4" x="168" y="203">(20, 30)</text><circle class="tn c3" cx="232" cy="40" r="15"/><text class="txt mid bold" x="232" y="45">30</text><text class="txt tiny mid c4" x="232" y="67">(−∞, ∞)</text><circle class="tn c1" cx="296" cy="176" r="15"/><text class="txt mid bold" x="296" y="181">35</text><text class="txt tiny mid c4" x="296" y="203">(30, 40)</text><circle class="tn c1" cx="360" cy="108" r="15"/><text class="txt mid bold" x="360" y="113">40</text><text class="txt tiny mid c4" x="360" y="135">(30, ∞)</text><circle class="tn c1" cx="424" cy="176" r="15"/><text class="txt mid bold" x="424" y="181">50</text><text class="txt tiny mid c4" x="424" y="203">(40, ∞)</text><text class="txt small mono" x="520" y="40">post: 10 25 20 35 50 40 30</text><text class="txt small c3" x="520" y="60">root = last key = 30</text><text class="txt small mono" x="520" y="80">keys &lt; 30: 10 25 20 → left</text><text class="txt small mono" x="520" y="100">keys &gt; 30: 35 50 40 → right</text><text class="txt small mono bold c2" x="520" y="132">pre: 30 20 10 25 40 35 50</text><text class="txt small c4" x="520" y="170">Each node must lie in the</text><text class="txt small c4" x="520" y="188">open interval shown under it.</text><text class="txt small c4" x="520" y="206">A search path or preorder that</text><text class="txt small c4" x="520" y="224">leaves its interval is invalid.</text></svg>
+<figcaption><b>Figure 9.3</b> The BST whose postorder is 10 25 20 35 50 40 30. The intervals come from the ancestors: going left of v sets the upper bound to v, going right sets the lower bound to v.</figcaption>
+</figure>
+<h3>Is this a valid preorder? Is this a valid search path?</h3>
+<p>Both questions are interval questions. Carry the open interval (lo, hi) that the next key must lie in.</p>
+<ul>
+  <li><b>Search path for key k</b>: start with (−∞, +∞). At each visited key v: if k &lt; v the path goes left, so hi = v; if k &gt; v it goes right, so lo = v.
+  Every later key must lie strictly inside (lo, hi). A single key outside the current interval makes the sequence impossible.</li>
+  <li><b>Preorder</b>: scan with a stack holding the current "right-turn" bound. Keep <code>lower = −∞</code>. For each key x: if x &lt; lower, invalid. While the
+  stack top is less than x, pop it and set lower to it (we have moved into that node's right subtree). Push x. This is O(n).</li>
+</ul>
+<pre><code>int validPreorder(int pre[], int n) {
+    int stack[n], top = -1, lower = INT_MIN;
+    for (int i = 0; i &lt; n; i++) {
+        if (pre[i] &lt; lower) return 0;               /* went right of something, then smaller */
+        while (top &gt;= 0 &amp;&amp; stack[top] &lt; pre[i])
+            lower = stack[top--];                     /* entering a right subtree */
+        stack[++top] = pre[i];
+    }
+    return 1;
+}</code></pre>
+<div class="drill" data-options="Valid|Invalid" data-title="Drill: can this be the preorder traversal of a BST?">
+  <div class="drill-item" data-a="Valid" data-why="Root 30, left part 20 10 25 (root 20 with 10 and 25), right part 40 35 50."><code>30 20 10 25 40 35 50</code></div>
+  <div class="drill-item" data-a="Invalid" data-why="After 25 we are in the right subtree of 20, so every later key must exceed 20; 10 does not."><code>30 20 25 10 40</code></div>
+  <div class="drill-item" data-a="Valid" data-why="Increasing preorder: a right-going chain."><code>10 20 30 40 50</code></div>
+  <div class="drill-item" data-a="Valid" data-why="50 → left 40 → left 30; 45 is the right child of 40 (40 &lt; 45 &lt; 50); 60 is right of 50."><code>50 40 30 45 60</code></div>
+  <div class="drill-item" data-a="Invalid" data-why="35 is the right child of 30, so the bound becomes 30; 20 &lt; 30."><code>40 30 35 20 50</code></div>
+  <div class="drill-item" data-a="Valid" data-why="8 → left 5 (children 1, 7), right 10 → right 12."><code>8 5 1 7 10 12</code></div>
+  <div class="drill-item" data-a="Invalid" data-why="25 moves to the right of 20 (lower bound 20); then 18 &lt; 20."><code>20 10 15 12 25 18</code></div>
+  <div class="drill-item" data-a="Valid" data-why="It is the preorder of the tree in Figure 9.1."><code>50 30 20 40 70 60 65 80</code></div>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="counting">
+<h2>Counting BSTs and insertion orders</h2>
+<h3>How many BSTs on n distinct keys?</h3>
+<p>Choose the root: the i-th smallest key. Its left subtree is a BST on the i − 1 smaller keys, the right one on the n − i larger keys, chosen independently:</p>
+<p class="formula">B(n) = Σ<sub>i=1..n</sub> B(i − 1)·B(n − i), B(0) = 1 ⇒ B(n) = Cₙ = C(2n, n)/(n + 1)</p>
+<p>The same recurrence as the number of binary tree shapes, and for a good reason: a shape has exactly one way to place n sorted keys (fill it in inorder). Values:
+1, 1, 2, 5, 14, 42, 132, 429, 1430 for n = 0 … 8. Chains (height n − 1) are 2<sup>n−1</sup> of them: at each of the n − 1 edges choose left or right.</p>
+<h3>How many insertion orders produce a given BST?</h3>
+<p>An insertion order produces tree T exactly when the root comes first, and inside the rest the left-subtree keys appear in an order that produces L and the
+right-subtree keys in an order that produces R. The two sub-sequences may be interleaved arbitrarily:</p>
+<p class="formula">orders(T) = C(n − 1, |L|) · orders(L) · orders(R), orders(empty) = orders(single node) = 1</p>
+<p>Perfect 7-node BST (50; 30, 70; 20, 40, 60, 80): orders = C(6, 3) · orders(3-node) · orders(3-node), and a 3-node perfect tree has C(2, 1) = 2 orders. Total
+20 · 2 · 2 = <b>80</b> of the 7! = 5040 permutations. A chain has exactly 1 order. More balanced trees have more orders, which is why random insertion tends to give
+balanced trees.</p>
+<div class="callout note">
+  <div class="callout-title">A topological-sort view</div>
+  <p>orders(T) is the number of ways to list the nodes so that every node comes after all its ancestors (the linear extensions of the tree order). A closed form:
+  orders(T) = n! / Π<sub>v</sub> size(v), where size(v) is the number of nodes in v's subtree. Check on the perfect 7-node tree: 5040 / (7 · 3 · 3 · 1 · 1 · 1 · 1) = 80.</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="bst-more">
+<h2>More BST operations GATE likes</h2>
+<h3>Checking whether a binary tree is a BST</h3>
+<p>The classic wrong answer checks only <code>left-&gt;key &lt; t-&gt;key &lt; right-&gt;key</code> at every node. That accepts trees like 50 with left child 30 whose right
+child is 60 (60 sits in the left subtree of 50). Correct methods: pass the allowed interval down, or check that the inorder sequence is increasing.</p>
+<pre><code>int isBST(struct node *t, long lo, long hi) {     /* call isBST(root, LONG_MIN, LONG_MAX) */
+    if (t == NULL) return 1;
+    if (t-&gt;key &lt;= lo || t-&gt;key &gt;= hi) return 0;
+    return isBST(t-&gt;left, lo, t-&gt;key) &amp;&amp; isBST(t-&gt;right, t-&gt;key, hi);
+}</code></pre>
+<h3>Range queries</h3>
+<p>To list (or count) keys in [a, b]: at node t, recurse left only if a &lt; t.key, report t if a ≤ t.key ≤ b, recurse right only if t.key &lt; b. Time
+O(h + m) where m is the number of keys reported. With subtree sizes stored, the <em>count</em> takes O(h): count(≤ b) − count(&lt; a).</p>
+<h3>k-th smallest (order statistics)</h3>
+<p>Without extra fields: inorder traversal, stop at the k-th visit, O(h + k). With <code>size</code> stored in every node (maintained on insert / delete):
+let r = size(left) + 1. If k = r the root is the answer; if k &lt; r search the left subtree for k; else search the right for k − r. Time O(h).</p>
+<h3>Balanced BST from a sorted array</h3>
+<p>Make the middle element the root and recurse on the two halves: height ⌈log₂(n + 1)⌉ − 1 = ⌊log₂ n⌋, time Θ(n). Inserting the sorted array one key at a time
+instead gives a chain and Θ(n²) time.</p>
+<pre><code>struct node *build(int a[], int lo, int hi) {
+    if (lo &gt; hi) return NULL;
+    int mid = (lo + hi) / 2;
+    struct node *t = newNode(a[mid]);
+    t-&gt;left  = build(a, lo, mid - 1);
+    t-&gt;right = build(a, mid + 1, hi);
+    return t;
+}</code></pre>
+<h3>Lowest common ancestor in a BST</h3>
+<p>Walk from the root: if both keys are smaller go left, if both are larger go right, otherwise (they split, or one equals the node) the current node is the
+LCA. O(h). In Figure 9.1, LCA(65, 80) = 70 and LCA(20, 65) = 50.</p>
+<p><b>Also asked:</b> tree sort (insert all, then inorder) is Θ(n log n) on average and Θ(n²) worst; merging BSTs of sizes m and n via inorder + merge +
+balanced build is Θ(m + n); searching for a key at depth d costs d + 1 comparisons; the minimum need not be a leaf (it may have a right child).</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="avl">
+<h2>AVL trees: balance by rotation</h2>
+<div class="callout def">
+  <div class="callout-title">AVL tree (Adelson-Velsky and Landis)</div>
+  <p>A BST in which every node satisfies |bf| ≤ 1, where the <b>balance factor</b> bf(x) = height(left subtree) − height(right subtree), with height(empty) = −1.
+  Every node stores its height (or its balance factor), updated on the way back up after an insertion or deletion.</p>
+</div>
+<p>An insertion can raise the height of the subtrees on the path from the new leaf to the root by one, so some ancestors may get bf = ±2. Let z be the
+<b>lowest</b> such ancestor. The case is named by the first two steps from z towards the new key:</p>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Case</th><th>New key went into</th><th>Fix</th><th>bf pattern</th></tr></thead>
+<tbody>
+<tr><td>LL</td><td>left subtree of z's left child</td><td>single right rotation at z</td><td>bf(z) = +2, bf(z.left) = +1</td></tr>
+<tr><td>RR</td><td>right subtree of z's right child</td><td>single left rotation at z</td><td>bf(z) = −2, bf(z.right) = −1</td></tr>
+<tr><td>LR</td><td>right subtree of z's left child</td><td>left rotation at z.left, then right rotation at z</td><td>bf(z) = +2, bf(z.left) = −1</td></tr>
+<tr><td>RL</td><td>left subtree of z's right child</td><td>right rotation at z.right, then left rotation at z</td><td>bf(z) = −2, bf(z.right) = +1</td></tr>
+</tbody></table></div>
+<figure class="diagram">
+<svg viewBox="0 0 780 240" role="img" aria-label="Single rotations"><line class="ln" x1="170" y1="40" x2="110" y2="100"/><line class="ln" x1="170" y1="40" x2="230" y2="110"/><line class="ln" x1="110" y1="100" x2="70" y2="160"/><line class="ln" x1="110" y1="100" x2="150" y2="160"/><circle class="tn c3" cx="170" cy="40" r="16"/><text class="txt mid bold" x="170" y="45">y</text><circle class="tn c2" cx="110" cy="100" r="16"/><text class="txt mid bold" x="110" y="105">x</text><polygon class="box c4" points="230,110 208,154 252,154"/><text class="txt small mid bold" x="230" y="144">T3</text><polygon class="box c4" points="70,160 48,204 92,204"/><text class="txt small mid bold" x="70" y="194">T1</text><polygon class="box c5" points="150,160 128,204 172,204"/><text class="txt small mid bold" x="150" y="194">T2</text><line class="ln" x1="590" y1="40" x2="530" y2="110"/><line class="ln" x1="590" y1="40" x2="650" y2="100"/><line class="ln" x1="650" y1="100" x2="610" y2="160"/><line class="ln" x1="650" y1="100" x2="690" y2="160"/><circle class="tn c2" cx="590" cy="40" r="16"/><text class="txt mid bold" x="590" y="45">x</text><circle class="tn c3" cx="650" cy="100" r="16"/><text class="txt mid bold" x="650" y="105">y</text><polygon class="box c4" points="530,110 508,154 552,154"/><text class="txt small mid bold" x="530" y="144">T1</text><polygon class="box c5" points="610,160 588,204 632,204"/><text class="txt small mid bold" x="610" y="194">T2</text><polygon class="box c4" points="690,160 668,204 712,204"/><text class="txt small mid bold" x="690" y="194">T3</text><line class="ln c3" x1="300" y1="80" x2="460" y2="80" marker-end="url(#arr-c3)"/><text class="txt small mid c3" x="380" y="70">right rotation at y</text><line class="ln c2" x1="460" y1="120" x2="300" y2="120" marker-end="url(#arr-c2)"/><text class="txt small mid c2" x="380" y="140">left rotation at x</text><text class="txt small mid mono" x="380" y="222">inorder in both: T1 x T2 y T3</text><text class="txt small mid" x="160" y="228">LL case: fix by right rotation at y</text><text class="txt small mid" x="610" y="228">RR case: fix by left rotation at x</text></svg>
+<figcaption><b>Figure 9.4</b> Single rotations. The middle subtree T2 (red) is the only piece that changes parent: from x's right to y's left. Heights of T1 and T3 shift by one level, which is what repairs the imbalance.</figcaption>
+</figure>
+<figure class="diagram">
+<svg viewBox="0 0 780 280" role="img" aria-label="Double rotation for the LR case"><line class="ln" x1="140" y1="36" x2="90" y2="90"/><line class="ln" x1="140" y1="36" x2="200" y2="100"/><line class="ln" x1="90" y1="90" x2="50" y2="150"/><line class="ln" x1="90" y1="90" x2="140" y2="150"/><line class="ln" x1="140" y1="150" x2="110" y2="200"/><line class="ln" x1="140" y1="150" x2="175" y2="200"/><circle class="tn c3" cx="140" cy="36" r="16"/><text class="txt mid bold" x="140" y="41">z</text><circle class="tn c2" cx="90" cy="90" r="16"/><text class="txt mid bold" x="90" y="95">y</text><circle class="tn c5" cx="140" cy="150" r="16"/><text class="txt mid bold" x="140" y="155">x</text><polygon class="box c4" points="200,100 178,144 222,144"/><text class="txt small mid bold" x="200" y="134">T4</text><polygon class="box c4" points="50,150 28,194 72,194"/><text class="txt small mid bold" x="50" y="184">T1</text><polygon class="box c4" points="110,200 88,244 132,244"/><text class="txt small mid bold" x="110" y="234">T2</text><polygon class="box c4" points="175,200 153,244 197,244"/><text class="txt small mid bold" x="175" y="234">T3</text><line class="ln" x1="590" y1="50" x2="520" y2="110"/><line class="ln" x1="590" y1="50" x2="660" y2="110"/><line class="ln" x1="520" y1="110" x2="485" y2="170"/><line class="ln" x1="520" y1="110" x2="555" y2="170"/><line class="ln" x1="660" y1="110" x2="625" y2="170"/><line class="ln" x1="660" y1="110" x2="695" y2="170"/><circle class="tn c5" cx="590" cy="50" r="16"/><text class="txt mid bold" x="590" y="55">x</text><circle class="tn c2" cx="520" cy="110" r="16"/><text class="txt mid bold" x="520" y="115">y</text><circle class="tn c3" cx="660" cy="110" r="16"/><text class="txt mid bold" x="660" y="115">z</text><polygon class="box c4" points="485,170 463,214 507,214"/><text class="txt small mid bold" x="485" y="204">T1</text><polygon class="box c4" points="555,170 533,214 577,214"/><text class="txt small mid bold" x="555" y="204">T2</text><polygon class="box c4" points="625,170 603,214 647,214"/><text class="txt small mid bold" x="625" y="204">T3</text><polygon class="box c4" points="695,170 673,214 717,214"/><text class="txt small mid bold" x="695" y="204">T4</text><line class="ln c3" x1="260" y1="110" x2="440" y2="110" marker-end="url(#arr-c3)"/><text class="txt small mid" x="350" y="92">① left rotation at y</text><text class="txt small mid" x="350" y="132">② right rotation at z</text><text class="txt small mid" x="140" y="262">LR: new key went into x's subtree</text><text class="txt small mid" x="590" y="250">x rises two levels and becomes the root</text><text class="txt small mid mono" x="590" y="268">inorder: T1 y T2 x T3 z T4</text></svg>
+<figcaption><b>Figure 9.5</b> LR double rotation: x, the middle key of z, y, x, becomes the subtree root with y and z as its children. RL is the mirror image (right rotation at z's right child, then left rotation at z).</figcaption>
+</figure>
+<p>A rotation changes O(1) pointers and preserves inorder, so the tree stays a BST. After the repair at z the subtree regains its
+height from <em>before</em> the insertion, so no ancestor above z changes: <b>an insertion needs at most one (single or
+double) rotation</b>.</p>
+<pre><code>struct avl { int key, h; struct avl *left, *right; };
+int ht(struct avl *t) { return t ? t-&gt;h : -1; }
+void fix(struct avl *t) { t-&gt;h = 1 + (ht(t-&gt;left) &gt; ht(t-&gt;right) ? ht(t-&gt;left) : ht(t-&gt;right)); }
+
+struct avl *rotR(struct avl *y) {           /* y's left child x becomes the root */
+    struct avl *x = y-&gt;left;
+    y-&gt;left = x-&gt;right;                      /* T2 changes parent */
+    x-&gt;right = y;
+    fix(y); fix(x);
+    return x;
+}
+struct avl *rotL(struct avl *x) {           /* mirror image */
+    struct avl *y = x-&gt;right;
+    x-&gt;right = y-&gt;left;
+    y-&gt;left = x;
+    fix(x); fix(y);
+    return y;
+}
+struct avl *insert(struct avl *t, int k) {
+    if (!t) return newNode(k);               /* h = 0 */
+    if (k &lt; t-&gt;key) t-&gt;left = insert(t-&gt;left, k);
+    else if (k &gt; t-&gt;key) t-&gt;right = insert(t-&gt;right, k);
+    else return t;
+    fix(t);
+    int bf = ht(t-&gt;left) - ht(t-&gt;right);
+    if (bf &gt; 1  &amp;&amp; k &lt; t-&gt;left-&gt;key)  return rotR(t);                          /* LL */
+    if (bf &lt; -1 &amp;&amp; k &gt; t-&gt;right-&gt;key) return rotL(t);                          /* RR */
+    if (bf &gt; 1)  { t-&gt;left  = rotL(t-&gt;left);  return rotR(t); }               /* LR */
+    if (bf &lt; -1) { t-&gt;right = rotR(t-&gt;right); return rotL(t); }               /* RL */
+    return t;
+}</code></pre>
+<h3>Insertion sequences worked</h3>
+<p><b>1, 2, 3, 4, 5, 6, 7</b> (sorted input, the plain-BST disaster): 3 triggers RR at 1 → 2(1, 3). 5 triggers RR at 3 → 2(1, 4(3, 5)). 6 triggers RR at the root 2 →
+4(2(1, 3), 5(·, 6)). 7 triggers RR at 5 → 4(2(1, 3), 6(5, 7)): a perfect tree, preorder 4 2 1 3 6 5 7. Sorted input gives a perfect AVL tree whenever n = 2<sup>k</sup> − 1.</p>
+<p><b>10, 20, 30, 25, 28, 27, 5</b> uses all four cases; Figure 9.6 shows each repair.</p>
+<figure class="diagram">
+<svg viewBox="0 0 790 226" role="img" aria-label="AVL insertion of 10 20 30 25 28 27 5"><text class="txt small bold" x="20" y="20">insert 30: RR at 10</text><text class="txt tiny muted" x="20" y="36">left rotation at 10</text><text class="txt small bold" x="200" y="20">insert 28: LR at 30</text><text class="txt tiny muted" x="200" y="36">(30 → 25 → 28) double rotation</text><text class="txt small bold" x="390" y="20">insert 27: RL at 20</text><text class="txt tiny muted" x="390" y="36">(20 → 28 → 25) double rotation</text><text class="txt small bold" x="580" y="20">insert 5: LL at 20</text><text class="txt tiny muted" x="580" y="36">right rotation at 20</text><text class="txt small mono c2" x="590" y="216">pre: 25 10 5 20 28 27 30</text><line class="ln faint" x1="190" y1="8" x2="190" y2="200"/><line class="ln faint" x1="380" y1="8" x2="380" y2="200"/><line class="ln faint" x1="570" y1="8" x2="570" y2="200"/><line class="ln" x1="64" y1="56" x2="30" y2="106"/><line class="ln" x1="64" y1="56" x2="98" y2="106"/><circle class="tn c1" cx="30" cy="106" r="13"/><text class="txt mid bold small" x="30" y="110">10</text><circle class="tn c3" cx="64" cy="56" r="13"/><text class="txt mid bold small" x="64" y="60">20</text><circle class="tn c1" cx="98" cy="106" r="13"/><text class="txt mid bold small" x="98" y="110">30</text><line class="ln" x1="240" y1="56" x2="210" y2="106"/><line class="ln" x1="240" y1="56" x2="300" y2="106"/><line class="ln" x1="300" y1="106" x2="270" y2="156"/><line class="ln" x1="300" y1="106" x2="330" y2="156"/><circle class="tn c1" cx="210" cy="106" r="13"/><text class="txt mid bold small" x="210" y="110">10</text><circle class="tn c1" cx="240" cy="56" r="13"/><text class="txt mid bold small" x="240" y="60">20</text><circle class="tn c1" cx="270" cy="156" r="13"/><text class="txt mid bold small" x="270" y="160">25</text><circle class="tn c3" cx="300" cy="106" r="13"/><text class="txt mid bold small" x="300" y="110">28</text><circle class="tn c1" cx="330" cy="156" r="13"/><text class="txt mid bold small" x="330" y="160">30</text><line class="ln" x1="456" y1="56" x2="428" y2="106"/><line class="ln" x1="428" y1="106" x2="400" y2="156"/><line class="ln" x1="456" y1="56" x2="512" y2="106"/><line class="ln" x1="512" y1="106" x2="484" y2="156"/><line class="ln" x1="512" y1="106" x2="540" y2="156"/><circle class="tn c1" cx="400" cy="156" r="13"/><text class="txt mid bold small" x="400" y="160">10</text><circle class="tn c1" cx="428" cy="106" r="13"/><text class="txt mid bold small" x="428" y="110">20</text><circle class="tn c3" cx="456" cy="56" r="13"/><text class="txt mid bold small" x="456" y="60">25</text><circle class="tn c1" cx="484" cy="156" r="13"/><text class="txt mid bold small" x="484" y="160">27</text><circle class="tn c1" cx="512" cy="106" r="13"/><text class="txt mid bold small" x="512" y="110">28</text><circle class="tn c1" cx="540" cy="156" r="13"/><text class="txt mid bold small" x="540" y="160">30</text><line class="ln" x1="668" y1="56" x2="616" y2="106"/><line class="ln" x1="616" y1="106" x2="590" y2="156"/><line class="ln" x1="616" y1="106" x2="642" y2="156"/><line class="ln" x1="668" y1="56" x2="720" y2="106"/><line class="ln" x1="720" y1="106" x2="694" y2="156"/><line class="ln" x1="720" y1="106" x2="746" y2="156"/><circle class="tn c1" cx="590" cy="156" r="13"/><text class="txt mid bold small" x="590" y="160">5</text><circle class="tn c3" cx="616" cy="106" r="13"/><text class="txt mid bold small" x="616" y="110">10</text><circle class="tn c1" cx="642" cy="156" r="13"/><text class="txt mid bold small" x="642" y="160">20</text><circle class="tn c1" cx="668" cy="56" r="13"/><text class="txt mid bold small" x="668" y="60">25</text><circle class="tn c1" cx="694" cy="156" r="13"/><text class="txt mid bold small" x="694" y="160">27</text><circle class="tn c1" cx="720" cy="106" r="13"/><text class="txt mid bold small" x="720" y="110">28</text><circle class="tn c1" cx="746" cy="156" r="13"/><text class="txt mid bold small" x="746" y="160">30</text></svg>
+<figcaption><b>Figure 9.6</b> AVL insertion of 10, 20, 30, 25, 28, 27, 5: the tree after each repair (orange: the root of the repaired subtree). The four cases appear in the order RR, LR, RL, LL.</figcaption>
+</figure>
+<p><b>50, 20, 60, 10, 8, 15, 32, 46, 11, 48</b>: inserting 8 makes 20 unbalanced (LL) → right rotation at 20, the subtree becomes 10(8, 20). Inserting 15 unbalances
+the root 50: 15 went into the right subtree (20) of 50's left child (10): LR → left rotation at 10, then right rotation at 50; the root becomes 20. 32 and 46 go
+under 60; inserting 11 is fine; inserting 48 unbalances 32 (RR: 32 → 46 → 48) → left rotation at 32. Final level order: 20 10 50 8 15 46 60 11 32 48, height 3.
+Run it below and step through each insertion with its rotation log.</p>
+<div class="bst-sim" data-mode="avl" data-keys="50 20 60 10 8 15 32 46 11 48" data-title="AVL simulator: an insertion sequence with LL, LR and RR repairs"></div>
+<h3>Deletion</h3>
+<p>Delete as in a BST (successor rule for two children), then walk up from the parent of the physically removed node, updating heights. At each unbalanced node z
+look at the <em>taller</em> child y of z (the side the deletion did not happen on):</p>
+<ul>
+  <li>bf(y) has the same sign as bf(z), or bf(y) = 0: single rotation at z (bf(y) = 0 is possible only in deletion; the single rotation is the right fix).</li>
+  <li>bf(y) has the opposite sign: double rotation.</li>
+</ul>
+<p>Unlike insertion, the rotated subtree may end up one level shorter than before, so the imbalance can propagate: <b>a deletion may need a rotation at every level,
+O(log n) rotations</b> in the worst case (still O(log n) time).</p>
+<p>Example: AVL tree from 20 10 30 5 15 25 40 35 (level order 20 10 30 5 15 25 40 35). Delete 5: fine. Delete 15: node 10 becomes a leaf, so bf(20) = 0 − 2 = −2; the
+taller child is 30 with bf −1 (35 is under 40): RR → left rotation at 20. Result: level order 30 20 40 10 25 35.</p>
+<div class="bst-sim" data-mode="avl" data-keys="20 10 30 5 15 25 40 35" data-ops="del 5; del 15" data-title="AVL deletion: delete 5, then 15"></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="avl-height">
+<h2>How tall can an AVL tree be?</h2>
+<p>Let N(h) be the minimum number of nodes in an AVL tree of height h. The sparsest tree of height h has one subtree of height h − 1 and the other of height h − 2
+(the smallest allowed difference), each itself as sparse as possible:</p>
+<p class="formula">N(h) = N(h − 1) + N(h − 2) + 1, N(0) = 1, N(1) = 2</p>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>h</th><th>0</th><th>1</th><th>2</th><th>3</th><th>4</th><th>5</th><th>6</th><th>7</th><th>8</th><th>9</th></tr></thead>
+<tbody>
+<tr><td>N(h) min nodes</td><td>1</td><td>2</td><td>4</td><td>7</td><td>12</td><td>20</td><td>33</td><td>54</td><td>88</td><td>143</td></tr>
+<tr><td>max nodes 2<sup>h+1</sup> − 1</td><td>1</td><td>3</td><td>7</td><td>15</td><td>31</td><td>63</td><td>127</td><td>255</td><td>511</td><td>1023</td></tr>
+</tbody></table></div>
+<p>N(h) + 1 satisfies the Fibonacci recurrence: N(h) = F(h + 3) − 1 (with F(1) = F(2) = 1). Since F(k) ≈ φ<sup>k</sup>/√5 with φ ≈ 1.618, n ≥ N(h) gives
+<b>h &lt; 1.44 log₂(n + 2) − 0.33</b>: an AVL tree is at most about 44 % taller than a perfect tree. Search, insert and delete are therefore O(log n) in the worst case.</p>
+<figure class="diagram">
+<svg viewBox="0 0 850 240" role="img" aria-label="Minimal AVL trees of heights 0 to 3"><text class="txt small bold" x="30" y="24">h = 0: 1</text><text class="txt small bold" x="110" y="24">h = 1: 2</text><text class="txt small bold" x="225" y="24">h = 2: 4</text><text class="txt small bold" x="430" y="24">h = 3: 7 = 4 + 2 + 1</text><text class="txt tiny muted" x="430" y="230">green: minimal tree of height 2 · purple: minimal tree of height 1</text><text class="txt small mono" x="670" y="60">N(h) = N(h−1) + N(h−2) + 1</text><text class="txt small mono" x="670" y="80">1, 2, 4, 7, 12, 20,</text><text class="txt small mono" x="670" y="98">33, 54, 88, 143</text><circle class="tn c1" cx="40" cy="60" r="13"/><text class="txt mid bold small" x="40" y="64">1</text><line class="ln" x1="150" y1="60" x2="120" y2="106"/><circle class="tn c1" cx="120" cy="106" r="13"/><text class="txt mid bold small" x="120" y="110">1</text><circle class="tn c1" cx="150" cy="60" r="13"/><text class="txt mid bold small" x="150" y="64">2</text><line class="ln" x1="290" y1="60" x2="260" y2="106"/><line class="ln" x1="260" y1="106" x2="230" y2="152"/><line class="ln" x1="290" y1="60" x2="320" y2="106"/><circle class="tn c1" cx="230" cy="152" r="13"/><text class="txt mid bold small" x="230" y="156">1</text><circle class="tn c1" cx="260" cy="106" r="13"/><text class="txt mid bold small" x="260" y="110">2</text><circle class="tn c1" cx="290" cy="60" r="13"/><text class="txt mid bold small" x="290" y="64">3</text><circle class="tn c1" cx="320" cy="106" r="13"/><text class="txt mid bold small" x="320" y="110">4</text><line class="ln" x1="556" y1="60" x2="488" y2="106"/><line class="ln" x1="488" y1="106" x2="454" y2="152"/><line class="ln" x1="454" y1="152" x2="420" y2="198"/><line class="ln" x1="488" y1="106" x2="522" y2="152"/><line class="ln" x1="556" y1="60" x2="590" y2="106"/><line class="ln" x1="590" y1="106" x2="624" y2="152"/><circle class="tn c2" cx="420" cy="198" r="13"/><text class="txt mid bold small" x="420" y="202">1</text><circle class="tn c2" cx="454" cy="152" r="13"/><text class="txt mid bold small" x="454" y="156">2</text><circle class="tn c2" cx="488" cy="106" r="13"/><text class="txt mid bold small" x="488" y="110">3</text><circle class="tn c2" cx="522" cy="152" r="13"/><text class="txt mid bold small" x="522" y="156">4</text><circle class="tn c3" cx="556" cy="60" r="13"/><text class="txt mid bold small" x="556" y="64">5</text><circle class="tn c4" cx="590" cy="106" r="13"/><text class="txt mid bold small" x="590" y="110">6</text><circle class="tn c4" cx="624" cy="152" r="13"/><text class="txt mid bold small" x="624" y="156">7</text></svg>
+<figcaption><b>Figure 9.7</b> The sparsest AVL trees (Fibonacci trees). Each is a root over a sparsest tree one level shorter and one two levels shorter, so every internal node has balance factor ±1.</figcaption>
+</figure>
+<div class="callout tip">
+  <div class="callout-title">Reading the table both ways</div>
+  <ul>
+    <li><b>Maximum height with n nodes</b> = the largest h with N(h) ≤ n. With 20 nodes: N(5) = 20 ≤ 20 &lt; 33 = N(6), so 5. With 15 nodes: N(4) = 12 ≤ 15 &lt; 20, so 4.</li>
+    <li><b>Minimum height with n nodes</b> = ⌈log₂(n + 1)⌉ − 1, the same as any binary tree (a perfect or complete tree is an AVL tree).</li>
+  </ul>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="other-balanced">
+<h2>Red-black trees and B-trees (what GATE expects)</h2>
+<p><b>Red-black tree</b>: a BST whose nodes are coloured red or black so that (1) the root is black, (2) every NULL leaf is black, (3) a red node has two black
+children (no two reds in a row), (4) every path from a node down to a NULL has the same number of black nodes (its <b>black-height</b>). A subtree of black-height bh
+has at least 2<sup>bh</sup> − 1 internal nodes, and by (3) bh ≥ h/2, so <b>h ≤ 2 log₂(n + 1)</b>. Insertion needs at most 2 rotations and deletion at most 3 (plus
+recolourings), which is why library maps (C++ <code>std::map</code>, Java <code>TreeMap</code>) use red-black trees. AVL trees are more rigidly balanced (faster lookups,
+more rotations).</p>
+<figure class="diagram">
+<svg viewBox="0 0 800 250" role="img" aria-label="A red-black tree"><line class="ln" x1="258" y1="40" x2="154" y2="100"/><line class="ln" x1="154" y1="100" x2="50" y2="160"/><line class="ln" x1="50" y1="160" x2="102" y2="220"/><line class="ln" x1="154" y1="100" x2="206" y2="160"/><line class="ln" x1="258" y1="40" x2="362" y2="100"/><line class="ln" x1="362" y1="100" x2="310" y2="160"/><line class="ln" x1="362" y1="100" x2="466" y2="160"/><line class="ln" x1="466" y1="160" x2="414" y2="220"/><line class="ln" x1="466" y1="160" x2="518" y2="220"/><circle class="tn dim" cx="50" cy="160" r="15"/><text class="txt mid bold" x="50" y="165">1</text><circle class="tn c5" cx="102" cy="220" r="15"/><text class="txt mid bold" x="102" y="225">6</text><circle class="tn c5" cx="154" cy="100" r="15"/><text class="txt mid bold" x="154" y="105">8</text><circle class="tn dim" cx="206" cy="160" r="15"/><text class="txt mid bold" x="206" y="165">11</text><circle class="tn dim" cx="258" cy="40" r="15"/><text class="txt mid bold" x="258" y="45">13</text><circle class="tn dim" cx="310" cy="160" r="15"/><text class="txt mid bold" x="310" y="165">15</text><circle class="tn c5" cx="362" cy="100" r="15"/><text class="txt mid bold" x="362" y="105">17</text><circle class="tn c5" cx="414" cy="220" r="15"/><text class="txt mid bold" x="414" y="225">22</text><circle class="tn dim" cx="466" cy="160" r="15"/><text class="txt mid bold" x="466" y="165">25</text><circle class="tn c5" cx="518" cy="220" r="15"/><text class="txt mid bold" x="518" y="225">27</text><text class="txt small c5" x="600" y="40">red nodes: 8, 17, 6, 22, 27</text><text class="txt small" x="600" y="60">black nodes: grey</text><text class="txt small" x="600" y="92">no red node has a red child</text><text class="txt small" x="600" y="112">black-height of root = 2</text><text class="txt small mono" x="600" y="132">(13 → 8 → 1 → NULL: 1, NULL</text><text class="txt small mono" x="600" y="150"> not counting the root)</text><text class="txt small c4" x="600" y="182">every root-to-NULL path has</text><text class="txt small c4" x="600" y="200">the same number of blacks</text></svg>
+<figcaption><b>Figure 9.8</b> A valid red-black tree on 10 keys (red outline: red, grey: black). Its height is 3; the bound h ≤ 2 log₂(n + 1) allows up to 6.</figcaption>
+</figure>
+<p><b>B-tree of order m</b> (at most m children): every node except the root has between ⌈m/2⌉ and m children, i.e. between ⌈m/2⌉ − 1 and m − 1 keys; the
+root has at least 2 children unless it is a leaf; all leaves are at the same depth. Height is O(log<sub>⌈m/2⌉</sub> n), so with m in the hundreds a few disk reads
+reach any key. A <b>B⁺-tree</b> keeps all records in the leaves, which are linked for range scans, and uses internal nodes only as an index. Order, fan-out and
+height calculations belong to the DBMS chapter on indexing.</p>
+<h3>Comparison</h3>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Structure</th><th>Search</th><th>Insert</th><th>Delete</th><th>Min / max</th><th>Sorted output</th><th>Height</th></tr></thead>
+<tbody>
+<tr><td>Plain BST</td><td>O(n) worst, O(log n) avg</td><td>O(n) worst</td><td>O(n) worst</td><td>O(h)</td><td>Θ(n) inorder</td><td>log₂ n … n − 1</td></tr>
+<tr><td>AVL</td><td>O(log n)</td><td>O(log n), ≤ 1 (double) rotation</td><td>O(log n), O(log n) rotations</td><td>O(log n)</td><td>Θ(n)</td><td>&lt; 1.44 log₂ n</td></tr>
+<tr><td>Red-black</td><td>O(log n)</td><td>O(log n), ≤ 2 rotations</td><td>O(log n), ≤ 3 rotations</td><td>O(log n)</td><td>Θ(n)</td><td>≤ 2 log₂(n + 1)</td></tr>
+<tr><td>Binary heap (min)</td><td>O(n)</td><td>O(log n)</td><td>O(log n) (min)</td><td>O(1) min</td><td>Θ(n log n)</td><td>⌊log₂ n⌋</td></tr>
+<tr><td>Hash table</td><td>O(1) avg, O(n) worst</td><td>O(1) avg</td><td>O(1) avg</td><td>O(n)</td><td>Θ(n log n) (sort)</td><td>—</td></tr>
+</tbody></table></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="worked">
+<h2>Worked GATE-style problems</h2>
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">W1</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>The keys 15, 10, 12, 11, 20, 18, 16, 19 are inserted in this order into an empty binary search tree. What is the postorder traversal?</p>
+  <ol class="opts"><li><code>11 12 10 16 19 18 20 15</code></li><li><code>11 12 10 18 16 19 20 15</code></li><li><code>10 11 12 16 18 19 20 15</code></li><li><code>11 10 12 16 19 18 20 15</code></li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Split method: root 15; left sequence 10 12 11 (10 → right 12 → left 11); right sequence 20 18 16 19 (20 → left 18, whose children are 16 and 19).</p><p>Postorder of the left part: 11 12 10. Of the right part: 16 19 18 20. Then the root: <b>11 12 10 16 19 18 20 15</b>. Height = 3 (15 → 10 → 12 → 11).</p><p class="ans">Answer: (A)</p></div></details>
+</div>
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">W2</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>The postorder traversal of a BST is <code>10 25 20 35 50 40 30</code>. What is its preorder traversal?</p>
+  <ol class="opts"><li><code>30 20 10 25 40 35 50</code></li><li><code>30 20 25 10 40 50 35</code></li><li><code>30 40 35 50 20 10 25</code></li><li><code>10 20 25 30 35 40 50</code></li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>The last key 30 is the root. Keys below 30 (10 25 20) form the left subtree; its last key 20 is its root with children 10 and 25. Keys above 30 (35 50 40) form the right subtree: root 40, children 35 and 50 (Figure 9.3).</p><p>Preorder: <b>30 20 10 25 40 35 50</b>. Option D is the inorder.</p><p class="ans">Answer: (A)</p></div></details>
+</div>
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">W3</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>The BST of Figure 9.1 (insertion order 50 30 70 20 40 60 80 65) undergoes: delete 20, delete 30, delete 50. A node with two children is replaced by its inorder successor. What is the preorder of the final tree?</p>
+  <ol class="opts"><li><code>60 40 70 65 80</code></li><li><code>40 30 70 60 65 80</code></li><li><code>65 40 70 60 80</code></li><li><code>60 40 65 70 80</code></li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Delete 20: leaf, removed. Delete 30: now it has only the child 40, which takes its place. Delete 50: two children (40 and 70); the successor is the minimum of the right subtree, 60. Copy 60 into the root and delete 60 from the right subtree: 60 has only the right child 65, which moves up as the left child of 70.</p><p>Tree: 60(40, 70(65, 80)). Preorder <b>60 40 70 65 80</b> (Figure 9.2). With the predecessor rule the root would have become 40 instead.</p><p class="ans">Answer: (A)</p></div></details>
+</div>
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">W4</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>A BST stores keys from 1 to 100 and we search for 55. Which of the following <b>cannot</b> be the sequence of keys examined?</p>
+  <ol class="opts"><li><code>10, 90, 20, 80, 30, 70, 55</code></li><li><code>90, 12, 85, 30, 60, 50, 55</code></li><li><code>80, 20, 75, 25, 81, 55</code></li><li><code>5, 95, 50, 60, 52, 58, 55</code></li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Track the open interval for the remaining keys.</p><ul><li>A: (10, ∞) → (10, 90) → (20, 90) → (20, 80) → (30, 80) → (30, 70) ∋ 55. Valid.</li><li>B: (−∞, 90) → (12, 90) → (12, 85) → (30, 85) → (30, 60) → (50, 60) ∋ 55. Valid.</li><li>C: after 80 the search went left, so every later key is below 80. 20 → (20, 80), 75 → (20, 75), 25 → (25, 75); then 81 is outside (25, 75). <b>Invalid.</b></li><li>D: (5, ∞) → (5, 95) → (50, 95) → (50, 60) → (52, 60) → (52, 58) ∋ 55. Valid.</li></ul><p class="ans">Answer: (C)</p></div></details>
+</div>
+<div class="q nat" data-answer="80">
+  <div class="q-head"><span class="q-num">W5</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>In how many of the 7! orders of inserting the keys 10, 20, 30, 40, 50, 60, 70 into an empty BST is the result a perfectly balanced tree of height 2?</p>
+  <details class="solution"><summary>Solution</summary><div><p>The tree must be 40(20(10, 30), 60(50, 70)). 40 must come first. The other 6 keys split into {10, 20, 30} and {50, 60, 70}; their positions can be interleaved in C(6, 3) = 20 ways. Within each group the subtree root must come first and the other two in either order: 2 ways each.</p><p>20 × 2 × 2 = <b>80</b>. Cross-check: 7!/(7·3·3) = 5040/63 = 80.</p><p class="ans">Answer: 80</p></div></details>
+</div>
+<div class="q nat" data-answer="42">
+  <div class="q-head"><span class="q-num">W6</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>How many structurally different binary search trees can be built from the 5 distinct keys 1, 2, 3, 4, 5?</p>
+  <details class="solution"><summary>Solution</summary><div><p>C₅ = C(10, 5)/6 = 252/6 = 42. By the root: B(0)B(4) + B(1)B(3) + B(2)B(2) + B(3)B(1) + B(4)B(0) = 14 + 5 + 4 + 5 + 14 = 42. (The term 4 counts the trees with 3 at the root.)</p><p class="ans">Answer: 42</p></div></details>
+</div>
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">W7</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>The keys 1, 2, 3, 4, 5, 6, 7 are inserted in this order into an empty AVL tree. What is the preorder traversal of the result?</p>
+  <ol class="opts"><li><code>4 2 1 3 6 5 7</code></li><li><code>1 2 3 4 5 6 7</code></li><li><code>2 1 4 3 6 5 7</code></li><li><code>4 2 6 1 3 5 7</code></li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Insert 3: RR at 1 → 2(1, 3). Insert 5: RR at 3 → 2(1, 4(3, 5)). Insert 6: RR at the root 2 → 4(2(1, 3), 5(·, 6)). Insert 7: RR at 5 → 6(5, 7).</p><p>Final: perfect tree rooted at 4; preorder <b>4 2 1 3 6 5 7</b>. Option D is the level order. Four single rotations in total.</p><p class="ans">Answer: (A)</p></div></details>
+</div>
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">W8</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>The keys 50, 20, 60, 10, 8, 15, 32, 46, 11, 48 are inserted in this order into an initially empty AVL tree. What is the level-order traversal of the final tree?</p>
+  <ol class="opts"><li><code>20 10 50 8 15 46 60 11 32 48</code></li><li><code>50 20 60 10 32 46 8 15 11 48</code></li><li><code>20 10 50 8 15 32 60 11 46 48</code></li><li><code>15 10 50 8 11 46 60 20 32 48</code></li></ol>
+  <details class="solution"><summary>Solution</summary><div><ol><li>50, 20, 60, 10: no imbalance. 8: 20 has left height 1, right −1 → LL at 20, right rotation: 50(10(8, 20), 60).</li><li>15 goes 50 → 10 → 20 → left. bf(50) = +2, bf(10) = −1: LR at 50. Left rotation at 10, then right rotation at 50: 20(10(8, 15), 50(·, 60)).</li><li>32 → left of 50; 46 → right of 32; 11 → left of 15. All balanced.</li><li>48 → 32 → 46 → right: bf(32) = −2 with bf(46) = −1: RR at 32, left rotation: 46(32, 48).</li></ol><p>Final: 20(10(8, 15(11)), 50(46(32, 48), 60)). Level order <b>20 10 50 8 15 46 60 11 32 48</b>, height 3.</p><p class="ans">Answer: (A)</p></div></details>
+</div>
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">W9</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>Insert 10, 20, 30, 25, 28, 27, 5 into an empty AVL tree. Which statement is correct?</p>
+  <ol class="opts"><li>The final preorder is <code>25 10 5 20 28 27 30</code> and all four rotation cases occur.</li><li>The final preorder is <code>20 10 5 28 25 27 30</code> and no double rotation occurs.</li><li>The final root is 28.</li><li>Exactly two rotations (counting a double rotation as one repair) occur.</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Figure 9.6: 30 → RR at 10 → 20(10, 30). 25 fine. 28 → 30 → 25 → 28 is LR at 30 → 20(10, 28(25, 30)). 27 → path 20 → 28 → 25 (right child, then left): RL at 20 → 25(20(10), 28(27, 30)). 5 → LL at 20 → 25(10(5, 20), 28(27, 30)).</p><p>Preorder <b>25 10 5 20 28 27 30</b>; four repairs, one of each kind.</p><p class="ans">Answer: (A)</p></div></details>
+</div>
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">W10</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>An AVL tree is built by inserting 20, 10, 30, 5, 15, 25, 40, 35. Then 5 and 15 are deleted (in that order). What is the level order of the resulting AVL tree?</p>
+  <ol class="opts"><li><code>30 20 40 10 25 35</code></li><li><code>20 10 30 25 40 35</code></li><li><code>25 20 35 10 30 40</code></li><li><code>30 20 35 10 25 40</code></li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>No rotation is needed during the insertions: 20(10(5, 15), 30(25, 40(35))). Deleting 5 leaves 10 with right child 15, still balanced. Deleting 15 makes 10 a leaf: bf(20) = 0 − 2 = −2. The taller child is 30 with bf = 0 − 1 = −1 (same sign): single left rotation at 20.</p><p>Result 30(20(10, 25), 40(35)), level order <b>30 20 40 10 25 35</b>. Option B is the plain-BST result without rebalancing.</p><p class="ans">Answer: (A)</p></div></details>
+</div>
+<div class="q nat" data-answer="5">
+  <div class="q-head"><span class="q-num">W11</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>What is the maximum possible height of an AVL tree with 20 nodes? (Height of a single node is 0.)</p>
+  <details class="solution"><summary>Solution</summary><div><p>N(h): 1, 2, 4, 7, 12, 20, 33. N(5) = 20 ≤ 20 but N(6) = 33 &gt; 20, so the maximum height is <b>5</b>. (Minimum height is ⌈log₂ 21⌉ − 1 = 4.)</p><p class="ans">Answer: 5</p></div></details>
+</div>
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">W12</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>Consider the function below, called as <code>check(root)</code>.</p>
+<pre><code>int check(struct node *t) {
+    if (t == NULL) return 1;
+    if (t-&gt;left  &amp;&amp; t-&gt;left-&gt;key  &gt; t-&gt;key) return 0;
+    if (t-&gt;right &amp;&amp; t-&gt;right-&gt;key &lt; t-&gt;key) return 0;
+    return check(t-&gt;left) &amp;&amp; check(t-&gt;right);
+}</code></pre>
+<p>Which statement is true?</p>
+  <ol class="opts"><li>It returns 1 for every BST, and also for some binary trees that are not BSTs.</li><li>It returns 1 exactly for BSTs.</li><li>It returns 0 for some BSTs.</li><li>It returns 1 only for complete binary trees.</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Every BST passes the local child checks, so it returns 1 for all BSTs. But it never compares a node with its grandparent: the tree 50 with left child 30 whose right child is 60 passes (30 &lt; 50, 60 &gt; 30) though 60 lies in the left subtree of 50. The correct test passes an interval down (section above).</p><p class="ans">Answer: (A)</p></div></details>
+</div>
+<div class="q nat" data-answer="70">
+  <div class="q-head"><span class="q-num">W13</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>How many permutations of 15, 10, 12, 11, 20, 18, 16, 19 produce, when inserted into an empty BST, the same tree as this order?</p>
+  <details class="solution"><summary>Solution</summary><div><p>The tree: 15 with left subtree {10, 12, 11} (a chain 10 → 12 → 11, only 1 order) and right subtree {20, 18, 16, 19} (20 → 18 with children 16, 19).</p><p>Right subtree: 20 first, then its left subtree of 3 nodes: 18 first, 16 and 19 in either order, 2 orders. So orders(right) = C(3, 3) · 2 · 1 = 2.</p><p>Whole tree: C(7, 3) · 1 · 2 = 35 · 2 = <b>70</b>. Check: 8!/(8 · 3 · 2 · 1 · 4 · 3 · 1 · 1) = 40320/576 = 70.</p><p class="ans">Answer: 70</p></div></details>
+</div>
+<div class="q mcq msq" data-answer="A,C,D">
+  <div class="q-head"><span class="q-num">W14</span><span class="q-tag msq">MSQ</span><span class="q-marks">1 mark</span></div>
+  <p>Which of the following operations take O(log n) time in the worst case on a structure holding n keys? (Select all that apply.)</p>
+  <ol class="opts"><li>Search in an AVL tree</li><li>Insertion in a plain binary search tree</li><li>Finding the minimum in a red-black tree</li><li>Deletion in an AVL tree</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>AVL and red-black trees have height O(log n), so every root-to-leaf operation is O(log n): A, C and D. A plain BST can be a chain (sorted insertions), so insertion is O(n) in the worst case.</p><p class="ans">Answer: A,C,D</p></div></details>
+</div>
+
+</section>
+
+<!-- ============================================================ -->
+<section id="practice">
+<h2>Practice set</h2>
+<p>Distinct keys; height of a single node = 0; two-child deletion uses the inorder successor unless stated.</p>
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P1</span><span class="q-tag">MCQ</span></div>
+  <p>The postorder of a BST is <code>1 3 2 5 7 6 4</code>. Its preorder is</p>
+  <ol class="opts"><li><code>4 2 1 3 6 5 7</code></li><li><code>4 2 3 1 6 7 5</code></li><li><code>4 1 2 3 5 6 7</code></li><li><code>1 2 3 4 5 6 7</code></li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Root 4; left postorder 1 3 2 → 2(1, 3); right postorder 5 7 6 → 6(5, 7).</p><p class="ans">Answer: (A)</p></div></details>
+</div>
+<div class="q nat" data-answer="3">
+  <div class="q-head"><span class="q-num">P2</span><span class="q-tag nat">NAT</span></div>
+  <p>What is the height of the BST obtained by inserting 15, 10, 12, 11, 20, 18, 16, 19 into an empty tree? (Single node height 0.)</p>
+  <details class="solution"><summary>Solution</summary><div><p>Longest path 15 → 10 → 12 → 11 (also 15 → 20 → 18 → 16): 3 edges.</p><p class="ans">Answer: 3</p></div></details>
+</div>
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P3</span><span class="q-tag">MCQ</span></div>
+  <p>Which sequence <b>cannot</b> be the preorder traversal of a BST?</p>
+  <ol class="opts"><li><code>30 20 10 25 40</code></li><li><code>30 20 25 10 40</code></li><li><code>10 20 30 40 50</code></li><li><code>50 40 30 45 60</code></li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>In B, 25 &gt; 20 puts us in the right subtree of 20, so later keys must exceed 20; 10 does not.</p><p class="ans">Answer: (B)</p></div></details>
+</div>
+<div class="q nat" data-answer="132">
+  <div class="q-head"><span class="q-num">P4</span><span class="q-tag nat">NAT</span></div>
+  <p>How many distinct BSTs can be formed with 6 distinct keys?</p>
+  <details class="solution"><summary>Solution</summary><div><p>C₆ = C(12, 6)/7 = 924/7 = 132.</p><p class="ans">Answer: 132</p></div></details>
+</div>
+<div class="q nat" data-answer="54">
+  <div class="q-head"><span class="q-num">P5</span><span class="q-tag nat">NAT</span></div>
+  <p>What is the minimum number of nodes in an AVL tree of height 7 (single node height 0)?</p>
+  <details class="solution"><summary>Solution</summary><div><p>N: 1, 2, 4, 7, 12, 20, 33, 54.</p><p class="ans">Answer: 54</p></div></details>
+</div>
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P6</span><span class="q-tag">MCQ</span></div>
+  <p>The keys 21, 26, 30, 9, 4, 14, 28, 18, 15, 10, 2, 3, 7 are inserted in this order into an empty AVL tree. The preorder of the final tree is</p>
+  <ol class="opts"><li><code>14 4 3 2 9 7 10 21 15 18 28 26 30</code></li><li><code>21 9 4 2 3 7 14 10 18 15 28 26 30</code></li><li><code>14 9 4 2 3 7 10 21 18 15 28 26 30</code></li><li><code>14 4 2 3 9 7 10 21 15 18 28 26 30</code></li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Repair at the lowest unbalanced node after each insertion. In order: 30 → RR at 21; 4 → LL at 21; 14 → LR at 26; 28 → RL at 26; 18 → RL at 14; 15 → RL at 9; 10 → LL at 21; 3 → LR at 4; 7 → LR at 9 (load these keys into the AVL simulator to step through them). Final root 14 with left subtree 4(3(2), 9(7, 10)) and right subtree 21(15(·, 18), 28(26, 30)); preorder <b>14 4 3 2 9 7 10 21 15 18 28 26 30</b>.</p><p class="ans">Answer: (A)</p></div></details>
+</div>
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P7</span><span class="q-tag">MCQ</span></div>
+  <p>Inserting 30, 20, 25 into an empty AVL tree requires</p>
+  <ol class="opts"><li>a double rotation (LR), giving root 25</li><li>a single right rotation, giving root 20</li><li>a single left rotation, giving root 25</li><li>no rotation</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>25 went into the right subtree of 30's left child 20: LR. Left rotation at 20, right rotation at 30: 25(20, 30).</p><p class="ans">Answer: (A)</p></div></details>
+</div>
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P8</span><span class="q-tag">MCQ</span></div>
+  <p>The level order of the AVL tree obtained by inserting 10, 20, 30, 40, 50, 25 is</p>
+  <ol class="opts"><li><code>30 20 40 10 25 50</code></li><li><code>20 10 40 30 50 25</code></li><li><code>25 20 40 10 30 50</code></li><li><code>30 20 50 10 25 40</code></li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>30 → RR at 10 → 20(10, 30). 50 → RR at 30 → 20(10, 40(30, 50)). 25 → path 20 → 40 → 30 → left: bf(20) = −2, bf(40) = +1 → RL at 20: right rotation at 40, left rotation at 20 → 30(20(10, 25), 40(·, 50)).</p><p class="ans">Answer: (A)</p></div></details>
+</div>
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P9</span><span class="q-tag">MCQ</span></div>
+  <p>The worst-case time to search for a key in a BST with n nodes is</p>
+  <ol class="opts"><li>Θ(n)</li><li>Θ(log n)</li><li>Θ(n log n)</li><li>Θ(1)</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>The tree can be a chain of height n − 1.</p><p class="ans">Answer: (A)</p></div></details>
+</div>
+<div class="q nat" data-answer="31">
+  <div class="q-head"><span class="q-num">P10</span><span class="q-tag nat">NAT</span></div>
+  <p>What is the maximum number of nodes in an AVL tree of height 4 (single node height 0)?</p>
+  <details class="solution"><summary>Solution</summary><div><p>A perfect tree is an AVL tree: 2⁵ − 1 = 31.</p><p class="ans">Answer: 31</p></div></details>
+</div>
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P11</span><span class="q-tag">MCQ</span></div>
+  <p>In the BST of Figure 9.1, the inorder successor of 40 and the inorder predecessor of 60 are respectively</p>
+  <ol class="opts"><li>50 and 50</li><li>50 and 40</li><li>65 and 50</li><li>30 and 65</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>40 has no right subtree; going up, the first ancestor reached from a left child is 50. 60 has no left subtree; going up 60 → 70 (from the left) → 50 (from the right): predecessor 50. Check with the sorted list 20 30 40 50 60 65 70 80.</p><p class="ans">Answer: (A)</p></div></details>
+</div>
+<div class="q nat" data-answer="64">
+  <div class="q-head"><span class="q-num">P12</span><span class="q-tag nat">NAT</span></div>
+  <p>How many BSTs on the keys 1, 2, …, 7 have height 6?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Height 6 with 7 nodes means a chain; each of the 6 edges goes left or right, and each shape has exactly one BST labelling: 2⁶ = 64.</p><p class="ans">Answer: 64</p></div></details>
+</div>
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P13</span><span class="q-tag">MCQ</span></div>
+  <p>n keys arrive in increasing order and are inserted one by one into an initially empty plain BST. The total time is</p>
+  <ol class="opts"><li>Θ(n²)</li><li>Θ(n log n)</li><li>Θ(n)</li><li>Θ(log n)</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>The i-th insertion walks a chain of i − 1 nodes: Σ(i − 1) = n(n − 1)/2.</p><p class="ans">Answer: (A)</p></div></details>
+</div>
+<div class="q mcq msq" data-answer="A,B,C">
+  <div class="q-head"><span class="q-num">P14</span><span class="q-tag msq">MSQ</span></div>
+  <p>Which statements about red-black trees are true? (Select all that apply.)</p>
+  <ol class="opts"><li>The root is black.</li><li>A red node cannot have a red child.</li><li>The height is at most 2 log₂(n + 1).</li><li>Every root-to-leaf path has the same number of nodes.</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>D is false: only the number of <em>black</em> nodes is the same on every path; the number of red nodes can differ.</p><p class="ans">Answer: A,B,C</p></div></details>
+</div>
+<div class="q nat" data-answer="2">
+  <div class="q-head"><span class="q-num">P15</span><span class="q-tag nat">NAT</span></div>
+  <p>In a B-tree of order 5 (each node has at most 5 children), what is the minimum number of keys in a non-root node?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Minimum children ⌈5/2⌉ = 3, so minimum keys 3 − 1 = 2 (maximum 4).</p><p class="ans">Answer: 2</p></div></details>
+</div>
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P16</span><span class="q-tag">MCQ</span></div>
+  <p>In the BST of Figure 9.1, the lowest common ancestor of 65 and 80 is</p>
+  <ol class="opts"><li>70</li><li>50</li><li>60</li><li>80</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>From 50 both keys are larger: go right to 70. At 70, 65 &lt; 70 &lt; 80: they split, so 70.</p><p class="ans">Answer: (A)</p></div></details>
+</div>
+<div class="q nat" data-answer="60">
+  <div class="q-head"><span class="q-num">P17</span><span class="q-tag nat">NAT</span></div>
+  <p>Each node of a BST stores the size of its subtree. Using the BST of Figure 9.1, the k-th smallest search for k = 5 ends at which key?</p>
+  <details class="solution"><summary>Solution</summary><div><p>At 50: size(left) + 1 = 4 &lt; 5, go right with k = 1. At 70: size(left) + 1 = 3 &gt; 1, go left. At 60: size(left) + 1 = 1 = k: answer 60 (sorted list 20 30 40 50 <b>60</b> …).</p><p class="ans">Answer: 60</p></div></details>
+</div>
+<div class="q nat" data-answer="6">
+  <div class="q-head"><span class="q-num">P18</span><span class="q-tag nat">NAT</span></div>
+  <p>How many insertion orders of 1, 2, 3, 4, 5 produce the BST with root 3, left subtree 2 → 1 (1 is the left child of 2) and right subtree 4 → 5 (5 is the right child of 4)?</p>
+  <details class="solution"><summary>Solution</summary><div><p>3 first; each side is a chain with a single valid order (2 before 1, 4 before 5); interleave: C(4, 2) = 6.</p><p class="ans">Answer: 6</p></div></details>
+</div>
+
+</section>
+
+<!-- ============================================================ -->
+<section id="traps">
+<h2>Traps and night-before revision</h2>
+<div class="callout trap">
+  <div class="callout-title">Mistakes that cost marks</div>
+  <ul>
+    <li>Checking the BST property only between a node and its children; it is about whole subtrees (use intervals).</li>
+    <li>Using the predecessor for two-child deletion when the question says successor, or the other way round. Read the convention.</li>
+    <li>Thinking inorder alone determines a BST; it never does. Preorder or postorder alone does.</li>
+    <li>Computing the AVL case from the bf of the root instead of the <em>lowest</em> unbalanced ancestor.</li>
+    <li>Rotating at the wrong node in a double rotation: LR is a left rotation at z's <em>child</em>, then a right rotation at z.</li>
+    <li>Saying an AVL deletion needs at most one rotation; it can need one per level.</li>
+    <li>Mixing height conventions in N(h): with height of a single node = 0, N(0) = 1, N(1) = 2, N(2) = 4.</li>
+    <li>Calling BST search O(log n) worst case. It is O(h), which is O(n) for a chain (sorted input).</li>
+    <li>Counting BSTs on n keys as n!; the answer is Cₙ (n! counts insertion orders, many of which give the same tree).</li>
+  </ul>
+</div>
+<div class="quick-rev">
+  <h3>Night-before list</h3>
+  <ol>
+    <li>BST ⇔ inorder strictly increasing. Every node lives in an interval fixed by its ancestors.</li>
+    <li>Search / insert / delete / min / max / successor: O(h); h from ⌊log₂ n⌋ to n − 1.</li>
+    <li>Insert adds a leaf; first key = root; smaller later keys form the left subtree in the same order.</li>
+    <li>Delete: leaf → remove; one child → splice; two children → copy successor (min of right subtree), delete it.</li>
+    <li>Successor: leftmost of right subtree, else lowest ancestor reached from a left child.</li>
+    <li>Preorder, postorder or level order alone → unique BST. Postorder: last key is the root.</li>
+    <li>Valid search path / preorder: maintain the open interval; one key outside → invalid.</li>
+    <li>Number of BSTs on n keys = Cₙ: 1, 1, 2, 5, 14, 42, 132, 429. Chains: 2^(n−1).</li>
+    <li>Insertion orders: C(n − 1, |L|)·orders(L)·orders(R) = n!/Π size(v). Perfect 7-node tree: 80.</li>
+    <li>Sorted array → balanced BST by middle element: Θ(n). Sorted insertion → chain, Θ(n²).</li>
+    <li>k-th smallest with size fields: O(h). Range count with sizes: O(h). Range report: O(h + m).</li>
+    <li>LCA in a BST: first node where the two keys split.</li>
+    <li>AVL: |height(L) − height(R)| ≤ 1 at every node; height(empty) = −1.</li>
+    <li>LL → right rotate z; RR → left rotate z; LR → left at child, right at z; RL → right at child, left at z.</li>
+    <li>Fix at the lowest unbalanced ancestor. Insert: ≤ 1 single or double rotation. Delete: up to O(log n) rotations.</li>
+    <li>N(h) = N(h−1) + N(h−2) + 1: 1, 2, 4, 7, 12, 20, 33, 54, 88. Max height with n nodes: largest h with N(h) ≤ n.</li>
+    <li>AVL height &lt; 1.44 log₂ n; red-black height ≤ 2 log₂(n + 1).</li>
+    <li>Red-black: root black, no red-red, equal black-height; insert ≤ 2 rotations, delete ≤ 3.</li>
+    <li>B-tree order m: non-root nodes have ⌈m/2⌉ … m children (⌈m/2⌉ − 1 … m − 1 keys); all leaves at one level.</li>
+  </ol>
+</div>
+</section>
+
+</main>
+
+<aside id="toc" aria-label="On this page"></aside>
+</div>
+
+<script src="assets/dsa-core.js"></script>
+<script src="assets/dsa-ds.js"></script>
+<script src="assets/dsa-graph.js"></script>
+<script src="assets/dsa-algo.js"></script>
+</body>
+</html>

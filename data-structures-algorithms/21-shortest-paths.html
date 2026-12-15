@@ -1,0 +1,796 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>21 · Shortest Paths — GATE CSE Data Structures &amp; Algorithms</title>
+<script>(function(){try{var t=localStorage.getItem('dsa-theme');if(!t)t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.setAttribute('data-theme',t);}catch(e){}})();</script>
+<link rel="stylesheet" href="assets/dsa.css">
+</head>
+<body data-page="21">
+<svg class="svg-defs" aria-hidden="true" focusable="false"><defs>
+  <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c1" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c2" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c3" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c4" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c5" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c6" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c6" d="M0,0 L10,5 L0,10 z"/></marker>
+</defs></svg>
+
+<div class="app">
+<nav id="sidebar" aria-label="Chapters"></nav>
+
+<main class="content">
+
+<header class="chapter-hero">
+  <div class="eyebrow">Chapter 21 · Graph algorithms</div>
+  <h1>Shortest Paths: Dijkstra, Bellman–Ford, DAGs &amp; Floyd–Warshall</h1>
+  <p class="lede">Every shortest-path algorithm is the same operation, <b>relaxation</b>, applied in a different order. Dijkstra relaxes edges out of the closest
+  unfinished vertex (fast, but needs non-negative weights); Bellman–Ford relaxes every edge V − 1 times (slower, handles negative edges and detects negative cycles);
+  a DAG lets you relax in topological order in linear time; Floyd–Warshall relaxes through each intermediate vertex in turn to get all pairs. This chapter
+  traces each one on the standard textbook graphs, shows exactly where Dijkstra breaks, and covers the transformation and counting questions GATE likes.</p>
+  <div class="meta-row">
+    <span class="chip c1"><b>Syllabus</b> shortest paths</span>
+    <span class="chip c4"><b>GATE weight</b> ≈ 1 question / year (traces, complexity, correctness conditions)</span>
+    <span class="chip c2"><b>Reading</b> ~2 h + practice</span>
+  </div>
+</header>
+
+<div class="radar">
+  <div class="radar-title">🎯 Exam radar: how GATE tests this chapter</div>
+  <ul>
+    <li><span class="r-topic">Dijkstra trace</span><span class="r-bar" style="--v:90%"></span><span class="r-note">Order in which vertices are finalised, distance of a vertex, the value of d[v] after k iterations.</span></li>
+    <li><span class="r-topic">Negative edges</span><span class="r-bar" style="--v:70%"></span><span class="r-note">When Dijkstra fails, which algorithm still works, negative-cycle detection.</span></li>
+    <li><span class="r-topic">Complexity / data structure</span><span class="r-bar" style="--v:60%"></span><span class="r-note">Array vs heap Dijkstra, Bellman–Ford O(VE), Floyd–Warshall O(V³), DAG O(V + E).</span></li>
+    <li><span class="r-topic">Floyd–Warshall tables</span><span class="r-bar" style="--v:45%"></span><span class="r-note">Fill D⁽ᵏ⁾ for a small graph; transitive closure.</span></li>
+    <li><span class="r-topic">Transformations</span><span class="r-bar" style="--v:45%"></span><span class="r-note">Adding a constant to every edge, scaling, reversing edges, counting shortest paths.</span></li>
+  </ul>
+</div>
+
+<!-- ============================================================ -->
+<section id="problem">
+<h2>The problem and its variants</h2>
+<p>For a weighted directed graph G = (V, E) with weight function w, the weight of a path is the sum of its edge weights, and the <b>shortest-path distance</b>
+δ(u, v) is the minimum weight over all u ⇝ v paths (∞ if v is unreachable). Undirected graphs are handled by treating each edge as two opposite arcs (which is fatal if
+a weight is negative: the pair becomes a negative cycle).</p>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Variant</th><th>Meaning</th><th>Usual solution</th></tr></thead>
+<tbody>
+<tr><td>Single-source</td><td>δ(s, v) for every v</td><td>BFS (unweighted), Dijkstra (w ≥ 0), Bellman–Ford (any w), DAG relaxation</td></tr>
+<tr><td>Single-destination</td><td>δ(v, t) for every v</td><td>Reverse every edge and run single-source from t</td></tr>
+<tr><td>Single-pair</td><td>δ(u, v) for one pair</td><td>No asymptotically faster method known in the worst case; run single-source (stop early)</td></tr>
+<tr><td>All-pairs</td><td>δ(u, v) for every pair</td><td>Floyd–Warshall O(V³); V × Dijkstra; Johnson O(VE + V² log V)</td></tr>
+</tbody></table></div>
+
+<h3>Facts every algorithm relies on</h3>
+<ul>
+  <li><b>Optimal substructure:</b> every sub-path of a shortest path is itself a shortest path (else splice in the shorter one).</li>
+  <li><b>Triangle inequality:</b> δ(s, v) ≤ δ(s, u) + w(u, v) for every edge (u, v).</li>
+  <li><b>Negative cycles:</b> if a cycle of negative total weight is reachable from s, distances to every vertex reachable from that cycle are −∞ (go round it forever). Otherwise shortest paths are simple and have at most V − 1 edges.</li>
+  <li>Negative <em>edges</em> are fine for the problem itself (and for Bellman–Ford); they are only a problem for Dijkstra.</li>
+  <li>The predecessor pointers π form a <b>shortest-path tree</b> rooted at s.</li>
+</ul>
+</section>
+
+<!-- ============================================================ -->
+<section id="relaxation">
+<h2>Relaxation</h2>
+<pre><code>INIT(G, s):   for each v: d[v] = ∞; π[v] = NIL;   d[s] = 0
+
+RELAX(u, v, w):
+    if d[v] &gt; d[u] + w(u, v)
+        d[v] = d[u] + w(u, v)
+        π[v] = u</code></pre>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 170" role="img" aria-label="Relaxing an edge">
+  <circle class="tn" cx="70" cy="80" r="24"/><text class="txt mid bold" x="70" y="78">u</text><text class="txt small mid c1" x="70" y="94">5</text>
+  <circle class="tn" cx="250" cy="80" r="24"/><text class="txt mid bold" x="250" y="78">v</text><text class="txt small mid c5" x="250" y="94">9</text>
+  <line class="ln thick" x1="94" y1="80" x2="224" y2="80" marker-end="url(#arr)"/><text class="txt small mid" x="160" y="70">2</text>
+  <text class="txt small mid" x="160" y="140">9 &gt; 5 + 2 → d[v] = 7, π[v] = u</text>
+  <text class="txt bold" x="300" y="86">⇒</text>
+  <circle class="tn c2" cx="380" cy="80" r="24"/><text class="txt mid bold" x="380" y="78">u</text><text class="txt small mid c1" x="380" y="94">5</text>
+  <circle class="tn c2" cx="560" cy="80" r="24"/><text class="txt mid bold" x="560" y="78">v</text><text class="txt small mid c2" x="560" y="94">7</text>
+  <line class="ln c2 thick" x1="404" y1="80" x2="534" y2="80" marker-end="url(#arr-c2)"/><text class="txt small mid" x="470" y="70">2</text>
+  <text class="txt small" x="600" y="64">If d[v] were 6,</text>
+  <text class="txt small" x="600" y="82">6 ≤ 7: nothing</text>
+  <text class="txt small" x="600" y="100">changes.</text>
+</svg>
+<figcaption><b>Figure 21.1</b> Relaxing (u, v): can v be reached more cheaply through u? d[v] only ever decreases and always stays ≥ δ(s, v) (upper-bound property).</figcaption>
+</figure>
+
+<div class="callout remember">
+  <div class="callout-title">Path-relaxation property</div>
+  <p>If p = ⟨s = v₀, v₁, …, v_k⟩ is a shortest path and its edges are relaxed in the order (v₀, v₁), (v₁, v₂), …, (v_{k−1}, v_k), possibly with other relaxations in between,
+  then d[v_k] = δ(s, v_k) afterwards. Bellman–Ford, DAG relaxation and Dijkstra are three ways of guaranteeing such an order.</p>
+</div>
+
+<h3>Unweighted graphs: BFS</h3>
+<p>If every edge has weight 1 (or all weights are equal), BFS from s computes δ(s, v) as the number of edges in O(V + E), and the BFS tree is a shortest-path tree
+(chapter 19). With weights in {0, 1}, a deque-based "0–1 BFS" (push 0-edges at the front, 1-edges at the back) also runs in O(V + E).</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="dijkstra">
+<h2>Dijkstra's algorithm</h2>
+<pre><code>DIJKSTRA(G, w, s)              // requires w(u, v) ≥ 0 for every edge
+    INIT(G, s)
+    S = ∅;  Q = V              // min-priority queue keyed on d
+    while Q ≠ ∅
+        u = EXTRACT-MIN(Q)     // d[u] = δ(s, u) now: u is finalised
+        S = S ∪ {u}
+        for each v adjacent to u
+            RELAX(u, v, w)     // DECREASE-KEY if d[v] drops</code></pre>
+<p><b>Why it works:</b> when u is extracted, any path to u that leaves S must pass a vertex y outside S with d[y] ≥ d[u]; the rest of the path adds non-negative weight,
+so no path can beat d[u]. That argument is exactly what a negative edge destroys.</p>
+
+<h3>Trace on the CLRS graph (directed, source s)</h3>
+<p>Edges: s→t 10, s→y 5, t→x 1, t→y 2, y→t 3, y→x 9, y→z 2, x→z 4, z→x 6, z→s 7. Each row shows d[·] after relaxing the extracted vertex's edges.</p>
+<div class="tbl-wrap"><table class="tbl center-cols">
+<thead><tr><th>Extracted</th><th>s</th><th>t</th><th>x</th><th>y</th><th>z</th></tr></thead>
+<tbody>
+<tr><td>(initial)</td><td>0</td><td>∞</td><td>∞</td><td>∞</td><td>∞</td></tr>
+<tr><td>s (0)</td><td><b>0</b></td><td>10</td><td>∞</td><td class="hl">5</td><td>∞</td></tr>
+<tr><td>y (5)</td><td>0</td><td>8</td><td>14</td><td><b>5</b></td><td class="hl">7</td></tr>
+<tr><td>z (7)</td><td>0</td><td class="hl">8</td><td>13</td><td>5</td><td><b>7</b></td></tr>
+<tr><td>t (8)</td><td>0</td><td><b>8</b></td><td class="hl">9</td><td>5</td><td>7</td></tr>
+<tr><td>x (9)</td><td>0</td><td>8</td><td><b>9</b></td><td>5</td><td>7</td></tr>
+</tbody></table></div>
+<p>Finalisation order s, y, z, t, x; distances t 8, x 9, y 5, z 7; shortest-path tree edges s→y, y→t, y→z, t→x. Step through the widget to see each relaxation.</p>
+
+<div class="graph-sim" data-algo="dijkstra" data-directed="1" data-start="s" data-title="Dijkstra on the CLRS graph from s">
+s t 10
+s y 5
+t x 1
+t y 2
+y t 3
+y x 9
+y z 2
+x z 4
+z x 6
+z s 7
+pos s 50 180
+pos t 230 60
+pos x 460 60
+pos y 230 300
+pos z 460 300
+</div>
+
+<h3>Running time</h3>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Priority queue</th><th>EXTRACT-MIN (V times)</th><th>DECREASE-KEY (≤ E times)</th><th>Total</th></tr></thead>
+<tbody>
+<tr><td>Unsorted array (adjacency matrix)</td><td>O(V)</td><td>O(1)</td><td><b>O(V² + E) = O(V²)</b> — best for dense graphs</td></tr>
+<tr><td>Binary heap</td><td>O(log V)</td><td>O(log V)</td><td><b>O((V + E) log V)</b> = O(E log V) if connected</td></tr>
+<tr><td>Fibonacci heap</td><td>O(log V) amortised</td><td>O(1) amortised</td><td><b>O(E + V log V)</b></td></tr>
+<tr><td>Integer weights ≤ C, bucket queue (Dial)</td><td colspan="2">buckets 0 … VC</td><td>O(VC + E)</td></tr>
+</tbody></table></div>
+
+<h3>Where Dijkstra breaks: a negative edge</h3>
+<figure class="diagram">
+<svg viewBox="0 0 760 230" role="img" aria-label="Dijkstra fails with a negative edge">
+  <circle class="tn c1" cx="70" cy="110" r="20"/><text class="txt mid bold" x="70" y="115">S</text>
+  <circle class="tn" cx="230" cy="50" r="20"/><text class="txt mid bold" x="230" y="55">A</text>
+  <circle class="tn" cx="230" cy="180" r="20"/><text class="txt mid bold" x="230" y="185">B</text>
+  <circle class="tn c5" cx="400" cy="50" r="20"/><text class="txt mid bold" x="400" y="55">C</text>
+  <line class="ln thick" x1="88" y1="100" x2="210" y2="58" marker-end="url(#arr)"/><text class="txt small" x="140" y="68">1</text>
+  <line class="ln thick" x1="88" y1="120" x2="210" y2="172" marker-end="url(#arr)"/><text class="txt small" x="140" y="164">2</text>
+  <line class="ln c5 thick" x1="230" y1="160" x2="230" y2="72" marker-end="url(#arr-c5)"/><text class="txt small c5 bold" x="240" y="120">−2</text>
+  <line class="ln thick" x1="250" y1="50" x2="378" y2="50" marker-end="url(#arr)"/><text class="txt small mid" x="314" y="42">1</text>
+  <text class="txt small" x="450" y="40">1. extract S: d[A] = 1, d[B] = 2</text>
+  <text class="txt small" x="450" y="62">2. extract A (1), finalised: d[C] = 2</text>
+  <text class="txt small" x="450" y="84">3. extract B (2, tie with C, B first):</text>
+  <text class="txt small" x="466" y="102">relax B→A gives 0, but A is already</text>
+  <text class="txt small" x="466" y="120">finished: its edge to C is never redone</text>
+  <text class="txt small" x="450" y="142">4. extract C: reported d[C] = 2</text>
+  <text class="txt bold c5" x="450" y="176">true δ(S, C) = 2 − 2 + 1 = 1</text>
+  <text class="txt small muted" x="450" y="200">Bellman–Ford returns A 0, B 2, C 1.</text>
+</svg>
+<figcaption><b>Figure 21.2</b> The greedy step "the closest unfinished vertex is final" is wrong once a later edge can be negative: A was finalised at 1 but the true distance is 0.</figcaption>
+</figure>
+<div class="callout trap"><div class="callout-title">Two things that do not fix Dijkstra</div>
+<ul>
+<li><b>Adding a constant</b> to every edge to make all weights non-negative changes which path is shortest (paths with more edges are penalised more). Johnson's algorithm reweights correctly with vertex potentials instead.</li>
+<li><b>Zero-weight edges</b> are not a problem at all: Dijkstra only needs w ≥ 0.</li>
+</ul></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="bellman-ford">
+<h2>Bellman–Ford</h2>
+<pre><code>BELLMAN-FORD(G, w, s)
+    INIT(G, s)
+    repeat |V| − 1 times                       // pass i fixes all paths of ≤ i edges
+        for each edge (u, v) in E
+            RELAX(u, v, w)
+    for each edge (u, v) in E                  // one extra check pass
+        if d[v] &gt; d[u] + w(u, v)
+            return FALSE                       // a negative cycle is reachable from s
+    return TRUE</code></pre>
+<ul>
+  <li>Time <b>O(VE)</b> (Θ(V³) on dense graphs). Works with negative edges; detects negative cycles <em>reachable from s</em>.</li>
+  <li>After pass i, every vertex whose shortest path has ≤ i edges has its final distance (path-relaxation property). Intermediate values depend on the <b>order of the edges</b>; the final values do not.</li>
+  <li><b>Early exit:</b> if a pass changes nothing, stop. With a lucky edge order one pass may suffice; with an unlucky one, all V − 1 are needed.</li>
+  <li>Bellman–Ford is dynamic programming: d⁽ⁱ⁾[v] = min(d⁽ⁱ⁻¹⁾[v], min over (u, v) of d⁽ⁱ⁻¹⁾[u] + w(u, v)) is the best path with at most i edges.</li>
+</ul>
+
+<h3>Passes on the CLRS graph (edges relaxed in the order listed)</h3>
+<p>Edges in order: s→t 6, s→y 7, t→x 5, t→y 8, t→z −4, x→t −2, y→x −3, y→z 9, z→s 2, z→x 7.</p>
+<div class="tbl-wrap"><table class="tbl center-cols">
+<thead><tr><th>After pass</th><th>s</th><th>t</th><th>x</th><th>y</th><th>z</th><th>What changed</th></tr></thead>
+<tbody>
+<tr><td>0</td><td>0</td><td>∞</td><td>∞</td><td>∞</td><td>∞</td><td></td></tr>
+<tr><td>1</td><td>0</td><td>6</td><td>4</td><td>7</td><td>2</td><td>t, y from s; x = 11 then 4 via y; z = 2 via t</td></tr>
+<tr><td>2</td><td>0</td><td class="hl">2</td><td>4</td><td>7</td><td>2</td><td>x→t −2 gives t = 2</td></tr>
+<tr><td>3</td><td>0</td><td>2</td><td>4</td><td>7</td><td class="hl">−2</td><td>t→z −4 gives z = −2</td></tr>
+<tr><td>4</td><td>0</td><td>2</td><td>4</td><td>7</td><td>−2</td><td>no change (could stop early); check pass finds no violation → TRUE</td></tr>
+</tbody></table></div>
+
+<div class="graph-sim" data-algo="bellman" data-directed="1" data-start="s" data-title="Bellman–Ford on the CLRS graph from s">
+s t 6
+s y 7
+t x 5
+t y 8
+t z -4
+x t -2
+y x -3
+y z 9
+z s 2
+z x 7
+pos s 50 180
+pos t 230 60
+pos x 460 60
+pos y 230 300
+pos z 460 300
+</div>
+
+<h3>Edge order and the number of passes</h3>
+<p>For the path s → a → b → c (all weights 1), if the edges are listed as s→a, a→b, b→c, a single pass finishes everything. Listed backwards (b→c, a→b, s→a), pass 1 only
+fixes a, pass 2 fixes b, pass 3 fixes c: the full V − 1 = 3 passes are needed. That is why the worst-case bound is V − 1, not 1.</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 190" role="img" aria-label="Negative cycle">
+  <circle class="tn c1" cx="70" cy="95" r="20"/><text class="txt mid bold" x="70" y="100">s</text>
+  <circle class="tn c5" cx="250" cy="40" r="20"/><text class="txt mid bold" x="250" y="45">a</text>
+  <circle class="tn c5" cx="400" cy="95" r="20"/><text class="txt mid bold" x="400" y="100">b</text>
+  <circle class="tn c5" cx="250" cy="155" r="20"/><text class="txt mid bold" x="250" y="160">c</text>
+  <circle class="tn" cx="560" cy="95" r="20"/><text class="txt mid bold" x="560" y="100">d</text>
+  <line class="ln thick" x1="90" y1="88" x2="230" y2="46" marker-end="url(#arr)"/><text class="txt small" x="150" y="58">4</text>
+  <line class="ln c5 thick" x1="270" y1="46" x2="382" y2="86" marker-end="url(#arr-c5)"/><text class="txt small c5" x="330" y="56">1</text>
+  <line class="ln c5 thick" x1="382" y1="105" x2="270" y2="150" marker-end="url(#arr-c5)"/><text class="txt small c5" x="330" y="145">−2</text>
+  <line class="ln c5 thick" x1="250" y1="135" x2="250" y2="62" marker-end="url(#arr-c5)"/><text class="txt small c5" x="258" y="102">−1</text>
+  <line class="ln thick" x1="420" y1="95" x2="538" y2="95" marker-end="url(#arr)"/><text class="txt small mid" x="480" y="86">3</text>
+  <text class="txt small" x="600" y="70">cycle a→b→c→a</text>
+  <text class="txt small" x="600" y="88">weight 1 − 2 − 1 = −2</text>
+  <text class="txt small c5" x="600" y="110">δ(s, a), δ(s, b), δ(s, c),</text>
+  <text class="txt small c5" x="600" y="128">δ(s, d) are all −∞</text>
+</svg>
+<figcaption><b>Figure 21.3</b> A reachable negative cycle. After V − 1 passes some edge of the cycle can still be relaxed, so the check pass returns FALSE. A negative cycle that s cannot reach is not detected and does not matter for distances from s.</figcaption>
+</figure>
+</section>
+
+<!-- ============================================================ -->
+<section id="dag">
+<h2>Shortest (and longest) paths in a DAG</h2>
+<pre><code>DAG-SHORTEST-PATHS(G, w, s)
+    topologically sort the vertices          // O(V + E)
+    INIT(G, s)
+    for each u in topological order
+        for each v adjacent to u
+            RELAX(u, v, w)                   // each edge relaxed exactly once</code></pre>
+<p>Every path visits vertices in topological order, so its edges get relaxed in path order: the path-relaxation property gives correct distances in <b>Θ(V + E)</b>,
+with negative weights allowed (a DAG has no cycles at all, negative or otherwise).</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 200" role="img" aria-label="DAG shortest paths in topological order">
+  <g>
+  <circle class="tn dim" cx="50" cy="110" r="20"/><text class="txt mid bold" x="50" y="115">r</text><text class="txt small mid muted" x="50" y="150">∞</text>
+  <circle class="tn c1" cx="170" cy="110" r="20"/><text class="txt mid bold" x="170" y="115">s</text><text class="txt small mid c1" x="170" y="150">0</text>
+  <circle class="tn c2" cx="290" cy="110" r="20"/><text class="txt mid bold" x="290" y="115">t</text><text class="txt small mid c2" x="290" y="150">2</text>
+  <circle class="tn c2" cx="410" cy="110" r="20"/><text class="txt mid bold" x="410" y="115">x</text><text class="txt small mid c2" x="410" y="150">6</text>
+  <circle class="tn c2" cx="530" cy="110" r="20"/><text class="txt mid bold" x="530" y="115">y</text><text class="txt small mid c2" x="530" y="150">5</text>
+  <circle class="tn c2" cx="650" cy="110" r="20"/><text class="txt mid bold" x="650" y="115">z</text><text class="txt small mid c2" x="650" y="150">3</text>
+  </g>
+  <line class="ln" x1="70" y1="110" x2="148" y2="110" marker-end="url(#arr)"/><text class="txt tiny mid" x="110" y="104">5</text>
+  <path class="ln" d="M 66 96 Q 170 30 274 96" marker-end="url(#arr)"/><text class="txt tiny mid" x="170" y="50">3</text>
+  <line class="ln c2 thick" x1="190" y1="110" x2="268" y2="110" marker-end="url(#arr-c2)"/><text class="txt tiny mid" x="230" y="104">2</text>
+  <path class="ln c2 thick" d="M 186 124 Q 290 185 394 124" marker-end="url(#arr-c2)"/><text class="txt tiny mid" x="290" y="178">6</text>
+  <line class="ln" x1="310" y1="110" x2="388" y2="110" marker-end="url(#arr)"/><text class="txt tiny mid" x="350" y="104">7</text>
+  <path class="ln" d="M 306 96 Q 410 40 514 96" marker-end="url(#arr)"/><text class="txt tiny mid" x="410" y="58">4</text>
+  <path class="ln c2 thick" d="M 304 94 Q 470 0 636 94" marker-end="url(#arr-c2)"/><text class="txt tiny mid" x="470" y="30">2</text>
+  <line class="ln c2 thick" x1="430" y1="110" x2="508" y2="110" marker-end="url(#arr-c2)"/><text class="txt tiny mid" x="470" y="104">−1</text>
+  <path class="ln" d="M 426 124 Q 530 190 634 124" marker-end="url(#arr)"/><text class="txt tiny mid" x="530" y="182">1</text>
+  <line class="ln" x1="550" y1="110" x2="628" y2="110" marker-end="url(#arr)"/><text class="txt tiny mid" x="590" y="104">−2</text>
+</svg>
+<figcaption><b>Figure 21.4</b> CLRS DAG in topological order r, s, t, x, y, z; source s. Distances: r ∞ (not reachable), t 2, x 6, y 5, z 3. Green edges form the shortest-path tree.</figcaption>
+</figure>
+
+<ul>
+  <li><b>Longest path in a DAG</b>: negate every weight and run DAG-SHORTEST-PATHS (or relax with max instead of min). In the figure the longest s ⇝ z path is s→t→x→z = 2 + 7 + 1 = 10.
+  This is the critical-path computation (PERT). For general graphs the longest simple path is NP-hard.</li>
+  <li>Counting paths, or shortest paths, in a DAG is the same sweep with + instead of min.</li>
+</ul>
+</section>
+
+<!-- ============================================================ -->
+<section id="floyd-warshall">
+<h2>All pairs: Floyd–Warshall</h2>
+<p>Number the vertices 1 … n. Let d⁽ᵏ⁾ᵢⱼ be the weight of a shortest i ⇝ j path whose <b>intermediate</b> vertices all lie in {1, …, k}. Either that path avoids k, or it
+goes i ⇝ k ⇝ j with both halves using only {1, …, k − 1}:</p>
+<div class="formula">
+  <div class="f-name">Floyd–Warshall recurrence</div>
+  <div class="f-expr">d⁽ᵏ⁾ᵢⱼ = min( d⁽ᵏ⁻¹⁾ᵢⱼ , d⁽ᵏ⁻¹⁾ᵢₖ + d⁽ᵏ⁻¹⁾ₖⱼ ),&nbsp;&nbsp; d⁽⁰⁾ᵢⱼ = w(i, j) (0 on the diagonal, ∞ if no edge)</div>
+  <div class="f-where">Θ(n³) time. The k-loop must be outermost. One matrix updated in place suffices: Θ(n²) space (row k and column k do not change during iteration k).</div>
+</div>
+<pre><code>for k = 1 to n
+    for i = 1 to n
+        for j = 1 to n
+            if d[i][k] + d[k][j] &lt; d[i][j]
+                d[i][j] = d[i][k] + d[k][j]
+                next[i][j] = next[i][k]      // for path reconstruction</code></pre>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 140" role="img" aria-label="Floyd Warshall intermediate vertex">
+  <circle class="tn c1" cx="100" cy="100" r="20"/><text class="txt mid bold" x="100" y="105">i</text>
+  <circle class="tn c3" cx="330" cy="35" r="20"/><text class="txt mid bold" x="330" y="40">k</text>
+  <circle class="tn c1" cx="560" cy="100" r="20"/><text class="txt mid bold" x="560" y="105">j</text>
+  <path class="ln c3 thick" d="M 118 92 Q 220 40 310 38" marker-end="url(#arr-c3)"/><text class="txt small c3" x="190" y="50">d⁽ᵏ⁻¹⁾ᵢₖ</text>
+  <path class="ln c3 thick" d="M 350 38 Q 450 40 542 92" marker-end="url(#arr-c3)"/><text class="txt small c3" x="440" y="50">d⁽ᵏ⁻¹⁾ₖⱼ</text>
+  <line class="ln dash" x1="120" y1="104" x2="538" y2="104" marker-end="url(#arr)"/><text class="txt small mid" x="330" y="125">d⁽ᵏ⁻¹⁾ᵢⱼ (avoids k)</text>
+  <text class="txt small" x="600" y="60">take the</text><text class="txt small" x="600" y="78">smaller</text>
+</svg>
+<figcaption><b>Figure 21.5</b> Iteration k asks, for every pair, whether going through k helps.</figcaption>
+</figure>
+
+<h3>A 4-vertex example, matrix by matrix</h3>
+<p>Edges: 1→2 3, 1→4 7, 2→1 8, 2→3 2, 3→1 5, 3→4 1, 4→1 2. Changed entries are highlighted.</p>
+<div class="grid-2">
+<div><p class="small"><b>D⁽⁰⁾</b></p><div class="dp-wrap"><table class="dp"><tr><th></th><th>1</th><th>2</th><th>3</th><th>4</th></tr>
+<tr><th>1</th><td>0</td><td>3</td><td>∞</td><td>7</td></tr><tr><th>2</th><td>8</td><td>0</td><td>2</td><td>∞</td></tr>
+<tr><th>3</th><td>5</td><td>∞</td><td>0</td><td>1</td></tr><tr><th>4</th><td>2</td><td>∞</td><td>∞</td><td>0</td></tr></table></div></div>
+<div><p class="small"><b>D⁽¹⁾</b> (through 1)</p><div class="dp-wrap"><table class="dp"><tr><th></th><th>1</th><th>2</th><th>3</th><th>4</th></tr>
+<tr><th>1</th><td>0</td><td>3</td><td>∞</td><td>7</td></tr><tr><th>2</th><td>8</td><td>0</td><td>2</td><td class="chg">15</td></tr>
+<tr><th>3</th><td>5</td><td class="chg">8</td><td>0</td><td>1</td></tr><tr><th>4</th><td>2</td><td class="chg">5</td><td>∞</td><td>0</td></tr></table></div></div>
+<div><p class="small"><b>D⁽²⁾</b> (through 2)</p><div class="dp-wrap"><table class="dp"><tr><th></th><th>1</th><th>2</th><th>3</th><th>4</th></tr>
+<tr><th>1</th><td>0</td><td>3</td><td class="chg">5</td><td>7</td></tr><tr><th>2</th><td>8</td><td>0</td><td>2</td><td>15</td></tr>
+<tr><th>3</th><td>5</td><td>8</td><td>0</td><td>1</td></tr><tr><th>4</th><td>2</td><td>5</td><td class="chg">7</td><td>0</td></tr></table></div></div>
+<div><p class="small"><b>D⁽³⁾</b> (through 3)</p><div class="dp-wrap"><table class="dp"><tr><th></th><th>1</th><th>2</th><th>3</th><th>4</th></tr>
+<tr><th>1</th><td>0</td><td>3</td><td>5</td><td class="chg">6</td></tr><tr><th>2</th><td class="chg">7</td><td>0</td><td>2</td><td class="chg">3</td></tr>
+<tr><th>3</th><td>5</td><td>8</td><td>0</td><td>1</td></tr><tr><th>4</th><td>2</td><td>5</td><td>7</td><td>0</td></tr></table></div></div>
+</div>
+<p><b>D⁽⁴⁾</b> (through 4, final): row 1 = 0 3 5 6; row 2 = <b>5</b> 0 2 3; row 3 = <b>3</b> <b>6</b> 0 1; row 4 = 2 5 7 0. For example d₂₁ falls from 7 to 5 via 2→3→4→1.</p>
+
+<div class="graph-sim" data-algo="floyd" data-directed="1" data-title="Floyd–Warshall: the 4-vertex example">
+1 2 3
+1 4 7
+2 1 8
+2 3 2
+3 1 5
+3 4 1
+4 1 2
+pos 1 100 80
+pos 2 480 80
+pos 3 480 280
+pos 4 100 280
+</div>
+
+<p>The CLRS 5-vertex example with negative edges (1→2 3, 1→3 8, 1→5 −4, 2→4 1, 2→5 7, 3→2 4, 4→1 2, 4→3 −5, 5→4 6) ends with rows
+0 1 −3 2 −4 · 3 0 −4 1 −1 · 7 4 0 5 3 · 2 −1 −5 0 −2 · 8 5 1 6 0. Step through it here:</p>
+<div class="graph-sim" data-algo="floyd" data-directed="1" data-title="Floyd–Warshall: CLRS 5-vertex graph">
+1 2 3
+1 3 8
+1 5 -4
+2 4 1
+2 5 7
+3 2 4
+4 1 2
+4 3 -5
+5 4 6
+pos 1 80 180
+pos 2 300 50
+pos 3 520 120
+pos 4 420 310
+pos 5 180 310
+</div>
+<ul>
+  <li>Negative edges are allowed; a <b>negative cycle</b> shows up as a negative diagonal entry d[i][i] &lt; 0 at the end.</li>
+  <li>Works for directed and undirected (non-negative) graphs; Θ(n³) regardless of the number of edges, so it is best for dense graphs or small n.</li>
+  <li>V runs of Dijkstra cost O(V E log V) with heaps, better for sparse graphs with non-negative weights; V runs of Bellman–Ford cost O(V² E).</li>
+</ul>
+
+<h3>Transitive closure (Warshall)</h3>
+<p>Same triple loop with Booleans: tᵢⱼ⁽ᵏ⁾ = tᵢⱼ⁽ᵏ⁻¹⁾ ∨ (tᵢₖ⁽ᵏ⁻¹⁾ ∧ tₖⱼ⁽ᵏ⁻¹⁾). Θ(n³) bit operations; tᵢⱼ = 1 iff j is reachable from i. Whether tᵢᵢ = 1 depends on the convention:
+reflexive closure sets it always; "reachable by a non-empty path" sets it only if i lies on a cycle.</p>
+<div class="callout exam"><div class="callout-title">Example</div>
+<p>Edges 1→2, 2→3, 3→1, 3→4 (non-empty-path convention). Vertices 1, 2, 3 lie on one cycle and reach each other (including themselves) and 4; vertex 4 reaches nothing.
+The closure has 3 × 4 = 12 ones (rows 1–3 all ones, row 4 all zeros).</p></div>
+
+<h3>Johnson's algorithm (sparse graphs, negative edges)</h3>
+<p>Add a new vertex q with 0-weight edges to every vertex and run Bellman–Ford from q to get h(v) = δ(q, v) (or report a negative cycle). Reweight
+ŵ(u, v) = w(u, v) + h(u) − h(v) ≥ 0. Every u ⇝ v path changes by exactly h(u) − h(v), so shortest paths are preserved. Run Dijkstra from every vertex and undo the shift:
+total <b>O(VE + V² log V)</b> with Fibonacci heaps (O(VE log V) with binary heaps). Better than Floyd–Warshall when E = o(V²).</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="transformations">
+<h2>Transformations, counting and choosing an algorithm</h2>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Change to every edge weight</th><th>Shortest paths preserved?</th><th>Why</th></tr></thead>
+<tbody>
+<tr><td>Multiply by a constant c &gt; 0</td><td class="yes">yes</td><td>Every path weight is scaled by c; the order is unchanged.</td></tr>
+<tr><td>Add a constant c &gt; 0</td><td class="no">not in general</td><td>A path with k edges gains kc; paths with fewer edges are favoured.</td></tr>
+<tr><td>Square each (positive) weight</td><td class="no">not in general</td><td>Sum of squares does not preserve the order of sums: (1 + 1 + 1 = 3 vs 2.5) becomes (3 vs 6.25).</td></tr>
+<tr><td>Potential reweighting w + h(u) − h(v)</td><td class="yes">yes</td><td>Telescopes to a constant per pair (Johnson).</td></tr>
+<tr><td>Reverse every edge</td><td>gives single-destination distances</td><td>δᴿ(t, v) = δ(v, t).</td></tr>
+</tbody></table></div>
+
+<h3>Counting shortest paths</h3>
+<p>Keep cnt[v] next to d[v]. When relaxing (u, v): if d[u] + w &lt; d[v], set d[v] = d[u] + w and cnt[v] = cnt[u]; if they are equal, cnt[v] += cnt[u].
+Process u in non-decreasing order of d (BFS order, Dijkstra order with positive weights, or topological order in a DAG).</p>
+<figure class="diagram">
+<svg viewBox="0 0 760 190" role="img" aria-label="Counting shortest paths">
+  <circle class="tn c1" cx="50" cy="95" r="18"/><text class="txt mid bold" x="50" y="100">S</text><text class="txt tiny mid c4" x="50" y="130">1</text>
+  <circle class="tn" cx="180" cy="40" r="18"/><text class="txt mid bold" x="180" y="45">A</text><text class="txt tiny mid c4" x="180" y="74">1</text>
+  <circle class="tn" cx="180" cy="150" r="18"/><text class="txt mid bold" x="180" y="155">B</text><text class="txt tiny mid c4" x="180" y="184">1</text>
+  <circle class="tn" cx="310" cy="95" r="18"/><text class="txt mid bold" x="310" y="100">C</text><text class="txt tiny mid c4" x="310" y="130">2</text>
+  <circle class="tn" cx="440" cy="40" r="18"/><text class="txt mid bold" x="440" y="45">D</text><text class="txt tiny mid c4" x="440" y="74">2</text>
+  <circle class="tn" cx="440" cy="150" r="18"/><text class="txt mid bold" x="440" y="155">E</text><text class="txt tiny mid c4" x="440" y="184">2</text>
+  <circle class="tn c2" cx="570" cy="95" r="18"/><text class="txt mid bold" x="570" y="100">T</text><text class="txt tiny mid c4" x="570" y="130">4</text>
+  <line class="ln" x1="66" y1="86" x2="164" y2="48"/><line class="ln" x1="66" y1="104" x2="164" y2="142"/>
+  <line class="ln" x1="196" y1="48" x2="294" y2="86"/><line class="ln" x1="196" y1="142" x2="294" y2="104"/>
+  <line class="ln" x1="326" y1="86" x2="424" y2="48"/><line class="ln" x1="326" y1="104" x2="424" y2="142"/>
+  <line class="ln" x1="456" y1="48" x2="554" y2="86"/><line class="ln" x1="456" y1="142" x2="554" y2="104"/>
+  <text class="txt small" x="610" y="80">unit weights:</text><text class="txt small" x="610" y="98">purple numbers =</text><text class="txt small" x="610" y="116">number of shortest</text><text class="txt small" x="610" y="134">paths from S</text>
+</svg>
+<figcaption><b>Figure 21.6</b> cnt[C] = cnt[A] + cnt[B] = 2; cnt[T] = cnt[D] + cnt[E] = 4. On an m × n grid moving only right/down the count is C(m + n, m).</figcaption>
+</figure>
+
+<h3>Recovering the paths</h3>
+<p>Distances alone do not name the path. Single-source algorithms keep π[v], the last relaxing vertex; follow π back from v to s and reverse. For the Dijkstra trace above:</p>
+<div class="tbl-wrap"><table class="tbl center-cols">
+<thead><tr><th>v</th><th>s</th><th>t</th><th>x</th><th>y</th><th>z</th></tr></thead>
+<tbody>
+<tr><td>d[v]</td><td>0</td><td>8</td><td>9</td><td>5</td><td>7</td></tr>
+<tr><td>π[v]</td><td>NIL</td><td>y</td><td>t</td><td>s</td><td>y</td></tr>
+<tr><td>path</td><td>s</td><td>s y t</td><td>s y t x</td><td>s y</td><td>s y z</td></tr>
+</tbody></table></div>
+<p>Floyd–Warshall keeps a successor matrix next[i][j] (initially j when the edge exists) and copies next[i][k] whenever going through k is better;
+the path i → … → j is read by repeatedly jumping i = next[i][j]. Equivalently a predecessor matrix πᵢⱼ is kept and read backwards from j.</p>
+
+<h3>Related variants that reuse Dijkstra</h3>
+<ul>
+  <li><b>Bottleneck (widest) path:</b> maximise the smallest edge on the path. Replace d[u] + w by min(d[u], w) and extract the maximum; the same greedy argument works. The answer between two vertices is also the bottleneck on their path in a maximum spanning tree.</li>
+  <li><b>Most reliable path</b> (maximise a product of probabilities in (0, 1]): take −log p as the weight; the weights are ≥ 0, so Dijkstra applies.</li>
+  <li><b>Vertex weights:</b> move each vertex weight onto its incoming edges (or split v into v_in → v_out carrying the weight).</li>
+  <li><b>Multiple sources:</b> add a super-source with 0-weight edges to each source, or put every source in the queue with d = 0.</li>
+  <li><b>Stopping early:</b> for a single pair, stop when t is extracted; its d is already final.</li>
+</ul>
+
+<h3>Which algorithm?</h3>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Situation</th><th>Algorithm</th><th>Time</th></tr></thead>
+<tbody>
+<tr><td>Unweighted / all weights equal</td><td>BFS</td><td>O(V + E)</td></tr>
+<tr><td>Weights 0 or 1</td><td>0–1 BFS with a deque</td><td>O(V + E)</td></tr>
+<tr><td>Non-negative weights, single source</td><td>Dijkstra</td><td>O(V²) array / O((V + E) log V) heap / O(E + V log V) Fib</td></tr>
+<tr><td>Negative edges, single source</td><td>Bellman–Ford (also detects negative cycles)</td><td>O(VE)</td></tr>
+<tr><td>DAG, any weights (also longest paths)</td><td>relax in topological order</td><td>O(V + E)</td></tr>
+<tr><td>All pairs, dense or small</td><td>Floyd–Warshall</td><td>O(V³) time, O(V²) space</td></tr>
+<tr><td>All pairs, sparse, negative edges</td><td>Johnson</td><td>O(VE + V² log V)</td></tr>
+<tr><td>Reachability only</td><td>BFS / DFS from each vertex, or Warshall</td><td>O(V(V + E)) / O(V³)</td></tr>
+</tbody></table></div>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th></th><th>Dijkstra</th><th>Bellman–Ford</th><th>Floyd–Warshall</th></tr></thead>
+<tbody>
+<tr><td>Design technique</td><td>greedy</td><td>dynamic programming</td><td>dynamic programming</td></tr>
+<tr><td>Negative edges</td><td class="no">no</td><td class="yes">yes</td><td class="yes">yes</td></tr>
+<tr><td>Detects negative cycles</td><td class="no">no</td><td class="yes">yes (reachable from s)</td><td class="yes">yes (d[i][i] &lt; 0)</td></tr>
+<tr><td>Output</td><td>single source</td><td>single source</td><td>all pairs</td></tr>
+</tbody></table></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="worked">
+<h2>Worked GATE-style problems</h2>
+
+<div class="q nat" data-answer="9">
+  <div class="q-head"><span class="q-num">W1</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Directed graph: s→t 10, s→y 5, t→x 1, t→y 2, y→t 3, y→x 9, y→z 2, x→z 4, z→x 6, z→s 7. Dijkstra from s. The final value of d[x] is ____.</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>s: t = 10, y = 5. Extract y: t = 8, x = 14, z = 7. Extract z: x = 13. Extract t: x = 8 + 1 = 9. Extract x. The path is s→y→t→x = 5 + 3 + 1.</p>
+    <p class="ans">Answer: 9</p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W2</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>In W1, the order in which Dijkstra's algorithm finalises (extracts) the vertices is</p>
+  <ol class="opts"><li>s, y, t, z, x</li><li>s, y, z, t, x</li><li>s, t, y, x, z</li><li>s, y, z, x, t</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Extracted keys 0, 5, 7, 8, 9: s, y, z, t, x.</p><p class="ans">Answer: (B)</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">W3</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks · PYQ pattern</span></div>
+  <p>Edges S→A 1, S→B 2, B→A −2, A→C 1. Dijkstra's algorithm (ties broken by label) is run from S. The values it reports for A and C, and the true shortest distances, are:</p>
+  <ol class="opts"><li>Dijkstra: A 1, C 2; true: A 1, C 2</li><li>Dijkstra: A 0, C 1; true: A 0, C 1</li><li>Dijkstra: C = 2; true δ(S, C) = 1</li><li>Dijkstra loops forever</li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Extract S (A = 1, B = 2). Extract A (1): C = 2. Extract B (2, before C by label): relaxing B→A would give 0, but A is already finalised and its out-edge A→C is never relaxed again.
+    Extract C with 2. True: S→B→A→C = 2 − 2 + 1 = 1. (Implementations that still update d[A] print A = 0, but C stays wrong either way.)</p>
+    <p class="ans">Answer: (C)</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="-2">
+  <div class="q-head"><span class="q-num">W4</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>Bellman–Ford from s on s→t 6, s→y 7, t→x 5, t→y 8, t→z −4, x→t −2, y→x −3, y→z 9, z→s 2, z→x 7. The final value of d[z] is ____.</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>δ(s, x) = 4 via s→y→x (7 − 3). δ(s, t) = 2 via s→y→x→t (4 − 2). δ(s, z) = 2 − 4 = −2 via t→z. No negative cycle (the cycle t→z→s→… is positive: e.g. s→t→z→s = 6 − 4 + 2 = 4).</p>
+    <p class="ans">Answer: −2</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="3">
+  <div class="q-head"><span class="q-num">W5</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>A graph is the path s→a→b→c with all weights 1. Bellman–Ford relaxes the edges in the order b→c, a→b, s→a in every pass, with early termination. How many passes change at least one distance?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Pass 1: b→c and a→b do nothing (∞), s→a sets a = 1. Pass 2: b = 2. Pass 3: c = 3. Pass 4 would change nothing (and V − 1 = 3 anyway). Three passes make changes.</p>
+    <p class="ans">Answer: 3</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="5">
+  <div class="q-head"><span class="q-num">W6</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>For the CLRS 5-vertex graph (1→2 3, 1→3 8, 1→5 −4, 2→4 1, 2→5 7, 3→2 4, 4→1 2, 4→3 −5, 5→4 6), what is the entry d⁽¹⁾₄₂ of Floyd–Warshall (paths from 4 to 2 whose intermediate vertices are in {1})?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>d⁽⁰⁾₄₂ = ∞ (no edge 4→2). Through 1: d⁽⁰⁾₄₁ + d⁽⁰⁾₁₂ = 2 + 3 = 5. So d⁽¹⁾₄₂ = 5 (later iterations lower it to −1 via 4→3→2).</p>
+    <p class="ans">Answer: 5</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="3">
+  <div class="q-head"><span class="q-num">W7</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>For the same graph, the final shortest distance from vertex 3 to vertex 5 is ____.</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>3→2 (4), 2→4 (1), 4→1 (2), 1→5 (−4): total 4 + 1 + 2 − 4 = 3. The direct-looking route 3→2→5 costs 4 + 7 = 11.</p>
+    <p class="ans">Answer: 3</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="3">
+  <div class="q-head"><span class="q-num">W8</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>DAG: r→s 5, r→t 3, s→t 2, s→x 6, t→x 7, t→y 4, t→z 2, x→y −1, x→z 1, y→z −2. Shortest distance from s to z?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Topological order r, s, t, x, y, z. From s: t = 2, x = 6, then t gives y = 6, z = 4; x gives y = 5, z stays 4 (6 + 1 = 7); y gives z = 5 − 2 = 3.</p>
+    <p class="ans">Answer: 3</p>
+  </div></details>
+</div>
+
+<div class="q mcq msq" data-answer="A,B,C">
+  <div class="q-head"><span class="q-num">W9</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>Which statements are correct?</p>
+  <ol class="opts"><li>Multiplying every edge weight by 3 leaves every shortest path unchanged.</li><li>Adding 3 to every edge weight may change the shortest path between two vertices.</li><li>Dijkstra's algorithm is correct on graphs with zero-weight edges as long as no weight is negative.</li><li>Dijkstra's algorithm is correct on graphs with negative edges provided there is no negative cycle.</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>(D) fails: Figure 21.2 has no negative cycle. The others follow from the transformation table and from the correctness proof needing only w ≥ 0.</p><p class="ans">Answer: A, B, C</p></div></details>
+</div>
+
+<div class="q nat" data-answer="14">
+  <div class="q-head"><span class="q-num">W10</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Between u and v there are exactly two paths: P₁ with 3 edges of total weight 10 and P₂ with a single edge of weight 12. After adding 2 to every edge weight, δ(u, v) = ____.</p>
+  <details class="solution"><summary>Solution</summary><div><p>P₁ becomes 10 + 6 = 16, P₂ becomes 14. The shortest path switches from P₁ to P₂.</p><p class="ans">Answer: 14</p></div></details>
+</div>
+
+<div class="q nat" data-answer="20">
+  <div class="q-head"><span class="q-num">W11</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>A 4 × 4 grid of points with unit-weight edges between horizontal and vertical neighbours. How many shortest paths are there from the top-left point to the bottom-right point?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Every shortest path uses 3 right moves and 3 down moves in some order: C(6, 3) = 20. (The counting rule cnt[v] = Σ cnt of predecessors gives the same Pascal triangle.)</p><p class="ans">Answer: 20</p></div></details>
+</div>
+
+<div class="q nat" data-answer="12">
+  <div class="q-head"><span class="q-num">W12</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>The digraph has edges 1→2, 2→3, 3→1, 3→4. In its transitive closure (tᵢⱼ = 1 iff there is a non-empty path from i to j), how many entries are 1?</p>
+  <details class="solution"><summary>Solution</summary><div><p>1, 2, 3 are on a cycle, so each reaches 1, 2, 3 and 4: 3 × 4 = 12. Vertex 4 has no out-edges: 0. Total 12.</p><p class="ans">Answer: 12</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">W13</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Match the algorithms with their worst-case running times: (P) Dijkstra with a binary heap, (Q) Bellman–Ford, (R) Floyd–Warshall, (S) single-source shortest paths in a DAG. Times: (1) O(V³), (2) O(VE), (3) O(V + E), (4) O((V + E) log V).</p>
+  <ol class="opts"><li>P-2, Q-4, R-1, S-3</li><li>P-4, Q-1, R-2, S-3</li><li>P-3, Q-2, R-1, S-4</li><li>P-4, Q-2, R-1, S-3</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Heap Dijkstra O((V + E) log V), Bellman–Ford O(VE), Floyd–Warshall O(V³), DAG O(V + E).</p><p class="ans">Answer: (D)</p></div></details>
+</div>
+
+<div class="q nat" data-answer="7">
+  <div class="q-head"><span class="q-num">W14</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>Directed graph: A→B 4, A→C 1, C→B 2, B→D 1, C→D 5, D→E 3. Shortest distance from A to E?</p>
+  <details class="solution"><summary>Solution</summary><div><p>A: C = 1, B = 4. Extract C: B = 3, D = 6. Extract B: D = 4. Extract D: E = 7. Path A→C→B→D→E.</p><p class="ans">Answer: 7</p></div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="practice">
+<h2>Practice set</h2>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P1</span><span class="q-tag">MCQ</span></div>
+  <p>The most efficient way to find single-source shortest paths in an unweighted graph is</p>
+  <ol class="opts"><li>BFS</li><li>DFS</li><li>Dijkstra with a binary heap</li><li>Bellman–Ford</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>O(V + E). DFS does not give shortest paths. <span class="ans">(A)</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="9">
+  <div class="q-head"><span class="q-num">P2</span><span class="q-tag nat">NAT</span></div>
+  <p>Bellman–Ford on a graph with 10 vertices performs how many relaxation passes before the negative-cycle check?</p>
+  <details class="solution"><summary>Solution</summary><div><p>V − 1 = 9. <span class="ans">9</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P3</span><span class="q-tag">MCQ</span></div>
+  <p>Dijkstra's algorithm with an adjacency matrix and a linear scan to find the minimum runs in</p>
+  <ol class="opts"><li>O(E log V)</li><li>O(V²)</li><li>O(V³)</li><li>O(VE)</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>V scans of O(V) plus O(V) work per extracted row. <span class="ans">(B)</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P4</span><span class="q-tag">MCQ</span></div>
+  <p>The space needed by Floyd–Warshall when distances are updated in place is</p>
+  <ol class="opts"><li>Θ(V³)</li><li>Θ(V + E)</li><li>Θ(V²)</li><li>Θ(V log V)</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>One V × V matrix suffices. <span class="ans">(C)</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="6">
+  <div class="q-head"><span class="q-num">P5</span><span class="q-tag nat">NAT</span></div>
+  <p>Undirected graph: A–B 2, A–C 5, B–C 1, B–D 4, C–D 1, D–E 2. Shortest distance from A to E.</p>
+  <details class="solution"><summary>Solution</summary><div><p>A–B 2, B–C 1 (C = 3), C–D 1 (D = 4), D–E 2: 6. <span class="ans">6</span></p></div></details>
+</div>
+
+<div class="q mcq msq" data-answer="A,C,D">
+  <div class="q-head"><span class="q-num">P6</span><span class="q-tag msq">MSQ</span></div>
+  <p>Which statements about Bellman–Ford are true?</p>
+  <ol class="opts"><li>It handles negative edge weights.</li><li>It detects every negative cycle in the graph, reachable from s or not.</li><li>The final distances do not depend on the order in which edges are relaxed.</li><li>It can stop early if a pass makes no change.</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Only cycles reachable from s are detected. <span class="ans">A, C, D</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="40">
+  <div class="q-head"><span class="q-num">P7</span><span class="q-tag nat">NAT</span></div>
+  <p>Without early termination, how many RELAX calls does Bellman–Ford make in its main loop on a graph with 5 vertices and 10 directed edges?</p>
+  <details class="solution"><summary>Solution</summary><div><p>(V − 1) · E = 4 × 10 = 40. <span class="ans">40</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P8</span><span class="q-tag">MCQ</span></div>
+  <p>The longest path from a source in a weighted DAG can be found in</p>
+  <ol class="opts"><li>O(V + E), by relaxing with max in topological order</li><li>O(VE) only</li><li>O(V³) only</li><li>no polynomial time</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Negate the weights (or use max) and sweep in topological order. Only for general graphs is it NP-hard. <span class="ans">(A)</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P9</span><span class="q-tag">MCQ</span></div>
+  <p>To find the shortest distance from every vertex to a fixed target t in a directed graph with non-negative weights, the best approach is</p>
+  <ol class="opts"><li>run Dijkstra from every vertex</li><li>Floyd–Warshall</li><li>reverse all edges and run Dijkstra once from t</li><li>Bellman–Ford from t on the original graph</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>δᴿ(t, v) = δ(v, t). <span class="ans">(C)</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="4">
+  <div class="q-head"><span class="q-num">P10</span><span class="q-tag nat">NAT</span></div>
+  <p>In the Bellman–Ford pass table of the CLRS graph (edges in the listed order), d[x] after pass 1 is ____.</p>
+  <details class="solution"><summary>Solution</summary><div><p>t→x sets 11, then y→x sets 7 − 3 = 4 in the same pass. <span class="ans">4</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="-3">
+  <div class="q-head"><span class="q-num">P11</span><span class="q-tag nat">NAT</span></div>
+  <p>Final Floyd–Warshall entry d₁₃ for the CLRS 5-vertex graph.</p>
+  <details class="solution"><summary>Solution</summary><div><p>1→5 (−4), 5→4 (6), 4→3 (−5): −3. <span class="ans">−3</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P12</span><span class="q-tag">MCQ</span></div>
+  <p>Johnson's algorithm with a Fibonacci heap runs in</p>
+  <ol class="opts"><li>O(V³)</li><li>O(VE + V² log V)</li><li>O(V² E)</li><li>O(E log V)</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>One Bellman–Ford plus V Dijkstras. <span class="ans">(B)</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">P13</span><span class="q-tag">MCQ</span></div>
+  <p>Floyd–Warshall ends with d[2][2] = −3. This means</p>
+  <ol class="opts"><li>the input had a self-loop of weight −3</li><li>vertex 2 is unreachable</li><li>the algorithm made an error</li><li>vertex 2 lies on a negative-weight cycle</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>A negative diagonal entry signals a negative cycle through that vertex. <span class="ans">(D)</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="4">
+  <div class="q-head"><span class="q-num">P14</span><span class="q-tag nat">NAT</span></div>
+  <p>Undirected unit-weight edges S–A, S–B, A–C, B–C, C–D, C–E, D–T, E–T. Number of shortest S–T paths.</p>
+  <details class="solution"><summary>Solution</summary><div><p>2 ways to reach C, then 2 ways from C to T: 4 (Figure 21.6). <span class="ans">4</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="6">
+  <div class="q-head"><span class="q-num">P15</span><span class="q-tag nat">NAT</span></div>
+  <p>Number of 1-entries in the transitive closure of the chain 1→2→3→4 (non-empty paths).</p>
+  <details class="solution"><summary>Solution</summary><div><p>1 reaches 3 vertices, 2 reaches 2, 3 reaches 1, 4 none: 6. <span class="ans">6</span></p></div></details>
+</div>
+
+<div class="q mcq msq" data-answer="B,C">
+  <div class="q-head"><span class="q-num">P16</span><span class="q-tag msq">MSQ</span></div>
+  <p>Which algorithms are based on dynamic programming?</p>
+  <ol class="opts"><li>Dijkstra</li><li>Bellman–Ford</li><li>Floyd–Warshall</li><li>Prim</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Dijkstra and Prim are greedy. <span class="ans">B, C</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="10">
+  <div class="q-head"><span class="q-num">P17</span><span class="q-tag nat">NAT</span></div>
+  <p>Longest path weight from s to z in the DAG of W8.</p>
+  <details class="solution"><summary>Solution</summary><div><p>Max version: t 2, x max(6, 9) = 9, y max(6, 8) = 8, z max(4, 10, 6) = 10 via s→t→x→z. <span class="ans">10</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P18</span><span class="q-tag">MCQ</span></div>
+  <p>An undirected graph has an edge u–v of weight −1. Which statement is right?</p>
+  <ol class="opts"><li>Dijkstra handles it correctly</li><li>Treated as two directed arcs, u→v→u is a negative cycle, so shortest paths through it are undefined</li><li>Bellman–Ford returns correct finite distances</li><li>Floyd–Warshall returns d[u][u] = 0</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Going back and forth lowers the weight forever; Bellman–Ford reports a negative cycle and Floyd–Warshall gives d[u][u] = −2. <span class="ans">(B)</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="12">
+  <div class="q-head"><span class="q-num">P19</span><span class="q-tag nat">NAT</span></div>
+  <p>Dijkstra's algorithm with a binary heap runs on a connected graph with 12 vertices and 30 directed edges. How many EXTRACT-MIN operations are performed?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Each vertex is extracted exactly once: 12. (DECREASE-KEY runs at most once per edge, so at most 30 times.) <span class="ans">12</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P20</span><span class="q-tag">MCQ</span></div>
+  <p>Each edge of a network carries a success probability in (0, 1]. To find the path with the largest product of probabilities from s to t, one can</p>
+  <ol class="opts"><li>run Dijkstra on the probabilities directly</li><li>run Dijkstra on 1 − p</li><li>run Dijkstra on −log p</li><li>use BFS</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Maximising ∏p is minimising Σ(−log p), and −log p ≥ 0 for p ∈ (0, 1]. Summing 1 − p does not correspond to the product. <span class="ans">(C)</span></p></div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="traps">
+<h2>Traps and night-before revision</h2>
+<div class="callout trap">
+  <div class="callout-title">Mistakes that cost marks</div>
+  <ul>
+    <li>Running Dijkstra on a graph with a negative edge "because there is no negative cycle". It needs every edge ≥ 0.</li>
+    <li>"Fixing" negative edges by adding a constant to every edge; it changes the shortest paths.</li>
+    <li>Thinking squaring weights preserves shortest paths (it preserves MSTs, not paths).</li>
+    <li>Treating Bellman–Ford's intermediate d values as order-independent; only the final values are.</li>
+    <li>Claiming Bellman–Ford finds negative cycles that the source cannot reach.</li>
+    <li>Putting the k-loop inside the i/j loops of Floyd–Warshall: k must be outermost.</li>
+    <li>Using undirected negative edges: each is a negative 2-cycle.</li>
+    <li>Quoting O(E log V) for Dijkstra on a dense graph when the array version O(V²) is better.</li>
+    <li>Forgetting that unreachable vertices keep d = ∞ (in a DAG, vertices before s in topological order).</li>
+    <li>Confusing the shortest-path tree with the MST.</li>
+  </ul>
+</div>
+
+<div class="quick-rev">
+  <h3>Night-before list</h3>
+  <ol>
+    <li>RELAX(u, v): if d[v] &gt; d[u] + w, update d[v] and π[v]. d only decreases and never goes below δ.</li>
+    <li>Sub-paths of shortest paths are shortest; with no negative cycle, shortest paths are simple (≤ V − 1 edges).</li>
+    <li>Unweighted → BFS O(V + E); 0/1 weights → deque BFS.</li>
+    <li>Dijkstra: greedy, w ≥ 0, extract-min finalises. Array O(V²), heap O((V + E) log V), Fib O(E + V log V).</li>
+    <li>Dijkstra fails with any negative edge, even without negative cycles.</li>
+    <li>Bellman–Ford: V − 1 passes over all edges, O(VE), one check pass detects reachable negative cycles.</li>
+    <li>Pass i fixes every vertex whose shortest path has ≤ i edges; edge order changes only intermediate values.</li>
+    <li>DAG: relax in topological order, O(V + E), negative weights fine; longest path by max / negation.</li>
+    <li>Floyd–Warshall: dᵢⱼ = min(dᵢⱼ, dᵢₖ + dₖⱼ), k outermost, Θ(V³) time, Θ(V²) space; dᵢᵢ &lt; 0 ⇒ negative cycle.</li>
+    <li>Warshall: same loops with OR / AND for transitive closure.</li>
+    <li>Johnson: Bellman–Ford potentials, reweight w + h(u) − h(v) ≥ 0, then V × Dijkstra.</li>
+    <li>× positive constant preserves shortest paths; + constant does not.</li>
+    <li>Single destination = single source on the reversed graph.</li>
+    <li>Counting shortest paths: cnt[v] = Σ cnt[u] over tight edges, in order of d.</li>
+    <li>Greedy: Dijkstra. DP: Bellman–Ford, Floyd–Warshall.</li>
+  </ol>
+</div>
+</section>
+
+</main>
+
+<aside id="toc" aria-label="On this page"></aside>
+</div>
+
+<script src="assets/dsa-core.js"></script>
+<script src="assets/dsa-ds.js"></script>
+<script src="assets/dsa-graph.js"></script>
+<script src="assets/dsa-algo.js"></script>
+</body>
+</html>

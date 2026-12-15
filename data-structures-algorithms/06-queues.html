@@ -1,0 +1,646 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>06 · Queues — GATE CSE Data Structures &amp; Algorithms</title>
+<script>(function(){try{var t=localStorage.getItem('dsa-theme');if(!t)t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.setAttribute('data-theme',t);}catch(e){}})();</script>
+<link rel="stylesheet" href="assets/dsa.css">
+</head>
+<body data-page="06">
+<svg class="svg-defs" aria-hidden="true" focusable="false"><defs>
+  <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c1" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c2" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c3" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c4" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c5" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c6" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c6" d="M0,0 L10,5 L0,10 z"/></marker>
+</defs></svg>
+
+<div class="app">
+<nav id="sidebar" aria-label="Chapters"></nav>
+
+
+<main class="content">
+
+<header class="chapter-hero">
+  <div class="eyebrow">Chapter 06 · Linear structures</div>
+  <h1>Queues: Circular Queues, Deques &amp; Priority Queues</h1>
+  <p class="lede">A queue is the fair line: first in, first out. The idea is trivial; the implementations are where GATE finds its questions.
+  An array queue wastes space unless it wraps around, and a wrap-around queue needs a precise rule for "full" and "empty". A linked queue needs the right pointer
+  at the right end. A deque relaxes the rules, and its restricted versions produce output-order puzzles. A priority queue changes "first in" to "most important",
+  and its cost depends entirely on the structure underneath. This chapter covers each with figures, code, traces and the conventions GATE uses.</p>
+  <div class="meta-row">
+    <span class="chip c1"><b>Syllabus</b> queues</span>
+    <span class="chip c4"><b>GATE weight</b> ≈ 1 question every 1–2 years (often combined with stacks)</span>
+    <span class="chip c2"><b>Reading</b> ~1.25 h + practice</span>
+  </div>
+</header>
+
+<div class="radar">
+  <div class="radar-title">🎯 Exam radar: how GATE tests this chapter</div>
+  <ul>
+    <li><span class="r-topic">Circular queue conditions</span><span class="r-bar" style="--v:85%"></span><span class="r-note">"Full / empty conditions with FRONT and REAR", number of elements, front and rear after a sequence.</span></li>
+    <li><span class="r-topic">Queue from stacks</span><span class="r-bar" style="--v:60%"></span><span class="r-note">Number of push / pop operations, amortised cost, which operation is expensive.</span></li>
+    <li><span class="r-topic">Linked queue pointers</span><span class="r-bar" style="--v:50%"></span><span class="r-note">Which single pointer makes enqueue and dequeue O(1) (rear of a circular list).</span></li>
+    <li><span class="r-topic">Priority queue costs</span><span class="r-bar" style="--v:45%"></span><span class="r-note">Unsorted / sorted array / list / heap: cost of insert and delete-min.</span></li>
+    <li><span class="r-topic">Deque permutations</span><span class="r-bar" style="--v:30%"></span><span class="r-note">Input- vs output-restricted deques: which output orders are possible.</span></li>
+  </ul>
+</div>
+
+<!-- ============================================================ -->
+<section id="adt">
+<h2>The queue ADT</h2>
+
+<div class="callout def">
+  <div class="callout-title">Queue</div>
+  <p>An ordered collection with insertion at one end, the <b>rear</b> (<code>enqueue</code>), and deletion at the other end, the <b>front</b> (<code>dequeue</code>).
+  The element that has waited longest leaves first: <b>FIFO</b>. Other operations: <code>front()</code> / <code>peek</code>, <code>isEmpty</code>, <code>isFull</code>, <code>size</code>.</p>
+</div>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 150" role="img" aria-label="Queue with front and rear">
+  <rect class="box c2" x="160" y="50" width="70" height="44" rx="4"/><text class="txt mid" x="195" y="77">12</text>
+  <rect class="box c1" x="230" y="50" width="70" height="44" rx="4"/><text class="txt mid" x="265" y="77">7</text>
+  <rect class="box c1" x="300" y="50" width="70" height="44" rx="4"/><text class="txt mid" x="335" y="77">31</text>
+  <rect class="box c1" x="370" y="50" width="70" height="44" rx="4"/><text class="txt mid" x="405" y="77">4</text>
+  <rect class="box c3" x="440" y="50" width="70" height="44" rx="4"/><text class="txt mid" x="475" y="77">19</text>
+  <line class="ln c2 thick" x1="150" y1="72" x2="60" y2="72" marker-end="url(#arr-c2)"/><text class="txt small mid c2" x="100" y="60">dequeue</text>
+  <line class="ln c3 thick" x1="620" y1="72" x2="520" y2="72" marker-end="url(#arr-c3)"/><text class="txt small mid c3" x="570" y="60">enqueue</text>
+  <text class="txt small mid c2" x="195" y="118">front</text><text class="txt small mid c3" x="475" y="118">rear</text>
+  <text class="txt tiny mid muted" x="335" y="140">12 arrived first and leaves first; 19 arrived last</text>
+</svg>
+<figcaption><b>Figure 6.1</b> FIFO: elements join at the rear and leave from the front.</figcaption>
+</figure>
+
+<div class="sq-sim" data-kind="queue">enq 5; enq 3; deq; enq 7; enq 2; deq; deq</div>
+<p>The removals come out as 5, 3, 7 and only 2 remains: exactly the arrival order. Compare with the stack widget in chapter 05, where the same kind of sequence reverses the order.</p>
+
+<h3>Applications</h3>
+<div class="grid-3">
+  <div class="card c1"><h4>Breadth-first search</h4><p>BFS of a graph and level-order traversal of a tree visit vertices in the order they are discovered, which a queue provides (chapters 08, 19).</p></div>
+  <div class="card c3"><h4>Scheduling &amp; buffers</h4><p>Round-robin CPU scheduling keeps the ready processes in a circular queue; print spoolers, keyboard buffers and network packet buffers are queues.</p></div>
+  <div class="card c4"><h4>Producer–consumer</h4><p>A bounded circular buffer between a producer and a consumer (the OS bounded-buffer problem) is a circular queue with full / empty checks.</p></div>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="linear-array">
+<h2>Linear array queue and its problem</h2>
+<pre><code>#define N 6
+int q[N], front = -1, rear = -1;          /* empty */
+
+void enqueue(int x) {
+    if (rear == N - 1) { printf("overflow"); return; }
+    if (front == -1) front = 0;           /* first element */
+    q[++rear] = x;
+}
+int dequeue(void) {
+    if (front == -1 || front &gt; rear) { printf("underflow"); return -1; }
+    int x = q[front++];
+    if (front &gt; rear) front = rear = -1;  /* became empty: reset */
+    return x;
+}</code></pre>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 140" role="img" aria-label="Linear queue that cannot reuse freed cells">
+  <rect class="box dash" x="60" y="40" width="70" height="40"/><text class="txt mid small muted" x="95" y="65">freed</text>
+  <rect class="box dash" x="130" y="40" width="70" height="40"/><text class="txt mid small muted" x="165" y="65">freed</text>
+  <rect class="box dash" x="200" y="40" width="70" height="40"/><text class="txt mid small muted" x="235" y="65">freed</text>
+  <rect class="box c1" x="270" y="40" width="70" height="40"/><text class="txt mid small" x="305" y="65">40</text>
+  <rect class="box c1" x="340" y="40" width="70" height="40"/><text class="txt mid small" x="375" y="65">50</text>
+  <rect class="box c1" x="410" y="40" width="70" height="40"/><text class="txt mid small" x="445" y="65">60</text>
+  <text class="txt tiny mid muted" x="95" y="96">0</text><text class="txt tiny mid muted" x="445" y="96">5 = N−1</text>
+  <text class="txt small mid c2" x="305" y="116">front = 3</text><text class="txt small mid c3" x="445" y="116">rear = 5</text>
+  <text class="txt small c5" x="510" y="56">enqueue(70): rear = N − 1 →</text>
+  <text class="txt small c5" x="510" y="74">"overflow" although 3 cells are free</text>
+  <text class="txt small muted" x="510" y="100">fix: shift elements left (O(n)) or wrap around</text>
+</svg>
+<figcaption><b>Figure 6.2</b> In a linear array queue the front only moves right, so cells freed by dequeue are never reused. The circular queue solves this.</figcaption>
+</figure>
+</section>
+
+<!-- ============================================================ -->
+<section id="circular">
+<h2>Circular queue</h2>
+<p>Treat the array as a ring: after index N − 1 comes index 0. Every index update is taken <b>mod N</b>. The only subtle part is telling "full" from "empty", because in both
+cases the two indices can point to the same place. There are three standard conventions; GATE questions state which one they use, so learn all three.</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 290" role="img" aria-label="Circular queue of size 8 with front and rear">
+  <g>
+    <path class="box c1" d="M 200 40 A 110 110 0 0 1 277.8 72.2 L 242.4 107.6 A 60 60 0 0 0 200 90 Z"/>
+    <path class="box c1" d="M 277.8 72.2 A 110 110 0 0 1 310 150 L 260 150 A 60 60 0 0 0 242.4 107.6 Z"/>
+    <path class="box c1" d="M 310 150 A 110 110 0 0 1 277.8 227.8 L 242.4 192.4 A 60 60 0 0 0 260 150 Z"/>
+    <path class="box plain" d="M 277.8 227.8 A 110 110 0 0 1 200 260 L 200 210 A 60 60 0 0 0 242.4 192.4 Z"/>
+    <path class="box plain" d="M 200 260 A 110 110 0 0 1 122.2 227.8 L 157.6 192.4 A 60 60 0 0 0 200 210 Z"/>
+    <path class="box plain" d="M 122.2 227.8 A 110 110 0 0 1 90 150 L 140 150 A 60 60 0 0 0 157.6 192.4 Z"/>
+    <path class="box plain" d="M 90 150 A 110 110 0 0 1 122.2 72.2 L 157.6 107.6 A 60 60 0 0 0 140 150 Z"/>
+    <path class="box c4" d="M 122.2 72.2 A 110 110 0 0 1 200 40 L 200 90 A 60 60 0 0 0 157.6 107.6 Z"/>
+  </g>
+  <text class="txt mid small" x="232" y="76">a</text><text class="txt mid small" x="273" y="118">b</text><text class="txt mid small" x="273" y="186">c</text>
+  <text class="txt tiny mid muted" x="228" y="34">0</text><text class="txt tiny mid muted" x="296" y="74">1</text><text class="txt tiny mid muted" x="324" y="154">2</text>
+  <text class="txt tiny mid muted" x="296" y="236">3</text><text class="txt tiny mid muted" x="228" y="276">4</text><text class="txt tiny mid muted" x="168" y="276">5</text>
+  <text class="txt tiny mid muted" x="100" y="236">6</text><text class="txt tiny mid muted" x="76" y="154">7</text>
+  <text class="txt tiny mid c4" x="158" y="64">front = 7</text>
+    <text class="txt small c4" x="110" y="20">front points one cell BEFORE the first element</text>
+  <text class="txt small mid c3" x="330" y="200">rear = 2</text>
+  <text class="txt small" x="370" y="70">Convention 1 (one empty slot; the widget's):</text>
+  <text class="txt small mono" x="380" y="92">empty:  front == rear</text>
+  <text class="txt small mono" x="380" y="112">full:   (rear + 1) % N == front</text>
+  <text class="txt small mono" x="380" y="132">enqueue: rear = (rear+1)%N; q[rear] = x</text>
+  <text class="txt small mono" x="380" y="152">dequeue: front = (front+1)%N; x = q[front]</text>
+  <text class="txt small mono" x="380" y="172">count = (rear − front + N) % N</text>
+  <text class="txt small c5" x="380" y="200">Here count = (2 − 7 + 8) % 8 = 3 (a, b, c);</text>
+  <text class="txt small c5" x="380" y="218">capacity = N − 1 = 7 (one cell always unused).</text>
+</svg>
+<figcaption><b>Figure 6.3</b> A ring of N = 8 cells. With convention 1 the cell at <code>front</code> is always empty, which is what makes "full" and "empty" distinguishable.</figcaption>
+</figure>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th></th><th>1. One empty slot (front before first)</th><th>2. Count field</th><th>3. front = rear = −1 when empty</th></tr></thead>
+<tbody>
+<tr><td>Initial</td><td>front = rear = 0</td><td>front = 0, rear = N − 1, count = 0</td><td>front = rear = −1</td></tr>
+<tr><td>Empty test</td><td><code>front == rear</code></td><td><code>count == 0</code></td><td><code>front == -1</code></td></tr>
+<tr><td>Full test</td><td><code>(rear + 1) % N == front</code></td><td><code>count == N</code></td><td><code>(rear + 1) % N == front</code></td></tr>
+<tr><td>Enqueue</td><td>rear = (rear + 1) % N; q[rear] = x</td><td>rear = (rear + 1) % N; q[rear] = x; count++</td><td>if empty front = 0; rear = (rear + 1) % N; q[rear] = x</td></tr>
+<tr><td>Dequeue</td><td>front = (front + 1) % N; return q[front]</td><td>x = q[front]; front = (front + 1) % N; count−−</td><td>x = q[front]; if front == rear then front = rear = −1 else front = (front + 1) % N</td></tr>
+<tr><td>Number of elements</td><td>(rear − front + N) % N</td><td>count</td><td>(rear − front + N) % N + 1 (when non-empty)</td></tr>
+<tr><td>Capacity</td><td>N − 1</td><td>N</td><td>N</td></tr>
+<tr><td>Where front points</td><td>one cell before the first element</td><td>at the first element</td><td>at the first element</td></tr>
+</tbody></table></div>
+
+<p>The widget uses convention 1. Change the size or the operations and watch the F and R markers wrap around:</p>
+<div class="sq-sim" data-kind="cqueue" data-size="5">enq 1; enq 2; enq 3; enq 4; enq 5; deq; deq; enq 5; enq 6</div>
+<p>With N = 5 the fifth enqueue fails ((4 + 1) mod 5 = 0 = front): only 4 cells are usable. After two dequeues front = 2, and the next two enqueues wrap rear to 0 and then 1.</p>
+
+<pre><code>/* Convention 1 in C */
+#define N 5
+int q[N], front = 0, rear = 0;
+int isEmpty(void) { return front == rear; }
+int isFull(void)  { return (rear + 1) % N == front; }
+void enqueue(int x) { if (isFull()) { printf("full"); return; } rear = (rear + 1) % N; q[rear] = x; }
+int dequeue(void)   { if (isEmpty()) { printf("empty"); return -1; } front = (front + 1) % N; return q[front]; }</code></pre>
+</section>
+
+<!-- ============================================================ -->
+<section id="linked-queue">
+<h2>Linked queue</h2>
+<p>Insert at the <b>tail</b>, delete at the <b>head</b>. Deleting at the head is O(1) in a singly linked list; inserting at the tail is O(1) only if a tail pointer is kept.
+(The opposite assignment, insert at head and delete at tail, would make delete O(n), since removing the last node needs its predecessor.)</p>
+
+<div class="grid-2">
+<pre><code>struct node { int data; struct node *next; };
+struct node *front = NULL, *rear = NULL;
+
+void enqueue(int x) {
+    struct node *t = malloc(sizeof *t);
+    t-&gt;data = x; t-&gt;next = NULL;
+    if (rear == NULL) front = rear = t;   /* was empty */
+    else { rear-&gt;next = t; rear = t; }
+}
+int dequeue(void) {
+    if (front == NULL) return -1;          /* underflow */
+    struct node *t = front;
+    int x = t-&gt;data;
+    front = front-&gt;next;
+    if (front == NULL) rear = NULL;        /* became empty */
+    free(t);
+    return x;
+}</code></pre>
+<figure class="diagram">
+<svg viewBox="0 0 340 230" role="img" aria-label="Circular linked list with only a rear pointer">
+  <text class="txt small bold" x="10" y="20">One pointer is enough: circular list + rear</text>
+  <rect class="box c2" x="20" y="70" width="60" height="34" rx="5"/><text class="txt mid small" x="50" y="92">10</text>
+  <rect class="box c1" x="120" y="70" width="60" height="34" rx="5"/><text class="txt mid small" x="150" y="92">20</text>
+  <rect class="box c3" x="220" y="70" width="60" height="34" rx="5"/><text class="txt mid small" x="250" y="92">30</text>
+  <line class="ln" x1="80" y1="87" x2="118" y2="87" marker-end="url(#arr)"/>
+  <line class="ln" x1="180" y1="87" x2="218" y2="87" marker-end="url(#arr)"/>
+  <path class="ln c4" d="M 250 104 L 250 150 L 50 150 L 50 108" marker-end="url(#arr-c4)"/>
+  <text class="txt tiny mid c4" x="150" y="166">rear-&gt;next is the front</text>
+  <line class="ln c3 thick" x1="250" y1="40" x2="250" y2="66" marker-end="url(#arr-c3)"/><text class="txt small mid c3" x="250" y="34">rear</text>
+  <text class="txt tiny" x="10" y="196">enqueue: t-&gt;next = rear-&gt;next; rear-&gt;next = t; rear = t</text>
+  <text class="txt tiny" x="10" y="214">dequeue: f = rear-&gt;next; rear-&gt;next = f-&gt;next</text>
+</svg>
+<figcaption><b>Figure 6.4</b> A circular singly linked list with only a rear pointer gives O(1) enqueue and dequeue. A front pointer alone would not: reaching the rear takes O(n).</figcaption>
+</figure>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="deque">
+<h2>Deque (double-ended queue)</h2>
+<p>A deque allows insertion and deletion at <b>both</b> ends: <code>insertFront</code>, <code>insertRear</code>, <code>deleteFront</code>, <code>deleteRear</code>, all O(1) with a circular array or a
+doubly linked list. A deque can act as a stack (use one end) or as a queue (insert at one end, delete at the other).</p>
+
+<div class="sq-sim" data-kind="deque">pushb 1; pushb 2; pushf 3; popb; pushf 4; popf; popf</div>
+<p>After <code>pushb 1, pushb 2, pushf 3</code> the deque is 3 1 2; the removals give 2 (rear), 4 and 3 (front), leaving 1.</p>
+
+<h3>Restricted deques and the output orders they can produce</h3>
+<div class="grid-2">
+  <div class="card c1"><h4>Input-restricted deque</h4><p>Insertion at <b>one</b> end only (rear); deletion at both ends.</p></div>
+  <div class="card c3"><h4>Output-restricted deque</h4><p>Insertion at <b>both</b> ends; deletion at one end only (front).</p></div>
+</div>
+<p>Feed the inputs 1, 2, 3, 4 in this order, removing to the output whenever you like. Exhaustive search over all choices gives:</p>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Structure (input 1 2 3 4)</th><th>Reachable output orders</th><th>Impossible orders</th></tr></thead>
+<tbody>
+<tr><td>Queue</td><td>1 (only 1 2 3 4)</td><td>the other 23</td></tr>
+<tr><td>Stack</td><td>14 (Catalan C₄)</td><td>10, e.g. 3 1 2 4, 4 2 3 1</td></tr>
+<tr><td>Input-restricted deque</td><td>22</td><td><b>4 2 1 3</b> and <b>4 2 3 1</b></td></tr>
+<tr><td>Output-restricted deque</td><td>22</td><td><b>4 1 3 2</b> and <b>4 2 3 1</b></td></tr>
+<tr><td>Unrestricted deque</td><td>24 (all)</td><td>none (for n = 4)</td></tr>
+</tbody></table></div>
+<p>Why 4 2 3 1 is impossible for both: 4 must come out first, so 1, 2, 3 are all inside when it leaves. In the <b>input-restricted</b> deque they sit as 1 2 3 (front to rear),
+and 2 is in the middle, so it cannot leave next. In the <b>output-restricted</b> deque the remaining elements must leave from the front as 2, 3, 1, so they must be arranged
+2 3 1 (front to rear); but inserting 1, 2, 3 in that order, each at either end, can only give 3 2 1, 2 1 3, 3 1 2 or 1 2 3.</p>
+
+<div class="callout tip">
+  <div class="callout-title">How to test one order by hand</div>
+  <p><b>Input-restricted</b>: elements enter in order at the rear, so the deque content is always an increasing run of the inputs not yet output. Each wanted value must be at the
+  front or the rear of that run when its turn comes. <b>Output-restricted</b>: removal is only at the front, so when you insert each element decide whether it goes to the front or
+  the rear such that the front is always the next wanted value.</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="priority-queue">
+<h2>Priority queues</h2>
+<p>A priority queue stores items with keys and supports <code>insert(x)</code> and <code>deleteMin()</code> (or <code>deleteMax()</code>): the item removed is the one with the
+smallest (largest) key, not the oldest. Equal keys are usually served in arrival order only if the implementation is made stable.</p>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Implementation</th><th>insert</th><th>findMin</th><th>deleteMin</th><th>build from n items</th></tr></thead>
+<tbody>
+<tr><td>Unsorted array / unsorted list</td><td>O(1)</td><td>O(n)</td><td>O(n)</td><td>O(n)</td></tr>
+<tr><td>Sorted array (min at the end)</td><td>O(n) (shift)</td><td>O(1)</td><td>O(1)</td><td>O(n log n)</td></tr>
+<tr><td>Sorted linked list (min at head)</td><td>O(n) (search)</td><td>O(1)</td><td>O(1)</td><td>O(n log n)</td></tr>
+<tr class="hl"><td>Binary heap</td><td>O(log n)</td><td>O(1)</td><td>O(log n)</td><td>O(n)</td></tr>
+<tr><td>Balanced BST (AVL / red–black)</td><td>O(log n)</td><td>O(log n) (O(1) with a min pointer)</td><td>O(log n)</td><td>O(n log n)</td></tr>
+<tr><td>Fibonacci heap (amortised)</td><td>O(1)</td><td>O(1)</td><td>O(log n)</td><td>O(n)</td></tr>
+</tbody></table></div>
+<p>n inserts followed by n deleteMins cost O(n²) with arrays or lists and O(n log n) with a heap; that is heap sort (chapter 10). Dijkstra, Prim and Huffman coding all rely on
+priority queues.</p>
+
+<div class="sq-sim" data-kind="pq-min">ins 5; ins 2; ins 8; del; ins 1; del; del</div>
+<p>The deleteMins return 2, 1, 5; only 8 remains. A stack would have returned 8, 1, 2 and a queue 5, 2, 8.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="with-stacks">
+<h2>Queue using two stacks: amortised analysis</h2>
+<p>Recall the construction from chapter 05: <code>enqueue</code> pushes on S1; <code>dequeue</code> pops from S2, first moving all of S1 into S2 if S2 is empty. The move reverses the
+order, so the oldest element ends on top of S2.</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 160" role="img" aria-label="Life of one element in a two-stack queue">
+  <rect class="box c1" x="20" y="50" width="150" height="50" rx="8"/><text class="txt mid small" x="95" y="72">enqueue x</text><text class="txt tiny mid" x="95" y="88">push S1 (1 op)</text>
+  <rect class="box c3" x="220" y="50" width="160" height="50" rx="8"/><text class="txt mid small" x="300" y="72">transfer (once)</text><text class="txt tiny mid" x="300" y="88">pop S1 + push S2 (2 ops)</text>
+  <rect class="box c2" x="430" y="50" width="150" height="50" rx="8"/><text class="txt mid small" x="505" y="72">dequeue x</text><text class="txt tiny mid" x="505" y="88">pop S2 (1 op)</text>
+  <line class="ln" x1="170" y1="75" x2="218" y2="75" marker-end="url(#arr)"/><line class="ln" x1="380" y1="75" x2="428" y2="75" marker-end="url(#arr)"/>
+  <text class="txt small" x="600" y="70">≤ 4 stack ops</text><text class="txt small" x="600" y="88">per element, ever</text>
+  <text class="txt small muted" x="20" y="135">Accounting view: charge 3 units to each enqueue (1 for its push, 2 saved for its future transfer) and 1 unit to each dequeue.</text>
+  <text class="txt small muted" x="20" y="153">The saved credit always pays for transfers, so every operation is O(1) amortised.</text>
+</svg>
+<figcaption><b>Figure 6.5</b> Each element is pushed on S1 once, moved once and popped from S2 once. A single dequeue can be Θ(n), but the total over any sequence is linear.</figcaption>
+</figure>
+
+<ul>
+  <li>m enqueues and k dequeues (k ≤ m, any valid order): the number of stack operations is at most m (pushes on S1) + 2m (transfers) + k (pops from S2) = <b>3m + k</b>,
+  reached when a single early dequeue transfers everything. At least m + 3k (only the k dequeued elements are ever transferred).</li>
+  <li>Worst single operation Θ(n); amortised O(1) per operation.</li>
+  <li>The "eager" version that keeps S1 in queue order (move everything to S2, push, move back on every enqueue) is Θ(n) per enqueue: avoid it.</li>
+</ul>
+</section>
+
+<!-- ============================================================ -->
+<section id="worked">
+<h2>Worked GATE-style problems</h2>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">W1</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark · PYQ pattern</span></div>
+  <p>A circular queue is implemented in an array of size n, where FRONT points to the position just before the first element and REAR to the last element, and one cell is
+  left unused. The conditions for "queue full" and "queue empty" are</p>
+  <ol class="opts"><li>full: (REAR + 1) mod n == FRONT; empty: REAR == FRONT</li><li>full: (FRONT + 1) mod n == REAR; empty: REAR == FRONT</li><li>full: REAR == FRONT; empty: (REAR + 1) mod n == FRONT</li><li>full: (REAR + 1) mod n == FRONT; empty: (FRONT + 1) mod n == REAR</li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Enqueue advances REAR, dequeue advances FRONT. Empty means FRONT has caught up with REAR: equal. Full means advancing REAR once more would make them equal, i.e.
+    (REAR + 1) mod n = FRONT; that is exactly why one cell stays unused (otherwise "full" would look like "empty").</p>
+    <p class="ans">Answer: (A)</p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">W2</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>Using the convention of W1 with n = 5 and FRONT = REAR = 0 initially, the operations <code>enq 1, enq 2, enq 3, enq 4, enq 5, deq, deq, enq 5, enq 6</code> are performed
+  (a failed operation changes nothing). The final values of (FRONT, REAR) are</p>
+  <ol class="opts"><li>(2, 0)</li><li>(1, 4)</li><li>(2, 1)</li><li>(3, 1)</li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>enq 1–4: REAR = 1, 2, 3, 4. enq 5: (4 + 1) mod 5 = 0 = FRONT → full, ignored. deq, deq: FRONT = 1, 2 (removing 1, 2). enq 5: (4 + 1) mod 5 = 0 ≠ 2, so REAR = 0. enq 6: (0 + 1) mod 5 = 1 ≠ 2, so REAR = 1;
+    the queue is now full because (1 + 1) mod 5 = 2 = FRONT. Final (2, 1); the queue holds 3, 4, 5, 6 (count = (1 − 2 + 5) mod 5 = 4). The circular-queue widget above runs exactly this sequence.</p>
+    <p class="ans">Answer: (C)</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="6">
+  <div class="q-head"><span class="q-num">W3</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>In the convention of W1 with n = 10, FRONT = 7 and REAR = 3. How many elements are in the queue?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>count = (REAR − FRONT + n) mod n = (3 − 7 + 10) mod 10 = 6: the elements are at indices 8, 9, 0, 1, 2, 3.</p>
+    <p class="ans">Answer: 6</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="5">
+  <div class="q-head"><span class="q-num">W4</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>A circular queue of size 8 uses the convention FRONT = REAR = −1 when empty, FRONT at the first element and REAR at the last. If FRONT = 6 and REAR = 2, how many elements
+  does it hold?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Here both indices point at elements, so count = (REAR − FRONT + n) mod n + 1 = (2 − 6 + 8) mod 8 + 1 = 5: indices 6, 7, 0, 1, 2.</p>
+    <p class="ans">Answer: 5</p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W5</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark · PYQ pattern</span></div>
+  <p>A queue is implemented with a <b>circular</b> singly linked list and only <b>one</b> external pointer p. For both enqueue and dequeue to run in O(1), p should point to</p>
+  <ol class="opts"><li>the front node</li><li>the rear node</li><li>either; it does not matter</li><li>neither: O(1) for both is impossible</li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>With p = rear, the front is p-&gt;next, so dequeue removes p-&gt;next in O(1) and enqueue inserts after p and moves p in O(1). With p = front, enqueue must reach the rear
+    (O(n)) to link the new node.</p>
+    <p class="ans">Answer: (B)</p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">W6</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks · PYQ pattern</span></div>
+  <p>The elements 1, 2, 3, 4 are fed in this order into an <b>input-restricted</b> deque (insertion only at the rear, deletion at both ends). Which output order is impossible?</p>
+  <ol class="opts"><li>4 1 3 2</li><li>2 4 1 3</li><li>1 4 2 3</li><li>4 2 1 3</li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>To output 4 first, 1 2 3 4 must all be inserted, giving 1 2 3 4 (front → rear); remove 4 from the rear → 1 2 3. Now 2 is wanted but the ends are 1 and 3: impossible. So
+    4 2 … is impossible (both 4 2 1 3 and 4 2 3 1).</p>
+    <p>Check A: after removing 4, ends are 1 and 3: take 1 (front), then 3 (rear), then 2. B: insert 1 2, take 2 (rear); insert 3 4, take 4 (rear) → 1 3, take 1, take 3. C: insert 1, take 1; insert 2 3 4, take 4 (rear), take 2 (front), take 3.</p>
+    <p class="ans">Answer: (D)</p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">W7</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>With an <b>output-restricted</b> deque (insertion at both ends, deletion only at the front) and input 1, 2, 3, 4, which order is impossible?</p>
+  <ol class="opts"><li>4 1 3 2</li><li>4 2 1 3</li><li>3 1 2 4</li><li>2 1 3 4</li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>4 first means 1, 2, 3 are inside in some arrangement built by front/rear insertions, and 4 was inserted at the front. 1 must come next, so 1 is at the front of the remaining
+    three; then 3, then 2: the arrangement must be 1 3 2 (front → rear). But 2 was inserted before 3, and 3 can only be placed at an end: with 1 and 2 already inside
+    (as 1 2 or 2 1), putting 3 at either end gives 3 1 2, 1 2 3, 3 2 1 or 2 1 3, never 1 3 2. So 4 1 3 2 is impossible.</p>
+    <p>B: insert 1, 2 at the front → 2 1, 3 at the rear → 2 1 3, 4 at the front → 4 2 1 3. C: build 3 1 2 (1, 2 at rear, 3 at front), output 3 1 2, then 4. D: 2 at the front of 1, then 3, 4 at the rear.</p>
+    <p class="ans">Answer: (A)</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="34">
+  <div class="q-head"><span class="q-num">W8</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>A queue is implemented with two stacks (lazy transfer, Figure 6.5). A sequence of 10 enqueue and 4 dequeue operations, in some valid order starting from empty, is
+  executed. What is the <b>maximum</b> possible total number of push and pop operations?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>10 pushes on S1 always. Each element can be transferred at most once (2 operations): at most 20. Each dequeue does one pop from S2: 4. Maximum 10 + 20 + 4 = 34, reached when
+    all 10 enqueues come first and the first dequeue transfers everything. (Minimum 10 + 2·4 + 4 = 22, when only the dequeued elements are ever transferred.)</p>
+    <p class="ans">Answer: 34</p>
+  </div></details>
+</div>
+
+<div class="q mcq msq" data-answer="B,C">
+  <div class="q-head"><span class="q-num">W9</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>A priority queue holds n elements. Which statements are correct?</p>
+  <ol class="opts"><li>With a sorted array, insert is O(log n) because binary search finds the position.</li><li>With an unsorted linked list, insert is O(1) and deleteMin is O(n).</li><li>With a binary min-heap, both insert and deleteMin are O(log n).</li><li>With a sorted linked list, insert is O(1).</li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>A: binary search finds the position in O(log n), but shifting elements to make room is O(n), so insert is O(n). B and C are standard. D: a sorted list needs a linear search
+    for the position: O(n).</p>
+    <p class="ans">Answer: B, C</p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">W10</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>A queue Q holds 1 2 3 4 5 (1 at the front). The following is done with an initially empty stack S: dequeue 3 elements from Q and push each on S; pop all of S and enqueue each into Q;
+  then dequeue 2 elements from Q and enqueue each back into Q. The final content of Q (front first) is</p>
+  <ol class="opts"><li>1 2 3 4 5</li><li>4 5 3 2 1</li><li>3 2 1 4 5</li><li>5 4 1 2 3</li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>After step 1: S = 1 2 3 (3 on top), Q = 4 5. Step 2: pop 3, 2, 1 into Q → Q = 4 5 3 2 1. Step 3: move 4 and 5 to the rear → 3 2 1 4 5. This is the standard
+    "reverse the first k elements of a queue" routine with k = 3.</p>
+    <p class="ans">Answer: (C)</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="8">
+  <div class="q-head"><span class="q-num">W11</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>A level-order traversal of a <b>perfect</b> binary tree with 15 nodes uses a queue (dequeue a node, print it, enqueue its children). What is the maximum number of nodes in the
+  queue at any time?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Levels have 1, 2, 4, 8 nodes. When the last level-2 node (4th node of that level) is dequeued and its two children enqueued, the queue holds all 8 leaves. Before that it
+    holds fewer (e.g. 3 level-2 nodes + 2 leaves = 5). Maximum 8 = (n + 1)/2.</p>
+    <p class="ans">Answer: 8</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="8">
+  <div class="q-head"><span class="q-num">W12</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>A min-priority queue starts empty. Operations: <code>ins 5, ins 2, ins 8, del, ins 1, del, del</code>. What element remains?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>{5, 2, 8} → del 2 → {5, 8} → ins 1 → del 1 → del 5 → {8}. (See the priority-queue widget.)</p>
+    <p class="ans">Answer: 8</p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W13</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>A linear (non-circular) array queue of size 6 uses <code>front</code> and <code>rear</code> that only increase (Figure 6.2, without the reset to −1). After 6 enqueues and 6 dequeues,
+  an enqueue is attempted. What happens?</p>
+  <ol class="opts"><li>It succeeds at index 0.</li><li>It reports overflow although the queue is empty.</li><li>It reports underflow.</li><li>It overwrites the element at index 5.</li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>rear = 5 = N − 1, so the overflow test fires even though every element has been dequeued. This wasted space is the motivation for the circular queue (or for resetting both
+    indices when the queue becomes empty).</p>
+    <p class="ans">Answer: (B)</p>
+  </div></details>
+</div>
+
+<div class="q mcq msq" data-answer="A,D">
+  <div class="q-head"><span class="q-num">W14</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>Which statements about a circular queue in an array of size n are true?</p>
+  <ol class="opts"><li>With the "one empty slot" convention, at most n − 1 elements can be stored.</li><li>With a separate count field, at most n − 1 elements can be stored.</li><li>Enqueue and dequeue are O(n) because indices wrap around.</li><li>The number of elements is (rear − front + n) mod n when front points one cell before the first element.</li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>A count field distinguishes full from empty, so all n cells can be used (B false). Every operation is O(1) (C false). A and D follow from Figure 6.3.</p>
+    <p class="ans">Answer: A, D</p>
+  </div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="practice">
+<h2>Practice set</h2>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P1</span><span class="q-tag">MCQ</span></div>
+  <p>On an empty queue: <code>enq 5, enq 3, deq, enq 7, enq 2, deq, deq</code>. The values removed, in order, are</p>
+  <ol class="opts"><li>3 2 7</li><li>5 7 3</li><li>5 3 7</li><li>2 7 3</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>FIFO: 5, then 3, then 7; 2 remains. <span class="ans">(C)</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="4">
+  <div class="q-head"><span class="q-num">P2</span><span class="q-tag nat">NAT</span></div>
+  <p>Maximum number of elements a circular queue of size 5 can hold with the one-empty-slot convention.</p>
+  <details class="solution"><summary>Solution</summary><div><p>n − 1 = 4. <span class="ans">4</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="9">
+  <div class="q-head"><span class="q-num">P3</span><span class="q-tag nat">NAT</span></div>
+  <p>One-empty-slot convention, n = 12, front = 4, rear = 1. Number of elements?</p>
+  <details class="solution"><summary>Solution</summary><div><p>(1 − 4 + 12) mod 12 = 9. <span class="ans">9</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="1">
+  <div class="q-head"><span class="q-num">P4</span><span class="q-tag nat">NAT</span></div>
+  <p>One-empty-slot convention, n = 7, front = rear = 3 initially. After 5 enqueues and 2 dequeues, what is the value of rear?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Capacity 6, so all 5 enqueues succeed: rear = (3 + 5) mod 7 = 1. Dequeues move only front (to 5). <span class="ans">1</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P5</span><span class="q-tag">MCQ</span></div>
+  <p>In a linked queue with front and rear pointers, which pointer(s) may change when an element is enqueued into a non-empty queue?</p>
+  <ol class="opts"><li>rear only</li><li>front only</li><li>both</li><li>neither</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Only rear (and the old rear's next field). Both change when enqueuing into an empty queue; both change when dequeuing the last element. <span class="ans">(A)</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P6</span><span class="q-tag">MCQ</span></div>
+  <p>A queue is implemented with a singly linked list where enqueue inserts at the <b>head</b>. Then</p>
+  <ol class="opts"><li>both operations are O(1)</li><li>dequeue becomes O(n) even with a tail pointer</li><li>enqueue becomes O(n)</li><li>the order becomes LIFO</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Dequeue must remove the oldest node, which is now the tail; removing the tail needs its predecessor, so O(n) even with a tail pointer. <span class="ans">(B)</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">P7</span><span class="q-tag">MCQ</span></div>
+  <p>With input 1, 2, 3, 4, which order is impossible for <b>both</b> input-restricted and output-restricted deques?</p>
+  <ol class="opts"><li>4 1 3 2</li><li>4 2 1 3</li><li>1 2 3 4</li><li>4 2 3 1</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Exhaustive search (table in the deque section): 4 2 3 1 is the only order of 1–4 that neither restricted deque can produce. <span class="ans">(D)</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="22">
+  <div class="q-head"><span class="q-num">P8</span><span class="q-tag nat">NAT</span></div>
+  <p>How many of the 24 orderings of 1, 2, 3, 4 can an input-restricted deque produce (input order 1, 2, 3, 4)?</p>
+  <details class="solution"><summary>Solution</summary><div><p>All except 4 2 1 3 and 4 2 3 1: 22. <span class="ans">22</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P9</span><span class="q-tag">MCQ</span></div>
+  <p>Deque operations on an empty deque: <code>insertRear 1, insertRear 2, insertFront 3, deleteRear, insertFront 4, deleteFront, deleteFront</code>. The deleted values in order are</p>
+  <ol class="opts"><li>2 3 4</li><li>1 4 3</li><li>2 4 3</li><li>3 4 1</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Deque 3 1 2 → deleteRear 2 → 3 1 → insertFront 4 → 4 3 1 → delete 4, then 3. <span class="ans">(C)</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P10</span><span class="q-tag">MCQ</span></div>
+  <p>n insertions followed by n deleteMin operations on a priority queue implemented as an unsorted array take</p>
+  <ol class="opts"><li>Θ(n log n)</li><li>Θ(n²)</li><li>Θ(n)</li><li>Θ(log n)</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Inserts are O(1) each; the deleteMins scan n, n − 1, …, 1 elements: Θ(n²). (A heap gives Θ(n log n).) <span class="ans">(B)</span></p></div></details>
+</div>
+
+<div class="q mcq msq" data-answer="A,B,D">
+  <div class="q-head"><span class="q-num">P11</span><span class="q-tag msq">MSQ</span></div>
+  <p>Which use a queue (FIFO) as their central structure?</p>
+  <ol class="opts"><li>Breadth-first search</li><li>Level-order traversal of a tree</li><li>Depth-first search</li><li>Round-robin CPU scheduling</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>DFS uses a stack (or recursion). <span class="ans">A, B, D</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="4">
+  <div class="q-head"><span class="q-num">P12</span><span class="q-tag nat">NAT</span></div>
+  <p>Using two stacks as a queue (lazy transfer), how many stack operations does the life of a single element (enqueued, transferred, dequeued) cost?</p>
+  <details class="solution"><summary>Solution</summary><div><p>push S1, pop S1, push S2, pop S2 = 4. <span class="ans">4</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">P13</span><span class="q-tag">MCQ</span></div>
+  <p>A deque restricted so that insertion and deletion happen at the same single end behaves as a</p>
+  <ol class="opts"><li>queue</li><li>priority queue</li><li>circular queue</li><li>stack</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Insert and delete at one end: LIFO. <span class="ans">(D)</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P14</span><span class="q-tag">MCQ</span></div>
+  <p>Convention: FRONT = REAR = −1 when empty, both point at elements. After dequeuing the only element in the queue, the correct update is</p>
+  <ol class="opts"><li>FRONT = REAR = −1</li><li>FRONT = (FRONT + 1) mod n</li><li>REAR = (REAR − 1) mod n</li><li>no change</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>When FRONT = REAR the queue had one element; removing it must restore the empty marker, otherwise empty and one-element states are confused. <span class="ans">(A)</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="22">
+  <div class="q-head"><span class="q-num">P15</span><span class="q-tag nat">NAT</span></div>
+  <p>Two-stack queue: 10 enqueues and 4 dequeues in some valid order. Minimum possible number of push and pop operations?</p>
+  <details class="solution"><summary>Solution</summary><div><p>10 pushes; only the 4 dequeued elements need to be transferred (8 operations), e.g. enq 1, deq, enq 2, deq, …; 4 pops: 22. <span class="ans">22</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P16</span><span class="q-tag">MCQ</span></div>
+  <p>Which implementation gives a priority queue with O(1) findMin, O(log n) insert and O(log n) deleteMin, and can be built from n keys in O(n)?</p>
+  <ol class="opts"><li>Sorted array</li><li>AVL tree</li><li>Binary heap</li><li>Unsorted linked list</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Binary heap: build-heap is O(n) (chapter 10). An AVL tree needs O(n log n) to build from unsorted keys. <span class="ans">(C)</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="16">
+  <div class="q-head"><span class="q-num">P17</span><span class="q-tag nat">NAT</span></div>
+  <p>Level-order traversal of a perfect binary tree with 31 nodes: maximum queue length (same procedure as W11)?</p>
+  <details class="solution"><summary>Solution</summary><div><p>The last level has 16 nodes, all in the queue after the last level-3 node is processed: (31 + 1)/2 = 16. <span class="ans">16</span></p></div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="traps">
+<h2>Traps and night-before revision</h2>
+
+<div class="callout trap">
+  <div class="callout-title">Mistakes that cost marks</div>
+  <ul>
+    <li>Using one convention's full / empty test with another convention's pointers. First decide where FRONT points (before the first element or at it).</li>
+    <li>Forgetting the "+ 1" in the element count when both FRONT and REAR point at elements.</li>
+    <li>Claiming capacity n for the one-empty-slot circular queue; it is n − 1.</li>
+    <li>Inserting at the head of a linked queue (makes dequeue O(n)).</li>
+    <li>Choosing a front pointer for a circular-list queue; only the rear pointer gives O(1) for both operations.</li>
+    <li>Saying a sorted-array priority queue has O(log n) insert: finding the spot is O(log n), shifting is O(n).</li>
+    <li>Treating the two-stack queue as O(n) per dequeue on average; it is O(1) amortised.</li>
+    <li>Mixing up input-restricted (one insertion end) and output-restricted (one deletion end) deques.</li>
+  </ul>
+</div>
+
+<div class="quick-rev">
+  <h3>Night-before list</h3>
+  <ol>
+    <li>Queue = FIFO: enqueue at the rear, dequeue at the front; both O(1).</li>
+    <li>Linear array queue wastes freed cells; circular queue reuses them with mod n.</li>
+    <li>Convention 1: front before first; empty front == rear; full (rear + 1) % n == front; capacity n − 1.</li>
+    <li>Convention 1 count = (rear − front + n) % n.</li>
+    <li>Count-field convention: full when count == n; capacity n.</li>
+    <li>front = rear = −1 convention: count = (rear − front + n) % n + 1; reset to −1 when the last element leaves.</li>
+    <li>Linked queue: insert at tail, delete at head; keep both pointers.</li>
+    <li>Circular singly linked list with only a rear pointer: front = rear-&gt;next, both operations O(1).</li>
+    <li>Deque: insert / delete at both ends, all O(1).</li>
+    <li>Input-restricted: insert one end. Output-restricted: delete one end. For 1 2 3 4 each reaches 22 of 24 orders; 4 2 3 1 is impossible for both.</li>
+    <li>Stack: 14 orders of 4 elements (Catalan); queue: only 1.</li>
+    <li>Priority queue: heap gives O(log n) insert and deleteMin, O(1) findMin, O(n) build.</li>
+    <li>Unsorted structure: insert O(1), deleteMin O(n). Sorted: insert O(n), deleteMin O(1).</li>
+    <li>Queue from two stacks: ≤ 4 stack ops per element; m enqueues + k dequeues ≤ 3m + k stack ops; amortised O(1).</li>
+    <li>Reverse a queue: dequeue all into a stack, pop all back.</li>
+    <li>Level-order queue of a perfect tree peaks at (n + 1)/2 nodes (the last level).</li>
+    <li>BFS, level order, round robin, buffers, producer–consumer → queue. DFS → stack.</li>
+  </ol>
+</div>
+</section>
+
+</main>
+
+<aside id="toc" aria-label="On this page"></aside>
+</div>
+
+<script src="assets/dsa-core.js"></script>
+<script src="assets/dsa-ds.js"></script>
+<script src="assets/dsa-graph.js"></script>
+<script src="assets/dsa-algo.js"></script>
+</body>
+</html>

@@ -1,0 +1,548 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>10 · Binary Heaps — GATE CSE Data Structures &amp; Algorithms</title>
+<script>(function(){try{var t=localStorage.getItem('dsa-theme');if(!t)t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.setAttribute('data-theme',t);}catch(e){}})();</script>
+<link rel="stylesheet" href="assets/dsa.css">
+</head>
+<body data-page="10">
+<svg class="svg-defs" aria-hidden="true" focusable="false"><defs>
+  <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c1" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c2" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c3" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c4" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c5" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c6" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c6" d="M0,0 L10,5 L0,10 z"/></marker>
+</defs></svg>
+
+<div class="app">
+<nav id="sidebar" aria-label="Chapters"></nav>
+
+<main class="content">
+
+<header class="chapter-hero">
+  <div class="eyebrow">Chapter 10 · Trees</div>
+  <h1>Binary Heaps &amp; Priority Queues</h1>
+  <p class="lede">A binary heap is a complete binary tree stored in a plain array, with one order rule: every parent is at least as large as its children (max-heap)
+  or at most as small (min-heap). That is enough to get the maximum in O(1), insert and delete in O(log n), and build from scratch in O(n). GATE asks for the array
+  after a sequence of operations far more than for theory, so this chapter traces every operation on the same arrays, proves the two numbers that are asked as
+  theory (build is linear, a heap has ⌈n/2⌉ leaves) and finishes with heap sort, counting heaps and d-ary heaps.</p>
+  <div class="meta-row">
+    <span class="chip c1"><b>Syllabus</b> binary heaps</span>
+    <span class="chip c4"><b>GATE weight</b> ≈ 1 question / year, often 2 marks</span>
+    <span class="chip c2"><b>Reading</b> ~2 h + practice</span>
+  </div>
+</header>
+
+<div class="radar">
+  <div class="radar-title">🎯 Exam radar: how GATE tests this chapter</div>
+  <ul>
+    <li><span class="r-topic">Array after operations</span><span class="r-bar" style="--v:90%"></span><span class="r-note">Build (insertions or bottom-up), insert, delete-max: give the resulting array.</span></li>
+    <li><span class="r-topic">Is this array a heap?</span><span class="r-bar" style="--v:65%"></span><span class="r-note">Check every parent against its children using index arithmetic.</span></li>
+    <li><span class="r-topic">Complexities</span><span class="r-bar" style="--v:70%"></span><span class="r-note">Build O(n), min in a max-heap, k-th smallest, merging, d-ary heaps, Dijkstra.</span></li>
+    <li><span class="r-topic">Counting</span><span class="r-bar" style="--v:45%"></span><span class="r-note">Number of swaps or comparisons, number of distinct heaps on n keys, positions of the k-th largest.</span></li>
+    <li><span class="r-topic">Heap sort</span><span class="r-bar" style="--v:50%"></span><span class="r-note">Array after a given number of passes; stability and in-place properties.</span></li>
+  </ul>
+</div>
+
+<!-- ============================================================ -->
+<section id="definition">
+<h2>Definition and array representation</h2>
+<div class="callout def">
+  <div class="callout-title">Binary heap</div>
+  <p>A binary tree that is (1) <b>complete</b>: every level full except possibly the last, which is filled from the left; and (2) <b>heap-ordered</b>: in a
+  <b>max-heap</b> key(parent) ≥ key(child) for every edge, in a <b>min-heap</b> key(parent) ≤ key(child). Consequently the root holds the maximum (minimum), and every
+  root-to-leaf path is sorted in non-increasing (non-decreasing) order.</p>
+</div>
+<p>A heap is <em>not</em> a search tree: there is no relation between a left and a right child, and searching for an arbitrary key may need to look at all n nodes.
+Completeness is what lets the tree live in an array with no pointers and no gaps: store the nodes in level order.</p>
+<figure class="diagram">
+<svg viewBox="0 0 780 318" role="img" aria-label="A max-heap and its array"><line class="ln" x1="230.0" y1="34" x2="125.0" y2="90"/><line class="ln" x1="230.0" y1="34" x2="335.0" y2="90"/><line class="ln" x1="125.0" y1="90" x2="72.5" y2="146"/><line class="ln" x1="125.0" y1="90" x2="177.5" y2="146"/><line class="ln" x1="335.0" y1="90" x2="282.5" y2="146"/><line class="ln" x1="335.0" y1="90" x2="387.5" y2="146"/><line class="ln" x1="72.5" y1="146" x2="46.2" y2="202"/><line class="ln" x1="72.5" y1="146" x2="98.8" y2="202"/><line class="ln" x1="177.5" y1="146" x2="151.2" y2="202"/><circle class="tn c4" cx="230.0" cy="34" r="15"/><text class="txt mid bold" x="230.0" y="39">16</text><text class="txt tiny mid c4" x="249.0" y="21">1</text><circle class="tn c3" cx="125.0" cy="90" r="15"/><text class="txt mid bold" x="125.0" y="95">14</text><text class="txt tiny mid c4" x="144.0" y="77">2</text><circle class="tn c1" cx="335.0" cy="90" r="15"/><text class="txt mid bold" x="335.0" y="95">10</text><text class="txt tiny mid c4" x="354.0" y="77">3</text><circle class="tn c2" cx="72.5" cy="146" r="15"/><text class="txt mid bold" x="72.5" y="151">8</text><text class="txt tiny mid c4" x="91.5" y="133">4</text><circle class="tn c2" cx="177.5" cy="146" r="15"/><text class="txt mid bold" x="177.5" y="151">7</text><text class="txt tiny mid c4" x="196.5" y="133">5</text><circle class="tn c1" cx="282.5" cy="146" r="15"/><text class="txt mid bold" x="282.5" y="151">9</text><text class="txt tiny mid c4" x="301.5" y="133">6</text><circle class="tn c1" cx="387.5" cy="146" r="15"/><text class="txt mid bold" x="387.5" y="151">3</text><text class="txt tiny mid c4" x="406.5" y="133">7</text><circle class="tn c1" cx="46.2" cy="202" r="15"/><text class="txt mid bold" x="46.2" y="207">2</text><text class="txt tiny mid c4" x="65.2" y="189">8</text><circle class="tn c1" cx="98.8" cy="202" r="15"/><text class="txt mid bold" x="98.8" y="207">4</text><text class="txt tiny mid c4" x="117.8" y="189">9</text><circle class="tn c1" cx="151.2" cy="202" r="15"/><text class="txt mid bold" x="151.2" y="207">1</text><text class="txt tiny mid c4" x="170.2" y="189">10</text><rect class="box c4" x="110" y="248" width="40" height="28"/><text class="txt mid bold mono small" x="130.0" y="267">16</text><text class="txt tiny mid muted" x="130.0" y="243">1</text><rect class="box c3" x="150" y="248" width="40" height="28"/><text class="txt mid bold mono small" x="170.0" y="267">14</text><text class="txt tiny mid muted" x="170.0" y="243">2</text><rect class="box plain" x="190" y="248" width="40" height="28"/><text class="txt mid bold mono small" x="210.0" y="267">10</text><text class="txt tiny mid muted" x="210.0" y="243">3</text><rect class="box c2" x="230" y="248" width="40" height="28"/><text class="txt mid bold mono small" x="250.0" y="267">8</text><text class="txt tiny mid muted" x="250.0" y="243">4</text><rect class="box c2" x="270" y="248" width="40" height="28"/><text class="txt mid bold mono small" x="290.0" y="267">7</text><text class="txt tiny mid muted" x="290.0" y="243">5</text><rect class="box plain" x="310" y="248" width="40" height="28"/><text class="txt mid bold mono small" x="330.0" y="267">9</text><text class="txt tiny mid muted" x="330.0" y="243">6</text><rect class="box plain" x="350" y="248" width="40" height="28"/><text class="txt mid bold mono small" x="370.0" y="267">3</text><text class="txt tiny mid muted" x="370.0" y="243">7</text><rect class="box plain" x="390" y="248" width="40" height="28"/><text class="txt mid bold mono small" x="410.0" y="267">2</text><text class="txt tiny mid muted" x="410.0" y="243">8</text><rect class="box plain" x="430" y="248" width="40" height="28"/><text class="txt mid bold mono small" x="450.0" y="267">4</text><text class="txt tiny mid muted" x="450.0" y="243">9</text><rect class="box plain" x="470" y="248" width="40" height="28"/><text class="txt mid bold mono small" x="490.0" y="267">1</text><text class="txt tiny mid muted" x="490.0" y="243">10</text><path class="ln c3" d="M190,278 C190,300 250,300 250,280" marker-end="url(#arr-c3)"/><path class="ln c3" d="M190,278 C190,312 290,312 290,280" marker-end="url(#arr-c3)"/><text class="txt small c3" x="320" y="302">children of 2 are 2·2 = 4 and 2·2 + 1 = 5</text><text class="txt small bold" x="470" y="40">max-heap: parent ≥ children</text><text class="txt small c4" x="470" y="62">root a[1] = 16 is the maximum</text><text class="txt small mono" x="470" y="90">node i: children 2i, 2i + 1</text><text class="txt small mono" x="470" y="108">parent of i: ⌊i/2⌋</text><text class="txt small" x="470" y="136">n = 10, height ⌊log₂ 10⌋ = 3</text><text class="txt small" x="470" y="156">internal: 1 … 5 (⌊n/2⌋)</text><text class="txt small" x="470" y="176">leaves: 6 … 10 (⌈n/2⌉ = 5)</text><text class="txt small muted" x="470" y="204">siblings are unordered:</text><text class="txt small muted" x="470" y="222">10 &lt; 14 but 9 &gt; 3</text></svg>
+<figcaption><b>Figure 10.1</b> The max-heap 16 14 10 8 7 9 3 2 4 1 drawn as a tree (purple numbers are 1-based array indices) and stored as an array. Level order of the tree = array order; parent / child links are pure index arithmetic.</figcaption>
+</figure>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Quantity</th><th>1-based array a[1..n]</th><th>0-based array a[0..n−1]</th></tr></thead>
+<tbody>
+<tr><td>Left child of i</td><td>2i</td><td>2i + 1</td></tr>
+<tr><td>Right child of i</td><td>2i + 1</td><td>2i + 2</td></tr>
+<tr><td>Parent of i</td><td>⌊i/2⌋</td><td>⌊(i − 1)/2⌋</td></tr>
+<tr><td>Leaves</td><td>⌊n/2⌋ + 1 … n</td><td>⌊n/2⌋ … n − 1</td></tr>
+<tr><td>Internal nodes</td><td>1 … ⌊n/2⌋</td><td>0 … ⌊n/2⌋ − 1</td></tr>
+<tr><td>Depth (level) of i</td><td>⌊log₂ i⌋</td><td>⌊log₂(i + 1)⌋</td></tr>
+</tbody></table></div>
+<ul>
+  <li><b>Height</b> of an n-node heap is ⌊log₂ n⌋: levels 0 … h − 1 are full (2<sup>h</sup> − 1 nodes) and level h has 1 to 2<sup>h</sup> nodes, so 2<sup>h</sup> ≤ n ≤ 2<sup>h+1</sup> − 1.</li>
+  <li><b>Leaves</b> = ⌈n/2⌉, internal nodes = ⌊n/2⌋: node i has a child exactly when 2i ≤ n.</li>
+  <li>The number of nodes of height h is at most ⌈n/2<sup>h+1</sup>⌉. This is the key to the O(n) build.</li>
+  <li>A sorted array (increasing) is a min-heap; a decreasing array is a max-heap.</li>
+</ul>
+<div class="drill" data-options="Max-heap|Not a max-heap" data-title="Drill: is this 1-based array a max-heap?">
+  <div class="drill-item" data-a="Max-heap" data-why="Parents 25, 14, 16 dominate children (14, 16), (13, 10), (8, 12)."><code>25 14 16 13 10 8 12</code></div>
+  <div class="drill-item" data-a="Not a max-heap" data-why="a[2] = 12 but its child a[4] = 13 is larger."><code>25 12 16 13 10 8 14</code></div>
+  <div class="drill-item" data-a="Max-heap" data-why="30 ≥ 10, 20 and 40 ≥ 35, 39. Siblings need not be ordered."><code>50 30 40 10 20 35 39</code></div>
+  <div class="drill-item" data-a="Not a max-heap" data-why="a[3] = 12 has child a[7] = 16."><code>25 14 12 13 10 8 16</code></div>
+  <div class="drill-item" data-a="Max-heap" data-why="A non-increasing array is always a max-heap."><code>9 8 7 6 5 4 3</code></div>
+  <div class="drill-item" data-a="Not a max-heap" data-why="a[5] = 7 has child a[10] = 8."><code>16 14 10 8 7 9 3 2 4 8</code></div>
+  <div class="drill-item" data-a="Max-heap" data-why="The Floyd result of Figure 10.4: check 14 ≥ 8, 7; 10 ≥ 9, 3; 8 ≥ 2, 4; 7 ≥ 1."><code>16 14 10 8 7 9 3 2 4 1</code></div>
+  <div class="drill-item" data-a="Not a max-heap" data-why="a[2] = 5 has child a[4] = 6."><code>10 5 9 6</code></div>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="insert">
+<h2>Insert: sift-up</h2>
+<p>Put the new key in the first free slot, a[n + 1] (the only place that keeps the tree complete). It may be larger than its parent; while it is, swap it with the
+parent. Each swap moves it one level up, so at most h = ⌊log₂ n⌋ swaps and as many comparisons: O(log n). Inserting a key smaller than its parent costs one
+comparison and no swap.</p>
+<figure class="diagram">
+<svg viewBox="0 0 780 244" role="img" aria-label="Insertion with sift-up"><text class="txt small bold" x="14" y="20">① append 15 at a[11]</text><text class="txt tiny muted" x="14" y="36">15 &gt; parent a[5] = 7: swap</text><text class="txt small bold" x="268" y="20">② 15 at a[5]</text><text class="txt tiny muted" x="268" y="36">15 &gt; parent a[2] = 14: swap</text><text class="txt small bold" x="524" y="20">③ 15 at a[2]</text><text class="txt tiny muted" x="524" y="36">15 &lt; parent a[1] = 16: stop</text><text class="txt small mono mid c2" x="400" y="232">result: 16 15 10 8 14 9 3 2 4 1 7 (2 swaps, 3 comparisons)</text><line class="ln faint" x1="262" y1="8" x2="262" y2="210"/><line class="ln faint" x1="517" y1="8" x2="517" y2="210"/><line class="ln" x1="135.0" y1="52" x2="72.5" y2="98"/><line class="ln" x1="135.0" y1="52" x2="197.5" y2="98"/><line class="ln" x1="72.5" y1="98" x2="41.2" y2="144"/><line class="ln" x1="72.5" y1="98" x2="103.8" y2="144"/><line class="ln" x1="197.5" y1="98" x2="166.2" y2="144"/><line class="ln" x1="197.5" y1="98" x2="228.8" y2="144"/><line class="ln" x1="41.2" y1="144" x2="25.6" y2="190"/><line class="ln" x1="41.2" y1="144" x2="56.9" y2="190"/><line class="ln" x1="103.8" y1="144" x2="88.1" y2="190"/><line class="ln c3 thick" x1="103.8" y1="144" x2="119.4" y2="190"/><circle class="tn c1" cx="135.0" cy="52" r="12"/><text class="txt mid bold" x="135.0" y="57">16</text><circle class="tn c1" cx="72.5" cy="98" r="12"/><text class="txt mid bold" x="72.5" y="103">14</text><circle class="tn c1" cx="197.5" cy="98" r="12"/><text class="txt mid bold" x="197.5" y="103">10</text><circle class="tn c1" cx="41.2" cy="144" r="12"/><text class="txt mid bold" x="41.2" y="149">8</text><circle class="tn c4" cx="103.8" cy="144" r="12"/><text class="txt mid bold" x="103.8" y="149">7</text><circle class="tn c1" cx="166.2" cy="144" r="12"/><text class="txt mid bold" x="166.2" y="149">9</text><circle class="tn c1" cx="228.8" cy="144" r="12"/><text class="txt mid bold" x="228.8" y="149">3</text><circle class="tn c1" cx="25.6" cy="190" r="12"/><text class="txt mid bold" x="25.6" y="195">2</text><circle class="tn c1" cx="56.9" cy="190" r="12"/><text class="txt mid bold" x="56.9" y="195">4</text><circle class="tn c1" cx="88.1" cy="190" r="12"/><text class="txt mid bold" x="88.1" y="195">1</text><circle class="tn c3" cx="119.4" cy="190" r="12"/><text class="txt mid bold" x="119.4" y="195">15</text><line class="ln" x1="390.0" y1="52" x2="327.5" y2="98"/><line class="ln" x1="390.0" y1="52" x2="452.5" y2="98"/><line class="ln" x1="327.5" y1="98" x2="296.2" y2="144"/><line class="ln c3 thick" x1="327.5" y1="98" x2="358.8" y2="144"/><line class="ln" x1="452.5" y1="98" x2="421.2" y2="144"/><line class="ln" x1="452.5" y1="98" x2="483.8" y2="144"/><line class="ln" x1="296.2" y1="144" x2="280.6" y2="190"/><line class="ln" x1="296.2" y1="144" x2="311.9" y2="190"/><line class="ln" x1="358.8" y1="144" x2="343.1" y2="190"/><line class="ln" x1="358.8" y1="144" x2="374.4" y2="190"/><circle class="tn c1" cx="390.0" cy="52" r="12"/><text class="txt mid bold" x="390.0" y="57">16</text><circle class="tn c4" cx="327.5" cy="98" r="12"/><text class="txt mid bold" x="327.5" y="103">14</text><circle class="tn c1" cx="452.5" cy="98" r="12"/><text class="txt mid bold" x="452.5" y="103">10</text><circle class="tn c1" cx="296.2" cy="144" r="12"/><text class="txt mid bold" x="296.2" y="149">8</text><circle class="tn c3" cx="358.8" cy="144" r="12"/><text class="txt mid bold" x="358.8" y="149">15</text><circle class="tn c1" cx="421.2" cy="144" r="12"/><text class="txt mid bold" x="421.2" y="149">9</text><circle class="tn c1" cx="483.8" cy="144" r="12"/><text class="txt mid bold" x="483.8" y="149">3</text><circle class="tn c1" cx="280.6" cy="190" r="12"/><text class="txt mid bold" x="280.6" y="195">2</text><circle class="tn c1" cx="311.9" cy="190" r="12"/><text class="txt mid bold" x="311.9" y="195">4</text><circle class="tn c1" cx="343.1" cy="190" r="12"/><text class="txt mid bold" x="343.1" y="195">1</text><circle class="tn c1" cx="374.4" cy="190" r="12"/><text class="txt mid bold" x="374.4" y="195">7</text><line class="ln" x1="645.0" y1="52" x2="582.5" y2="98"/><line class="ln" x1="645.0" y1="52" x2="707.5" y2="98"/><line class="ln" x1="582.5" y1="98" x2="551.2" y2="144"/><line class="ln" x1="582.5" y1="98" x2="613.8" y2="144"/><line class="ln" x1="707.5" y1="98" x2="676.2" y2="144"/><line class="ln" x1="707.5" y1="98" x2="738.8" y2="144"/><line class="ln" x1="551.2" y1="144" x2="535.6" y2="190"/><line class="ln" x1="551.2" y1="144" x2="566.9" y2="190"/><line class="ln" x1="613.8" y1="144" x2="598.1" y2="190"/><line class="ln" x1="613.8" y1="144" x2="629.4" y2="190"/><circle class="tn c2" cx="645.0" cy="52" r="12"/><text class="txt mid bold" x="645.0" y="57">16</text><circle class="tn c3" cx="582.5" cy="98" r="12"/><text class="txt mid bold" x="582.5" y="103">15</text><circle class="tn c1" cx="707.5" cy="98" r="12"/><text class="txt mid bold" x="707.5" y="103">10</text><circle class="tn c1" cx="551.2" cy="144" r="12"/><text class="txt mid bold" x="551.2" y="149">8</text><circle class="tn c1" cx="613.8" cy="144" r="12"/><text class="txt mid bold" x="613.8" y="149">14</text><circle class="tn c1" cx="676.2" cy="144" r="12"/><text class="txt mid bold" x="676.2" y="149">9</text><circle class="tn c1" cx="738.8" cy="144" r="12"/><text class="txt mid bold" x="738.8" y="149">3</text><circle class="tn c1" cx="535.6" cy="190" r="12"/><text class="txt mid bold" x="535.6" y="195">2</text><circle class="tn c1" cx="566.9" cy="190" r="12"/><text class="txt mid bold" x="566.9" y="195">4</text><circle class="tn c1" cx="598.1" cy="190" r="12"/><text class="txt mid bold" x="598.1" y="195">1</text><circle class="tn c1" cx="629.4" cy="190" r="12"/><text class="txt mid bold" x="629.4" y="195">7</text></svg>
+<figcaption><b>Figure 10.2</b> Inserting 15 into the heap of Figure 10.1. The new key starts in the only slot that keeps the tree complete and climbs while it beats its parent.</figcaption>
+</figure>
+<pre><code>void insert(int a[], int *n, int key) {       /* 1-based max-heap */
+    int i = ++(*n);
+    a[i] = key;
+    while (i &gt; 1 &amp;&amp; a[i / 2] &lt; a[i]) {         /* parent smaller: move up */
+        swap(&amp;a[i], &amp;a[i / 2]);
+        i = i / 2;
+    }
+}</code></pre>
+<p><b>Increase-key</b> in a max-heap (or decrease-key in a min-heap) is the same loop started at the changed position: O(log n). It is the operation Dijkstra and
+Prim need when a distance improves.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="extract">
+<h2>Delete-max (extract): sift-down</h2>
+<p>The maximum is a[1]. Move the last element a[n] to the root, shrink n, then repair downwards: compare the node with the <b>larger</b> of its children; if the child
+is larger, swap and continue from there. Each level costs <b>2 comparisons</b> (child vs child, then winner vs node), so delete-max takes at most 2⌊log₂ n⌋
+comparisons and ⌊log₂ n⌋ swaps.</p>
+<figure class="diagram">
+<svg viewBox="0 0 790 244" role="img" aria-label="Delete-max with sift-down"><text class="txt small bold" x="10" y="20">① last (1) to root</text><text class="txt tiny muted" x="10" y="36">larger child 14 &gt; 1: swap</text><text class="txt small bold" x="206" y="20">② 1 at a[2]</text><text class="txt tiny muted" x="206" y="36">larger child 8 &gt; 1: swap</text><text class="txt small bold" x="402" y="20">③ 1 at a[4]</text><text class="txt tiny muted" x="402" y="36">larger child 4 &gt; 1: swap</text><text class="txt small bold" x="598" y="20">④ 1 is a leaf: done</text><text class="txt tiny muted" x="598" y="36">returned 16</text><text class="txt small mono mid c2" x="400" y="232">result: 14 8 10 4 7 9 3 2 1 (3 swaps, 6 comparisons)</text><line class="ln faint" x1="200" y1="8" x2="200" y2="210"/><line class="ln faint" x1="396" y1="8" x2="396" y2="210"/><line class="ln faint" x1="592" y1="8" x2="592" y2="210"/><line class="ln" x1="101.0" y1="52" x2="54.5" y2="98"/><line class="ln" x1="101.0" y1="52" x2="147.5" y2="98"/><line class="ln" x1="54.5" y1="98" x2="31.2" y2="144"/><line class="ln" x1="54.5" y1="98" x2="77.8" y2="144"/><line class="ln" x1="147.5" y1="98" x2="124.2" y2="144"/><line class="ln" x1="147.5" y1="98" x2="170.8" y2="144"/><line class="ln" x1="31.2" y1="144" x2="19.6" y2="190"/><line class="ln" x1="31.2" y1="144" x2="42.9" y2="190"/><circle class="tn c3" cx="101.0" cy="52" r="12"/><text class="txt mid bold" x="101.0" y="57">1</text><circle class="tn c4" cx="54.5" cy="98" r="12"/><text class="txt mid bold" x="54.5" y="103">14</text><circle class="tn c4" cx="147.5" cy="98" r="12"/><text class="txt mid bold" x="147.5" y="103">10</text><circle class="tn c1" cx="31.2" cy="144" r="12"/><text class="txt mid bold" x="31.2" y="149">8</text><circle class="tn c1" cx="77.8" cy="144" r="12"/><text class="txt mid bold" x="77.8" y="149">7</text><circle class="tn c1" cx="124.2" cy="144" r="12"/><text class="txt mid bold" x="124.2" y="149">9</text><circle class="tn c1" cx="170.8" cy="144" r="12"/><text class="txt mid bold" x="170.8" y="149">3</text><circle class="tn c1" cx="19.6" cy="190" r="12"/><text class="txt mid bold" x="19.6" y="195">2</text><circle class="tn c1" cx="42.9" cy="190" r="12"/><text class="txt mid bold" x="42.9" y="195">4</text><line class="ln" x1="297.0" y1="52" x2="250.5" y2="98"/><line class="ln" x1="297.0" y1="52" x2="343.5" y2="98"/><line class="ln" x1="250.5" y1="98" x2="227.2" y2="144"/><line class="ln" x1="250.5" y1="98" x2="273.8" y2="144"/><line class="ln" x1="343.5" y1="98" x2="320.2" y2="144"/><line class="ln" x1="343.5" y1="98" x2="366.8" y2="144"/><line class="ln" x1="227.2" y1="144" x2="215.6" y2="190"/><line class="ln" x1="227.2" y1="144" x2="238.9" y2="190"/><circle class="tn c1" cx="297.0" cy="52" r="12"/><text class="txt mid bold" x="297.0" y="57">14</text><circle class="tn c3" cx="250.5" cy="98" r="12"/><text class="txt mid bold" x="250.5" y="103">1</text><circle class="tn c1" cx="343.5" cy="98" r="12"/><text class="txt mid bold" x="343.5" y="103">10</text><circle class="tn c4" cx="227.2" cy="144" r="12"/><text class="txt mid bold" x="227.2" y="149">8</text><circle class="tn c4" cx="273.8" cy="144" r="12"/><text class="txt mid bold" x="273.8" y="149">7</text><circle class="tn c1" cx="320.2" cy="144" r="12"/><text class="txt mid bold" x="320.2" y="149">9</text><circle class="tn c1" cx="366.8" cy="144" r="12"/><text class="txt mid bold" x="366.8" y="149">3</text><circle class="tn c1" cx="215.6" cy="190" r="12"/><text class="txt mid bold" x="215.6" y="195">2</text><circle class="tn c1" cx="238.9" cy="190" r="12"/><text class="txt mid bold" x="238.9" y="195">4</text><line class="ln" x1="493.0" y1="52" x2="446.5" y2="98"/><line class="ln" x1="493.0" y1="52" x2="539.5" y2="98"/><line class="ln" x1="446.5" y1="98" x2="423.2" y2="144"/><line class="ln" x1="446.5" y1="98" x2="469.8" y2="144"/><line class="ln" x1="539.5" y1="98" x2="516.2" y2="144"/><line class="ln" x1="539.5" y1="98" x2="562.8" y2="144"/><line class="ln" x1="423.2" y1="144" x2="411.6" y2="190"/><line class="ln" x1="423.2" y1="144" x2="434.9" y2="190"/><circle class="tn c1" cx="493.0" cy="52" r="12"/><text class="txt mid bold" x="493.0" y="57">14</text><circle class="tn c1" cx="446.5" cy="98" r="12"/><text class="txt mid bold" x="446.5" y="103">8</text><circle class="tn c1" cx="539.5" cy="98" r="12"/><text class="txt mid bold" x="539.5" y="103">10</text><circle class="tn c3" cx="423.2" cy="144" r="12"/><text class="txt mid bold" x="423.2" y="149">1</text><circle class="tn c1" cx="469.8" cy="144" r="12"/><text class="txt mid bold" x="469.8" y="149">7</text><circle class="tn c1" cx="516.2" cy="144" r="12"/><text class="txt mid bold" x="516.2" y="149">9</text><circle class="tn c1" cx="562.8" cy="144" r="12"/><text class="txt mid bold" x="562.8" y="149">3</text><circle class="tn c4" cx="411.6" cy="190" r="12"/><text class="txt mid bold" x="411.6" y="195">2</text><circle class="tn c4" cx="434.9" cy="190" r="12"/><text class="txt mid bold" x="434.9" y="195">4</text><line class="ln" x1="689.0" y1="52" x2="642.5" y2="98"/><line class="ln" x1="689.0" y1="52" x2="735.5" y2="98"/><line class="ln" x1="642.5" y1="98" x2="619.2" y2="144"/><line class="ln" x1="642.5" y1="98" x2="665.8" y2="144"/><line class="ln" x1="735.5" y1="98" x2="712.2" y2="144"/><line class="ln" x1="735.5" y1="98" x2="758.8" y2="144"/><line class="ln" x1="619.2" y1="144" x2="607.6" y2="190"/><line class="ln" x1="619.2" y1="144" x2="630.9" y2="190"/><circle class="tn c1" cx="689.0" cy="52" r="12"/><text class="txt mid bold" x="689.0" y="57">14</text><circle class="tn c1" cx="642.5" cy="98" r="12"/><text class="txt mid bold" x="642.5" y="103">8</text><circle class="tn c1" cx="735.5" cy="98" r="12"/><text class="txt mid bold" x="735.5" y="103">10</text><circle class="tn c1" cx="619.2" cy="144" r="12"/><text class="txt mid bold" x="619.2" y="149">4</text><circle class="tn c1" cx="665.8" cy="144" r="12"/><text class="txt mid bold" x="665.8" y="149">7</text><circle class="tn c1" cx="712.2" cy="144" r="12"/><text class="txt mid bold" x="712.2" y="149">9</text><circle class="tn c1" cx="758.8" cy="144" r="12"/><text class="txt mid bold" x="758.8" y="149">3</text><circle class="tn c1" cx="607.6" cy="190" r="12"/><text class="txt mid bold" x="607.6" y="195">2</text><circle class="tn c3" cx="630.9" cy="190" r="12"/><text class="txt mid bold" x="630.9" y="195">1</text></svg>
+<figcaption><b>Figure 10.3</b> Delete-max on the heap of Figure 10.1. Orange: the sinking key; purple: the two children it is compared against. Each level costs two comparisons (child vs child, winner vs key).</figcaption>
+</figure>
+<pre><code>void siftDown(int a[], int n, int i) {          /* also called max-heapify */
+    while (2 * i &lt;= n) {
+        int c = 2 * i;                            /* left child */
+        if (c + 1 &lt;= n &amp;&amp; a[c + 1] &gt; a[c]) c++;   /* pick the larger child */
+        if (a[i] &gt;= a[c]) break;                  /* order restored */
+        swap(&amp;a[i], &amp;a[c]);
+        i = c;
+    }
+}
+int extractMax(int a[], int *n) {
+    int top = a[1];
+    a[1] = a[(*n)--];
+    siftDown(a, *n, 1);
+    return top;
+}</code></pre>
+<p>Swapping with the <em>smaller</em> child is the classic bug: the smaller child would become the parent of the larger one. <b>Decrease-key</b> in a max-heap is
+<code>siftDown</code> from the changed node. <b>Delete an arbitrary position i</b>: move a[n] into a[i], shrink, then sift up <em>or</em> down (only one of them can
+move it), O(log n). Example: deleting a[3] = 10 from 16 14 10 8 7 9 3 2 4 1 puts 1 at position 3; it sinks below 9, giving 16 14 9 8 7 1 3 2 4.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="build">
+<h2>Building a heap: n insertions vs bottom-up (Floyd)</h2>
+<p><b>Method 1, repeated insertion</b>: insert the keys one at a time. The i-th insertion costs up to ⌊log₂ i⌋ swaps, Θ(n log n) in the worst case (increasing input
+into a max-heap: every new key climbs to the root).</p>
+<p><b>Method 2, bottom-up heapify (Floyd)</b>: treat the input array as a complete tree as it stands. Leaves are already heaps. Call <code>siftDown</code> on the
+internal nodes from the last one, ⌊n/2⌋, back to the root. When node i is processed both its subtrees are heaps, so one sift-down makes the subtree at i a heap.</p>
+<pre><code>void buildHeap(int a[], int n) {
+    for (int i = n / 2; i &gt;= 1; i--)
+        siftDown(a, n, i);
+}</code></pre>
+<figure class="diagram">
+<svg viewBox="0 0 790 240" role="img" aria-label="Bottom-up build-heap"><line class="ln" x1="150.0" y1="40" x2="80.0" y2="90"/><line class="ln" x1="150.0" y1="40" x2="220.0" y2="90"/><line class="ln" x1="80.0" y1="90" x2="45.0" y2="140"/><line class="ln" x1="80.0" y1="90" x2="115.0" y2="140"/><line class="ln" x1="220.0" y1="90" x2="185.0" y2="140"/><line class="ln" x1="220.0" y1="90" x2="255.0" y2="140"/><line class="ln" x1="45.0" y1="140" x2="27.5" y2="190"/><line class="ln" x1="45.0" y1="140" x2="62.5" y2="190"/><line class="ln" x1="115.0" y1="140" x2="97.5" y2="190"/><circle class="tn c3" cx="150.0" cy="40" r="13"/><text class="txt mid bold" x="150.0" y="45">4</text><circle class="tn c3" cx="80.0" cy="90" r="13"/><text class="txt mid bold" x="80.0" y="95">1</text><circle class="tn c3" cx="220.0" cy="90" r="13"/><text class="txt mid bold" x="220.0" y="95">3</text><circle class="tn c3" cx="45.0" cy="140" r="13"/><text class="txt mid bold" x="45.0" y="145">2</text><circle class="tn c3" cx="115.0" cy="140" r="13"/><text class="txt mid bold" x="115.0" y="145">16</text><circle class="tn c1" cx="185.0" cy="140" r="13"/><text class="txt mid bold" x="185.0" y="145">9</text><circle class="tn c1" cx="255.0" cy="140" r="13"/><text class="txt mid bold" x="255.0" y="145">10</text><circle class="tn c1" cx="27.5" cy="190" r="13"/><text class="txt mid bold" x="27.5" y="195">14</text><circle class="tn c1" cx="62.5" cy="190" r="13"/><text class="txt mid bold" x="62.5" y="195">8</text><circle class="tn c1" cx="97.5" cy="190" r="13"/><text class="txt mid bold" x="97.5" y="195">7</text><text class="txt small bold c5" x="87.0" y="134">①</text><text class="txt small bold c5" x="17.0" y="134">②</text><text class="txt small bold c5" x="192.0" y="84">③</text><text class="txt small bold c5" x="52.0" y="84">④</text><text class="txt small bold c5" x="122.0" y="34">⑤</text><line class="ln" x1="630.0" y1="40" x2="560.0" y2="90"/><line class="ln" x1="630.0" y1="40" x2="700.0" y2="90"/><line class="ln" x1="560.0" y1="90" x2="525.0" y2="140"/><line class="ln" x1="560.0" y1="90" x2="595.0" y2="140"/><line class="ln" x1="700.0" y1="90" x2="665.0" y2="140"/><line class="ln" x1="700.0" y1="90" x2="735.0" y2="140"/><line class="ln" x1="525.0" y1="140" x2="507.5" y2="190"/><line class="ln" x1="525.0" y1="140" x2="542.5" y2="190"/><line class="ln" x1="595.0" y1="140" x2="577.5" y2="190"/><circle class="tn c1" cx="630.0" cy="40" r="13"/><text class="txt mid bold" x="630.0" y="45">16</text><circle class="tn c1" cx="560.0" cy="90" r="13"/><text class="txt mid bold" x="560.0" y="95">14</text><circle class="tn c1" cx="700.0" cy="90" r="13"/><text class="txt mid bold" x="700.0" y="95">10</text><circle class="tn c1" cx="525.0" cy="140" r="13"/><text class="txt mid bold" x="525.0" y="145">8</text><circle class="tn c1" cx="595.0" cy="140" r="13"/><text class="txt mid bold" x="595.0" y="145">7</text><circle class="tn c1" cx="665.0" cy="140" r="13"/><text class="txt mid bold" x="665.0" y="145">9</text><circle class="tn c1" cx="735.0" cy="140" r="13"/><text class="txt mid bold" x="735.0" y="145">3</text><circle class="tn c1" cx="507.5" cy="190" r="13"/><text class="txt mid bold" x="507.5" y="195">2</text><circle class="tn c1" cx="542.5" cy="190" r="13"/><text class="txt mid bold" x="542.5" y="195">4</text><circle class="tn c1" cx="577.5" cy="190" r="13"/><text class="txt mid bold" x="577.5" y="195">1</text><text class="txt tiny mono" x="300" y="34"><tspan class="c5">start</tspan> 4 1 3 2 16 9 10 14 8 7</text><text class="txt tiny mono" x="300" y="56"><tspan class="c5">① i=5</tspan> 4 1 3 2 16 9 10 14 8 7</text><text class="txt tiny mono" x="300" y="78"><tspan class="c5">② i=4</tspan> 4 1 3 14 16 9 10 2 8 7</text><text class="txt tiny mono" x="300" y="100"><tspan class="c5">③ i=3</tspan> 4 1 10 14 16 9 3 2 8 7</text><text class="txt tiny mono" x="300" y="122"><tspan class="c5">④ i=2</tspan> 4 16 10 14 7 9 3 2 8 1</text><text class="txt tiny mono" x="300" y="144"><tspan class="c5">⑤ i=1</tspan> 16 14 10 8 7 9 3 2 4 1</text><text class="txt small c2" x="300" y="178">0 + 1 + 1 + 2 + 3 = 7 swaps</text><text class="txt small mid" x="150" y="226">input as a complete tree</text><text class="txt small mid" x="630" y="226">after build-heap</text></svg>
+<figcaption><b>Figure 10.4</b> Floyd's build on 4 1 3 2 16 9 10 14 8 7. The internal nodes (orange) are sifted down in the order ① … ⑤, i.e. indices 5, 4, 3, 2, 1. The middle column is the array after each step.</figcaption>
+</figure>
+<h3>Why bottom-up is O(n)</h3>
+<p>A sift-down from a node of height h costs at most h swaps (2h comparisons). At most ⌈n/2<sup>h+1</sup>⌉ nodes have height h, so the total work is</p>
+<p class="formula">Σ<sub>h=0..⌊log n⌋</sub> ⌈n/2<sup>h+1</sup>⌉ · O(h) = O(n · Σ<sub>h≥0</sub> h/2<sup>h</sup>) = O(2n) = O(n), since Σ h/2<sup>h</sup> = 2.</p>
+<p>The intuition (Figure 10.5): most nodes are near the bottom and sift only a little; only one node (the root) can sift log n levels. Exactly: the sum of the
+heights of all nodes of an n-node complete tree is n − (number of 1-bits in n). For n = 15 that is 11, and an increasing array 1 … 15 built into a max-heap
+does exactly 11 swaps; for n = 10 the bound is 8 swaps. Comparisons are at most twice the swap bound.</p>
+<figure class="diagram">
+<svg viewBox="0 0 780 252" role="img" aria-label="Work of build-heap by node height"><text class="txt small bold" x="20" y="48">height 0</text><rect class="box c1" x="100" y="30" width="30" height="26"/><rect class="box c1" x="134" y="30" width="30" height="26"/><rect class="box c1" x="168" y="30" width="30" height="26"/><rect class="box c1" x="202" y="30" width="30" height="26"/><rect class="box c1" x="236" y="30" width="30" height="26"/><rect class="box c1" x="270" y="30" width="30" height="26"/><rect class="box c1" x="304" y="30" width="30" height="26"/><rect class="box c1" x="338" y="30" width="30" height="26"/><text class="txt small mono" x="390" y="48">8 nodes × at most 0 swaps = 0</text><text class="txt small bold" x="20" y="92">height 1</text><rect class="box c2" x="100" y="74" width="30" height="26"/><rect class="box c2" x="134" y="74" width="30" height="26"/><rect class="box c2" x="168" y="74" width="30" height="26"/><rect class="box c2" x="202" y="74" width="30" height="26"/><text class="txt small mono" x="390" y="92">4 nodes × at most 1 swaps = 4</text><text class="txt small bold" x="20" y="136">height 2</text><rect class="box c3" x="100" y="118" width="30" height="26"/><rect class="box c3" x="134" y="118" width="30" height="26"/><text class="txt small mono" x="390" y="136">2 nodes × at most 2 swaps = 4</text><text class="txt small bold" x="20" y="180">height 3</text><rect class="box c4" x="100" y="162" width="30" height="26"/><text class="txt small mono" x="390" y="180">1 nodes × at most 3 swaps = 3</text><text class="txt small mono c2" x="390" y="218">total ≤ 0 + 4 + 4 + 3 = 11 = 15 − 4</text><text class="txt small muted" x="20" y="218">n = 15: half the nodes have height 0,</text><text class="txt small muted" x="20" y="236">a quarter height 1, …</text><text class="txt small mono" x="390" y="240">general: Σ (n/2^(h+1))·h = n·Σ h/2^(h+1) = n</text></svg>
+<figcaption><b>Figure 10.5</b> Why build-heap is linear. The many low nodes sift only a short distance; the expensive sift (the root) happens once. The weighted sum converges to about n swaps, at most 2n comparisons.</figcaption>
+</figure>
+<h3>The two methods give different heaps</h3>
+<p>Both produce valid heaps of the same keys, but usually not the same array. GATE asks for one or the other, so read the question ("inserted one by one" vs
+"build-heap / heapify"):</p>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Input</th><th>Heap</th><th>Insert one by one</th><th>Bottom-up (Floyd)</th></tr></thead>
+<tbody>
+<tr><td><code>4 1 3 2 16 9 10 14 8 7</code></td><td>max</td><td><code>16 14 10 8 7 3 9 1 4 2</code> (9 swaps)</td><td><code>16 14 10 8 7 9 3 2 4 1</code> (7 swaps)</td></tr>
+<tr><td><code>1 2 3 4 5 6 7</code></td><td>max</td><td><code>7 4 6 1 3 2 5</code> (10 swaps)</td><td><code>7 5 6 4 2 1 3</code> (4 swaps)</td></tr>
+<tr><td><code>10 8 6 4 2 1 3</code></td><td>min</td><td><code>1 4 2 10 6 8 3</code> (8 swaps)</td><td><code>1 2 3 4 8 6 10</code> (4 swaps)</td></tr>
+<tr><td><code>10 20 15 30 40</code></td><td>max</td><td><code>40 30 15 10 20</code> (5 swaps)</td><td><code>40 30 15 10 20</code> (3 swaps)</td></tr>
+</tbody></table></div>
+<p>Compare both methods on the same keys in the two simulators below (step with the slider; the swap and comparison counters are under the tree).</p>
+<div class="heap-sim" data-type="max" data-build="floyd" data-keys="4 1 3 2 16 9 10 14 8 7" data-title="Max-heap, bottom-up build (Floyd)"></div>
+<div class="heap-sim" data-type="max" data-build="insert" data-keys="4 1 3 2 16 9 10 14 8 7" data-title="Max-heap, built by inserting one key at a time"></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="queries">
+<h2>Where things are, and what is expensive</h2>
+<h3>Positions of the k-th largest key</h3>
+<p>In a max-heap with distinct keys, every ancestor of a key is larger than it. The k-th largest has at most k − 1 larger keys, so it has at most k − 1 ancestors:
+<b>it lies at depth 1 … k − 1</b> (never at the root for k ≥ 2), i.e. at 1-based indices 2 … 2<sup>k</sup> − 1 (when the heap is that big). Every such position is
+possible. The 2nd largest is a child of the root (index 2 or 3).</p>
+<figure class="diagram">
+<svg viewBox="0 0 790 222" role="img" aria-label="Possible positions of large and small keys in a max-heap"><line class="ln" x1="255.0" y1="36" x2="137.5" y2="92"/><line class="ln" x1="255.0" y1="36" x2="372.5" y2="92"/><line class="ln" x1="137.5" y1="92" x2="78.8" y2="148"/><line class="ln" x1="137.5" y1="92" x2="196.2" y2="148"/><line class="ln" x1="372.5" y1="92" x2="313.8" y2="148"/><line class="ln" x1="372.5" y1="92" x2="431.2" y2="148"/><line class="ln" x1="78.8" y1="148" x2="49.4" y2="204"/><line class="ln" x1="78.8" y1="148" x2="108.1" y2="204"/><line class="ln" x1="196.2" y1="148" x2="166.9" y2="204"/><line class="ln" x1="196.2" y1="148" x2="225.6" y2="204"/><line class="ln" x1="313.8" y1="148" x2="284.4" y2="204"/><line class="ln" x1="313.8" y1="148" x2="343.1" y2="204"/><line class="ln" x1="431.2" y1="148" x2="401.9" y2="204"/><line class="ln" x1="431.2" y1="148" x2="460.6" y2="204"/><circle class="tn c3" cx="255.0" cy="36" r="13"/><text class="txt tiny mid c4" x="272.0" y="25">1</text><circle class="tn c2" cx="137.5" cy="92" r="13"/><text class="txt tiny mid c4" x="154.5" y="81">2</text><circle class="tn c2" cx="372.5" cy="92" r="13"/><text class="txt tiny mid c4" x="389.5" y="81">3</text><circle class="tn c4" cx="78.8" cy="148" r="13"/><text class="txt tiny mid c4" x="95.8" y="137">4</text><circle class="tn c4" cx="196.2" cy="148" r="13"/><text class="txt tiny mid c4" x="213.2" y="137">5</text><circle class="tn c4" cx="313.8" cy="148" r="13"/><text class="txt tiny mid c4" x="330.8" y="137">6</text><circle class="tn c4" cx="431.2" cy="148" r="13"/><text class="txt tiny mid c4" x="448.2" y="137">7</text><circle class="tn c5" cx="49.4" cy="204" r="13"/><text class="txt tiny mid c4" x="66.4" y="193">8</text><circle class="tn c5" cx="108.1" cy="204" r="13"/><text class="txt tiny mid c4" x="125.1" y="193">9</text><circle class="tn c5" cx="166.9" cy="204" r="13"/><text class="txt tiny mid c4" x="183.9" y="193">10</text><circle class="tn c5" cx="225.6" cy="204" r="13"/><text class="txt tiny mid c4" x="242.6" y="193">11</text><circle class="tn c5" cx="284.4" cy="204" r="13"/><text class="txt tiny mid c4" x="301.4" y="193">12</text><circle class="tn c5" cx="343.1" cy="204" r="13"/><text class="txt tiny mid c4" x="360.1" y="193">13</text><circle class="tn c5" cx="401.9" cy="204" r="13"/><text class="txt tiny mid c4" x="418.9" y="193">14</text><circle class="tn c5" cx="460.6" cy="204" r="13"/><text class="txt tiny mid c4" x="477.6" y="193">15</text><text class="txt small bold" x="520" y="40">max-heap, 15 distinct keys</text><text class="txt small c3" x="520" y="64">orange: largest (always a[1])</text><text class="txt small c2" x="520" y="86">green: 2nd largest must be here</text><text class="txt small c4" x="520" y="108">green + purple: 3rd largest</text><text class="txt small c4" x="520" y="126">(depth 1 or 2, indices 2 … 7)</text><text class="txt small c5" x="520" y="150">red: leaves, where the minimum is</text><text class="txt small c5" x="520" y="168">(indices 8 … 15)</text><text class="txt small mono" x="520" y="198">k-th largest: depth 1 … k − 1</text></svg>
+<figcaption><b>Figure 10.8</b> A key with j larger keys has at most j ancestors. So the k-th largest is within depth k − 1, while the minimum (no smaller key below it) must be a leaf.</figcaption>
+</figure>
+<h3>Minimum of a max-heap</h3>
+<p>With distinct keys the minimum of a max-heap cannot have a child (the child would have to be smaller still), so it is a <b>leaf</b>. There are
+⌈n/2⌉ leaves (indices ⌊n/2⌋ + 1 … n) and any of them can hold it, so finding it takes ⌈n/2⌉ − 1 comparisons: Θ(n). For n = 1023: 512 leaves, 511 comparisons.</p>
+<h3>Small k is cheap</h3>
+<ul>
+  <li><b>k-th smallest in a min-heap for a constant k</b> (say the 7th): it lies within depth 6, i.e. among the first 2<sup>7</sup> − 1 = 127 positions, so it can be
+  found in O(1) time, independent of n.</li>
+  <li><b>The k smallest of n unsorted keys, in order</b>: build a min-heap O(n), then k extractions O(k log n): O(n + k log n). Even better, O(n + k log k), by
+  exploring the heap with a second small heap of candidates.</li>
+  <li><b>k-th largest from a stream</b>: keep a <em>min</em>-heap of the k largest seen so far: O(n log k).</li>
+</ul>
+<h3>What a heap does badly</h3>
+<ul>
+  <li>Search for an arbitrary key: Θ(n). Find the minimum of a max-heap: Θ(n). Delete a key given only its value: Θ(n) to find it, then O(log n).</li>
+  <li>Merging two binary heaps of sizes m and n: concatenate the arrays and build: Θ(m + n). (Binomial and Fibonacci heaps merge faster.)</li>
+  <li>Checking whether an array is a heap: compare each of the ⌊n/2⌋ parents with its children: Θ(n).</li>
+</ul>
+</section>
+
+<!-- ============================================================ -->
+<section id="heapsort">
+<h2>Heap sort</h2>
+<p>Build a max-heap in place (O(n)). Then repeat n − 1 times: swap a[1] (the maximum) with the last element of the heap, shrink the heap by one (the swapped maximum is
+now in its final place at the end of the array), and sift-down from the root.</p>
+<pre><code>void heapSort(int a[], int n) {                /* 1-based */
+    buildHeap(a, n);
+    for (int last = n; last &gt;= 2; last--) {
+        swap(&amp;a[1], &amp;a[last]);                  /* max goes to its final slot */
+        siftDown(a, last - 1, 1);
+    }
+}</code></pre>
+<figure class="diagram">
+<svg viewBox="0 0 780 236" role="img" aria-label="Heap sort passes"><text class="txt small" x="20" y="33">build max-heap</text><rect class="box plain" x="150" y="14" width="44" height="28"/><text class="txt mid bold mono small" x="172.0" y="33">9</text><rect class="box plain" x="194" y="14" width="44" height="28"/><text class="txt mid bold mono small" x="216.0" y="33">5</text><rect class="box plain" x="238" y="14" width="44" height="28"/><text class="txt mid bold mono small" x="260.0" y="33">8</text><rect class="box plain" x="282" y="14" width="44" height="28"/><text class="txt mid bold mono small" x="304.0" y="33">1</text><rect class="box plain" x="326" y="14" width="44" height="28"/><text class="txt mid bold mono small" x="348.0" y="33">3</text><rect class="box plain" x="370" y="14" width="44" height="28"/><text class="txt mid bold mono small" x="392.0" y="33">2</text><text class="txt small" x="20" y="69">after pass 1</text><rect class="box plain" x="150" y="50" width="44" height="28"/><text class="txt mid bold mono small" x="172.0" y="69">8</text><rect class="box plain" x="194" y="50" width="44" height="28"/><text class="txt mid bold mono small" x="216.0" y="69">5</text><rect class="box plain" x="238" y="50" width="44" height="28"/><text class="txt mid bold mono small" x="260.0" y="69">2</text><rect class="box plain" x="282" y="50" width="44" height="28"/><text class="txt mid bold mono small" x="304.0" y="69">1</text><rect class="box plain" x="326" y="50" width="44" height="28"/><text class="txt mid bold mono small" x="348.0" y="69">3</text><rect class="box c2" x="370" y="50" width="44" height="28"/><text class="txt mid bold mono small" x="392.0" y="69">9</text><text class="txt small" x="20" y="105">after pass 2</text><rect class="box plain" x="150" y="86" width="44" height="28"/><text class="txt mid bold mono small" x="172.0" y="105">5</text><rect class="box plain" x="194" y="86" width="44" height="28"/><text class="txt mid bold mono small" x="216.0" y="105">3</text><rect class="box plain" x="238" y="86" width="44" height="28"/><text class="txt mid bold mono small" x="260.0" y="105">2</text><rect class="box plain" x="282" y="86" width="44" height="28"/><text class="txt mid bold mono small" x="304.0" y="105">1</text><rect class="box c2" x="326" y="86" width="44" height="28"/><text class="txt mid bold mono small" x="348.0" y="105">8</text><rect class="box c2" x="370" y="86" width="44" height="28"/><text class="txt mid bold mono small" x="392.0" y="105">9</text><text class="txt small" x="20" y="141">after pass 3</text><rect class="box plain" x="150" y="122" width="44" height="28"/><text class="txt mid bold mono small" x="172.0" y="141">3</text><rect class="box plain" x="194" y="122" width="44" height="28"/><text class="txt mid bold mono small" x="216.0" y="141">1</text><rect class="box plain" x="238" y="122" width="44" height="28"/><text class="txt mid bold mono small" x="260.0" y="141">2</text><rect class="box c2" x="282" y="122" width="44" height="28"/><text class="txt mid bold mono small" x="304.0" y="141">5</text><rect class="box c2" x="326" y="122" width="44" height="28"/><text class="txt mid bold mono small" x="348.0" y="141">8</text><rect class="box c2" x="370" y="122" width="44" height="28"/><text class="txt mid bold mono small" x="392.0" y="141">9</text><text class="txt small" x="20" y="177">after pass 4</text><rect class="box plain" x="150" y="158" width="44" height="28"/><text class="txt mid bold mono small" x="172.0" y="177">2</text><rect class="box plain" x="194" y="158" width="44" height="28"/><text class="txt mid bold mono small" x="216.0" y="177">1</text><rect class="box c2" x="238" y="158" width="44" height="28"/><text class="txt mid bold mono small" x="260.0" y="177">3</text><rect class="box c2" x="282" y="158" width="44" height="28"/><text class="txt mid bold mono small" x="304.0" y="177">5</text><rect class="box c2" x="326" y="158" width="44" height="28"/><text class="txt mid bold mono small" x="348.0" y="177">8</text><rect class="box c2" x="370" y="158" width="44" height="28"/><text class="txt mid bold mono small" x="392.0" y="177">9</text><text class="txt small" x="20" y="213">after pass 5</text><rect class="box c2" x="150" y="194" width="44" height="28"/><text class="txt mid bold mono small" x="172.0" y="213">1</text><rect class="box c2" x="194" y="194" width="44" height="28"/><text class="txt mid bold mono small" x="216.0" y="213">2</text><rect class="box c2" x="238" y="194" width="44" height="28"/><text class="txt mid bold mono small" x="260.0" y="213">3</text><rect class="box c2" x="282" y="194" width="44" height="28"/><text class="txt mid bold mono small" x="304.0" y="213">5</text><rect class="box c2" x="326" y="194" width="44" height="28"/><text class="txt mid bold mono small" x="348.0" y="213">8</text><rect class="box c2" x="370" y="194" width="44" height="28"/><text class="txt mid bold mono small" x="392.0" y="213">9</text><text class="txt small c2" x="440" y="60">green = final position</text><text class="txt small" x="440" y="82">each pass: swap a[1] with the</text><text class="txt small" x="440" y="100">last heap cell, shrink, sift down</text></svg>
+<figcaption><b>Figure 10.6</b> Heap sort of 5 3 8 1 9 2 (top row: after build-heap). After pass k the k largest keys occupy the last k cells in increasing order; the front part is a max-heap of the rest.</figcaption>
+</figure>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Property</th><th>Heap sort</th></tr></thead>
+<tbody>
+<tr><td>Time (best, average, worst)</td><td>Θ(n log n) in every case (distinct keys); about 2n log₂ n comparisons</td></tr>
+<tr><td>Extra space</td><td>O(1): in place</td></tr>
+<tr><td>Stable?</td><td>No (the swap of a[1] with a[last] jumps over equal keys)</td></tr>
+<tr><td>Adaptive?</td><td>No: a sorted input still costs Θ(n log n)</td></tr>
+<tr><td>After k passes</td><td>the k largest keys are in their final positions at the end, in increasing order</td></tr>
+</tbody></table></div>
+<div class="sort-sim" data-algo="heap" data-arr="5 3 8 1 9 2" data-lock="1" data-title="Heap sort on 5 3 8 1 9 2: build, then 5 extractions"></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="counting">
+<h2>How many heaps can n distinct keys form?</h2>
+<p>The shape is fixed (complete tree with n nodes), so only the arrangement varies. The maximum must be at the root. Of the remaining n − 1 keys, choose which L go to
+the left subtree (any choice works, since both subtrees are heaps on their own key sets):</p>
+<p class="formula">H(n) = C(n − 1, L) · H(L) · H(n − 1 − L), H(0) = H(1) = 1</p>
+<p>where L is the size of the root's left subtree. With h = ⌊log₂ n⌋ and m = n − (2<sup>h</sup> − 1) nodes on the last level, L = (2<sup>h−1</sup> − 1) + min(m, 2<sup>h−1</sup>).</p>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>n</th><th>1</th><th>2</th><th>3</th><th>4</th><th>5</th><th>6</th><th>7</th><th>8</th><th>9</th><th>10</th></tr></thead>
+<tbody>
+<tr><td>L (left subtree size)</td><td>0</td><td>1</td><td>1</td><td>2</td><td>3</td><td>3</td><td>3</td><td>4</td><td>5</td><td>6</td></tr>
+<tr><td>H(n)</td><td>1</td><td>1</td><td>2</td><td>3</td><td>8</td><td>20</td><td>80</td><td>210</td><td>896</td><td>3360</td></tr>
+</tbody></table></div>
+<p>Worked: n = 5, L = 3, right size 1: C(4, 3) · H(3) · H(1) = 4 · 2 · 1 = 8. n = 7: C(6, 3) · H(3)² = 20 · 4 = 80. The same numbers count min-heaps.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="dary">
+<h2>d-ary heaps</h2>
+<p>Each node has up to d children. With a 0-based array: children of i are <b>d·i + 1 … d·i + d</b>, parent of i is <b>⌊(i − 1)/d⌋</b>. (1-based: children
+d(i − 1) + 2 … d·i + 1, parent ⌊(i − 2)/d⌋ + 1.) Height ≈ log<sub>d</sub> n.</p>
+<figure class="diagram">
+<svg viewBox="0 0 820 216" role="img" aria-label="A 3-ary max-heap"><line class="ln" x1="300" y1="40" x2="140" y2="110"/><line class="ln" x1="300" y1="40" x2="300" y2="110"/><line class="ln" x1="300" y1="40" x2="460" y2="110"/><line class="ln" x1="140" y1="110" x2="80" y2="180"/><line class="ln" x1="140" y1="110" x2="140" y2="180"/><line class="ln" x1="140" y1="110" x2="200" y2="180"/><line class="ln" x1="300" y1="110" x2="300" y2="180"/><circle class="tn c1" cx="300" cy="40" r="16"/><text class="txt mid bold" x="300" y="45">10</text><text class="txt tiny mid c4" x="322" y="28">0</text><circle class="tn c1" cx="140" cy="110" r="16"/><text class="txt mid bold" x="140" y="115">9</text><text class="txt tiny mid c4" x="162" y="98">1</text><circle class="tn c3" cx="300" cy="110" r="16"/><text class="txt mid bold" x="300" y="115">7</text><text class="txt tiny mid c4" x="322" y="98">2</text><circle class="tn c1" cx="460" cy="110" r="16"/><text class="txt mid bold" x="460" y="115">8</text><text class="txt tiny mid c4" x="482" y="98">3</text><circle class="tn c1" cx="80" cy="180" r="16"/><text class="txt mid bold" x="80" y="185">3</text><text class="txt tiny mid c4" x="102" y="168">4</text><circle class="tn c1" cx="140" cy="180" r="16"/><text class="txt mid bold" x="140" y="185">1</text><text class="txt tiny mid c4" x="162" y="168">5</text><circle class="tn c1" cx="200" cy="180" r="16"/><text class="txt mid bold" x="200" y="185">5</text><text class="txt tiny mid c4" x="222" y="168">6</text><circle class="tn c3" cx="300" cy="180" r="16"/><text class="txt mid bold" x="300" y="185">6</text><text class="txt tiny mid c4" x="322" y="168">7</text><rect class="box plain" x="540" y="50" width="30" height="28"/><text class="txt mid bold mono small" x="555.0" y="69">10</text><text class="txt tiny mid muted" x="555.0" y="45">0</text><rect class="box plain" x="570" y="50" width="30" height="28"/><text class="txt mid bold mono small" x="585.0" y="69">9</text><text class="txt tiny mid muted" x="585.0" y="45">1</text><rect class="box plain" x="600" y="50" width="30" height="28"/><text class="txt mid bold mono small" x="615.0" y="69">7</text><text class="txt tiny mid muted" x="615.0" y="45">2</text><rect class="box c3" x="630" y="50" width="30" height="28"/><text class="txt mid bold mono small" x="645.0" y="69">8</text><text class="txt tiny mid muted" x="645.0" y="45">3</text><rect class="box plain" x="660" y="50" width="30" height="28"/><text class="txt mid bold mono small" x="675.0" y="69">3</text><text class="txt tiny mid muted" x="675.0" y="45">4</text><rect class="box plain" x="690" y="50" width="30" height="28"/><text class="txt mid bold mono small" x="705.0" y="69">1</text><text class="txt tiny mid muted" x="705.0" y="45">5</text><rect class="box plain" x="720" y="50" width="30" height="28"/><text class="txt mid bold mono small" x="735.0" y="69">5</text><text class="txt tiny mid muted" x="735.0" y="45">6</text><rect class="box plain" x="750" y="50" width="30" height="28"/><text class="txt mid bold mono small" x="765.0" y="69">6</text><text class="txt tiny mid muted" x="765.0" y="45">7</text><text class="txt small mono" x="540" y="106">children of i: 3i + 1, 3i + 2, 3i + 3</text><text class="txt small mono" x="540" y="126">parent of i: ⌊(i − 1)/3⌋</text><text class="txt small" x="540" y="158">insert 7 at index 7: parent 2 (6)</text><text class="txt small" x="540" y="176">→ swap; parent 0 (10) → stop</text><text class="txt small muted" x="540" y="204">height ⌈log₃(2n + 1)⌉ − 1</text></svg>
+<figcaption><b>Figure 10.7</b> A 3-ary max-heap (0-based indices in purple): 9 5 6 8 3 1 after inserting 10 and then 7. Orange: the cells touched by the last insertion.</figcaption>
+</figure>
+<ul>
+  <li>Insert / increase-key (sift-up): one comparison per level: O(log<sub>d</sub> n). Shallower is better.</li>
+  <li>Delete-max (sift-down): find the largest of d children at each level, d comparisons: O(d log<sub>d</sub> n). Wider is worse.</li>
+  <li>Dijkstra with a d-ary heap does E decrease-keys and V extractions: O(E log<sub>d</sub> V + V d log<sub>d</sub> V); d ≈ E/V balances the two.</li>
+</ul>
+</section>
+
+<!-- ============================================================ -->
+<section id="variants">
+<h2>Priority queues: variants and applications</h2>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Operation</th><th>Unsorted array</th><th>Sorted array</th><th>Binary heap</th><th>Binomial heap</th><th>Fibonacci heap (amortized)</th></tr></thead>
+<tbody>
+<tr><td>Insert</td><td>O(1)</td><td>O(n)</td><td>O(log n)</td><td>O(log n) (O(1) amortized)</td><td>O(1)</td></tr>
+<tr><td>Find-min</td><td>O(n)</td><td>O(1)</td><td>O(1)</td><td>O(log n) (O(1) with a pointer)</td><td>O(1)</td></tr>
+<tr><td>Extract-min</td><td>O(n)</td><td>O(1)</td><td>O(log n)</td><td>O(log n)</td><td>O(log n)</td></tr>
+<tr><td>Decrease-key</td><td>O(1)</td><td>O(n)</td><td>O(log n)</td><td>O(log n)</td><td>O(1)</td></tr>
+<tr><td>Merge</td><td>O(1) (lists)</td><td>O(m + n)</td><td>O(m + n)</td><td>O(log n)</td><td>O(1)</td></tr>
+<tr><td>Build from n keys</td><td>O(n)</td><td>O(n log n)</td><td>O(n)</td><td>O(n)</td><td>O(n)</td></tr>
+</tbody></table></div>
+<p>A <b>min-max heap</b> alternates min levels and max levels, giving both the minimum (root) and the maximum (a child of the root) in O(1), with O(log n) insert
+and delete of either.</p>
+<div class="callout note">
+  <div class="callout-title">Where heaps appear in other chapters</div>
+  <ul>
+    <li><b>Dijkstra</b> and <b>Prim</b>: binary heap O((V + E) log V); Fibonacci heap O(E + V log V).</li>
+    <li><b>Huffman coding</b>: repeatedly extract the two smallest frequencies and insert their sum: O(n log n).</li>
+    <li><b>Merging k sorted lists</b> of total size n: a min-heap of the k current heads, O(n log k).</li>
+    <li><b>Scheduling</b> (highest priority job next), event-driven simulation, the median of a stream (a max-heap of the lower half and a min-heap of the upper half).</li>
+  </ul>
+</div>
+<p>One more simulator, this time a min-heap built bottom-up; use <b>Extract root</b> to watch the sift-down, and <b>Heap sort steps</b> to see the passes.</p>
+<div class="heap-sim" data-type="min" data-build="floyd" data-keys="10 8 6 4 2 1 3" data-title="Min-heap: bottom-up build of 10 8 6 4 2 1 3"></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="worked">
+<h2>Worked GATE-style problems</h2>
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">W1</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>The array <code>4 1 3 2 16 9 10 14 8 7</code> is converted into a max-heap with the bottom-up build-heap procedure (sift-down from index ⌊n/2⌋ to 1). The resulting array is</p>
+  <ol class="opts"><li><code>16 14 10 8 7 9 3 2 4 1</code></li><li><code>16 14 10 8 7 3 9 1 4 2</code></li><li><code>16 10 14 8 7 9 3 2 4 1</code></li><li><code>16 14 9 10 7 8 3 2 4 1</code></li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Steps of Figure 10.4: i = 5 (16 vs 7, no swap), i = 4 (2 sinks below 14), i = 3 (3 sinks below 10), i = 2 (1 sinks below 16, then below 7), i = 1 (4 sinks below 16, 14, 8). Result <b>16 14 10 8 7 9 3 2 4 1</b> with 7 swaps.</p><p>Option B is what inserting the keys one by one gives: read the method in the question.</p><p class="ans">Answer: (A)</p></div></details>
+</div>
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">W2</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>The keys 1, 2, 3, 4, 5, 6, 7 are inserted one at a time, in this order, into an initially empty max-heap. The final array is</p>
+  <ol class="opts"><li><code>7 4 6 1 3 2 5</code></li><li><code>7 5 6 4 2 1 3</code></li><li><code>7 6 5 4 3 2 1</code></li><li><code>7 4 6 3 1 2 5</code></li></ol>
+  <details class="solution"><summary>Solution</summary><div><ol><li>1 → [1]. 2: climbs above 1 → [2 1].</li><li>3: climbs above 2 → [3 1 2].</li><li>4 at a[4]: above 1, above 3 → [4 3 2 1].</li><li>5 at a[5]: above 3, above 4 → [5 4 2 1 3].</li><li>6 at a[6]: above 2, above 5 → [6 4 5 1 3 2].</li><li>7 at a[7]: above 5, above 6 → [7 4 6 1 3 2 5].</li></ol><p>Answer <b>7 4 6 1 3 2 5</b>, 10 swaps. Option B is the bottom-up build of the same array (4 swaps).</p><p class="ans">Answer: (A)</p></div></details>
+</div>
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">W3</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>Two delete-max operations are performed on the max-heap <code>16 14 10 8 7 9 3 2 4 1</code>. The resulting array is</p>
+  <ol class="opts"><li><code>10 8 9 4 7 1 3 2</code></li><li><code>10 9 8 4 7 1 3 2</code></li><li><code>14 8 10 4 7 9 3 2 1</code></li><li><code>10 8 9 2 7 1 3 4</code></li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>First delete (Figure 10.3): 1 moves to the root and sinks past 14, 8, 4 → 14 8 10 4 7 9 3 2 1.</p><p>Second: the last key 1 moves to the root: 1 8 10 4 7 9 3 2. Larger child 10 → swap: 10 8 1 4 7 9 3 2. At a[3] the children are 9 and 3 → swap with 9: 10 8 9 4 7 1 3 2. Leaf, stop. Answer <b>10 8 9 4 7 1 3 2</b> (2 swaps). Option C is the state after only one deletion.</p><p class="ans">Answer: (A)</p></div></details>
+</div>
+<div class="q nat" data-answer="4">
+  <div class="q-head"><span class="q-num">W4</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>The array <code>10 8 6 4 2 1 3</code> is turned into a <b>min</b>-heap using the bottom-up build-heap procedure. How many swaps are performed?</p>
+  <details class="solution"><summary>Solution</summary><div><p>i = 3: 6 vs children 1, 3 → swap with 1 (1 swap): 10 8 1 4 2 6 3. i = 2: 8 vs 4, 2 → swap with 2 (1): 10 2 1 4 8 6 3. i = 1: 10 vs 2, 1 → swap with 1: 1 2 10 4 8 6 3; at a[3] children 6, 3 → swap with 3: 1 2 3 4 8 6 10 (2 more).</p><p>Total <b>4</b> swaps; heap 1 2 3 4 8 6 10.</p><p class="ans">Answer: 4</p></div></details>
+</div>
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">W5</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>Heap sort (max-heap, bottom-up build) is applied to <code>5 3 8 1 9 2</code>. What is the array after the build and two extraction passes?</p>
+  <ol class="opts"><li><code>5 3 2 1 8 9</code></li><li><code>8 5 2 1 3 9</code></li><li><code>5 3 8 1 2 9</code></li><li><code>3 1 2 5 8 9</code></li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Build: i = 3: 8 ≥ 2, nothing. i = 2: 3 vs 1, 9 → swap: 5 9 8 1 3 2. i = 1: 5 vs 9, 8 → swap with 9: 9 5 8 1 3 2; 5 vs 1, 3: stop. Heap 9 5 8 1 3 2.</p><p>Pass 1: swap 9 ↔ 2, heap 2 5 8 1 3 → sift 2 below 8 → 8 5 2 1 3 | 9. Pass 2: swap 8 ↔ 3 → 3 5 2 1 | 8 9 → sift 3 below 5 → 5 3 2 1 | 8 9. Answer <b>5 3 2 1 8 9</b> (Figure 10.6).</p><p class="ans">Answer: (A)</p></div></details>
+</div>
+<div class="q nat" data-answer="511">
+  <div class="q-head"><span class="q-num">W6</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>A max-heap holds 1023 distinct keys. What is the minimum number of comparisons that suffices in the worst case to find the smallest key?</p>
+  <details class="solution"><summary>Solution</summary><div><p>The smallest key is a leaf, and every leaf can hold it. A heap of 1023 nodes has ⌈1023/2⌉ = 512 leaves (indices 512 … 1023). Finding the minimum of 512 values takes <b>511</b> comparisons.</p><p class="ans">Answer: 511</p></div></details>
+</div>
+<div class="q mcq msq" data-answer="A,B">
+  <div class="q-head"><span class="q-num">W7</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>A max-heap has 31 distinct keys stored in a[1..31]. Which positions can hold the 3rd largest key? (Select all that apply.)</p>
+  <ol class="opts"><li>a[2]</li><li>a[5]</li><li>a[8]</li><li>a[1]</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>The 3rd largest has only two larger keys, so it has at most two ancestors: depth 1 or 2, i.e. indices 2 … 7. a[2] works (with 2nd largest at a[3]); a[5] works (its ancestors a[2], a[1] hold the 2nd largest and the largest). a[8] is at depth 3 (three ancestors), and a[1] holds the maximum.</p><p class="ans">Answer: A,B</p></div></details>
+</div>
+<div class="q nat" data-answer="80">
+  <div class="q-head"><span class="q-num">W8</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>How many distinct max-heaps can be formed from 7 distinct keys?</p>
+  <details class="solution"><summary>Solution</summary><div><p>The largest key is the root. The shape is a perfect tree of height 2: each subtree of the root has 3 nodes. Choose the left subtree's keys: C(6, 3) = 20. Each 3-key subtree is a heap in H(3) = 2 ways (its maximum on top, the other two in either order).</p><p>H(7) = 20 × 2 × 2 = <b>80</b>.</p><p class="ans">Answer: 80</p></div></details>
+</div>
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">W9</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>A 3-ary max-heap is stored 0-based: the children of a[i] are a[3i + 1], a[3i + 2], a[3i + 3]. Starting from <code>9 5 6 8 3 1</code>, the keys 10 and then 7 are inserted. The resulting array is</p>
+  <ol class="opts"><li><code>10 9 7 8 3 1 5 6</code></li><li><code>10 9 6 8 3 1 5 7</code></li><li><code>10 7 9 8 3 1 5 6</code></li><li><code>10 9 7 8 1 3 5 6</code></li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Insert 10 at a[6]: parent ⌊5/3⌋ = 1 (5) → swap: a[1] = 10, a[6] = 5; parent of 1 is 0 (9) → swap: 10 9 6 8 3 1 5.</p><p>Insert 7 at a[7]: parent ⌊6/3⌋ = 2 (6) → swap: a[2] = 7, a[7] = 6; parent 0 holds 10 → stop. Answer <b>10 9 7 8 3 1 5 6</b> (Figure 10.7).</p><p class="ans">Answer: (A)</p></div></details>
+</div>
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">W10</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>The key 15 is inserted into the max-heap <code>16 14 10 8 7 9 3 2 4 1</code>. The resulting array is</p>
+  <ol class="opts"><li><code>16 15 10 8 14 9 3 2 4 1 7</code></li><li><code>16 14 15 8 7 10 3 2 4 1 9</code></li><li><code>16 15 10 14 7 9 3 2 8 1 4</code></li><li><code>16 14 10 8 15 9 3 2 4 1 7</code></li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>15 goes to a[11]; parent a[5] = 7 → swap; parent a[2] = 14 → swap; parent a[1] = 16 → stop (Figure 10.2). Answer <b>16 15 10 8 14 9 3 2 4 1 7</b>. Option D stops one swap early.</p><p class="ans">Answer: (A)</p></div></details>
+</div>
+<div class="q mcq msq" data-answer="A,D">
+  <div class="q-head"><span class="q-num">W11</span><span class="q-tag msq">MSQ</span><span class="q-marks">1 mark</span></div>
+  <p>Which of the following 1-based arrays are max-heaps? (Select all that apply.)</p>
+  <ol class="opts"><li><code>25 14 16 13 10 8 12</code></li><li><code>25 12 16 13 10 8 14</code></li><li><code>25 14 12 13 10 8 16</code></li><li><code>50 30 40 10 20 35 39</code></li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Check each parent i = 1 … 3 against a[2i], a[2i + 1].</p><ul><li>A: 25 ≥ 14, 16; 14 ≥ 13, 10; 16 ≥ 8, 12. Heap.</li><li>B: a[2] = 12 &lt; a[4] = 13. Not a heap.</li><li>C: a[3] = 12 &lt; a[7] = 16. Not a heap.</li><li>D: 50 ≥ 30, 40; 30 ≥ 10, 20; 40 ≥ 35, 39. Heap.</li></ul><p class="ans">Answer: A,D</p></div></details>
+</div>
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">W12</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>In a min-heap of n elements (n large), the time to find the 7th smallest element is</p>
+  <ol class="opts"><li>Θ(1)</li><li>Θ(log n)</li><li>Θ(n)</li><li>Θ(n log n)</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>The 7th smallest has at most 6 smaller keys, hence at most 6 ancestors: it lies in the first 2⁷ − 1 = 127 positions. Examining (or extracting from a copy of) those 127 positions is a constant amount of work, independent of n.</p><p class="ans">Answer: (A)</p></div></details>
+</div>
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">W13</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>In the max-heap <code>16 14 10 8 7 9 3 2 4 1</code>, the key at a[9] (value 4) is increased to 15 and the heap property is restored. The resulting array is</p>
+  <ol class="opts"><li><code>16 15 10 14 7 9 3 2 8 1</code></li><li><code>16 14 10 15 7 9 3 2 8 1</code></li><li><code>16 15 10 8 7 9 3 2 14 1</code></li><li><code>15 16 10 14 7 9 3 2 8 1</code></li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Increase-key in a max-heap means sift-up from a[9]: parent a[4] = 8 &lt; 15 → swap; parent a[2] = 14 &lt; 15 → swap; parent a[1] = 16 → stop. Result <b>16 15 10 14 7 9 3 2 8 1</b>.</p><p class="ans">Answer: (A)</p></div></details>
+</div>
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">W14</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>The element at position 3 (value 10) is deleted from the max-heap <code>16 14 10 8 7 9 3 2 4 1</code> by moving the last element into position 3 and restoring the heap. The result is</p>
+  <ol class="opts"><li><code>16 14 9 8 7 1 3 2 4</code></li><li><code>16 14 3 8 7 9 1 2 4</code></li><li><code>16 14 1 8 7 9 3 2 4</code></li><li><code>16 14 9 8 7 3 1 2 4</code></li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>a[3] ← a[10] = 1, n = 9. 1 is smaller than its children a[6] = 9 and a[7] = 3, so sift down with the larger child 9: <b>16 14 9 8 7 1 3 2 4</b>. (Had the moved key been larger than its new parent, it would have sifted up instead.)</p><p class="ans">Answer: (A)</p></div></details>
+</div>
+
+</section>
+
+<!-- ============================================================ -->
+<section id="practice">
+<h2>Practice set</h2>
+<p>1-based arrays and max-heaps unless stated; distinct keys; height of a single node = 0.</p>
+<div class="q nat" data-answer="50">
+  <div class="q-head"><span class="q-num">P1</span><span class="q-tag nat">NAT</span></div>
+  <p>How many leaves does a binary heap with 100 nodes have?</p>
+  <details class="solution"><summary>Solution</summary><div><p>⌈100/2⌉ = 50 (indices 51 … 100).</p><p class="ans">Answer: 50</p></div></details>
+</div>
+<div class="q nat" data-answer="9">
+  <div class="q-head"><span class="q-num">P2</span><span class="q-tag nat">NAT</span></div>
+  <p>What is the height of a binary heap with 1000 nodes (single node height 0)?</p>
+  <details class="solution"><summary>Solution</summary><div><p>⌊log₂ 1000⌋ = 9, since 2⁹ = 512 ≤ 1000 &lt; 1024.</p><p class="ans">Answer: 9</p></div></details>
+</div>
+<div class="q nat" data-answer="6">
+  <div class="q-head"><span class="q-num">P3</span><span class="q-tag nat">NAT</span></div>
+  <p>A binary heap is stored 0-based in a C array. What is the index of the parent of the element at index 13?</p>
+  <details class="solution"><summary>Solution</summary><div><p>⌊(13 − 1)/2⌋ = 6. (Its sibling is at 14.)</p><p class="ans">Answer: 6</p></div></details>
+</div>
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P4</span><span class="q-tag">MCQ</span></div>
+  <p>The bottom-up build-heap procedure is applied to <code>1 2 3 4 5 6 7</code> to obtain a max-heap. The result is</p>
+  <ol class="opts"><li><code>7 5 6 4 2 1 3</code></li><li><code>7 4 6 1 3 2 5</code></li><li><code>7 6 5 4 3 2 1</code></li><li><code>7 5 6 1 4 2 3</code></li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>i = 3: 3 ↔ 7 → 1 2 7 4 5 6 3. i = 2: 2 ↔ 5 → 1 5 7 4 2 6 3. i = 1: 1 ↔ 7, then 1 ↔ 6 → 7 5 6 4 2 1 3. Four swaps.</p><p class="ans">Answer: (A)</p></div></details>
+</div>
+<div class="q nat" data-answer="5">
+  <div class="q-head"><span class="q-num">P5</span><span class="q-tag nat">NAT</span></div>
+  <p>The keys 10, 20, 15, 30, 40 are inserted in this order into an empty max-heap. How many swaps happen in total?</p>
+  <details class="solution"><summary>Solution</summary><div><p>20: 1 swap ([20 10]). 15: 0. 30 at a[4]: above 10, then above 20: 2 ([30 20 15 10]). 40 at a[5]: above 20, then above 30: 2. Total 5; heap 40 30 15 10 20 (bottom-up build would need only 3).</p><p class="ans">Answer: 5</p></div></details>
+</div>
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P6</span><span class="q-tag">MCQ</span></div>
+  <p>The keys 10, 8, 6, 4, 2, 1, 3 are inserted one by one into an empty <b>min</b>-heap. The final array is</p>
+  <ol class="opts"><li><code>1 4 2 10 6 8 3</code></li><li><code>1 2 3 4 8 6 10</code></li><li><code>1 4 2 10 8 6 3</code></li><li><code>1 2 4 3 6 8 10</code></li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>[10] → [8 10] → [6 10 8] → 4 rises twice: [4 6 8 10] → 2 rises twice: [2 4 8 10 6] → 1 rises twice: [1 4 2 10 6 8] → 3 at a[7], parent a[3] = 2 &lt; 3: stays. Result 1 4 2 10 6 8 3 (8 swaps). Option B is the bottom-up result.</p><p class="ans">Answer: (A)</p></div></details>
+</div>
+<div class="q nat" data-answer="8">
+  <div class="q-head"><span class="q-num">P7</span><span class="q-tag nat">NAT</span></div>
+  <p>How many distinct max-heaps can be built from 5 distinct keys?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Left subtree has 3 nodes, right 1: C(4, 3) · H(3) · H(1) = 4 · 2 · 1 = 8.</p><p class="ans">Answer: 8</p></div></details>
+</div>
+<div class="q nat" data-answer="20">
+  <div class="q-head"><span class="q-num">P8</span><span class="q-tag nat">NAT</span></div>
+  <p>How many distinct min-heaps can be built from 6 distinct keys?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Left subtree 3 nodes, right 2 nodes: C(5, 3) · H(3) · H(2) = 10 · 2 · 1 = 20.</p><p class="ans">Answer: 20</p></div></details>
+</div>
+<div class="q mcq msq" data-answer="A,B">
+  <div class="q-head"><span class="q-num">P9</span><span class="q-tag msq">MSQ</span></div>
+  <p>Which statements about heap sort are true? (Select all that apply.)</p>
+  <ol class="opts"><li>It sorts in place with O(1) extra space.</li><li>Its worst-case time is Θ(n log n).</li><li>It is stable.</li><li>It runs in Θ(n) on an already sorted input.</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Heap sort is in place and Θ(n log n) in every case; it is not stable and not adaptive.</p><p class="ans">Answer: A,B</p></div></details>
+</div>
+<div class="q nat" data-answer="8">
+  <div class="q-head"><span class="q-num">P10</span><span class="q-tag nat">NAT</span></div>
+  <p>A max-heap has 31 nodes (height 4). What is the maximum number of key comparisons made by one delete-max (two comparisons per level)?</p>
+  <details class="solution"><summary>Solution</summary><div><p>The key moved to the root may sink 4 levels; each level compares the two children and then the larger child with the key: 2 × 4 = 8.</p><p class="ans">Answer: 8</p></div></details>
+</div>
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P11</span><span class="q-tag">MCQ</span></div>
+  <p>Which array is <b>not</b> a max-heap?</p>
+  <ol class="opts"><li><code>16 14 10 8 7 9 3 2 4 8</code></li><li><code>16 14 10 8 7 9 3 2 4 1</code></li><li><code>9 8 7 6 5 4 3</code></li><li><code>10 9 8</code></li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>In A, a[5] = 7 has child a[10] = 8.</p><p class="ans">Answer: (A)</p></div></details>
+</div>
+<div class="q nat" data-answer="13">
+  <div class="q-head"><span class="q-num">P12</span><span class="q-tag nat">NAT</span></div>
+  <p>A 3-ary heap is stored 0-based (children of i at 3i + 1 … 3i + 3). What is the index of the first child of the element at index 4?</p>
+  <details class="solution"><summary>Solution</summary><div><p>3 · 4 + 1 = 13 (children 13, 14, 15).</p><p class="ans">Answer: 13</p></div></details>
+</div>
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P13</span><span class="q-tag">MCQ</span></div>
+  <p>The time to find the maximum element in a min-heap of n elements is</p>
+  <ol class="opts"><li>Θ(n)</li><li>Θ(1)</li><li>Θ(log n)</li><li>Θ(n log n)</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>The maximum is one of the ⌈n/2⌉ leaves: ⌈n/2⌉ − 1 comparisons.</p><p class="ans">Answer: (A)</p></div></details>
+</div>
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P14</span><span class="q-tag">MCQ</span></div>
+  <p>Two binary max-heaps of n elements each, stored in arrays, are merged into one binary max-heap. The best possible worst-case time is</p>
+  <ol class="opts"><li>Θ(n)</li><li>Θ(log n)</li><li>Θ(n log n)</li><li>Θ(n²)</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Concatenate the arrays (2n elements) and run bottom-up build-heap: Θ(n). Inserting the elements one by one would cost Θ(n log n).</p><p class="ans">Answer: (A)</p></div></details>
+</div>
+<div class="q nat" data-answer="11">
+  <div class="q-head"><span class="q-num">P15</span><span class="q-tag nat">NAT</span></div>
+  <p>The array <code>1 2 3 … 15</code> is converted into a max-heap by bottom-up build-heap. How many swaps are made?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Every sifted key is smaller than everything below it, so each internal node sinks to the bottom: 4 nodes of height 1 sink 1 level, 2 nodes of height 2 sink 2, the root sinks 3: 4 + 4 + 3 = 11 = 15 − (number of 1-bits in 15 = 4).</p><p class="ans">Answer: 11</p></div></details>
+</div>
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P16</span><span class="q-tag">MCQ</span></div>
+  <p>In a max-heap of n ≥ 3 distinct keys stored in a[1..n], the second largest key is</p>
+  <ol class="opts"><li>at a[2] or a[3]</li><li>always at a[2]</li><li>at some leaf</li><li>anywhere in a[2..n]</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>It has one larger key, so at most one ancestor: it is a child of the root.</p><p class="ans">Answer: (A)</p></div></details>
+</div>
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P17</span><span class="q-tag">MCQ</span></div>
+  <p>Dijkstra's algorithm on a graph with V vertices and E edges, using a binary min-heap with decrease-key, runs in</p>
+  <ol class="opts"><li>O((V + E) log V)</li><li>O(V²)</li><li>O(E + V log V)</li><li>O(VE)</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>V extract-min and up to E decrease-key operations, each O(log V). O(E + V log V) needs a Fibonacci heap; O(V²) is the array version.</p><p class="ans">Answer: (A)</p></div></details>
+</div>
+<div class="q nat" data-answer="14">
+  <div class="q-head"><span class="q-num">P18</span><span class="q-tag nat">NAT</span></div>
+  <p>A max-heap holds 31 distinct keys in a[1..31]. In how many different positions can the 4th largest key appear (over all possible max-heaps of these keys)?</p>
+  <details class="solution"><summary>Solution</summary><div><p>It has at most 3 ancestors and is not the root: depth 1, 2 or 3, i.e. indices 2 … 15. Each of these 14 positions is achievable (put the larger keys on its ancestors and elsewhere as needed).</p><p class="ans">Answer: 14</p></div></details>
+</div>
+
+</section>
+
+<!-- ============================================================ -->
+<section id="traps">
+<h2>Traps and night-before revision</h2>
+<div class="callout trap">
+  <div class="callout-title">Mistakes that cost marks</div>
+  <ul>
+    <li>Using the insertion method when the question says build-heap / heapify (or the reverse). They give different arrays.</li>
+    <li>Starting Floyd's loop at the last index instead of at ⌊n/2⌋, or running it from the root downwards (top-down does not work).</li>
+    <li>Swapping with the smaller child during sift-down in a max-heap.</li>
+    <li>Counting comparisons as one per level in sift-down; it is two (except where a node has a single child).</li>
+    <li>Mixing 0-based and 1-based index formulas; check which one the question uses (C code is usually 0-based).</li>
+    <li>Treating a heap like a BST: left and right children are unordered; searching is Θ(n).</li>
+    <li>Saying the minimum of a max-heap is at index n. It is at some leaf, any of the last ⌈n/2⌉ positions.</li>
+    <li>Calling heap sort stable or adaptive. It is neither, but it is in place.</li>
+    <li>Saying build-heap is Θ(n log n) because each sift-down is O(log n). The sum is Θ(n).</li>
+  </ul>
+</div>
+<div class="quick-rev">
+  <h3>Night-before list</h3>
+  <ol>
+    <li>Heap = complete binary tree + heap order. Root = max (min).</li>
+    <li>1-based: children 2i, 2i + 1; parent ⌊i/2⌋. 0-based: 2i + 1, 2i + 2; parent ⌊(i − 1)/2⌋.</li>
+    <li>Height ⌊log₂ n⌋. Leaves ⌈n/2⌉ at indices ⌊n/2⌋ + 1 … n. At most ⌈n/2^(h+1)⌉ nodes of height h.</li>
+    <li>Insert: append, sift up. ≤ ⌊log₂ n⌋ swaps, one comparison per level.</li>
+    <li>Extract: last to root, sift down with the larger child. 2 comparisons per level.</li>
+    <li>Build by insertion: Θ(n log n) worst. Floyd: siftDown for i = ⌊n/2⌋ … 1, Θ(n), Σh/2^h = 2.</li>
+    <li>Floyd swaps ≤ Σ heights = n − (1-bits of n): 11 for n = 15, 8 for n = 10.</li>
+    <li>Floyd on 4 1 3 2 16 9 10 14 8 7 → 16 14 10 8 7 9 3 2 4 1; insertion → 16 14 10 8 7 3 9 1 4 2.</li>
+    <li>Increase-key (max-heap): sift up. Decrease-key: sift down. Delete at i: move last in, sift up or down.</li>
+    <li>k-th largest lies at depth 1 … k − 1 (indices 2 … 2^k − 1). 2nd largest: index 2 or 3.</li>
+    <li>Min in a max-heap: among the ⌈n/2⌉ leaves, ⌈n/2⌉ − 1 comparisons.</li>
+    <li>Constant k-th smallest in a min-heap: O(1). k smallest sorted: O(n + k log n).</li>
+    <li>Merge two binary heaps: Θ(m + n). Search: Θ(n).</li>
+    <li>Heap sort: Θ(n log n) always, in place, not stable; after k passes the k largest sit at the end.</li>
+    <li>Number of heaps H(n) = C(n − 1, L)·H(L)·H(R): 1, 1, 2, 3, 8, 20, 80, 210, 896, 3360.</li>
+    <li>d-ary (0-based): children d·i + 1 … d·i + d, parent ⌊(i − 1)/d⌋; insert O(log_d n), delete O(d log_d n).</li>
+    <li>Fibonacci heap: insert, decrease-key, merge O(1) amortized; Dijkstra O(E + V log V).</li>
+  </ol>
+</div>
+</section>
+
+</main>
+
+<aside id="toc" aria-label="On this page"></aside>
+</div>
+
+<script src="assets/dsa-core.js"></script>
+<script src="assets/dsa-ds.js"></script>
+<script src="assets/dsa-graph.js"></script>
+<script src="assets/dsa-algo.js"></script>
+</body>
+</html>

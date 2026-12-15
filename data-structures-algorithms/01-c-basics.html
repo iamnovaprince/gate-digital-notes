@@ -1,0 +1,1015 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>01 · C Basics — GATE CSE Data Structures &amp; Algorithms</title>
+<script>(function(){try{var t=localStorage.getItem('dsa-theme');if(!t)t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.setAttribute('data-theme',t);}catch(e){}})();</script>
+<link rel="stylesheet" href="assets/dsa.css">
+</head>
+<body data-page="01">
+<svg class="svg-defs" aria-hidden="true" focusable="false"><defs>
+  <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c1" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c2" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c3" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c4" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c5" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c6" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c6" d="M0,0 L10,5 L0,10 z"/></marker>
+</defs></svg>
+
+<div class="app">
+<nav id="sidebar" aria-label="Chapters"></nav>
+
+<main class="content">
+
+<header class="chapter-hero">
+  <div class="eyebrow">Chapter 01 · Programming</div>
+  <h1>C Basics: Types, Operators, Control Flow &amp; Storage Classes</h1>
+  <p class="lede">GATE does not test whether you can write C; it tests whether you can <em>execute</em> C in your head, exactly.
+  Almost every programming question is "what does this print / return". This chapter builds the precise model you need:
+  how big each type is and what happens when it overflows, how mixed-type expressions are converted, which operator binds
+  first, when side effects happen (and when the code is simply undefined), how <code>switch</code> and loops really run,
+  and how scope, lifetime and <code>static</code> change a variable's value across calls, including the static vs dynamic
+  scoping questions GATE asks regularly.</p>
+  <div class="meta-row">
+    <span class="chip c1"><b>Syllabus</b> Programming in C</span>
+    <span class="chip c4"><b>GATE weight</b> ≈ 1–2 questions / year (with chapter 02 and 03)</span>
+    <span class="chip c2"><b>Reading</b> ~2 h + practice</span>
+  </div>
+</header>
+
+<div class="radar">
+  <div class="radar-title">🎯 Exam radar: how GATE tests this chapter</div>
+  <ul>
+    <li><span class="r-topic">Output of a short program</span><span class="r-bar" style="--v:95%"></span><span class="r-note">Loops, switch, ++/--, short-circuit, static locals. Usually NAT ("the value printed is ___").</span></li>
+    <li><span class="r-topic">static variables across calls</span><span class="r-bar" style="--v:75%"></span><span class="r-note">A function with a <code>static</code> local called several times or recursively: track one shared copy.</span></li>
+    <li><span class="r-topic">Static vs dynamic scoping</span><span class="r-bar" style="--v:55%"></span><span class="r-note">"What is printed under static scoping and under dynamic scoping?" Needs the call chain, not the code layout.</span></li>
+    <li><span class="r-topic">Types, conversions, overflow</span><span class="r-bar" style="--v:50%"></span><span class="r-note">unsigned / signed comparison, char overflow, integer division, two's complement bit patterns.</span></li>
+    <li><span class="r-topic">Operators &amp; precedence</span><span class="r-bar" style="--v:45%"></span><span class="r-note">Bitwise tricks, comma operator, <code>?:</code>, shift and relational precedence, macros without parentheses.</span></li>
+  </ul>
+</div>
+
+<!-- ============================================================ -->
+<section id="model">
+<h2>The execution model GATE assumes</h2>
+
+<p>A C program is a set of functions; execution starts at <code>main</code>. Source text goes through four stages before it runs.
+Questions about macros are really questions about stage 1: the preprocessor does pure text substitution before the compiler
+sees any types or precedence.</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 780 150" role="img" aria-label="Compilation pipeline: preprocessor, compiler, assembler, linker, loader">
+  <rect class="box c6" x="10" y="44" width="92" height="52" rx="8"/><text class="txt mid bold" x="56" y="68">prog.c</text><text class="txt tiny mid muted" x="56" y="84">source</text>
+  <rect class="box c1" x="140" y="44" width="110" height="52" rx="8"/><text class="txt mid bold" x="195" y="66">Preprocessor</text><text class="txt tiny mid" x="195" y="82">#include, #define</text>
+  <rect class="box c4" x="290" y="44" width="100" height="52" rx="8"/><text class="txt mid bold" x="340" y="66">Compiler</text><text class="txt tiny mid" x="340" y="82">types, syntax → asm</text>
+  <rect class="box c3" x="430" y="44" width="100" height="52" rx="8"/><text class="txt mid bold" x="480" y="66">Assembler</text><text class="txt tiny mid" x="480" y="82">→ object file .o</text>
+  <rect class="box c2" x="570" y="44" width="90" height="52" rx="8"/><text class="txt mid bold" x="615" y="66">Linker</text><text class="txt tiny mid" x="615" y="82">+ libraries</text>
+  <rect class="box c5" x="694" y="44" width="78" height="52" rx="8"/><text class="txt mid bold" x="733" y="66">a.out</text><text class="txt tiny mid" x="733" y="82">loader runs it</text>
+  <line class="ln" x1="102" y1="70" x2="138" y2="70" marker-end="url(#arr)"/>
+  <line class="ln" x1="250" y1="70" x2="288" y2="70" marker-end="url(#arr)"/>
+  <line class="ln" x1="390" y1="70" x2="428" y2="70" marker-end="url(#arr)"/>
+  <line class="ln" x1="530" y1="70" x2="568" y2="70" marker-end="url(#arr)"/>
+  <line class="ln" x1="660" y1="70" x2="692" y2="70" marker-end="url(#arr)"/>
+  <text class="txt small mid c1" x="195" y="122">text only: no types, no precedence</text>
+  <text class="txt small mid c4" x="340" y="122">errors: syntax, type</text>
+  <text class="txt small mid c2" x="615" y="122">errors: undefined reference</text>
+</svg>
+<figcaption><b>Figure 1.1</b> From source to executable. A missing function body is a <em>linker</em> error; a missing semicolon is a <em>compiler</em> error; a macro is expanded before either sees it.</figcaption>
+</figure>
+
+<div class="callout note">
+  <div class="callout-title">The machine this chapter assumes</div>
+  <p>Unless a question says otherwise: <code>char</code> 1 byte, <code>short</code> 2, <code>int</code> 4, <code>float</code> 4, <code>double</code> 8, pointers 4
+  (GATE usually states the pointer size; on a 64-bit machine they are 8), two's complement integers, and plain <code>char</code> is signed (true on x86 with GCC,
+  but implementation-defined). <code>long</code> is 4 bytes on Windows and 8 on 64-bit Linux, so GATE avoids it in numeric answers.</p>
+</div>
+
+<h3>Defined, unspecified, implementation-defined, undefined</h3>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Category</th><th>Meaning</th><th>Example</th><th>What to answer</th></tr></thead>
+<tbody>
+<tr><td><b>Defined</b></td><td>The standard fixes the result.</td><td><code>7 / 2</code> is 3; unsigned arithmetic wraps mod 2ⁿ</td><td>Compute it.</td></tr>
+<tr><td><b>Implementation-defined</b></td><td>The compiler chooses and documents a result.</td><td>signedness of <code>char</code>, <code>-8 &gt;&gt; 1</code>, <code>sizeof(long)</code></td><td>Use the usual choice (signed char, arithmetic shift) and say so.</td></tr>
+<tr><td><b>Unspecified</b></td><td>One of several results; need not be documented.</td><td>order in which function arguments are evaluated: <code>f(g(), h())</code></td><td>"Cannot be determined" if the output depends on it.</td></tr>
+<tr><td><b>Undefined behaviour (UB)</b></td><td>No requirement at all; anything may happen.</td><td><code>i = i++;</code>, signed overflow, writing to a string literal, out-of-bounds access</td><td>Recognise it; GATE options say "compiler dependent" / "undefined".</td></tr>
+</tbody></table></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="types">
+<h2>Data types, sizes and ranges</h2>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Type</th><th class="num">Bytes (typical)</th><th>Range</th><th>printf</th></tr></thead>
+<tbody>
+<tr><td><code>char</code> / <code>signed char</code></td><td class="num">1</td><td>−128 … 127</td><td><code>%c</code>, <code>%d</code></td></tr>
+<tr><td><code>unsigned char</code></td><td class="num">1</td><td>0 … 255</td><td><code>%u</code>, <code>%d</code> (promoted)</td></tr>
+<tr><td><code>short</code></td><td class="num">2</td><td>−32768 … 32767</td><td><code>%hd</code></td></tr>
+<tr><td><code>unsigned short</code></td><td class="num">2</td><td>0 … 65535</td><td><code>%hu</code></td></tr>
+<tr><td><code>int</code></td><td class="num">4</td><td>−2³¹ … 2³¹ − 1 (−2147483648 … 2147483647)</td><td><code>%d</code></td></tr>
+<tr><td><code>unsigned int</code></td><td class="num">4</td><td>0 … 2³² − 1 (4294967295)</td><td><code>%u</code>, <code>%x</code>, <code>%o</code></td></tr>
+<tr><td><code>long long</code></td><td class="num">8</td><td>−2⁶³ … 2⁶³ − 1</td><td><code>%lld</code></td></tr>
+<tr><td><code>float</code></td><td class="num">4</td><td>≈ ±3.4 × 10³⁸, ~7 significant digits</td><td><code>%f</code></td></tr>
+<tr><td><code>double</code></td><td class="num">8</td><td>≈ ±1.8 × 10³⁰⁸, ~15–16 digits</td><td><code>%lf</code> (scanf), <code>%f</code> (printf)</td></tr>
+</tbody></table></div>
+
+<div class="formula">
+  <div class="f-name">Range of an n-bit integer</div>
+  <div class="f-expr">signed: −2ⁿ⁻¹ … 2ⁿ⁻¹ − 1 &nbsp;&nbsp;·&nbsp;&nbsp; unsigned: 0 … 2ⁿ − 1</div>
+  <div class="f-where">Two's complement has one more negative value than positive ones: −128 has no positive partner in 8 bits, so <code>-(-128)</code> overflows.</div>
+</div>
+
+<h3>Two's complement in one picture</h3>
+<p>An n-bit pattern is read as unsigned (weights 2ⁿ⁻¹ … 1) or as signed, where the top bit has weight <b>−2ⁿ⁻¹</b>. To negate: invert all bits and add 1
+(so <code>-x == ~x + 1</code> and <code>~x == -x - 1</code>). Arithmetic wraps around the circle below.</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 720 280" role="img" aria-label="Four-bit two's complement wheel">
+  <circle class="box plain" cx="190" cy="140" r="112"/>
+  <g>
+    <text class="txt small mid mono" x="190" y="36">0000</text><text class="txt tiny mid c1" x="190" y="50">0</text>
+    <text class="txt small mid mono" x="246" y="50">0001</text><text class="txt tiny mid c1" x="246" y="64">1</text>
+    <text class="txt small mid mono" x="284" y="88">0010</text><text class="txt tiny mid c1" x="284" y="102">2</text>
+    <text class="txt small mid mono" x="300" y="138">0011</text><text class="txt tiny mid c1" x="300" y="152">3</text>
+    <text class="txt small mid mono" x="286" y="190">0100</text><text class="txt tiny mid c1" x="286" y="204">4</text>
+    <text class="txt small mid mono" x="250" y="228">0101</text><text class="txt tiny mid c1" x="250" y="242">5</text>
+    <text class="txt small mid mono" x="212" y="250">0110</text><text class="txt tiny mid c1" x="190" y="234">6</text>
+    <text class="txt small mid mono" x="160" y="262">0111</text><text class="txt tiny mid c1" x="160" y="248">7</text>
+    <text class="txt small mid mono" x="118" y="238">1000</text><text class="txt tiny mid c5" x="118" y="224">−8</text>
+    <text class="txt small mid mono" x="86" y="206">1001</text><text class="txt tiny mid c5" x="86" y="192">−7</text>
+    <text class="txt small mid mono" x="70" y="160">1010</text><text class="txt tiny mid c5" x="70" y="146">−6</text>
+    <text class="txt small mid mono" x="72" y="112">1011</text><text class="txt tiny mid c5" x="72" y="98">−5</text>
+    <text class="txt small mid mono" x="92" y="72">1100</text><text class="txt tiny mid c5" x="92" y="86">−4</text>
+    <text class="txt small mid mono" x="134" y="46">1101</text><text class="txt tiny mid c5" x="134" y="60">−3</text>
+  </g>
+  <text class="txt tiny mid muted" x="190" y="132">(1110 = −2,</text><text class="txt tiny mid muted" x="190" y="146">1111 = −1)</text>
+  <path class="ln c5 thick" d="M 172 262 Q 145 275 125 252" marker-end="url(#arr-c5)"/>
+  <text class="txt small c5" x="340" y="40">7 + 1 = 0111 + 0001 = 1000</text>
+  <text class="txt small c5" x="340" y="58">→ read as signed: −8 (overflow)</text>
+  <text class="txt small c2" x="340" y="98">unsigned 15 + 1 = 1111 + 0001</text>
+  <text class="txt small c2" x="340" y="116">= 0000 (wraps to 0: defined)</text>
+  <text class="txt small" x="340" y="156">−x = ~x + 1:  5 = 0101 → 1010 + 1 = 1011 = −5</text>
+  <text class="txt small" x="340" y="186">Same bits, two meanings: 1011 = 11 unsigned, −5 signed</text>
+  <text class="txt small muted" x="340" y="216">Signed overflow in C is undefined behaviour; in practice</text>
+  <text class="txt small muted" x="340" y="234">it wraps like this circle, which is what GATE options assume.</text>
+</svg>
+<figcaption><b>Figure 1.2</b> The 4-bit wheel. Moving clockwise adds 1. Crossing from 0111 to 1000 is signed overflow; crossing from 1111 to 0000 is unsigned wrap-around.</figcaption>
+</figure>
+
+<div class="bits-calc" data-value="-5" data-bits="8"></div>
+
+<h3><code>sizeof</code></h3>
+<ul>
+  <li><code>sizeof</code> is an operator evaluated at compile time; its operand is <b>not executed</b>: after <code>int i = 5; int s = sizeof(i++);</code>, <code>i</code> is still 5 and <code>s</code> is 4.</li>
+  <li>The result type is <code>size_t</code> (unsigned). <code>sizeof(int) &gt; -1</code> is <b>false</b>: −1 converts to a huge unsigned value.</li>
+  <li><code>sizeof('a')</code> is 4 in C (a character constant has type <code>int</code>), 1 in C++. <code>sizeof("abc")</code> is 4 (includes <code>'\0'</code>).</li>
+  <li><code>sizeof(arr)</code> of an array gives the whole array (<code>int a[10]</code> → 40); inside a function receiving <code>int a[]</code> it gives the pointer size (chapter 02).</li>
+</ul>
+
+<h3>Constants and literals</h3>
+<div class="grid-2">
+  <div class="card c1">
+    <h4>Integer constants</h4>
+    <p><code>25</code> decimal, <code>025</code> <b>octal</b> (= 21), <code>0x25</code> hex (= 37), <code>25u</code> unsigned, <code>25L</code> long.
+    A leading zero silently makes octal: <code>010 + 1</code> is 9. <code>09</code> is a compile error (9 is not an octal digit).</p>
+  </div>
+  <div class="card c3">
+    <h4>Character constants</h4>
+    <p><code>'A'</code> = 65, <code>'a'</code> = 97, <code>'0'</code> = 48, <code>'\0'</code> = 0, <code>'\n'</code> = 10. So <code>'a' - 'A'</code> = 32,
+    <code>c - '0'</code> converts a digit character to its value, <code>'A' + 2</code> is <code>'C'</code>.</p>
+  </div>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="conversions">
+<h2>Type conversions: the rules behind "surprising" outputs</h2>
+
+<ol class="steps">
+  <li><b>Integer promotion.</b> In any expression, <code>char</code>, <code>short</code> (signed or unsigned) and bit-fields are first converted to <code>int</code>.
+  So <code>char a = 100, b = 100; int c = a + b;</code> gives 200, no overflow (the sum is computed in <code>int</code>).</li>
+  <li><b>Usual arithmetic conversions.</b> For a binary operator with mixed types, convert to the "higher" type: <code>long double</code> &gt; <code>double</code> &gt; <code>float</code>
+  &gt; <code>unsigned long long</code> &gt; <code>long long</code> &gt; <code>unsigned long</code> &gt; <code>long</code> &gt; <code>unsigned int</code> &gt; <code>int</code>.
+  When an <code>int</code> meets an <code>unsigned int</code>, the <code>int</code> becomes unsigned.</li>
+  <li><b>Assignment</b> converts the right side to the type of the left side: to a narrower unsigned type → keep the value mod 2ⁿ;
+  to a narrower signed type → implementation-defined (in practice: keep the low bits, reinterpret); floating to integer → <b>truncate toward zero</b> (UB if out of range).</li>
+</ol>
+
+<div class="callout trap">
+  <div class="callout-title">Trap: signed meets unsigned</div>
+<pre><code>int i = -1;
+unsigned int u = 1;
+if (i &lt; u) printf("less"); else printf("not less");   /* prints: not less */</code></pre>
+  <p><code>i</code> is converted to <code>unsigned</code>: −1 becomes 2³² − 1 = 4294967295, which is not less than 1. The same happens with
+  <code>sizeof</code> and <code>strlen</code> results (type <code>size_t</code>): <code>if (strlen(s) - 5 &gt;= 0)</code> is always true.</p>
+</div>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Expression / code</th><th>Result</th><th>Why</th></tr></thead>
+<tbody>
+<tr><td><code>7 / 2</code>, <code>7 / 2.0</code></td><td>3, 3.5</td><td>int / int is integer division; one double operand makes it double.</td></tr>
+<tr><td><code>int x = 7 / 2 * 2.0;</code></td><td>6</td><td>(7/2) = 3 first (left to right), 3 × 2.0 = 6.0, assigned to int.</td></tr>
+<tr><td><code>float f = 7 / 2;</code></td><td>3.0</td><td>Division done in int before the conversion.</td></tr>
+<tr><td><code>int k = 3.99;</code>, <code>int k = -3.99;</code></td><td>3, −3</td><td>Truncation toward zero (not floor).</td></tr>
+<tr><td><code>unsigned char c = 300;</code></td><td>44</td><td>300 mod 256.</td></tr>
+<tr><td><code>char c = 200; printf("%d", c);</code></td><td>−56</td><td>Low 8 bits 11001000 read as signed (signed char assumed).</td></tr>
+<tr><td><code>unsigned int u = -1; printf("%u", u);</code></td><td>4294967295</td><td>−1 mod 2³².</td></tr>
+<tr><td><code>printf("%d", 'A' + 1);</code>, <code>printf("%c", 'A' + 1);</code></td><td>66, B</td><td>Character arithmetic is integer arithmetic.</td></tr>
+<tr><td><code>(float)0.1 == 0.1</code></td><td>false (0)</td><td>0.1 is a double; the float rounds differently. Never compare floats with ==.</td></tr>
+</tbody></table></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="operators">
+<h2>Operators</h2>
+
+<h3>Arithmetic: / and % with negative operands</h3>
+<p>Since C99, integer division truncates toward zero, and <code>a % b</code> has the <b>sign of the dividend</b> <code>a</code>, so that
+<code>(a / b) * b + a % b == a</code> always holds.</p>
+<div class="tbl-wrap"><table class="tbl center-cols">
+<thead><tr><th>a, b</th><th>a / b</th><th>a % b</th></tr></thead>
+<tbody>
+<tr><td>7, 2</td><td>3</td><td>1</td></tr>
+<tr><td>−7, 2</td><td>−3</td><td>−1</td></tr>
+<tr><td>7, −2</td><td>−3</td><td>1</td></tr>
+<tr><td>−7, −2</td><td>3</td><td>−1</td></tr>
+</tbody></table></div>
+<p><code>%</code> needs integer operands (<code>5.5 % 2</code> is a compile error; use <code>fmod</code>). Division or modulo by zero is UB.</p>
+
+<h3>Relational and logical operators: short-circuit evaluation</h3>
+<p>Relational and logical operators yield <code>int</code> 1 or 0. <code>&amp;&amp;</code> and <code>||</code> evaluate left to right, stop as soon as the result is known,
+and the right operand's side effects are then <b>skipped</b>. Both are sequence points, so <code>i++ &amp;&amp; i++</code> is well defined.</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 170" role="img" aria-label="Short circuit evaluation of AND and OR">
+  <rect class="box c1" x="20" y="30" width="150" height="44" rx="8"/><text class="txt mid mono" x="95" y="57">A &amp;&amp; B</text>
+  <rect class="box c5" x="230" y="10" width="200" height="40" rx="8"/><text class="txt mid small" x="330" y="35">A is 0 → result 0, B skipped</text>
+  <rect class="box c2" x="230" y="60" width="200" height="40" rx="8"/><text class="txt mid small" x="330" y="85">A non-zero → evaluate B</text>
+  <line class="ln" x1="170" y1="46" x2="228" y2="30" marker-end="url(#arr)"/><line class="ln" x1="170" y1="58" x2="228" y2="80" marker-end="url(#arr)"/>
+  <rect class="box c1" x="20" y="112" width="150" height="44" rx="8"/><text class="txt mid mono" x="95" y="139">A || B</text>
+  <rect class="box c5" x="230" y="112" width="200" height="40" rx="8"/><text class="txt mid small" x="330" y="137">A non-zero → result 1, B skipped</text>
+  <line class="ln" x1="170" y1="134" x2="228" y2="132" marker-end="url(#arr)"/>
+  <text class="txt small" x="460" y="40">int i = 0, j = 0;</text>
+  <text class="txt small" x="460" y="60">if (i++ &amp;&amp; j++) …   /* i++ yields 0 */</text>
+  <text class="txt small c5" x="460" y="80">→ i = 1, j = 0 (j++ never runs)</text>
+  <text class="txt small" x="460" y="120">int a = 1, b = 0;</text>
+  <text class="txt small" x="460" y="140">int c = a || ++b;</text>
+  <text class="txt small c5" x="460" y="160">→ c = 1, b = 0</text>
+</svg>
+<figcaption><b>Figure 1.3</b> Short-circuit evaluation. In <code>x || y &amp;&amp; z</code>, <code>&amp;&amp;</code> binds tighter, so it is <code>x || (y &amp;&amp; z)</code>: if x is true, nothing else runs.</figcaption>
+</figure>
+
+<h3>Bitwise operators and the tricks GATE reuses</h3>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Idiom</th><th>Effect</th><th>Example (8-bit)</th></tr></thead>
+<tbody>
+<tr><td><code>x &amp; 1</code></td><td>1 if x is odd</td><td>13 &amp; 1 = 1</td></tr>
+<tr><td><code>x &lt;&lt; k</code>, <code>x &gt;&gt; k</code></td><td>× 2ᵏ, ÷ 2ᵏ (floor for non-negative)</td><td>5 &lt;&lt; 3 = 40; 45 &gt;&gt; 2 = 11</td></tr>
+<tr><td><code>x &amp; (x - 1)</code></td><td>clears the lowest set bit; 0 iff x is a power of 2 (x &gt; 0)</td><td>0110 1000 → 0110 0000</td></tr>
+<tr><td><code>x &amp; -x</code></td><td>isolates the lowest set bit</td><td>12 &amp; −12 = 4</td></tr>
+<tr><td><code>x ^ x</code>, <code>x ^ 0</code></td><td>0, x (XOR swap and "find the odd one out")</td><td>a ^= b; b ^= a; a ^= b; swaps (fails if a and b are the same object)</td></tr>
+<tr><td><code>~x</code></td><td>flip all bits = −x − 1</td><td>~5 = −6, ~0 = −1</td></tr>
+<tr><td><code>x | (1 &lt;&lt; k)</code>, <code>x &amp; ~(1 &lt;&lt; k)</code>, <code>(x &gt;&gt; k) &amp; 1</code></td><td>set, clear, test bit k</td><td></td></tr>
+</tbody></table></div>
+<p>Right-shifting a negative signed value is implementation-defined; compilers use an arithmetic shift (copy the sign bit), so <code>-8 &gt;&gt; 1</code> is −4.
+Shifting by a count ≥ the width (e.g. <code>1 &lt;&lt; 32</code> for a 32-bit int) is UB.</p>
+
+<pre><code>int count(unsigned int x) {       /* Brian Kernighan's loop */
+    int c = 0;
+    while (x) { x = x &amp; (x - 1); c++; }
+    return c;                     /* number of 1 bits: the loop runs popcount(x) times */
+}</code></pre>
+
+<h3>Increment, decrement and sequence points</h3>
+<p><code>++i</code> increments and yields the new value; <code>i++</code> yields the old value and increments "before the next sequence point".
+Sequence points: end of a full expression (<code>;</code>), after the first operand of <code>&amp;&amp;</code>, <code>||</code>, <code>?:</code> and the comma operator, and before a function is
+entered (after its arguments are evaluated).</p>
+<div class="callout trap">
+  <div class="callout-title">Undefined: modifying a variable twice, or modifying and reading it, without a sequence point</div>
+  <p><code>i = i++;</code> &nbsp; <code>i = ++i + i++;</code> &nbsp; <code>a[i] = i++;</code> &nbsp; <code>printf("%d %d", i, i++);</code> &nbsp; <code>x = y++ + y;</code> — all UB.
+  A GATE option "compiler dependent" is the right pick for these. By contrast <code>j = i++ + 5;</code>, <code>*p++ = *q++;</code>, <code>i++ || i++</code> and <code>(i++, i++)</code> are fine.</p>
+</div>
+
+<div class="drill" data-options="Well defined|Undefined behaviour" data-title="Drill: defined or undefined?">
+  <div class="drill-item" data-a="Undefined behaviour" data-why="i is modified twice (by = and by ++) between sequence points."><code>i = i++;</code></div>
+  <div class="drill-item" data-a="Well defined" data-why="i is read once and modified once; j gets the old value of i plus 5."><code>j = i++ + 5;</code></div>
+  <div class="drill-item" data-a="Undefined behaviour" data-why="i is read (as the index) and modified (i++) without a sequence point between them."><code>a[i] = i++;</code></div>
+  <div class="drill-item" data-a="Well defined" data-why="&amp;&amp; is a sequence point: the left i++ completes before the right one starts."><code>k = i++ &amp;&amp; i++;</code></div>
+  <div class="drill-item" data-a="Well defined" data-why="The comma operator is a sequence point; the value is the second operand."><code>k = (i++, i++);</code></div>
+  <div class="drill-item" data-a="Well defined" data-why="p and q are different objects; each is modified once. This is the classic strcpy loop body."><code>*p++ = *q++;</code></div>
+  <div class="drill-item" data-a="Undefined behaviour" data-why="Signed integer overflow is UB (unsigned overflow is not)."><code>int x = INT_MAX; x = x + 1;</code></div>
+  <div class="drill-item" data-a="Well defined" data-why="Unsigned arithmetic is modulo 2ⁿ: the result is 0."><code>unsigned u = UINT_MAX; u = u + 1;</code></div>
+  <div class="drill-item" data-a="Undefined behaviour" data-why="String literals may be in read-only memory; modifying one is UB. Use char s[] = &quot;abc&quot; instead."><code>char *s = "abc"; s[0] = 'x';</code></div>
+  <div class="drill-item" data-a="Undefined behaviour" data-why="Reading y and modifying y in the same expression with no sequence point."><code>x = y++ + y;</code></div>
+  <div class="drill-item" data-a="Well defined" data-why="The function call is a sequence point after argument evaluation; f receives the old i, and i is incremented before f's body runs."><code>f(i++);</code></div>
+  <div class="drill-item" data-a="Undefined behaviour" data-why="Two unsequenced modifications of i inside one argument list."><code>f(i++, i++);</code></div>
+</div>
+
+<h3>Assignment, conditional, comma</h3>
+<ul>
+  <li>Assignment is an expression whose value is the assigned value; it associates right to left: <code>a = b = c = 5</code>. <code>if (x = 0)</code> assigns 0 and is false.</li>
+  <li><code>c ? x : y</code> evaluates only one of x and y. It associates right to left: <code>a ? b : c ? d : e</code> is <code>a ? b : (c ? d : e)</code>.</li>
+  <li>The comma operator evaluates left then right and yields the right operand; it has the <b>lowest</b> precedence of all:
+  <code>x = (5, 6);</code> sets x = 6, but <code>x = 5, 6;</code> is <code>(x = 5), 6;</code> and sets x = 5. Commas in declarations and argument lists are separators, not operators.</li>
+</ul>
+</section>
+
+<!-- ============================================================ -->
+<section id="precedence">
+<h2>Precedence and associativity</h2>
+
+<div class="tbl-wrap"><table class="tbl dense">
+<thead><tr><th>#</th><th>Operators (highest first)</th><th>Associativity</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>()</code> call, <code>[]</code>, <code>-&gt;</code>, <code>.</code>, postfix <code>++ --</code></td><td>left → right</td></tr>
+<tr><td>2</td><td>prefix <code>++ --</code>, unary <code>+ -</code>, <code>! ~</code>, <code>*</code> (dereference), <code>&amp;</code> (address), <code>sizeof</code>, cast <code>(type)</code></td><td>right → left</td></tr>
+<tr><td>3</td><td><code>* / %</code></td><td>left → right</td></tr>
+<tr><td>4</td><td><code>+ -</code></td><td>left → right</td></tr>
+<tr><td>5</td><td><code>&lt;&lt; &gt;&gt;</code></td><td>left → right</td></tr>
+<tr><td>6</td><td><code>&lt; &lt;= &gt; &gt;=</code></td><td>left → right</td></tr>
+<tr><td>7</td><td><code>== !=</code></td><td>left → right</td></tr>
+<tr><td>8</td><td><code>&amp;</code> (bitwise AND)</td><td>left → right</td></tr>
+<tr><td>9</td><td><code>^</code></td><td>left → right</td></tr>
+<tr><td>10</td><td><code>|</code></td><td>left → right</td></tr>
+<tr><td>11</td><td><code>&amp;&amp;</code></td><td>left → right</td></tr>
+<tr><td>12</td><td><code>||</code></td><td>left → right</td></tr>
+<tr><td>13</td><td><code>?:</code></td><td>right → left</td></tr>
+<tr><td>14</td><td><code>= += -= *= /= %= &amp;= ^= |= &lt;&lt;= &gt;&gt;=</code></td><td>right → left</td></tr>
+<tr><td>15</td><td><code>,</code></td><td>left → right</td></tr>
+</tbody></table></div>
+
+<div class="callout remember">
+  <div class="callout-title">Memory hook</div>
+  <p>"<b>U</b>nary, <b>A</b>rithmetic (× before +), <b>S</b>hift, <b>R</b>elational (&lt; before ==), <b>B</b>itwise (&amp; ^ |), <b>L</b>ogical (&amp;&amp; before ||), <b>C</b>onditional, <b>A</b>ssignment, <b>C</b>omma."
+  Unary, conditional and assignment are the right-to-left groups.</p>
+</div>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Written</th><th>Parsed as</th><th>Typical slip</th></tr></thead>
+<tbody>
+<tr><td><code>*p++</code></td><td><code>*(p++)</code></td><td>It moves the pointer, not the value. <code>(*p)++</code> increments the value; <code>++*p</code> also increments the value.</td></tr>
+<tr><td><code>a &amp; b == c</code></td><td><code>a &amp; (b == c)</code></td><td>Bitwise operators bind looser than ==. Write <code>(a &amp; b) == c</code>.</td></tr>
+<tr><td><code>1 &lt;&lt; 2 + 1</code></td><td><code>1 &lt;&lt; 3</code> = 8</td><td>+ binds tighter than shifts.</td></tr>
+<tr><td><code>a &lt; b &lt; c</code></td><td><code>(a &lt; b) &lt; c</code></td><td>(a &lt; b) is 0 or 1: <code>3 &lt; 2 &lt; 1</code> is <code>0 &lt; 1</code> = 1 (true).</td></tr>
+<tr><td><code>!x == 0</code></td><td><code>(!x) == 0</code></td><td>Same as <code>x != 0</code>.</td></tr>
+<tr><td><code>x = y == z</code></td><td><code>x = (y == z)</code></td><td>x becomes 0 or 1.</td></tr>
+<tr><td><code>-x++</code></td><td><code>-(x++)</code></td><td>Postfix first.</td></tr>
+<tr><td><code>a = b ? c : d = e</code></td><td>compile error in C</td><td>The conditional is not an lvalue in C (it is in C++).</td></tr>
+</tbody></table></div>
+<p>Precedence decides grouping only, <b>not</b> evaluation order. In <code>f() + g() * h()</code> the multiplication groups first, but the three calls may run in any order (unspecified).</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="control-flow">
+<h2>Control flow</h2>
+
+<h3>if–else and the dangling else</h3>
+<p>An <code>else</code> belongs to the <b>nearest</b> unmatched <code>if</code> in the same block, whatever the indentation says.</p>
+<pre><code>int a = 0, b = 1;
+if (a)
+    if (b) printf("X");
+else                          /* belongs to "if (b)", not to "if (a)" */
+    printf("Y");              /* prints nothing: a is 0, so the inner if never runs */</code></pre>
+
+<h3>switch: jumps, then falls through</h3>
+<p><code>switch</code> evaluates the integer expression once, jumps to the matching <code>case</code> label (or <code>default</code>, wherever it is written), and then runs
+<b>every statement below it</b> until a <code>break</code> or the end. Case labels must be integer constant expressions and distinct.</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 200" role="img" aria-label="switch fall through">
+  <rect class="box c1" x="20" y="74" width="110" height="44" rx="8"/><text class="txt mid mono" x="75" y="101">switch (2)</text>
+  <rect class="box" x="200" y="14" width="160" height="34" rx="6"/><text class="txt small mono" x="214" y="36">case 1: printf("A");</text>
+  <rect class="box c3" x="200" y="58" width="160" height="34" rx="6"/><text class="txt small mono" x="214" y="80">case 2: printf("B");</text>
+  <rect class="box c3" x="200" y="102" width="200" height="34" rx="6"/><text class="txt small mono" x="214" y="124">case 3: printf("C"); break;</text>
+  <rect class="box" x="200" y="146" width="160" height="34" rx="6"/><text class="txt small mono" x="214" y="168">default: printf("D");</text>
+  <line class="ln c3 thick" x1="130" y1="92" x2="198" y2="76" marker-end="url(#arr-c3)"/>
+  <line class="ln c3 thick" x1="280" y1="92" x2="280" y2="102" marker-end="url(#arr-c3)"/>
+  <path class="ln c3 thick" d="M 400 119 L 450 119 L 450 190 L 520 190" marker-end="url(#arr-c3)"/>
+  <text class="txt small c3" x="470" y="182">break → leave the switch</text>
+  <text class="txt bold c5" x="470" y="60">Output: BC</text>
+  <text class="txt small muted" x="470" y="84">Jump lands on case 2, falls into case 3,</text>
+  <text class="txt small muted" x="470" y="102">and the break stops it before default.</text>
+</svg>
+<figcaption><b>Figure 1.4</b> Fall-through. With x = 5 the jump goes to <code>default</code> and prints D; if <code>default</code> were written first without a break, it would fall into case 1.</figcaption>
+</figure>
+
+<h3>Loops and counting iterations</h3>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Loop</th><th>Body runs</th><th>Final value of the variable</th></tr></thead>
+<tbody>
+<tr><td><code>for (i = 0; i &lt; n; i++)</code></td><td>n</td><td>i = n</td></tr>
+<tr><td><code>for (i = 1; i &lt;= n; i *= 2)</code></td><td>⌊log₂ n⌋ + 1</td><td>first power of 2 &gt; n</td></tr>
+<tr><td><code>for (i = n; i &gt; 0; i /= 2)</code></td><td>⌊log₂ n⌋ + 1 (n ≥ 1)</td><td>0</td></tr>
+<tr><td><code>i = 0; while (i++ &lt; 5)</code></td><td>5</td><td>i = 6 (the failing test also increments)</td></tr>
+<tr><td><code>i = 0; while (++i &lt; 5)</code></td><td>4</td><td>i = 5</td></tr>
+<tr><td><code>i = 10; do { … } while (i &lt; 5);</code></td><td>1 (do-while runs at least once)</td><td>—</td></tr>
+<tr><td><code>for (i = 0; i &lt; 10; i++);</code></td><td>the <code>;</code> is an empty body; the block after it runs once</td><td>i = 10</td></tr>
+<tr><td><code>for (unsigned u = 10; u &gt;= 0; u--)</code></td><td>forever: an unsigned is always ≥ 0</td><td>—</td></tr>
+<tr><td><code>for (i = 0; i &lt; n; i++) for (j = i; j &lt; n; j++)</code></td><td>n + (n−1) + … + 1 = n(n+1)/2</td><td>—</td></tr>
+</tbody></table></div>
+<p><code>break</code> leaves the innermost loop or switch; <code>continue</code> skips to the next iteration (in a <code>for</code> loop, the update expression still runs).
+A <code>break</code> inside a <code>switch</code> that sits inside a loop leaves only the switch.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="functions">
+<h2>Functions and parameter passing</h2>
+<ul>
+  <li>A <b>declaration</b> (prototype) gives the name, return type and parameter types; a <b>definition</b> also gives the body. Calling an undeclared function is an error in C99 and later.</li>
+  <li>C passes every argument <b>by value</b>: the parameter is a fresh copy. To let a function change the caller's variable, pass its address
+  (<code>void inc(int *p) { (*p)++; }</code>, called as <code>inc(&amp;x)</code>). Arrays seem to be passed "by reference" only because an array argument decays to a pointer to its first element (chapter 02).</li>
+  <li>The order in which arguments are evaluated is unspecified: in <code>f(printf("A"), printf("B"))</code> the output may be AB or BA.</li>
+  <li>A function's local (automatic) variables live in its stack frame and vanish when it returns; returning the address of a local is a dangling pointer.</li>
+  <li><code>printf</code> returns the number of characters printed; <code>scanf</code> returns the number of items successfully read.</li>
+</ul>
+<pre><code>void swap(int a, int b) { int t = a; a = b; b = t; }     /* swaps copies: caller unchanged */
+void swap2(int *a, int *b) { int t = *a; *a = *b; *b = t; }   /* swaps the caller's variables */</code></pre>
+<p>Recursion (a function calling itself) gets its own chapter (03). Every active call has its own copy of the parameters and automatic locals, but shares
+<code>static</code> and global variables, which is exactly what the next section is about.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="storage-classes">
+<h2>Scope, lifetime and storage classes</h2>
+
+<p><b>Scope</b> is where a name is visible (a compile-time, textual property). <b>Lifetime</b> is when the object exists (a run-time property). <b>Linkage</b> decides whether the
+same name in different files refers to the same object.</p>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Storage class</th><th>Where declared</th><th>Scope</th><th>Lifetime</th><th>Default initial value</th><th>Stored in</th></tr></thead>
+<tbody>
+<tr><td><code>auto</code> (default for locals)</td><td>inside a block</td><td>block</td><td>until the block exits</td><td>garbage (indeterminate)</td><td>stack</td></tr>
+<tr><td><code>register</code></td><td>inside a block</td><td>block</td><td>until the block exits</td><td>garbage</td><td>CPU register if possible; <code>&amp;x</code> is an error</td></tr>
+<tr><td><code>static</code> local</td><td>inside a block</td><td>block</td><td><b>whole program</b>; initialised once, before the first call</td><td>0</td><td>data / bss segment</td></tr>
+<tr><td>global (file scope)</td><td>outside all functions</td><td>file, from the declaration on (other files via <code>extern</code>)</td><td>whole program</td><td>0</td><td>data / bss</td></tr>
+<tr><td><code>static</code> global</td><td>outside all functions</td><td>this file only (internal linkage)</td><td>whole program</td><td>0</td><td>data / bss</td></tr>
+<tr><td><code>extern</code></td><td>anywhere</td><td>declares, does not define; refers to a global defined elsewhere</td><td>—</td><td>—</td><td>—</td></tr>
+</tbody></table></div>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 244" role="img" aria-label="Memory layout and where variables live">
+  <rect class="box c1" x="40" y="14" width="200" height="34" rx="4"/><text class="txt mid small" x="140" y="36">stack ↓ (auto locals, params)</text>
+  <rect class="box dash" x="40" y="48" width="200" height="54" rx="4"/><text class="txt mid small muted" x="140" y="80">free</text>
+  <rect class="box c3" x="40" y="102" width="200" height="30" rx="4"/><text class="txt mid small" x="140" y="122">heap ↑ (malloc)</text>
+  <rect class="box c2" x="40" y="132" width="200" height="30" rx="4"/><text class="txt mid small" x="140" y="152">bss (zero / uninitialised statics)</text>
+  <rect class="box c4" x="40" y="162" width="200" height="30" rx="4"/><text class="txt mid small" x="140" y="182">data (initialised statics, globals)</text>
+  <rect class="box c6" x="40" y="192" width="200" height="30" rx="4"/><text class="txt mid small" x="140" y="212">text (code, string literals*)</text>
+  <text class="txt small mono" x="300" y="40">int g = 5;            → data</text>
+  <text class="txt small mono" x="300" y="64">int h;                → bss (value 0)</text>
+  <text class="txt small mono" x="300" y="88">void f(int p) {       p → stack</text>
+  <text class="txt small mono" x="300" y="112">  int a;              → stack (garbage)</text>
+  <text class="txt small mono" x="300" y="136">  static int s = 1;   → data, initialised once</text>
+  <text class="txt small mono" x="300" y="160">  int *q = malloc(8); → q on stack, block on heap</text>
+  <text class="txt small mono" x="300" y="184">  char *t = "hi";     → "hi" read-only*</text>
+  <text class="txt small mono" x="300" y="208">}</text>
+  <text class="txt tiny muted" x="40" y="240">* literals usually live in a read-only data section next to the code</text>
+</svg>
+<figcaption><b>Figure 1.5</b> Where each kind of variable lives. Static locals and globals sit outside the stack, which is why their values survive between calls.</figcaption>
+</figure>
+
+<h3>static locals: one copy shared by every call</h3>
+<p>The initialiser of a static local runs <b>once</b> (conceptually before the program starts; it must be a constant expression). Each call sees the value left by the
+previous call. In a recursive function every level shares the same static variable, unlike automatic locals.</p>
+
+<div>
+<pre><code>int f(int n) {
+    static int i = 1;
+    if (n &gt;= 5) return n;
+    n = n + i;
+    i++;
+    return f(n);
+}
+/* f(1) = ? */</code></pre>
+<p class="small">Trace: f(1): n = 1 + 1 = 2, i → 2. f(2): n = 2 + 2 = 4, i → 3. f(4): n = 4 + 3 = 7, i → 4. f(7) returns 7. <b>Answer 7.</b>
+A second call <code>f(1)</code> in the same run would start with i = 4 and return 5.</p>
+</div>
+<div class="rec-sim" data-call="f(1)" data-trace="f">
+var i = 1;                 // static int i = 1  (one shared copy)
+function f(n) {
+  if (n >= 5) return n;
+  n = n + i;
+  i++;
+  return f(n);
+}
+</div>
+
+<h3>Shadowing and blocks</h3>
+<pre><code>int x = 1;                       /* global x */
+int main(void) {
+    int x = 2;                   /* hides the global inside main */
+    {
+        int x = 3;               /* hides main's x inside this block */
+        printf("%d ", x);        /* 3 */
+    }
+    printf("%d ", x);            /* 2 */
+    return 0;                    /* the global x (1) is unreachable by name here */
+}</code></pre>
+</section>
+
+<!-- ============================================================ -->
+<section id="scoping">
+<h2>Static vs dynamic scoping</h2>
+
+<p>When a function uses a <b>free variable</b> (one it does not declare), which declaration does it refer to?</p>
+<div class="grid-2">
+  <div class="card c1"><h4>Static (lexical) scoping — C, Java, Python</h4><p>Look in the enclosing <b>text</b>: the block around the function, then the
+  enclosing function (if nested), then globals. Fixed at compile time, independent of who calls the function.</p></div>
+  <div class="card c3"><h4>Dynamic scoping — early Lisp, shell variables, Perl <code>local</code></h4><p>Look in the <b>call chain</b>: the most recent active binding of that name
+  on the run-time stack (the caller, then the caller's caller, …, then globals).</p></div>
+</div>
+
+<pre><code>int x = 1;                         /* global */
+void p() { x = x * 2; }            /* free variable x */
+void q() { int x = 3; p(); printf("%d", x); }
+void r() { p(); q(); printf("%d", x); }
+int main() { r(); }</code></pre>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 240" role="img" aria-label="Call chain bindings under static and dynamic scoping">
+  <text class="txt bold c1" x="20" y="22">Static scoping: x in p is always the global</text>
+  <rect class="box c1" x="20" y="34" width="330" height="190" rx="8"/>
+  <text class="txt small mono" x="34" y="60">r() calls p():  global x = 1 → 2</text>
+  <text class="txt small mono" x="34" y="84">r() calls q():  q's local x = 3</text>
+  <text class="txt small mono" x="34" y="108">  q() calls p(): global x = 2 → 4</text>
+  <text class="txt small mono" x="34" y="132">  q prints its local x → 3</text>
+  <text class="txt small mono" x="34" y="156">r prints x (global) → 4</text>
+  <text class="txt bold c1" x="34" y="196">Output: 34</text>
+  <text class="txt bold c3" x="400" y="22">Dynamic scoping: nearest x on the call stack</text>
+  <rect class="box c3" x="400" y="34" width="340" height="190" rx="8"/>
+  <text class="txt small mono" x="414" y="60">main → r → p: no local x in r,</text>
+  <text class="txt small mono" x="414" y="80">   so x = global: 1 → 2</text>
+  <text class="txt small mono" x="414" y="104">main → r → q (x = 3) → p:</text>
+  <text class="txt small mono" x="414" y="124">   nearest x is q's: 3 → 6</text>
+  <text class="txt small mono" x="414" y="148">q prints its x → 6</text>
+  <text class="txt small mono" x="414" y="172">r prints x (global) → 2</text>
+  <text class="txt bold c3" x="414" y="206">Output: 62</text>
+</svg>
+<figcaption><b>Figure 1.6</b> Same program, two rules. Under dynamic scoping, p changes whichever x is most recently bound when it runs.</figcaption>
+</figure>
+
+<div class="callout tip">
+  <div class="callout-title">Method that never fails</div>
+  <ol>
+    <li>Draw the call stack as the program runs (main at the bottom).</li>
+    <li>For each use of a free variable: <b>static</b> → find the declaration in the source text enclosing the function; <b>dynamic</b> → walk down the current stack
+    from the top until a frame declares that name.</li>
+    <li>Write the variable's value in that frame (or the global box) and update it there.</li>
+  </ol>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="preprocessor">
+<h2>The preprocessor and macros</h2>
+<p>A macro is replaced <b>textually</b> before compilation. No evaluation, no type checking, no precedence: the expansion is pasted in and only then parsed.</p>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Definition</th><th>Use</th><th>Expands to</th><th>Value</th></tr></thead>
+<tbody>
+<tr><td><code>#define SQ(x) x*x</code></td><td><code>SQ(3+1)</code></td><td><code>3+1*3+1</code></td><td>7 (not 16)</td></tr>
+<tr><td><code>#define SQ(x) x*x</code></td><td><code>100 / SQ(5)</code></td><td><code>100 / 5*5</code></td><td>100</td></tr>
+<tr><td><code>#define SQ(x) (x)*(x)</code></td><td><code>100 / SQ(5)</code></td><td><code>100 / (5)*(5)</code></td><td>100 (outer parentheses still missing)</td></tr>
+<tr><td><code>#define SQ(x) ((x)*(x))</code></td><td><code>100 / SQ(5)</code></td><td><code>100 / ((5)*(5))</code></td><td>4 (correct)</td></tr>
+<tr><td><code>#define SQ(x) ((x)*(x))</code></td><td><code>SQ(i++)</code></td><td><code>((i++)*(i++))</code></td><td>UB: i modified twice</td></tr>
+<tr><td><code>#define MAX(a,b) ((a)&gt;(b)?(a):(b))</code></td><td><code>MAX(i++, j)</code></td><td><code>((i++)&gt;(j)?(i++):(j))</code></td><td>i may be incremented twice</td></tr>
+</tbody></table></div>
+<ul>
+  <li><code>#define N 10</code> has no semicolon; <code>#define N 10;</code> makes <code>int a[N];</code> a syntax error.</li>
+  <li><code>#x</code> turns a macro argument into a string; <code>a##b</code> pastes two tokens into one.</li>
+  <li>Conditional compilation: <code>#if</code>, <code>#ifdef</code>, <code>#ifndef</code>, <code>#else</code>, <code>#endif</code> (include guards).
+  <code>#include &lt;f.h&gt;</code> searches the system directories; <code>#include "f.h"</code> searches the current directory first.</li>
+  <li>Macros are not expanded inside string literals: <code>printf("N")</code> prints N.</li>
+</ul>
+</section>
+
+<!-- ============================================================ -->
+<section id="io">
+<h2>printf and scanf details</h2>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Code</th><th>Output</th><th>Note</th></tr></thead>
+<tbody>
+<tr><td><code>printf("%d", printf("GATE"));</code></td><td>GATE4</td><td>The inner call runs first and returns 4 characters.</td></tr>
+<tr><td><code>printf("%d", printf("%d", 123));</code></td><td>1233</td><td>Inner prints 123 and returns 3.</td></tr>
+<tr><td><code>printf("%c", 65);</code>, <code>printf("%d", 'A');</code></td><td>A, 65</td><td>char and int are interchangeable after promotion.</td></tr>
+<tr><td><code>printf("%o %x %X", 10, 255, 255);</code></td><td>12 ff FF</td><td>octal, hex.</td></tr>
+<tr><td><code>printf("%5d|%-5d|", 42, 42);</code></td><td><code>&nbsp;&nbsp;&nbsp;42|42&nbsp;&nbsp;&nbsp;|</code></td><td>width, left-justify.</td></tr>
+<tr><td><code>printf("%.2f", 3.14159);</code></td><td>3.14</td><td>precision.</td></tr>
+<tr><td><code>printf("%d", 3.5);</code></td><td>garbage / UB</td><td>A double passed for %d: mismatched specifier.</td></tr>
+<tr><td><code>printf("%s", "GATE" + 2);</code></td><td>TE</td><td>Pointer arithmetic on the literal (chapter 02).</td></tr>
+<tr><td><code>printf("%%");</code></td><td>%</td><td></td></tr>
+</tbody></table></div>
+<p><code>scanf("%d", &amp;x)</code> needs the address. With <code>scanf("%d%d", &amp;a, &amp;b)</code> whitespace (spaces, newlines) between numbers is skipped; <code>%c</code> does not skip whitespace unless written as <code>" %c"</code>.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="worked">
+<h2>Worked GATE-style problems</h2>
+
+<div class="q nat" data-answer="7">
+  <div class="q-head"><span class="q-num">W1</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark · PYQ pattern</span></div>
+  <p>Using the function <code>f</code> with <code>static int i = 1</code> shown in the storage-class section, what value does <code>f(1)</code> return when it is the first call in the program?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Only one <code>i</code> exists for all calls. Track (n, i) on entry: (1, 1) → n = 2, i = 2 → (2, 2) → n = 4, i = 3 → (4, 3) → n = 7, i = 4 → (7, 4): n ≥ 5, return 7.
+    Every level returns that value unchanged (tail call).</p>
+    <p class="ans">Answer: 7</p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">W2</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks · PYQ pattern</span></div>
+  <p>Consider the program (assume C-like syntax, but the language may use either scoping rule):</p>
+<pre><code>int a = 1, b = 2;
+void p() { a = a + b; }
+void q() { int a = 5; p(); printf("%d ", a); }
+int main() { q(); printf("%d %d", a, b); }</code></pre>
+  <p>The outputs under static scoping and dynamic scoping are, respectively:</p>
+  <ol class="opts"><li>5 3 2 and 5 3 2</li><li>7 1 2 and 5 3 2</li><li>5 3 2 and 7 1 2</li><li>7 3 2 and 7 1 2</li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p><b>Static:</b> <code>a</code> and <code>b</code> in p are the globals. q's local a = 5; p sets global a = 1 + 2 = 3. q prints its own a: 5. main prints 3 2. Output "5 3 2".</p>
+    <p><b>Dynamic:</b> when p runs, the stack is main → q → p; the nearest a is q's (5), the nearest b is the global (2). q's a becomes 7; q prints 7; main prints the untouched global a = 1 and b = 2: "7 1 2".</p>
+    <p class="ans">Answer: (C)</p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W3</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+<pre><code>int main() {
+    int x = -1;
+    unsigned int y = 2;
+    if (x &gt; y) printf("A");
+    else       printf("B");
+    printf("%d", x &gt; (int)y);
+}</code></pre>
+  <ol class="opts"><li>B0</li><li>A0</li><li>A1</li><li>B1</li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>In <code>x &gt; y</code>, x is converted to unsigned: −1 → 4294967295 &gt; 2, so "A" is printed. In <code>x &gt; (int)y</code> both are int: −1 &gt; 2 is false, printing 0.</p>
+    <p class="ans">Answer: (B) A0</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="24">
+  <div class="q-head"><span class="q-num">W4</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+<pre><code>int main() {
+    int i = 0, j = 1, k = 2, s;
+    s = i++ &amp;&amp; j++ || k++;
+    s = s + ++i || j++;
+    printf("%d", i * 10 + j + k);
+}</code></pre>
+  <p>What value is printed?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Line 3 groups as <code>s = ((i++ &amp;&amp; j++) || k++)</code>. <code>i++</code> yields 0 (i becomes 1), so <code>j++</code> is skipped and the &amp;&amp; is 0.
+    Then <code>k++</code> yields 2, non-zero (k becomes 3), so s = 1.</p>
+    <p>Line 4: + binds tighter than ||, which binds tighter than =, so it is <code>s = ((s + ++i) || j++)</code>. <code>++i</code> makes i = 2; 1 + 2 = 3 is non-zero,
+    so <code>j++</code> is skipped and s = 1.</p>
+    <p>Finally i = 2, j = 1, k = 3: 2 × 10 + 1 + 3 = 24.</p>
+    <p class="ans">Answer: 24</p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">W5</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+<pre><code>int x = 3, s = 0;
+switch (x) {
+    default: s += 100;
+    case 1:  s += 1;
+    case 3:  s += 3;
+    case 4:  s += 4; break;
+    case 5:  s += 5;
+}
+printf("%d", s);</code></pre>
+  <ol class="opts"><li>3</li><li>107</li><li>108</li><li>7</li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>x = 3 jumps straight to <code>case 3</code>; <code>default</code> is used only when no case matches, wherever it is written. Fall-through: s = 3, then 3 + 4 = 7, then break.
+    (With x = 9 the jump would go to default and fall through everything up to the break: 100 + 1 + 3 + 4 = 108.)</p>
+    <p class="ans">Answer: (D) 7</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="42">
+  <div class="q-head"><span class="q-num">W6</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+<pre><code>#define CUBE(x) x*x*x
+#define ADD(a,b) a+b
+int main() { int i = 3; printf("%d", CUBE(i+1) + ADD(2,3) * 10); }</code></pre>
+  <p>What is printed?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Expand the text first: <code>i+1*i+1*i+1 + 2+3 * 10</code>. Now apply precedence: <code>i + (1*i) + (1*i) + 1 + 2 + (3*10)</code> = 3 + 3 + 3 + 1 + 2 + 30 = 42.
+    With properly parenthesised macros it would be 64 + 50 = 114.</p>
+    <p class="ans">Answer: 42</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="12">
+  <div class="q-head"><span class="q-num">W7</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+<pre><code>int count = 0;
+for (int i = 1; i &lt;= 100; i *= 2)
+    for (int j = 0; j &lt; i; j += i / 2 + 1)
+        count++;
+printf("%d", count);</code></pre>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>i takes 1, 2, 4, 8, 16, 32, 64 (128 &gt; 100 stops). The inner step is ⌊i/2⌋ + 1.</p>
+    <div class="tbl-wrap"><table class="tbl center-cols"><thead><tr><th>i</th><th>step</th><th>j values</th><th>runs</th></tr></thead><tbody>
+    <tr><td>1</td><td>1</td><td>0</td><td>1</td></tr><tr><td>2</td><td>2</td><td>0</td><td>1</td></tr><tr><td>4</td><td>3</td><td>0, 3</td><td>2</td></tr>
+    <tr><td>8</td><td>5</td><td>0, 5</td><td>2</td></tr><tr><td>16</td><td>9</td><td>0, 9</td><td>2</td></tr><tr><td>32</td><td>17</td><td>0, 17</td><td>2</td></tr><tr><td>64</td><td>33</td><td>0, 33</td><td>2</td></tr>
+    </tbody></table></div>
+    <p>Total 1 + 1 + 5 × 2 = 12.</p>
+    <p class="ans">Answer: 12</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="6">
+  <div class="q-head"><span class="q-num">W8</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>How many times does the body of the <code>while</code> loop in <code>count(1000)</code> (Kernighan's loop in the operators section) execute?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Each iteration clears the lowest 1 bit, so the loop runs once per set bit. 1000 = 512 + 256 + 128 + 64 + 32 + 8 = 1111101000₂ has six 1s.</p>
+    <p class="ans">Answer: 6</p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">W9</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+<pre><code>int r = printf("%d", printf("%d", printf("GATE")));
+printf(" %d", r);</code></pre>
+  <ol class="opts"><li>GATE41 1</li><li>GATE44 2</li><li>14GATE 4</li><li>GATE4 1</li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Arguments are evaluated before the call. Innermost: prints GATE, returns 4. Middle: prints 4, returns 1 (one character). Outer: prints 1, returns 1, so r = 1.
+    Output: <code>GATE41 1</code>.</p>
+    <p class="ans">Answer: (A)</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="10">
+  <div class="q-head"><span class="q-num">W10</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+<pre><code>unsigned char x = 250;
+int s = 0;
+for (; x != 4; x++) s++;
+printf("%d", s);</code></pre>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>An <code>unsigned char</code> holds 0 … 255 and wraps: 250, 251, …, 255, 0, 1, 2, 3, 4. The body runs for x = 250 … 255 (6 times) and 0 … 3 (4 times) = 10, i.e. (4 − 250) mod 256 = 10.</p>
+    <p class="ans">Answer: 10</p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W11</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+<pre><code>int a = 1, b = 2, c, d;
+c = a++, b++;
+d = (a++, b++);
+printf("%d %d %d %d", a, b, c, d);</code></pre>
+  <ol class="opts"><li>3 4 2 4</li><li>3 4 1 3</li><li>3 4 1 4</li><li>2 3 1 3</li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Line 2 is <code>(c = a++), b++;</code> because = binds tighter than the comma: c = 1, a = 2, b = 3.</p>
+    <p>Line 3: the parenthesised comma expression evaluates <code>a++</code> (a = 3), then <code>b++</code>, whose value 3 is the value of the whole expression, so d = 3 and b = 4.</p>
+    <p class="ans">Answer: (B) 3 4 1 3</p>
+  </div></details>
+</div>
+
+<div class="q mcq msq" data-answer="A,C,D">
+  <div class="q-head"><span class="q-num">W12</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>For C99 or later with 32-bit <code>int</code>, which of the following expressions evaluate to 1 (true)?</p>
+  <ol class="opts"><li><code>-7 / 2 == -3</code></li><li><code>-7 % 2 == 1</code></li><li><code>7 % -2 == 1</code></li><li><code>(-7 / 2) * 2 + (-7 % 2) == -7</code></li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Division truncates toward zero: −7/2 = −3 (A true). The remainder takes the sign of the dividend: −7 % 2 = −1 (B false), 7 % −2 = 1 (C true).
+    The identity (a/b)·b + a%b = a always holds: −6 + (−1) = −7 (D true).</p>
+    <p class="ans">Answer: A, C, D</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="12">
+  <div class="q-head"><span class="q-num">W13</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+<pre><code>int fun() { static int c = 0; c += 2; return c; }
+int main() {
+    int s = 0;
+    for (int i = 0; i &lt; 3; i++) s += fun();
+    printf("%d", s);
+}</code></pre>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>c is initialised once and keeps its value: the calls return 2, 4, 6. s = 12. (Without <code>static</code>, every call would return 2 and s = 6.)</p>
+    <p class="ans">Answer: 12</p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">W14</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+<pre><code>int i, s = 0;
+for (i = 1; i &lt;= 10; i++) {
+    if (i % 3 == 0) continue;
+    if (i == 8) break;
+    s += i;
+}
+printf("%d %d", s, i);</code></pre>
+  <ol class="opts"><li>37 11</li><li>27 8</li><li>19 8</li><li>19 9</li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Added: 1, 2, (3 skipped), 4, 5, (6 skipped), 7 → s = 19. At i = 8 the loop breaks before the update, so i stays 8.</p>
+    <p class="ans">Answer: (C) 19 8</p>
+  </div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="practice">
+<h2>Practice set</h2>
+<p>Work each on paper first. Assume 32-bit <code>int</code>, signed 8-bit <code>char</code> and C99 rules.</p>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P1</span><span class="q-tag">MCQ</span></div>
+  <p><code>int i = 5; int s = sizeof(i++); printf("%d %d", s, i);</code> prints</p>
+  <ol class="opts"><li>4 6</li><li>4 5</li><li>5 6</li><li>compile error</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>The operand of <code>sizeof</code> is not evaluated (it is not a variable-length array), so <code>i++</code> never runs. <span class="ans">(B)</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="34">
+  <div class="q-head"><span class="q-num">P2</span><span class="q-tag nat">NAT</span></div>
+  <p>Value printed by <code>printf("%d", 010 + 0x10 + 10);</code></p>
+  <details class="solution"><summary>Solution</summary><div><p>010 is octal 8, 0x10 is 16: 8 + 16 + 10 = 34. <span class="ans">34</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P3</span><span class="q-tag">MCQ</span></div>
+  <p><code>char c = 'A' + 32 + 2; printf("%c", c);</code> prints</p>
+  <ol class="opts"><li>C</li><li>a</li><li>c</li><li>b</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>'A' + 32 = 'a' (97); + 2 = 'c'. <span class="ans">(C)</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">P4</span><span class="q-tag">MCQ</span></div>
+  <p><code>int x = 5; int y = x++ * 2 + --x;</code> The value of y is</p>
+  <ol class="opts"><li>14</li><li>15</li><li>16</li><li>undefined (compiler dependent)</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>x is modified twice (by <code>++</code> and <code>--</code>) with no sequence point in between: undefined behaviour. <span class="ans">(D)</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P5</span><span class="q-tag">MCQ</span></div>
+  <p><code>int a = 10, b = 3; printf("%d %d", a / b * b, a % b - a / -b);</code></p>
+  <ol class="opts"><li>9 4</li><li>10 4</li><li>9 −2</li><li>10 −2</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>10/3 = 3, × 3 = 9. 10 % 3 = 1; 10 / −3 = −3; 1 − (−3) = 4. <span class="ans">(A)</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="5">
+  <div class="q-head"><span class="q-num">P6</span><span class="q-tag nat">NAT</span></div>
+  <p><code>int i = 0, c = 0; while (i++ &lt; 10) if (i % 2) c++;</code> Final value of c?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Inside the body i takes 1 … 10 (the test uses the old value, then increments). Odd values: 1, 3, 5, 7, 9. <span class="ans">5</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="45">
+  <div class="q-head"><span class="q-num">P7</span><span class="q-tag nat">NAT</span></div>
+  <p><code>for (i = 0; i &lt; 10; i++) for (j = 0; j &lt; i; j++) c++;</code> starting from c = 0. Final c?</p>
+  <details class="solution"><summary>Solution</summary><div><p>0 + 1 + … + 9 = 45 = n(n − 1)/2 for n = 10. <span class="ans">45</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P8</span><span class="q-tag">MCQ</span></div>
+<pre><code>int a = 1, b = 0;
+if (a) if (b) printf("X"); else printf("Y"); else printf("Z");</code></pre>
+  <ol class="opts"><li>X</li><li>Y</li><li>Z</li><li>compile error</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>The first <code>else</code> pairs with the inner <code>if (b)</code>, the second with <code>if (a)</code>. a is true, b is false → Y. <span class="ans">(B)</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="3">
+  <div class="q-head"><span class="q-num">P9</span><span class="q-tag nat">NAT</span></div>
+  <p><code>int x = 0x5A; printf("%d", (x &gt;&gt; 3) &amp; 7);</code></p>
+  <details class="solution"><summary>Solution</summary><div><p>0x5A = 0101 1010. Shift right 3 → 0 1011 = 11; &amp; 7 keeps the low three bits 011 = 3. <span class="ans">3</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="-2">
+  <div class="q-head"><span class="q-num">P10</span><span class="q-tag nat">NAT</span></div>
+  <p><code>printf("%d", ~5 + -~3);</code></p>
+  <details class="solution"><summary>Solution</summary><div><p>~5 = −6. ~3 = −4, so −~3 = 4. Sum −2. (Unary operators associate right to left: <code>-~3</code> is <code>-(~3)</code>.) <span class="ans">−2</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P11</span><span class="q-tag">MCQ</span></div>
+<pre><code>void f() { int a = 0; static int s = 0; a++; s++; printf("%d%d ", a, s); }
+int main() { f(); f(); f(); }</code></pre>
+  <ol class="opts"><li>11 11 11</li><li>11 22 33</li><li>11 12 13</li><li>10 20 30</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>a is re-created as 0 on every call; s persists: 1, 2, 3. <span class="ans">(C)</span></p></div></details>
+</div>
+
+<div class="q mcq msq" data-answer="A,D">
+  <div class="q-head"><span class="q-num">P12</span><span class="q-tag msq">MSQ</span></div>
+<pre><code>int x = 10;
+void f() { printf("%d ", x); }
+void g() { int x = 20; f(); }
+int main() { g(); f(); }</code></pre>
+  <p>Which statements are correct?</p>
+  <ol class="opts"><li>Under static scoping the output is <code>10 10</code>.</li><li>Under static scoping the output is <code>20 10</code>.</li><li>Under dynamic scoping the output is <code>20 20</code>.</li><li>Under dynamic scoping the output is <code>20 10</code>.</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Static: f's x is always the global (10). Dynamic: called from g, the nearest x is g's (20); called from main, it is the global (10). <span class="ans">A, D</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="10">
+  <div class="q-head"><span class="q-num">P13</span><span class="q-tag nat">NAT</span></div>
+  <p><code>#define P(x) x+x</code> then <code>int y = 3 * P(2) * 2;</code> Value of y?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Expands to <code>3 * 2+2 * 2</code> = 6 + 4 = 10. <span class="ans">10</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="15">
+  <div class="q-head"><span class="q-num">P14</span><span class="q-tag nat">NAT</span></div>
+  <p><code>int a = 5, b = 10, c = 15; int m = a &gt; b ? a : b &gt; c ? b : c;</code> Value of m?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Right-associative: <code>a &gt; b ? a : (b &gt; c ? b : c)</code>. a &gt; b is false; b &gt; c is false → c = 15. <span class="ans">15</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P15</span><span class="q-tag">MCQ</span></div>
+  <p><code>char c = 128; printf("%d", c);</code> with signed 8-bit char prints</p>
+  <ol class="opts"><li>−128</li><li>128</li><li>0</li><li>127</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>128 = 1000 0000; as a signed byte that is −128 (the conversion is implementation-defined; this is what two's complement machines do). <span class="ans">(A)</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">P16</span><span class="q-tag">MCQ</span></div>
+  <p><code>unsigned int i; for (i = 5; i &gt;= 0; i--) printf("*");</code> prints</p>
+  <ol class="opts"><li>5 stars</li><li>6 stars</li><li>nothing</li><li>stars forever</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><code>i &gt;= 0</code> is always true for an unsigned; after 0, <code>i--</code> wraps to 4294967295. Infinite loop. <span class="ans">(D)</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="10">
+  <div class="q-head"><span class="q-num">P17</span><span class="q-tag nat">NAT</span></div>
+  <p><code>int x = 2 + 3 &lt;&lt; 1;</code> Value of x?</p>
+  <details class="solution"><summary>Solution</summary><div><p>+ binds tighter than &lt;&lt;: (2 + 3) &lt;&lt; 1 = 10. <span class="ans">10</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="2">
+  <div class="q-head"><span class="q-num">P18</span><span class="q-tag nat">NAT</span></div>
+<pre><code>int c = 0;
+int f() { c++; return 0; }
+int main() { if (f() &amp;&amp; f() || f() &amp;&amp; f()) ; printf("%d", c); }</code></pre>
+  <p>Value printed?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Groups as <code>(f() &amp;&amp; f()) || (f() &amp;&amp; f())</code>. First f returns 0 → its partner is skipped; the || then evaluates the right group: f returns 0 → partner skipped. Two calls. <span class="ans">2</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P19</span><span class="q-tag">MCQ</span></div>
+  <p><code>printf("%d", printf("%5d", 7));</code> produces (␣ = space)</p>
+  <ol class="opts"><li><code>75</code></li><li><code>␣␣␣␣75</code></li><li><code>␣␣␣␣71</code></li><li><code>7␣␣␣␣5</code></li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>The inner call prints 7 right-justified in width 5 (four spaces then 7) and returns 5, which the outer call prints. <span class="ans">(B)</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="62">
+  <div class="q-head"><span class="q-num">P20</span><span class="q-tag nat">NAT</span></div>
+  <p>For the program in Figure 1.6 (functions p, q, r with global x = 1), under <b>dynamic</b> scoping the output is two digits. Enter them as a number.</p>
+  <details class="solution"><summary>Solution</summary><div><p>r → p doubles the global (2); q binds x = 3, q → p doubles q's x (6), q prints 6; r prints the global 2. <span class="ans">62</span></p></div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="traps">
+<h2>Traps and night-before revision</h2>
+
+<div class="callout trap">
+  <div class="callout-title">Mistakes that cost marks</div>
+  <ul>
+    <li>Reading <code>010</code> as ten (it is octal 8).</li>
+    <li>Forgetting that <code>-1 &lt; 1u</code> is false (signed converted to unsigned), and that <code>sizeof</code> / <code>strlen</code> return unsigned.</li>
+    <li>Executing the operand of <code>sizeof</code> (it is never evaluated).</li>
+    <li>Rounding instead of truncating: <code>(int)-3.7</code> is −3; <code>-7 / 2</code> is −3, <code>-7 % 2</code> is −1.</li>
+    <li>Running the right side of <code>&amp;&amp;</code> / <code>||</code> after the result is already known.</li>
+    <li>Using indentation to pair an <code>else</code>; it pairs with the nearest unmatched <code>if</code>.</li>
+    <li>Stopping a <code>switch</code> at the next <code>case</code> label; it falls through until <code>break</code>.</li>
+    <li>Re-initialising a <code>static</code> local on each call; the initialiser runs once.</li>
+    <li>Evaluating a macro argument before substitution: <code>SQ(3+1)</code> with <code>x*x</code> is 7.</li>
+    <li>Treating <code>x = 5, 6;</code> as x = 6 (assignment binds tighter than the comma).</li>
+    <li>Giving a numeric answer for undefined behaviour such as <code>i = i++</code> or <code>a[i] = i++</code>.</li>
+    <li>Using the textual position of a declaration under dynamic scoping; dynamic scoping follows the call stack.</li>
+  </ul>
+</div>
+
+<div class="quick-rev">
+  <h3>Night-before list</h3>
+  <ol>
+    <li>Sizes: char 1, short 2, int 4, float 4, double 8, pointer 4 or 8. Signed n-bit range −2ⁿ⁻¹ … 2ⁿ⁻¹ − 1.</li>
+    <li>−x = ~x + 1; ~x = −x − 1; ~0 = −1.</li>
+    <li>Unsigned arithmetic wraps mod 2ⁿ (defined); signed overflow is UB (wraps in practice).</li>
+    <li>Integer promotion: char / short → int before arithmetic.</li>
+    <li>int meets unsigned → int becomes unsigned. −1 becomes 2³² − 1.</li>
+    <li>float → int truncates toward zero. int / int truncates toward zero; % takes the dividend's sign.</li>
+    <li>sizeof: compile time, operand not evaluated, result unsigned. sizeof('a') = 4 in C.</li>
+    <li>Leading 0 = octal, 0x = hex. 'A' = 65, 'a' = 97, '0' = 48.</li>
+    <li>&amp;&amp; and || short-circuit and are sequence points; side effects on the skipped side do not happen.</li>
+    <li>Precedence: unary &gt; * / % &gt; + − &gt; &lt;&lt; &gt;&gt; &gt; relational &gt; == != &gt; &amp; &gt; ^ &gt; | &gt; &amp;&amp; &gt; || &gt; ?: &gt; = &gt; comma.</li>
+    <li>Right-to-left: unary, ?:, assignment. <code>*p++</code> = <code>*(p++)</code>.</li>
+    <li>Comma operator: value of the right operand, lowest precedence.</li>
+    <li>Modify-twice or modify-and-read without a sequence point = UB.</li>
+    <li>x &amp; (x − 1) clears the lowest set bit; the loop <code>while (x) x &amp;= x − 1</code> runs popcount times.</li>
+    <li>else pairs with the nearest if; switch falls through; default may be anywhere.</li>
+    <li><code>while (i++ &lt; n)</code> runs n times and leaves i = n + 1.</li>
+    <li>i *= 2 loop up to n: ⌊log₂ n⌋ + 1 iterations.</li>
+    <li>static local: one copy, initialised once to its initialiser (0 by default), shared by all calls and recursion levels.</li>
+    <li>Globals and statics default to 0; automatic locals are garbage.</li>
+    <li>static global = file scope only; extern declares without defining.</li>
+    <li>Static scoping: textual nesting. Dynamic: most recent binding on the call stack.</li>
+    <li>Macros are text: parenthesise every parameter and the whole body; never pass <code>i++</code>.</li>
+    <li>printf returns the count of characters printed; arguments are evaluated before the call (in unspecified order).</li>
+  </ol>
+</div>
+</section>
+
+</main>
+
+<aside id="toc" aria-label="On this page"></aside>
+</div>
+
+<script src="assets/dsa-core.js"></script>
+<script src="assets/dsa-ds.js"></script>
+<script src="assets/dsa-graph.js"></script>
+<script src="assets/dsa-algo.js"></script>
+</body>
+</html>

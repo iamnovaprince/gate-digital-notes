@@ -1,0 +1,773 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>18 · Dynamic Programming — GATE CSE Data Structures &amp; Algorithms</title>
+<script>(function(){try{var t=localStorage.getItem('dsa-theme');if(!t)t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.setAttribute('data-theme',t);}catch(e){}})();</script>
+<link rel="stylesheet" href="assets/dsa.css">
+</head>
+<body data-page="18">
+<svg class="svg-defs" aria-hidden="true" focusable="false"><defs>
+  <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c1" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c2" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c3" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c4" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c5" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c6" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c6" d="M0,0 L10,5 L0,10 z"/></marker>
+</defs></svg>
+
+<div class="app">
+<nav id="sidebar" aria-label="Chapters"></nav>
+
+<main class="content">
+
+<header class="chapter-hero">
+  <div class="eyebrow">Chapter 18 · Design techniques</div>
+  <h1>Dynamic Programming</h1>
+  <p class="lede">Dynamic programming solves a problem by solving each distinct subproblem once, storing its answer, and building bigger answers
+  from smaller ones. It applies when a problem has optimal substructure (like greedy) <em>and</em> overlapping subproblems (unlike divide and
+  conquer). GATE asks DP in three ways: compute the answer of a classic problem (LCS, knapsack, matrix-chain, coin change, edit distance),
+  fill or read one cell of a given table, and judge the time / space of a DP or whether a recurrence is correct. This chapter gives each classic
+  problem with its recurrence, a filled table, the traceback and its complexity, and an interactive table filler for all of them.</p>
+  <div class="meta-row">
+    <span class="chip c1"><b>Syllabus</b> Algorithm design techniques: dynamic programming</span>
+    <span class="chip c4"><b>GATE weight</b> ≈ 1–2 questions / year</span>
+    <span class="chip c2"><b>Reading</b> ~3 h + practice</span>
+  </div>
+</header>
+
+<div class="radar">
+  <div class="radar-title">🎯 Exam radar: how GATE tests this chapter</div>
+  <ul>
+    <li><span class="r-topic">Matrix-chain multiplication</span><span class="r-bar" style="--v:85%"></span><span class="r-note">Minimum scalar multiplications for given dimensions; m[i][j] of one cell; the optimal parenthesisation.</span></li>
+    <li><span class="r-topic">LCS</span><span class="r-bar" style="--v:80%"></span><span class="r-note">Length of the LCS of two strings, a table cell, the evaluation order of the recurrence, number of LCSs.</span></li>
+    <li><span class="r-topic">0/1 knapsack, subset sum, coin change</span><span class="r-bar" style="--v:65%"></span><span class="r-note">Optimal value, a cell, pseudo-polynomial O(nW), the recurrence that is correct.</span></li>
+    <li><span class="r-topic">Complexity of a DP</span><span class="r-bar" style="--v:55%"></span><span class="r-note">#subproblems × work per subproblem; memoised vs naive call counts (Fibonacci).</span></li>
+    <li><span class="r-topic">Edit distance, LIS, OBST, multistage</span><span class="r-bar" style="--v:35%"></span><span class="r-note">Less frequent but appear as NAT.</span></li>
+  </ul>
+</div>
+
+<!-- ============================================================ -->
+<section id="dp-idea">
+<h2>The idea: overlapping subproblems</h2>
+
+<div class="callout def">
+  <div class="callout-title">Dynamic programming</div>
+  <p>A method for problems that have</p>
+  <ol>
+    <li><b>Optimal substructure</b>: an optimal solution is built from optimal solutions of subproblems.</li>
+    <li><b>Overlapping subproblems</b>: a plain recursion solves the same subproblem many times.</li>
+  </ol>
+  <p>Each distinct subproblem is solved once and its answer stored in a table. <b>Time = (number of distinct subproblems) × (work per subproblem)</b>;
+  space = size of the table (often reducible).</p>
+</div>
+
+<p>Fibonacci shows the difference. The naive recursion <code>F(n) = F(n−1) + F(n−2)</code> makes exponentially many calls although only n + 1 different
+arguments exist.</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 270" role="img" aria-label="Fibonacci recursion tree versus subproblem graph">
+  <text class="txt small bold" x="20" y="20">Naive recursion tree for F(5): 15 calls</text>
+  <g>
+    <line class="tedge" x1="190" y1="44" x2="110" y2="94"/><line class="tedge" x1="190" y1="44" x2="290" y2="94"/>
+    <line class="tedge" x1="110" y1="94" x2="65" y2="144"/><line class="tedge" x1="110" y1="94" x2="155" y2="144"/>
+    <line class="tedge" x1="290" y1="94" x2="255" y2="144"/><line class="tedge" x1="290" y1="94" x2="325" y2="144"/>
+    <line class="tedge" x1="65" y1="144" x2="40" y2="194"/><line class="tedge" x1="65" y1="144" x2="90" y2="194"/>
+    <line class="tedge" x1="155" y1="144" x2="135" y2="194"/><line class="tedge" x1="155" y1="144" x2="175" y2="194"/>
+    <line class="tedge" x1="255" y1="144" x2="235" y2="194"/><line class="tedge" x1="255" y1="144" x2="275" y2="194"/>
+    <line class="tedge" x1="40" y1="194" x2="25" y2="240"/><line class="tedge" x1="40" y1="194" x2="55" y2="240"/>
+    <circle class="tnode c1" cx="190" cy="44" r="14"/><text class="tlabel" x="190" y="49">5</text>
+    <circle class="tnode c1" cx="110" cy="94" r="14"/><text class="tlabel" x="110" y="99">4</text>
+    <circle class="tnode c3" cx="290" cy="94" r="14"/><text class="tlabel" x="290" y="99">3</text>
+    <circle class="tnode c3" cx="65" cy="144" r="14"/><text class="tlabel" x="65" y="149">3</text>
+    <circle class="tnode c5" cx="155" cy="144" r="14"/><text class="tlabel" x="155" y="149">2</text>
+    <circle class="tnode c5" cx="255" cy="144" r="14"/><text class="tlabel" x="255" y="149">2</text>
+    <circle class="tnode leaf" cx="325" cy="144" r="14"/><text class="tlabel" x="325" y="149">1</text>
+    <circle class="tnode c5" cx="40" cy="194" r="14"/><text class="tlabel" x="40" y="199">2</text>
+    <circle class="tnode leaf" cx="90" cy="194" r="14"/><text class="tlabel" x="90" y="199">1</text>
+    <circle class="tnode leaf" cx="135" cy="194" r="14"/><text class="tlabel" x="135" y="199">1</text>
+    <circle class="tnode leaf" cx="175" cy="194" r="14"/><text class="tlabel" x="175" y="199">0</text>
+    <circle class="tnode leaf" cx="235" cy="194" r="14"/><text class="tlabel" x="235" y="199">1</text>
+    <circle class="tnode leaf" cx="275" cy="194" r="14"/><text class="tlabel" x="275" y="199">0</text>
+    <circle class="tnode leaf" cx="25" cy="240" r="14"/><text class="tlabel" x="25" y="245">1</text>
+    <circle class="tnode leaf" cx="55" cy="240" r="14"/><text class="tlabel" x="55" y="245">0</text>
+  </g>
+  <text class="txt tiny muted" x="20" y="266">F(3) is computed 2 times, F(2) 3 times, F(1) 5 times, F(0) 3 times</text>
+  <text class="txt small bold" x="420" y="20">Subproblem graph (DAG): 6 distinct calls</text>
+  <circle class="tnode c1" cx="440" cy="130" r="16"/><text class="tlabel" x="440" y="135">5</text>
+  <circle class="tnode c1" cx="500" cy="130" r="16"/><text class="tlabel" x="500" y="135">4</text>
+  <circle class="tnode c1" cx="560" cy="130" r="16"/><text class="tlabel" x="560" y="135">3</text>
+  <circle class="tnode c1" cx="620" cy="130" r="16"/><text class="tlabel" x="620" y="135">2</text>
+  <circle class="tnode leaf" cx="680" cy="130" r="16"/><text class="tlabel" x="680" y="135">1</text>
+  <circle class="tnode leaf" cx="740" cy="130" r="16"/><text class="tlabel" x="740" y="135">0</text>
+  <line class="ln" x1="456" y1="130" x2="482" y2="130" marker-end="url(#arr)"/><line class="ln" x1="516" y1="130" x2="542" y2="130" marker-end="url(#arr)"/>
+  <line class="ln" x1="576" y1="130" x2="602" y2="130" marker-end="url(#arr)"/><line class="ln" x1="636" y1="130" x2="662" y2="130" marker-end="url(#arr)"/>
+  <path class="ln c3" d="M 446 114 Q 500 70 556 114" marker-end="url(#arr-c3)"/><path class="ln c3" d="M 506 114 Q 560 70 616 114" marker-end="url(#arr-c3)"/>
+  <path class="ln c3" d="M 566 114 Q 620 70 676 114" marker-end="url(#arr-c3)"/><path class="ln c3" d="M 626 146 Q 680 190 736 146" marker-end="url(#arr-c3)"/>
+  <text class="txt small" x="430" y="220">Solve the vertices in reverse topological order</text>
+  <text class="txt small" x="430" y="240">(0, 1, 2, …): each once → Θ(n) time.</text>
+</svg>
+<figcaption><b>Figure 18.1</b> The recursion tree repeats work; the subproblem graph has one vertex per distinct subproblem and an edge for each "depends on". DP evaluates the graph in topological order.</figcaption>
+</figure>
+
+<h3>Top-down (memoisation) vs bottom-up (tabulation)</h3>
+<div class="grid-2">
+<div>
+<pre><code>/* top-down: recursion + table */
+long memo[N];                    /* all -1 initially */
+long fib(int n) {
+    if (n &lt;= 1) return n;
+    if (memo[n] != -1) return memo[n];
+    return memo[n] = fib(n-1) + fib(n-2);
+}</code></pre>
+</div>
+<div>
+<pre><code>/* bottom-up: loop in dependency order */
+long fib(int n) {
+    long a = 0, b = 1;           /* F(0), F(1) */
+    for (int i = 2; i &lt;= n; i++) {
+        long c = a + b; a = b; b = c;
+    }
+    return n == 0 ? 0 : b;       /* O(n) time, O(1) space */
+}</code></pre>
+</div>
+</div>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th></th><th>Memoisation (top-down)</th><th>Tabulation (bottom-up)</th></tr></thead>
+<tbody>
+<tr><td>Order</td><td>the recursion decides; only needed subproblems are solved</td><td>you choose an order in which dependencies come first; every subproblem is solved</td></tr>
+<tr><td>Overhead</td><td>recursion stack (depth can be large), function calls</td><td>loops only; easy to drop old rows to save space</td></tr>
+<tr><td>Fibonacci calls</td><td>2n − 1 calls for F(n), n + 1 distinct subproblems</td><td>n − 1 additions</td></tr>
+<tr><td>Best when</td><td>the reachable subproblems are a small part of the table</td><td>the whole table is needed (LCS, knapsack, MCM)</td></tr>
+</tbody></table></div>
+
+<div class="formula">
+  <div class="f-name">Call counts for Fibonacci (F(0) = 0, F(1) = 1, base case n ≤ 1)</div>
+  <div class="f-expr">naive: C(n) = C(n−1) + C(n−2) + 1 = 2F(n+1) − 1 &nbsp;&nbsp;·&nbsp;&nbsp; memoised: 2n − 1 calls (n ≥ 1)</div>
+  <div class="f-where">F(5): naive 2·8 − 1 = 15 calls; memoised: 9 calls (fib(5), fib(4), …, fib(1) once each through the left spine, plus one table hit per level).</div>
+</div>
+
+<h3>Designing a DP in four steps</h3>
+<ol class="steps">
+  <li><b>Define the subproblem</b> with as few parameters as possible (a prefix, a range i..j, a capacity, a vertex). The parameters fix the table size.</li>
+  <li><b>Write the recurrence</b>: the answer of a subproblem in terms of smaller ones, by considering the last (or first) decision.</li>
+  <li><b>Choose the evaluation order</b>: every cell must come after the cells it reads (row-major, by increasing length, reverse topological order …).</li>
+  <li><b>Recover the solution</b> by storing the choice made in each cell (an arrow, a split point) and tracing back from the answer cell.</li>
+</ol>
+</section>
+
+<!-- ============================================================ -->
+<section id="lcs">
+<h2>Longest common subsequence</h2>
+
+<p>A <b>subsequence</b> keeps the order but may skip characters (BCBA is a subsequence of ABCBDAB); a <b>substring</b> must be contiguous. Given X = x₁…xₘ
+and Y = y₁…yₙ, find the longest sequence that is a subsequence of both. Brute force checks 2ᵐ subsequences.</p>
+
+<div class="formula">
+  <div class="f-name">LCS recurrence (c[i][j] = LCS length of the prefixes Xᵢ and Yⱼ)</div>
+  <div class="f-expr">c[i][j] = 0 if i = 0 or j = 0; &nbsp; c[i−1][j−1] + 1 if xᵢ = yⱼ; &nbsp; max(c[i−1][j], c[i][j−1]) otherwise</div>
+  <div class="f-where">Θ(mn) time and space. Each cell reads its upper, left and upper-left neighbours, so row-major, column-major or anti-diagonal order all work.</div>
+</div>
+
+<div class="dp-wrap"><table class="dp"><thead><tr><th></th><th>∅</th><th>B</th><th>D</th><th>C</th><th>A</th><th>B</th><th>A</th></tr></thead><tbody><tr><th>∅</th><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td></tr><tr><th>A</th><td>0</td><td><span class="arrow-dp">↑</span>0</td><td><span class="arrow-dp">↑</span>0</td><td><span class="arrow-dp">↑</span>0</td><td><span class="arrow-dp">↖</span>1</td><td><span class="arrow-dp">←</span>1</td><td><span class="arrow-dp">↖</span>1</td></tr><tr><th>B</th><td>0</td><td class="path"><span class="arrow-dp">↖</span>1</td><td class="path"><span class="arrow-dp">←</span>1</td><td><span class="arrow-dp">←</span>1</td><td><span class="arrow-dp">↑</span>1</td><td><span class="arrow-dp">↖</span>2</td><td><span class="arrow-dp">←</span>2</td></tr><tr><th>C</th><td>0</td><td><span class="arrow-dp">↑</span>1</td><td><span class="arrow-dp">↑</span>1</td><td class="path"><span class="arrow-dp">↖</span>2</td><td class="path"><span class="arrow-dp">←</span>2</td><td><span class="arrow-dp">↑</span>2</td><td><span class="arrow-dp">↑</span>2</td></tr><tr><th>B</th><td>0</td><td><span class="arrow-dp">↖</span>1</td><td><span class="arrow-dp">↑</span>1</td><td><span class="arrow-dp">↑</span>2</td><td><span class="arrow-dp">↑</span>2</td><td class="path"><span class="arrow-dp">↖</span>3</td><td><span class="arrow-dp">←</span>3</td></tr><tr><th>D</th><td>0</td><td><span class="arrow-dp">↑</span>1</td><td><span class="arrow-dp">↖</span>2</td><td><span class="arrow-dp">↑</span>2</td><td><span class="arrow-dp">↑</span>2</td><td class="path"><span class="arrow-dp">↑</span>3</td><td><span class="arrow-dp">↑</span>3</td></tr><tr><th>A</th><td>0</td><td><span class="arrow-dp">↑</span>1</td><td><span class="arrow-dp">↑</span>2</td><td><span class="arrow-dp">↑</span>2</td><td><span class="arrow-dp">↖</span>3</td><td><span class="arrow-dp">↑</span>3</td><td class="path"><span class="arrow-dp">↖</span>4</td></tr><tr><th>B</th><td>0</td><td><span class="arrow-dp">↖</span>1</td><td><span class="arrow-dp">↑</span>2</td><td><span class="arrow-dp">↑</span>2</td><td><span class="arrow-dp">↑</span>3</td><td><span class="arrow-dp">↖</span>4</td><td class="ans"><span class="arrow-dp">↑</span>4</td></tr></tbody></table></div>
+<p>X = ABCBDAB (rows), Y = BDCABA (columns). The highlighted cells are the traceback from c[7][6] = 4: a diagonal step (↖) on a match outputs the character;
+otherwise move to the larger neighbour (up on ties, as in CLRS). Reading the matches backwards gives <b>BCBA</b>. Other LCSs exist (BDAB, BCAB): the length is
+unique, the sequence need not be.</p>
+
+<div class="dp-sim" data-problem="lcs" data-x="ABCBDAB" data-y="BDCABA"></div>
+
+<ul>
+  <li>Only the length is needed → keep two rows: O(min(m, n)) space (the traceback then needs Hirschberg's divide and conquer).</li>
+  <li>Longest common <b>substring</b>: s[i][j] = s[i−1][j−1] + 1 if xᵢ = yⱼ else 0; answer = max over the table.</li>
+  <li>Edit distance with only insertions and deletions = m + n − 2·LCS.</li>
+  <li>Longest palindromic subsequence of X = LCS(X, reverse(X)).</li>
+</ul>
+</section>
+
+<!-- ============================================================ -->
+<section id="edit-distance">
+<h2>Edit distance</h2>
+<p>The minimum number of single-character insertions, deletions and replacements turning X into Y (Levenshtein distance).</p>
+<div class="formula">
+  <div class="f-name">Edit-distance recurrence</div>
+  <div class="f-expr">d[i][0] = i, d[0][j] = j; &nbsp; d[i][j] = min( d[i−1][j] + 1 (delete xᵢ), d[i][j−1] + 1 (insert yⱼ), d[i−1][j−1] + [xᵢ ≠ yⱼ] (replace / keep) )</div>
+  <div class="f-where">Θ(mn) time and space. kitten → sitting = 3 (replace k→s, replace e→i, insert g).</div>
+</div>
+<div class="dp-sim" data-problem="editdist" data-x="SUNDAY" data-y="SATURDAY"></div>
+<p>SUNDAY → SATURDAY has distance 3: insert A, insert T, replace N → R.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="knapsack">
+<h2>0/1 knapsack, unbounded knapsack and rod cutting</h2>
+
+<div class="callout def">
+  <div class="callout-title">0/1 knapsack</div>
+  <p>n items with weights wᵢ and values vᵢ, capacity W; take each item whole or not at all; maximise the total value. Greedy by ratio fails (chapter 17).</p>
+</div>
+<div class="formula">
+  <div class="f-name">0/1 knapsack recurrence (K[i][w] = best value using items 1..i and capacity w)</div>
+  <div class="f-expr">K[0][w] = 0; &nbsp; K[i][w] = K[i−1][w] if wᵢ &gt; w; &nbsp; else max( K[i−1][w], vᵢ + K[i−1][w − wᵢ] )</div>
+  <div class="f-where">Θ(nW) time and space (O(W) space with one row scanned from right to left). <b>Pseudo-polynomial</b>: W is a number, its input size is log W bits,
+  so Θ(nW) is exponential in the input length; 0/1 knapsack is NP-hard.</div>
+</div>
+
+<div class="dp-wrap"><table class="dp"><thead><tr><th>i (w, v) \ cap</th><th>0</th><th>1</th><th>2</th><th>3</th><th>4</th><th>5</th></tr></thead><tbody><tr><th>0 (none)</th><td class="path">0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td></tr><tr><th>1 (2, 3)</th><td>0</td><td>0</td><td class="path">3</td><td>3</td><td>3</td><td>3</td></tr><tr><th>2 (3, 4)</th><td>0</td><td>0</td><td>3</td><td>4</td><td>4</td><td class="path">7</td></tr><tr><th>3 (4, 5)</th><td>0</td><td>0</td><td>3</td><td>4</td><td>5</td><td class="path">7</td></tr><tr><th>4 (5, 6)</th><td>0</td><td>0</td><td>3</td><td>4</td><td>5</td><td class="ans">7</td></tr></tbody></table></div>
+<p>Items (w, v) = (2, 3), (3, 4), (4, 5), (5, 6), W = 5. K[4][5] = 7. Traceback: K[4][5] = K[3][5] and K[3][5] = K[2][5] (items 4 and 3 not taken);
+K[2][5] = 7 ≠ K[1][5] = 3, so item 2 is taken, go to K[1][2] = 3 ≠ K[0][2], so item 1 is taken. Optimal set {1, 2}, value 3 + 4 = 7.</p>
+
+<div class="dp-sim" data-problem="knap01" data-w="5" data-items="2:3 3:4 4:5 5:6"></div>
+
+<pre><code>int knap(int W, int w[], int v[], int n) {   /* one-row version */
+    int K[W + 1];
+    for (int c = 0; c &lt;= W; c++) K[c] = 0;
+    for (int i = 0; i &lt; n; i++)
+        for (int c = W; c &gt;= w[i]; c--)       /* right to left: each item used at most once */
+            if (v[i] + K[c - w[i]] &gt; K[c]) K[c] = v[i] + K[c - w[i]];
+    return K[W];
+}</code></pre>
+<p>Scanning the capacity <b>left to right</b> in the one-row version lets an item be reused, which solves the <b>unbounded knapsack</b>:
+U[w] = max over items with wᵢ ≤ w of (vᵢ + U[w − wᵢ]).</p>
+
+<h3>Rod cutting</h3>
+<p>A rod of length n can be cut into integer pieces; a piece of length i sells for pᵢ. r[j] = max over 1 ≤ i ≤ j of (pᵢ + r[j − i]), r[0] = 0. This is the unbounded knapsack
+with weights 1..n. Θ(n²).</p>
+<div class="dp-wrap"><table class="dp"><thead><tr><th>length j</th><th>0</th><th>1</th><th>2</th><th>3</th><th>4</th><th>5</th><th>6</th><th>7</th><th>8</th></tr></thead><tbody><tr><th>price pⱼ</th><td>–</td><td>1</td><td>5</td><td>8</td><td>9</td><td>10</td><td>17</td><td>17</td><td>20</td></tr><tr><th>r[j]</th><td>0</td><td>1</td><td>5</td><td>8</td><td>10</td><td>13</td><td>17</td><td>18</td><td class="ans">22</td></tr><tr><th>first cut s[j]</th><td>–</td><td>1</td><td>2</td><td>3</td><td>2</td><td>2</td><td>6</td><td>1</td><td>2</td></tr></tbody></table></div><p>Read the cuts from s: s[8] = 2 leaves 6, s[6] = 6 leaves 0 → pieces 2 + 6, revenue 5 + 17 = 22.</p>
+<div class="dp-sim" data-problem="rodcut" data-prices="1 5 8 9 10 17 17 20" data-n="8"></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="coin-change">
+<h2>Coin change: number of ways and fewest coins</h2>
+
+<div class="grid-2">
+  <div class="card c1">
+    <h4>Number of ways (combinations)</h4>
+    <p>T[i][v] = ways to make v using the first i coin types:<br><code>T[i][v] = T[i−1][v] + T[i][v − cᵢ]</code> (skip coin i, or use one more of it), T[i][0] = 1.
+    Counts multisets: 1 + 2 and 2 + 1 are the same way. Θ(kN).</p>
+  </div>
+  <div class="card c3">
+    <h4>Fewest coins</h4>
+    <p><code>M[v] = 1 + min over cᵢ ≤ v of M[v − cᵢ]</code>, M[0] = 0 (∞ if impossible). Θ(kN). For {1, 3, 4} and 6: M = 0, 1, 2, 1, 1, 2, 2 → 2 coins (3 + 3),
+    where greedy gives 3.</p>
+  </div>
+</div>
+
+<div class="dp-wrap"><table class="dp"><thead><tr><th>coins \ v</th><th>0</th><th>1</th><th>2</th><th>3</th><th>4</th></tr></thead><tbody><tr><th>none</th><td>1</td><td>0</td><td>0</td><td>0</td><td>0</td></tr><tr><th>{1}</th><td>1</td><td>1</td><td>1</td><td>1</td><td>1</td></tr><tr><th>{1, 2}</th><td>1</td><td>1</td><td>2</td><td>2</td><td>3</td></tr><tr><th>{1, 2, 3}</th><td>1</td><td>1</td><td>2</td><td>3</td><td class="ans">4</td></tr></tbody></table></div><p>Ways to make 4 from {1, 2, 3}: T[3][4] = T[2][4] + T[3][1] = 3 + 1 = 4 (1111, 112, 22, 13).</p>
+<p>If the loops are swapped (amount outer, coins inner: W[v] = Σ W[v − cᵢ]) the DP counts ordered sequences (compositions) instead: for {1, 2, 3} and 4 that gives
+7 (1111, 112, 121, 211, 22, 13, 31) instead of 4.</p>
+
+<div class="dp-sim" data-problem="coin-ways" data-coins="1 2 3" data-n="4"></div>
+<div class="dp-sim" data-problem="coin-min" data-coins="1 5 6 9" data-n="11"></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="subset-sum">
+<h2>Subset sum and partition</h2>
+<div class="formula">
+  <div class="f-name">Subset sum (S[i][s] = true if some subset of the first i numbers sums to s)</div>
+  <div class="f-expr">S[0][0] = true, S[0][s &gt; 0] = false; &nbsp; S[i][s] = S[i−1][s] OR ( s ≥ aᵢ AND S[i−1][s − aᵢ] )</div>
+  <div class="f-where">Θ(n·S) time, pseudo-polynomial. <b>Partition</b> (split into two equal-sum halves) = subset sum with target (Σa)/2, impossible if Σa is odd.</div>
+</div>
+<p>{3, 34, 4, 12, 5, 2} with target 9: true (4 + 5). {3, 5, 7} with target 4: false. GATE has asked the boolean table form directly: "which entry signifies that a subset of
+sum W exists" — it is S[n][W].</p>
+<div class="dp-sim" data-problem="subset" data-arr="3 34 4 12 5 2" data-sum="9"></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="mcm">
+<h2>Matrix-chain multiplication</h2>
+
+<p>Multiplying a p × q matrix by a q × r matrix takes p·q·r scalar multiplications. For a chain A₁A₂…Aₙ where Aᵢ is p<sub>i−1</sub> × pᵢ, the order of multiplication
+(parenthesisation) does not change the product but changes the cost enormously: for 10 × 100, 100 × 5, 5 × 50, ((A₁A₂)A₃) costs 5000 + 2500 = 7500 while
+(A₁(A₂A₃)) costs 25000 + 50000 = 75000.</p>
+
+<div class="formula">
+  <div class="f-name">MCM recurrence (m[i][j] = minimum cost of computing Aᵢ…Aⱼ)</div>
+  <div class="f-expr">m[i][i] = 0; &nbsp; m[i][j] = min over i ≤ k &lt; j of ( m[i][k] + m[k+1][j] + p<sub>i−1</sub>·p<sub>k</sub>·p<sub>j</sub> ); &nbsp; s[i][j] = the best k</div>
+  <div class="f-where">Θ(n²) subproblems × Θ(n) choices = Θ(n³) time, Θ(n²) space. Fill by increasing chain length l = j − i + 1 (diagonal by diagonal).
+  The number of parenthesisations of n matrices is the Catalan number C<sub>n−1</sub> (1, 1, 2, 5, 14, 42 …), so brute force is exponential.</div>
+</div>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 230" role="img" aria-label="MCM table filled diagonal by diagonal">
+  <text class="txt small bold" x="20" y="22">m[i][j] for p = 10, 20, 30, 40, 30 (A₁ 10×20, A₂ 20×30, A₃ 30×40, A₄ 40×30)</text>
+  <g>
+    <text class="txt small mid muted" x="130" y="50">j=1</text><text class="txt small mid muted" x="210" y="50">j=2</text><text class="txt small mid muted" x="290" y="50">j=3</text><text class="txt small mid muted" x="370" y="50">j=4</text>
+    <text class="txt small end muted" x="82" y="80">i=1</text><text class="txt small end muted" x="82" y="120">i=2</text><text class="txt small end muted" x="82" y="160">i=3</text><text class="txt small end muted" x="82" y="200">i=4</text>
+    <rect class="box c6" x="92" y="60" width="76" height="34"/><text class="txt small mid" x="130" y="82">0</text>
+    <rect class="box c1" x="172" y="60" width="76" height="34"/><text class="txt small mid" x="210" y="82">6000</text>
+    <rect class="box c3" x="252" y="60" width="76" height="34"/><text class="txt small mid" x="290" y="82">18000</text>
+    <rect class="box c2" x="332" y="60" width="76" height="34"/><text class="txt small mid bold" x="370" y="82">30000</text>
+    <rect class="box c6" x="172" y="100" width="76" height="34"/><text class="txt small mid" x="210" y="122">0</text>
+    <rect class="box c1" x="252" y="100" width="76" height="34"/><text class="txt small mid" x="290" y="122">24000</text>
+    <rect class="box c3" x="332" y="100" width="76" height="34"/><text class="txt small mid" x="370" y="122">48000</text>
+    <rect class="box c6" x="252" y="140" width="76" height="34"/><text class="txt small mid" x="290" y="162">0</text>
+    <rect class="box c1" x="332" y="140" width="76" height="34"/><text class="txt small mid" x="370" y="162">36000</text>
+    <rect class="box c6" x="332" y="180" width="76" height="34"/><text class="txt small mid" x="370" y="202">0</text>
+  </g>
+  <text class="txt small c6" x="440" y="70">l = 1: diagonal of zeros</text>
+  <text class="txt small c1" x="440" y="100">l = 2: pairs, one split each</text>
+  <text class="txt small c3" x="440" y="130">l = 3: two candidate splits each</text>
+  <text class="txt small c2" x="440" y="160">l = 4: answer m[1][4] = 30000</text>
+  <text class="txt small muted" x="440" y="196">s[1][4] = 3 → ((A₁A₂)A₃)A₄, s[1][3] = 2, s[1][2] = 1</text>
+</svg>
+<figcaption><b>Figure 18.2</b> The upper triangle of m is filled diagonal by diagonal; each cell needs the cells to its left in the same row and below it in the same column.</figcaption>
+</figure>
+
+<p>Two cells by hand: m[1][3] = min( k = 1: 0 + 24000 + 10·20·40 = 32000; k = 2: 6000 + 0 + 10·30·40 = 18000 ) = 18000 (s = 2).
+m[1][4] = min( k = 1: 0 + 48000 + 10·20·30 = 54000; k = 2: 6000 + 36000 + 10·30·30 = 51000; k = 3: 18000 + 0 + 10·40·30 = 30000 ) = <b>30000</b> (s = 3).</p>
+
+<div class="dp-sim" data-problem="mcm" data-dims="10 20 30 40 30"></div>
+
+<pre><code>for (i = 1; i &lt;= n; i++) m[i][i] = 0;
+for (l = 2; l &lt;= n; l++)                        /* chain length */
+    for (i = 1; i &lt;= n - l + 1; i++) {
+        j = i + l - 1;  m[i][j] = INF;
+        for (k = i; k &lt; j; k++) {
+            q = m[i][k] + m[k+1][j] + p[i-1]*p[k]*p[j];
+            if (q &lt; m[i][j]) { m[i][j] = q; s[i][j] = k; }
+        }
+    }</code></pre>
+</section>
+
+<!-- ============================================================ -->
+<section id="lis">
+<h2>Longest increasing subsequence</h2>
+<div class="formula">
+  <div class="f-name">LIS (L[i] = length of the longest strictly increasing subsequence ending at index i)</div>
+  <div class="f-expr">L[i] = 1 + max{ L[j] : j &lt; i, a[j] &lt; a[i] } (1 if no such j); &nbsp; answer = maxᵢ L[i]</div>
+  <div class="f-where">Θ(n²). The patience-sorting method (keep the smallest tail of each length, binary search) gives Θ(n log n). LIS of a = LCS(a, sorted(a)) for distinct values.</div>
+</div>
+<div class="tbl-wrap"><table class="tbl center-cols">
+<thead><tr><th>i</th><th>0</th><th>1</th><th>2</th><th>3</th><th>4</th><th>5</th><th>6</th><th>7</th><th>8</th><th>9</th></tr></thead>
+<tbody><tr><td>a[i]</td><td>3</td><td>10</td><td>2</td><td>1</td><td>20</td><td>4</td><td>6</td><td>7</td><td>30</td><td>5</td></tr>
+<tr class="hl"><td>L[i]</td><td>1</td><td>2</td><td>1</td><td>1</td><td>3</td><td>2</td><td>3</td><td>4</td><td>5</td><td>3</td></tr></tbody></table></div>
+<p>Maximum 5 at a = 30: 3, 4, 6, 7, 30.</p>
+<div class="dp-sim" data-problem="lis" data-arr="3 10 2 1 20 4 6 7 30 5"></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="obst">
+<h2>Optimal binary search tree</h2>
+<p>Keys k₁ &lt; … &lt; kₙ are searched with frequencies p₁ … pₙ. A BST's cost is Σ pᵢ·level(kᵢ) (root at level 1). The best tree is not simply "most frequent key at the root".</p>
+<div class="formula">
+  <div class="f-name">OBST recurrence (successful searches only)</div>
+  <div class="f-expr">e[i][i−1] = 0; &nbsp; w[i][j] = pᵢ + … + pⱼ; &nbsp; e[i][j] = min over i ≤ r ≤ j of ( e[i][r−1] + e[r+1][j] ) + w[i][j]</div>
+  <div class="f-where">Choosing root r pushes every key of i..j one level down, which adds w[i][j]. Θ(n³) (Knuth's monotonicity of roots gives Θ(n²)).
+  CLRS also includes failure probabilities q₀…qₙ for unsuccessful searches; then w[i][j] adds the q's and e[i][i−1] = q<sub>i−1</sub>.</div>
+</div>
+<p>Keys 10, 20, 30, 40 with frequencies 4, 2, 6, 3: e[1][4] = 26 with root 30 (30 at level 1; 10 and 40 at level 2; 20 at level 3: 6 + 4·2 + 3·2 + 2·3 = 26).</p>
+<div class="dp-sim" data-problem="obst" data-keys="10 20 30 40" data-p="4 2 6 3"></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="more-dp">
+<h2>Multistage graphs, paths in DAGs and grids, and other DPs</h2>
+
+<h3>Multistage graph (shortest path in a DAG)</h3>
+<p>Vertices are partitioned into stages; edges go only from stage k to stage k + 1. cost(v) = min over edges (v, u) of ( c(v, u) + cost(u) ), cost(T) = 0, computed backwards
+from the sink. In general, any DAG's shortest or longest path is found in Θ(V + E) by processing vertices in (reverse) topological order (chapter 21).</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 260" role="img" aria-label="Multistage graph with backward costs">
+  <circle class="tn c4" cx="60" cy="130" r="20"/><text class="txt mid bold" x="60" y="135">S</text>
+  <circle class="tn" cx="250" cy="50" r="20"/><text class="txt mid bold" x="250" y="55">A</text>
+  <circle class="tn" cx="250" cy="130" r="20"/><text class="txt mid bold" x="250" y="135">B</text>
+  <circle class="tn c2" cx="250" cy="210" r="20"/><text class="txt mid bold" x="250" y="215">C</text>
+  <circle class="tn" cx="460" cy="50" r="20"/><text class="txt mid bold" x="460" y="55">D</text>
+  <circle class="tn" cx="460" cy="130" r="20"/><text class="txt mid bold" x="460" y="135">E</text>
+  <circle class="tn c2" cx="460" cy="210" r="20"/><text class="txt mid bold" x="460" y="215">F</text>
+  <circle class="tn c4" cx="660" cy="130" r="20"/><text class="txt mid bold" x="660" y="135">T</text>
+  <line class="ln" x1="78" y1="120" x2="230" y2="56" marker-end="url(#arr)"/><text class="txt tiny c4" x="150" y="80">1</text>
+  <line class="ln" x1="80" y1="130" x2="228" y2="130" marker-end="url(#arr)"/><text class="txt tiny c4" x="150" y="124">2</text>
+  <line class="ln c2 thick" x1="78" y1="140" x2="230" y2="204" marker-end="url(#arr-c2)"/><text class="txt tiny c4" x="150" y="190">5</text>
+  <line class="ln" x1="270" y1="50" x2="438" y2="50" marker-end="url(#arr)"/><text class="txt tiny c4" x="350" y="44">4</text>
+  <line class="ln" x1="268" y1="58" x2="440" y2="124" marker-end="url(#arr)"/><text class="txt tiny c4" x="300" y="80">11</text>
+  <line class="ln" x1="268" y1="122" x2="440" y2="58" marker-end="url(#arr)"/><text class="txt tiny c4" x="400" y="80">9</text>
+  <line class="ln" x1="270" y1="130" x2="438" y2="130" marker-end="url(#arr)"/><text class="txt tiny c4" x="350" y="124">5</text>
+  <line class="ln" x1="268" y1="138" x2="440" y2="204" marker-end="url(#arr)"/><text class="txt tiny c4" x="300" y="172">16</text>
+  <line class="ln c2 thick" x1="270" y1="210" x2="438" y2="210" marker-end="url(#arr-c2)"/><text class="txt tiny c4" x="350" y="204">2</text>
+  <line class="ln" x1="478" y1="58" x2="642" y2="122" marker-end="url(#arr)"/><text class="txt tiny c4" x="560" y="80">18</text>
+  <line class="ln" x1="480" y1="130" x2="638" y2="130" marker-end="url(#arr)"/><text class="txt tiny c4" x="560" y="124">13</text>
+  <line class="ln c2 thick" x1="478" y1="202" x2="642" y2="138" marker-end="url(#arr-c2)"/><text class="txt tiny c4" x="560" y="186">2</text>
+  <text class="txt small c5 mid" x="250" y="22">cost 22</text><text class="txt small c5 mid" x="250" y="166">cost 18</text><text class="txt small c5 mid" x="250" y="246">cost 4</text>
+  <text class="txt small c5 mid" x="460" y="22">cost 18</text><text class="txt small c5 mid" x="460" y="166">cost 13</text><text class="txt small c5 mid" x="460" y="246">cost 2</text>
+  <text class="txt small c5 mid" x="60" y="172">cost 9</text><text class="txt small c5 mid" x="660" y="172">cost 0</text>
+</svg>
+<figcaption><b>Figure 18.3</b> Backward costs: cost(F) = 2, cost(C) = 2 + 2 = 4, cost(B) = min(9 + 18, 5 + 13, 16 + 2) = 18, cost(A) = min(4 + 18, 11 + 13) = 22,
+cost(S) = min(1 + 22, 2 + 18, 5 + 4) = 9 along S → C → F → T.</figcaption>
+</figure>
+
+<h3>Counting paths in a grid</h3>
+<figure class="diagram">
+<svg viewBox="0 0 760 210" role="img" aria-label="Grid path counting table">
+  <g>
+    <rect class="box c2" x="40" y="20" width="50" height="40"/><text class="txt mid" x="65" y="45">1</text>
+    <rect class="box c2" x="90" y="20" width="50" height="40"/><text class="txt mid" x="115" y="45">4</text>
+    <rect class="box c2" x="140" y="20" width="50" height="40"/><text class="txt mid" x="165" y="45">10</text>
+    <rect class="box c3" x="190" y="20" width="50" height="40"/><text class="txt mid bold" x="215" y="45">20</text>
+    <rect class="box c2" x="40" y="60" width="50" height="40"/><text class="txt mid" x="65" y="85">1</text>
+    <rect class="box c2" x="90" y="60" width="50" height="40"/><text class="txt mid" x="115" y="85">3</text>
+    <rect class="box c2" x="140" y="60" width="50" height="40"/><text class="txt mid" x="165" y="85">6</text>
+    <rect class="box c2" x="190" y="60" width="50" height="40"/><text class="txt mid" x="215" y="85">10</text>
+    <rect class="box c2" x="40" y="100" width="50" height="40"/><text class="txt mid" x="65" y="125">1</text>
+    <rect class="box c2" x="90" y="100" width="50" height="40"/><text class="txt mid" x="115" y="125">2</text>
+    <rect class="box c2" x="140" y="100" width="50" height="40"/><text class="txt mid" x="165" y="125">3</text>
+    <rect class="box c2" x="190" y="100" width="50" height="40"/><text class="txt mid" x="215" y="125">4</text>
+    <rect class="box c1" x="40" y="140" width="50" height="40"/><text class="txt mid" x="65" y="165">1</text>
+    <rect class="box c1" x="90" y="140" width="50" height="40"/><text class="txt mid" x="115" y="165">1</text>
+    <rect class="box c1" x="140" y="140" width="50" height="40"/><text class="txt mid" x="165" y="165">1</text>
+    <rect class="box c1" x="190" y="140" width="50" height="40"/><text class="txt mid" x="215" y="165">1</text>
+  </g>
+  <text class="txt tiny muted" x="40" y="198">start (bottom-left) → target (top-right), moves right or up</text>
+  <text class="txt small" x="300" y="50">P[i][j] = P[i−1][j] + P[i][j−1], first row and column = 1</text>
+  <text class="txt small" x="300" y="80">Closed form: C(a + b, a) for a steps right and b steps up</text>
+  <text class="txt small" x="300" y="110">4 × 4 lattice points: C(6, 3) = 20</text>
+  <text class="txt small" x="300" y="140">With blocked cells: set P = 0 there and keep the recurrence</text>
+  <text class="txt small muted" x="300" y="170">(the closed form no longer applies; the DP does)</text>
+</svg>
+<figcaption><b>Figure 18.4</b> Each cell counts the paths that reach it: the sum of the cell below and the cell to the left.</figcaption>
+</figure>
+
+<h3>Other DPs to recognise</h3>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Problem</th><th>Subproblem</th><th>Time</th></tr></thead>
+<tbody>
+<tr><td>Floyd–Warshall all-pairs shortest paths</td><td>D⁽ᵏ⁾[i][j]: paths using only intermediate vertices 1..k</td><td>Θ(V³) (chapter 21)</td></tr>
+<tr><td>Bellman–Ford</td><td>shortest path using at most k edges</td><td>Θ(VE) (chapter 21)</td></tr>
+<tr><td>Travelling salesman (Held–Karp)</td><td>g(S, j): shortest path from 1 visiting set S, ending at j</td><td>Θ(n²·2ⁿ) time, Θ(n·2ⁿ) space</td></tr>
+<tr><td>Longest path in a DAG</td><td>best path ending at v, in topological order</td><td>Θ(V + E)</td></tr>
+<tr><td>Weighted interval scheduling</td><td>OPT(j) = max(vⱼ + OPT(p(j)), OPT(j − 1))</td><td>Θ(n log n)</td></tr>
+<tr><td>Egg dropping (k eggs, n floors)</td><td>E(k, n) = 1 + min over x of max(E(k−1, x−1), E(k, n−x))</td><td>Θ(k n²)</td></tr>
+<tr><td>Binomial coefficients</td><td>C(n, k) = C(n−1, k−1) + C(n−1, k) (Pascal)</td><td>Θ(nk)</td></tr>
+</tbody></table></div>
+
+<div class="callout tip">
+  <div class="callout-title">DP vs greedy vs divide and conquer</div>
+  <p><b>Divide and conquer</b>: subproblems are disjoint (merge sort halves), no table needed. <b>DP</b>: subproblems overlap; store answers; try every choice.
+  <b>Greedy</b>: make one choice without trying the others; correct only with the greedy-choice property. All three need optimal substructure (D&amp;C needs a
+  combine step instead).</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="worked">
+<h2>Worked GATE-style problems</h2>
+
+<div class="q nat" data-answer="4">
+  <div class="q-head"><span class="q-num">W1</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark · PYQ pattern</span></div>
+  <p>What is the length of a longest common subsequence of X = <code>qpqrr</code> and Y = <code>pqprqrp</code>?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Fill c[i][j] for X (5 rows) against Y (7 columns). The last row (X = qpqrr complete) is 0, 1, 2, 2, 3, 3, 4, 4 for j = 0 … 7, so the length is c[5][7] = 4. One LCS is <code>qpqr</code>
+    (Y: p<b>q</b>p … take q(2), p(3), q(5), r(6)); <code>pqrr</code> is another (p1, q2, r4, r6).</p>
+    <p class="ans">Answer: 4</p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">W2</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Which is a longest common subsequence of AGGTAB and GXTXAYB?</p>
+  <ol class="opts"><li>GXAB</li><li>GTB</li><li>GTAB</li><li>AGTAB</li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>The LCS length is 4. GTAB appears in AGGTAB (G, T, A, B) and in GXTXAYB (G, T, A, B). GXAB is not in AGGTAB (no X); GTB has length 3; AGTAB has no A before G in the second string.</p>
+    <p class="ans">Answer: (C)</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="3">
+  <div class="q-head"><span class="q-num">W3</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Minimum number of single-character insertions, deletions and substitutions to turn SUNDAY into SATURDAY?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>S·UNDAY vs SATURDAY: keep S, insert A, insert T, keep U, replace N → R, keep D, A, Y. Three operations; the table gives d[6][8] = 3 and no 2-operation script exists since
+    the lengths differ by 2 and at least one further mismatch (N vs R) remains.</p>
+    <p class="ans">Answer: 3</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="90">
+  <div class="q-head"><span class="q-num">W4</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>0/1 knapsack with capacity 10 and items (weight, value): (5, 10), (4, 40), (6, 30), (3, 50). Maximum total value?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Feasible combinations of weight ≤ 10 include {2, 4} (w 7, v 90), {3, 4} (w 9, v 80), {1, 2} (w 9, v 50), {2, 3} (w 10, v 70), {1, 4} (w 8, v 60).
+    Any three items weigh at least 3 + 4 + 5 = 12 &gt; 10. Best is items 2 and 4: 90. The DP table gives K[4][10] = 90.</p>
+    <p class="ans">Answer: 90</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="7500">
+  <div class="q-head"><span class="q-num">W5</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>A₁ is 10 × 100, A₂ is 100 × 5, A₃ is 5 × 50. Minimum number of scalar multiplications to compute A₁A₂A₃?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>(A₁A₂)A₃ = 10·100·5 + 10·5·50 = 5000 + 2500 = 7500; A₁(A₂A₃) = 100·5·50 + 10·100·50 = 25000 + 50000 = 75000.</p>
+    <p class="ans">Answer: 7500</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="158">
+  <div class="q-head"><span class="q-num">W6</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>Four matrices with dimensions given by p = (5, 4, 6, 2, 7). Minimum scalar multiplications?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>l = 2: m[1][2] = 5·4·6 = 120, m[2][3] = 4·6·2 = 48, m[3][4] = 6·2·7 = 84.</p>
+    <p>l = 3: m[1][3] = min(0 + 48 + 5·4·2 = 88, 120 + 0 + 5·6·2 = 180) = 88; m[2][4] = min(0 + 84 + 4·6·7 = 252, 48 + 0 + 4·2·7 = 104) = 104.</p>
+    <p>l = 4: m[1][4] = min(k=1: 0 + 104 + 5·4·7 = 244; k=2: 120 + 84 + 5·6·7 = 414; k=3: 88 + 0 + 5·2·7 = 158) = 158, order ((A₁(A₂A₃))A₄).</p>
+    <p class="ans">Answer: 158</p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W7</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>For the chain with p = (30, 35, 15, 5, 10, 20, 25) the minimum cost is 15125. Which parenthesisation achieves it?</p>
+  <ol class="opts"><li>(((A₁A₂)A₃)((A₄A₅)A₆))</li><li>((A₁(A₂A₃))((A₄A₅)A₆))</li><li>((A₁(A₂A₃))(A₄(A₅A₆)))</li><li>(A₁((A₂A₃)((A₄A₅)A₆)))</li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>The s table gives s[1][6] = 3, s[1][3] = 1, s[4][6] = 5. Check: A₁(A₂A₃) costs 35·15·5 + 30·35·5 = 2625 + 5250 = 7875; (A₄A₅)A₆ costs 5·10·20 + 5·20·25 = 1000 + 2500 = 3500;
+    joining 30 × 5 by 5 × 25 costs 3750. Total 7875 + 3500 + 3750 = 15125.</p>
+    <p class="ans">Answer: (B)</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="5">
+  <div class="q-head"><span class="q-num">W8</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>In how many ways can 10 be made with unlimited coins of 2, 3, 5 and 6 (order does not matter)?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>List by the largest coin: 6 + 2 + 2; 5 + 5; 5 + 3 + 2; 3 + 3 + 2 + 2; 2 + 2 + 2 + 2 + 2. (6 + 3 + 1, 6 + 4 are impossible; 3 + 3 + 3 + 1 impossible.) Five ways; the DP gives T[4][10] = 5.</p>
+    <p class="ans">Answer: 5</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="2">
+  <div class="q-head"><span class="q-num">W9</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Coins 1, 5, 6, 9 (unlimited). Fewest coins that make 11?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>M[v] = 1 + min M[v − c]: M[11] = 1 + min(M[10], M[6], M[5], M[2]) = 1 + min(2, 1, 1, 2) = 2 (5 + 6). Greedy would give 9 + 1 + 1 = 3 coins.</p>
+    <p class="ans">Answer: 2</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="5">
+  <div class="q-head"><span class="q-num">W10</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Length of the longest strictly increasing subsequence of 3, 10, 2, 1, 20, 4, 6, 7, 30, 5?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>L = 1, 2, 1, 1, 3, 2, 3, 4, 5, 3 (table in the LIS section). Maximum 5: 3, 4, 6, 7, 30.</p>
+    <p class="ans">Answer: 5</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="22">
+  <div class="q-head"><span class="q-num">W11</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>A rod of length 8; prices for lengths 1 … 8 are 1, 5, 8, 9, 10, 17, 17, 20. Maximum revenue?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>r[1..8] = 1, 5, 8, 10, 13, 17, 18, 22. r[8] = max(p₂ + r[6] = 5 + 17 = 22, p₆ + r[2] = 17 + 5 = 22, p₄ + r[4] = 9 + 10 = 19, p₈ = 20 …) = 22: pieces 2 + 6.</p>
+    <p class="ans">Answer: 22</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="26">
+  <div class="q-head"><span class="q-num">W12</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>Keys 10, 20, 30, 40 are searched 4, 2, 6, 3 times. The cost of a BST is Σ frequency × level (root at level 1). Minimum cost?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>w[1][4] = 15. e for single keys: 4, 2, 6, 3. Pairs: e[1][2] = min(root 10: 2 + 6, root 20: 4 + 6) = 8; e[2][3] = min(6 + 8, 2 + 8) = 10; e[3][4] = min(3 + 9, 6 + 9) = 12.
+    Triples: e[1][3] = 12 + min(10, 4 + 6, 8) = 20; e[2][4] = 11 + min(12, 2 + 3, 10) = 16. Whole: e[1][4] = 15 + min(r=1: 16, r=2: 4 + 12 = 16, r=3: 8 + 3 = 11, r=4: 20) = 26 with root 30.</p>
+    <p class="ans">Answer: 26</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="9">
+  <div class="q-head"><span class="q-num">W13</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>In the multistage graph of Figure 18.3, what is the length of the shortest path from S to T?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Backward: cost(D) = 18, cost(E) = 13, cost(F) = 2; cost(A) = 22, cost(B) = 18, cost(C) = 4; cost(S) = min(1 + 22, 2 + 18, 5 + 4) = 9 (S → C → F → T).</p>
+    <p class="ans">Answer: 9</p>
+  </div></details>
+</div>
+
+<div class="q mcq msq" data-answer="A,B,C">
+  <div class="q-head"><span class="q-num">W14</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks · PYQ pattern</span></div>
+  <p>The LCS table c[0..m][0..n] is filled with the recurrence above (base cases in row 0 and column 0). In which orders can the remaining entries be computed correctly?</p>
+  <ol class="opts"><li>Row-major: i = 1..m, inside it j = 1..n</li><li>Column-major: j = 1..n, inside it i = 1..m</li>
+  <li>By anti-diagonals i + j = 2, 3, …, m + n</li><li>Row-major with i decreasing from m to 1</li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>c[i][j] needs c[i−1][j−1], c[i−1][j] and c[i][j−1]: the cell above, to the left, and diagonally up-left. A, B and C compute those first. D computes row m before row m − 1, which it needs.</p>
+    <p class="ans">Answer: A, B, C</p>
+  </div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="practice">
+<h2>Practice set</h2>
+
+<div class="q nat" data-answer="25">
+  <div class="q-head"><span class="q-num">P1</span><span class="q-tag nat">NAT</span></div>
+  <p>How many calls does the naive recursive <code>fib(6)</code> make in total (base case n ≤ 1, fib(0) = 0, fib(1) = 1)?</p>
+  <details class="solution"><summary>Solution</summary><div><p>C(n) = 2F(n+1) − 1 = 2·F(7) − 1 = 2·13 − 1 = 25. (C(0) = C(1) = 1, C(2) = 3, C(3) = 5, C(4) = 9, C(5) = 15, C(6) = 25.) <span class="ans">25</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="11">
+  <div class="q-head"><span class="q-num">P2</span><span class="q-tag nat">NAT</span></div>
+  <p>With memoisation, how many <em>distinct</em> subproblems are solved when computing fib(10)?</p>
+  <details class="solution"><summary>Solution</summary><div><p>fib(0) … fib(10): 11. <span class="ans">11</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P3</span><span class="q-tag">MCQ</span></div>
+  <p>Time complexity of the LCS dynamic program for strings of lengths m and n:</p>
+  <ol class="opts"><li>O(m + n)</li><li>O(mn)</li><li>O(2^(m+n))</li><li>O((m + n) log(m + n))</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>(m + 1)(n + 1) cells, O(1) each. <span class="ans">(B)</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="64">
+  <div class="q-head"><span class="q-num">P4</span><span class="q-tag nat">NAT</span></div>
+  <p>Matrices 2 × 3, 3 × 4, 4 × 5. Minimum scalar multiplications?</p>
+  <details class="solution"><summary>Solution</summary><div><p>(A₁A₂)A₃ = 24 + 40 = 64; A₁(A₂A₃) = 60 + 30 = 90. <span class="ans">64</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="14">
+  <div class="q-head"><span class="q-num">P5</span><span class="q-tag nat">NAT</span></div>
+  <p>Number of different ways to fully parenthesise a product of 5 matrices?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Catalan C₄ = 14. <span class="ans">14</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="4">
+  <div class="q-head"><span class="q-num">P6</span><span class="q-tag nat">NAT</span></div>
+  <p>Number of ways to make 4 from coins {1, 2, 3} when order does not matter?</p>
+  <details class="solution"><summary>Solution</summary><div><p>1+1+1+1, 1+1+2, 2+2, 1+3. <span class="ans">4</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="6">
+  <div class="q-head"><span class="q-num">P7</span><span class="q-tag nat">NAT</span></div>
+  <p>0/1 knapsack, W = 8, items (weight, value): (3, 2), (4, 3), (6, 1), (5, 4). Maximum value?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Pairs within 8: {1, 2} (7, 5), {1, 4} (8, 6). Others exceed 8. Best {1, 4} = 6. <span class="ans">6</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P8</span><span class="q-tag">MCQ</span></div>
+  <p>The Θ(nW) knapsack algorithm is called pseudo-polynomial because</p>
+  <ol class="opts"><li>it is polynomial in n only</li><li>it uses randomisation</li><li>its running time is polynomial in the numeric value W but exponential in the number of bits of W</li><li>it gives an approximate answer</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>W needs only log W bits of input, and W = 2^(log W). <span class="ans">(C)</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="5">
+  <div class="q-head"><span class="q-num">P9</span><span class="q-tag nat">NAT</span></div>
+  <p>Edit distance between INTENTION and EXECUTION?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Align INTE·NTION with ·EXECUTION: delete I, replace N→E, replace T→X, insert C, replace N→U; the table gives 5. <span class="ans">5</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="35">
+  <div class="q-head"><span class="q-num">P10</span><span class="q-tag nat">NAT</span></div>
+  <p>Number of shortest lattice paths from (0, 0) to (4, 3) using unit steps right and up?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Choose which 3 of the 7 steps go up: C(7, 3) = 35. <span class="ans">35</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="4">
+  <div class="q-head"><span class="q-num">P11</span><span class="q-tag nat">NAT</span></div>
+  <p>Length of the longest strictly increasing subsequence of 5, 2, 8, 6, 3, 6, 9, 7?</p>
+  <details class="solution"><summary>Solution</summary><div><p>L = 1, 1, 2, 2, 2, 3, 4, 4: for example 2, 3, 6, 9. <span class="ans">4</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">P12</span><span class="q-tag">MCQ</span></div>
+  <p>A boolean table X[i][j] (1 ≤ i ≤ n, 0 ≤ j ≤ W) is true iff some subset of {a₁, …, aᵢ} sums to j. Which recurrence is correct?</p>
+  <ol class="opts"><li>X[i][j] = X[i−1][j] AND X[i][j − aᵢ]</li><li>X[i][j] = X[i−1][j] OR X[i][j − aᵢ]</li><li>X[i][j] = X[i−1][j] AND X[i−1][j − aᵢ]</li><li>X[i][j] = X[i−1][j] OR X[i−1][j − aᵢ]</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Either aᵢ is not used (X[i−1][j]) or it is used once, leaving j − aᵢ to be made from the first i − 1 numbers. Using X[i][…] would allow reusing aᵢ. <span class="ans">(D)</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="18000">
+  <div class="q-head"><span class="q-num">P13</span><span class="q-tag nat">NAT</span></div>
+  <p>For p = (10, 20, 30, 40, 30), what is m[1][3]?</p>
+  <details class="solution"><summary>Solution</summary><div><p>min(0 + 24000 + 10·20·40, 6000 + 0 + 10·30·40) = min(32000, 18000) = 18000. <span class="ans">18000</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="3">
+  <div class="q-head"><span class="q-num">P14</span><span class="q-tag nat">NAT</span></div>
+  <p>For X = ABCBDAB and Y = BDCABA, what is c[4][5], the LCS length of ABCB and BDCAB?</p>
+  <details class="solution"><summary>Solution</summary><div><p>From the table, row 4 is 0, 1, 1, 2, 2, 3, 3: c[4][5] = 3 (BCB). <span class="ans">3</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P15</span><span class="q-tag">MCQ</span></div>
+  <p>Which algorithm is <b>not</b> based on dynamic programming?</p>
+  <ol class="opts"><li>Dijkstra's shortest paths</li><li>Floyd–Warshall</li><li>Bellman–Ford</li><li>Matrix-chain ordering</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Dijkstra is greedy. <span class="ans">(A)</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="10">
+  <div class="q-head"><span class="q-num">P16</span><span class="q-tag nat">NAT</span></div>
+  <p>Rod of length 4 with prices 1, 5, 8, 9 for lengths 1 … 4. Maximum revenue?</p>
+  <details class="solution"><summary>Solution</summary><div><p>r = 1, 5, 8, 10: two pieces of length 2 give 5 + 5 = 10. <span class="ans">10</span></p></div></details>
+</div>
+
+<div class="q mcq msq" data-answer="A,C">
+  <div class="q-head"><span class="q-num">P17</span><span class="q-tag msq">MSQ</span></div>
+  <p>Which statements are true?</p>
+  <ol class="opts"><li>Memoisation solves only the subproblems that the recursion actually reaches.</li><li>Tabulation always uses less memory than memoisation.</li>
+  <li>Both approaches have the same asymptotic time when every subproblem is needed.</li><li>DP is useful only when subproblems are disjoint.</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>B is false in general (the table may be the same size; memo may store fewer entries). D is the opposite: DP is for overlapping subproblems. <span class="ans">A, C</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P18</span><span class="q-tag">MCQ</span></div>
+  <p>The Held–Karp dynamic program for the travelling salesman problem on n cities runs in</p>
+  <ol class="opts"><li>Θ(n³)</li><li>Θ(n!)</li><li>Θ(n²·2ⁿ)</li><li>Θ(2ⁿ)</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>n·2ⁿ subproblems g(S, j), each a minimum over n choices. <span class="ans">(C)</span></p></div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="traps">
+<h2>Traps and night-before revision</h2>
+
+<div class="callout trap">
+  <div class="callout-title">Mistakes that cost marks</div>
+  <ul>
+    <li>Using p<sub>i</sub>·p<sub>k</sub>·p<sub>j</sub> in MCM instead of p<sub>i−1</sub>·p<sub>k</sub>·p<sub>j</sub> (Aᵢ is p<sub>i−1</sub> × pᵢ).</li>
+    <li>Counting matrices wrongly: n + 1 dimensions describe n matrices.</li>
+    <li>Confusing subsequence (gaps allowed) with substring (contiguous).</li>
+    <li>Claiming the LCS itself is unique; only its length is.</li>
+    <li>Calling the Θ(nW) knapsack polynomial; it is pseudo-polynomial.</li>
+    <li>Scanning the one-row 0/1 knapsack left to right (that reuses items: unbounded knapsack).</li>
+    <li>Coin "number of ways": coins in the outer loop count combinations; amount outer counts ordered sequences.</li>
+    <li>Writing the subset-sum recurrence with X[i][j − aᵢ] (reuse) instead of X[i−1][j − aᵢ].</li>
+    <li>Giving the MCM answer without checking every split k; the cheapest first split is not necessarily the best overall.</li>
+    <li>Forgetting the + w[i][j] term in OBST (every key moves one level down under the new root).</li>
+  </ul>
+</div>
+
+<div class="quick-rev">
+  <h3>Night-before list</h3>
+  <ol>
+    <li>DP = optimal substructure + overlapping subproblems. Time = #subproblems × work each.</li>
+    <li>Naive fib(n) calls = 2F(n+1) − 1 (fib(5): 15); memoised: n + 1 distinct subproblems.</li>
+    <li>LCS: c[i][j] = c[i−1][j−1] + 1 on match, else max(up, left). Θ(mn). Row, column or anti-diagonal order.</li>
+    <li>LCS(ABCBDAB, BDCABA) = 4 (BCBA). Palindromic subsequence = LCS(X, reverse X).</li>
+    <li>Edit distance: min(delete + 1, insert + 1, diagonal + [mismatch]). kitten → sitting = 3.</li>
+    <li>0/1 knapsack: K[i][w] = max(K[i−1][w], vᵢ + K[i−1][w − wᵢ]). Θ(nW) pseudo-polynomial.</li>
+    <li>Unbounded knapsack / rod cutting: r[j] = max(pᵢ + r[j − i]). CLRS rod n = 8 → 22.</li>
+    <li>Coin ways: T[i][v] = T[i−1][v] + T[i][v − cᵢ]. Min coins: 1 + min M[v − c].</li>
+    <li>Subset sum: S[i][s] = S[i−1][s] OR S[i−1][s − aᵢ]. Θ(nS).</li>
+    <li>MCM: m[i][j] = min(m[i][k] + m[k+1][j] + p<sub>i−1</sub>p<sub>k</sub>p<sub>j</sub>). Θ(n³) time, Θ(n²) space; fill by chain length.</li>
+    <li>MCM 10·20·30·40·30 → 30000; 40·20·30·10·30 → 26000; 30·35·15·5·10·20·25 → 15125.</li>
+    <li>Parenthesisations of n matrices: Catalan C<sub>n−1</sub>.</li>
+    <li>LIS: Θ(n²) DP, Θ(n log n) with patience sorting.</li>
+    <li>OBST: e[i][j] = min(e[i][r−1] + e[r+1][j]) + w[i][j]. Θ(n³).</li>
+    <li>Multistage / DAG shortest path: backward cost in topological order, Θ(V + E).</li>
+    <li>Grid paths: C(a + b, a); with obstacles use P = left + below.</li>
+    <li>Floyd–Warshall Θ(V³), Bellman–Ford Θ(VE), Held–Karp TSP Θ(n²2ⁿ): all DP. Dijkstra and Prim are greedy.</li>
+  </ol>
+</div>
+</section>
+
+</main>
+
+<aside id="toc" aria-label="On this page"></aside>
+</div>
+
+<script src="assets/dsa-core.js"></script>
+<script src="assets/dsa-ds.js"></script>
+<script src="assets/dsa-graph.js"></script>
+<script src="assets/dsa-algo.js"></script>
+</body>
+</html>

@@ -1,0 +1,911 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>12 · Asymptotics &amp; Recurrences — GATE CSE Data Structures &amp; Algorithms</title>
+<script>(function(){try{var t=localStorage.getItem('dsa-theme');if(!t)t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.setAttribute('data-theme',t);}catch(e){}})();</script>
+<link rel="stylesheet" href="assets/dsa.css">
+</head>
+<body data-page="12">
+<svg class="svg-defs" aria-hidden="true" focusable="false"><defs>
+  <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c1" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c2" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c3" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c4" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c5" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c6" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c6" d="M0,0 L10,5 L0,10 z"/></marker>
+</defs></svg>
+
+<div class="app">
+<nav id="sidebar" aria-label="Chapters"></nav>
+
+<main class="content">
+
+<header class="chapter-hero">
+  <div class="eyebrow">Chapter 12 · Analysis</div>
+  <h1>Asymptotic Analysis &amp; Recurrences</h1>
+  <p class="lede">Every algorithm question in GATE ends with a complexity, and a good share of them <em>are</em> complexity questions:
+  order these functions, count how many times this statement runs, solve this recurrence, what is the amortised cost.
+  This chapter gives the exact definitions (with the constants that prove them), a reliable method for comparing tricky
+  functions by taking logarithms, a toolbox of sums, a step-by-step method for counting loop iterations exactly,
+  amortised analysis, and every way of solving recurrences that the exam needs: substitution, recursion trees, the
+  master theorem (including the extended log-factor case and the cases where it does not apply) and change of variables.</p>
+  <div class="meta-row">
+    <span class="chip c1"><b>Syllabus</b> asymptotic worst case time and space complexity</span>
+    <span class="chip c4"><b>GATE weight</b> ≈ 2 questions / year (directly), and inside most algorithm questions</span>
+    <span class="chip c2"><b>Reading</b> ~2 h</span>
+  </div>
+</header>
+
+<div class="radar">
+  <div class="radar-title">🎯 Exam radar: how GATE tests this chapter</div>
+  <ul>
+    <li><span class="r-topic">Order of growth</span><span class="r-bar" style="--v:85%"></span><span class="r-note">"Arrange in increasing order", "which is true: f = O(g)?" with exponentials, factorials and logs mixed.</span></li>
+    <li><span class="r-topic">Solve a recurrence</span><span class="r-bar" style="--v:85%"></span><span class="r-note">Master theorem, T(√n) substitutions, T(n − 1) chains, unequal splits.</span></li>
+    <li><span class="r-topic">Loop counting</span><span class="r-bar" style="--v:70%"></span><span class="r-note">Exact number of times a statement executes (NAT), or its Θ.</span></li>
+    <li><span class="r-topic">Amortised cost</span><span class="r-bar" style="--v:30%"></span><span class="r-note">Dynamic array doubling, binary counter, multipop stack, queue from two stacks.</span></li>
+    <li><span class="r-topic">Space complexity</span><span class="r-bar" style="--v:25%"></span><span class="r-note">Recursion depth, auxiliary arrays (merge sort Θ(n), quicksort O(log n) average stack).</span></li>
+  </ul>
+</div>
+
+<!-- ============================================================ -->
+<section id="why">
+<h2>Why asymptotics, and the cost model</h2>
+<p>We measure an algorithm by a function T(n): the number of basic steps on an input of size n. The <b>RAM model</b> charges one unit for each
+arithmetic operation, comparison, assignment, array access and function call on word-sized numbers, and assumes unlimited memory with
+constant-time access. Constant factors depend on the machine and compiler, so we compare <em>growth rates</em>: what happens as n → ∞.</p>
+<ul>
+  <li><b>Worst case</b> T(n) = max over inputs of size n (the default in GATE: "time complexity" means worst case unless said otherwise).</li>
+  <li><b>Best case</b> = min over inputs; <b>average case</b> = expected cost under a stated input distribution (e.g. all permutations equally likely).</li>
+  <li><b>Amortised</b> = worst-case total cost of a sequence of operations divided by the number of operations (no probability involved).</li>
+  <li>"Worst case is O(f)" and "worst case is Θ(f)" are different claims. Insertion sort: worst Θ(n²), best Θ(n), so its running time is O(n²) and Ω(n), but not Θ(n²) over all inputs.</li>
+</ul>
+</section>
+
+<!-- ============================================================ -->
+<section id="notations">
+<h2>The five notations</h2>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Notation</th><th>Definition (constants c, n₀ &gt; 0)</th><th>Reads as</th><th>Analogy</th></tr></thead>
+<tbody>
+<tr><td>f = O(g)</td><td>∃ c, n₀: 0 ≤ f(n) ≤ c·g(n) for all n ≥ n₀</td><td>upper bound</td><td>≤</td></tr>
+<tr><td>f = Ω(g)</td><td>∃ c, n₀: 0 ≤ c·g(n) ≤ f(n) for all n ≥ n₀</td><td>lower bound</td><td>≥</td></tr>
+<tr><td>f = Θ(g)</td><td>∃ c₁, c₂, n₀: c₁·g(n) ≤ f(n) ≤ c₂·g(n) for all n ≥ n₀</td><td>tight bound</td><td>=</td></tr>
+<tr><td>f = o(g)</td><td>for <b>every</b> c &gt; 0 ∃ n₀: f(n) &lt; c·g(n) for n ≥ n₀ (⇔ f/g → 0)</td><td>strictly smaller</td><td>&lt;</td></tr>
+<tr><td>f = ω(g)</td><td>for every c &gt; 0 ∃ n₀: f(n) &gt; c·g(n) (⇔ f/g → ∞)</td><td>strictly larger</td><td>&gt;</td></tr>
+</tbody></table></div>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 240" role="img" aria-label="f sandwiched between c1 g and c2 g beyond n0">
+  <line class="axis" x1="60" y1="210" x2="720" y2="210"/><line class="axis" x1="60" y1="210" x2="60" y2="20"/>
+  <text class="txt small" x="724" y="214">n</text>
+  <path class="pl c5" d="M60 190 C 200 150, 420 90, 700 30"/>
+  <path class="pl c1" d="M60 205 C 200 185, 420 150, 700 112"/>
+  <path class="pl c2" d="M60 120 C 150 150, 260 150, 330 128 S 520 70, 700 64"/>
+  <line class="ln dash" x1="250" y1="210" x2="250" y2="30"/>
+  <text class="txt small mid" x="250" y="228">n₀</text>
+  <text class="txt small c5" x="600" y="40">c₂·g(n)</text>
+  <text class="txt small c2" x="600" y="82">f(n)</text>
+  <text class="txt small c1" x="600" y="128">c₁·g(n)</text>
+  <text class="txt small muted" x="70" y="40">before n₀ anything goes</text>
+  <text class="txt small muted" x="420" y="190">after n₀: c₁g ≤ f ≤ c₂g ⇒ f = Θ(g)</text>
+</svg>
+<figcaption><b>Figure 12.1</b> Θ is a sandwich that holds from some n₀ on. O keeps only the top slice, Ω only the bottom.</figcaption>
+</figure>
+
+<h3>Finding the constants</h3>
+<div class="grid-2">
+  <div class="card c1"><h4>n² + 3n = Θ(n²)</h4>
+  <p>Upper: n² + 3n ≤ n² + 3n² = 4n² for n ≥ 1 (c₂ = 4). Lower: n² + 3n ≥ n² (c₁ = 1). So n₀ = 1 works.</p></div>
+  <div class="card c3"><h4>n³ ≠ O(n²)</h4>
+  <p>Suppose n³ ≤ c·n² for all n ≥ n₀. Then n ≤ c for all n ≥ n₀, false for n = max(n₀, c + 1). So no constants exist.</p></div>
+</div>
+<div class="grid-2">
+  <div class="card c4"><h4>2ⁿ⁺¹ = O(2ⁿ) but 2²ⁿ ≠ O(2ⁿ)</h4>
+  <p>2ⁿ⁺¹ = 2·2ⁿ (c = 2). 2²ⁿ / 2ⁿ = 2ⁿ → ∞, so no constant bounds it. Constants in the exponent matter.</p></div>
+  <div class="card c2"><h4>log_a n = Θ(log_b n)</h4>
+  <p>log_a n = log_b n / log_b a, a constant factor. So the base of a log never matters inside O / Θ (but it does in an exponent: 2^{log₂ n} = n, 4^{log₂ n} = n²).</p></div>
+</div>
+
+<h3>Limit test</h3>
+<div class="formula">
+  <div class="f-name">If L = lim f(n)/g(n) exists</div>
+  <div class="f-expr">L = 0 ⇒ f = o(g) &nbsp;·&nbsp; 0 &lt; L &lt; ∞ ⇒ f = Θ(g) &nbsp;·&nbsp; L = ∞ ⇒ f = ω(g)</div>
+  <div class="f-where">Use L'Hôpital for logs: lim (ln n)/n^ε = lim (1/n)/(ε n^{ε−1}) = lim 1/(ε n^ε) = 0, so every log power is o(n^ε).
+  If the limit does not exist (n vs n^{1 + sin n}) the functions may be incomparable.</div>
+</div>
+
+<h3>Properties</h3>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Property</th><th>Holds for</th></tr></thead>
+<tbody>
+<tr><td>Transitivity: f = X(g), g = X(h) ⇒ f = X(h)</td><td>O, Ω, Θ, o, ω</td></tr>
+<tr><td>Reflexivity: f = X(f)</td><td>O, Ω, Θ (not o, ω)</td></tr>
+<tr><td>Symmetry: f = Θ(g) ⇔ g = Θ(f)</td><td>Θ only</td></tr>
+<tr><td>Transpose symmetry: f = O(g) ⇔ g = Ω(f); f = o(g) ⇔ g = ω(f)</td><td></td></tr>
+<tr><td>Sum: f + g = Θ(max(f, g))</td><td>non-negative functions</td></tr>
+<tr><td>Product: O(f)·O(g) = O(f·g)</td><td></td></tr>
+<tr><td>Not every pair is comparable</td><td>n and n^{1+sin n}</td></tr>
+<tr><td>f = O(g) does <b>not</b> imply 2^f = O(2^g)</td><td>f = 2n, g = n</td></tr>
+<tr><td>f = O(g) does imply log f = O(log g)</td><td>when log g ≥ 1 eventually and f ≥ 1</td></tr>
+</tbody></table></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="ordering">
+<h2>Ordering functions</h2>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 250" role="img" aria-label="Ladder of growth rates">
+  <rect class="box c2" x="20" y="190" width="80" height="40" rx="6"/><text class="txt mid small" x="60" y="215">1</text>
+  <rect class="box c2" x="110" y="170" width="80" height="40" rx="6"/><text class="txt mid small" x="150" y="195">log log n</text>
+  <rect class="box c2" x="200" y="150" width="80" height="40" rx="6"/><text class="txt mid small" x="240" y="175">log n</text>
+  <rect class="box c6" x="290" y="130" width="80" height="40" rx="6"/><text class="txt mid small" x="330" y="155">(log n)ᵏ</text>
+  <rect class="box c1" x="380" y="110" width="80" height="40" rx="6"/><text class="txt mid small" x="420" y="135">n^ε, √n</text>
+  <rect class="box c1" x="470" y="90" width="80" height="40" rx="6"/><text class="txt mid small" x="510" y="115">n</text>
+  <rect class="box c1" x="560" y="70" width="80" height="40" rx="6"/><text class="txt mid small" x="600" y="95">n log n</text>
+  <rect class="box c4" x="650" y="50" width="90" height="40" rx="6"/><text class="txt mid small" x="695" y="75">n², n³ …</text>
+  <rect class="box c3" x="380" y="16" width="90" height="34" rx="6"/><text class="txt mid small" x="425" y="38">n^{log n}</text>
+  <rect class="box c5" x="480" y="16" width="60" height="34" rx="6"/><text class="txt mid small" x="510" y="38">2ⁿ</text>
+  <rect class="box c5" x="550" y="16" width="60" height="34" rx="6"/><text class="txt mid small" x="580" y="38">3ⁿ</text>
+  <rect class="box c5" x="620" y="16" width="50" height="34" rx="6"/><text class="txt mid small" x="645" y="38">n!</text>
+  <rect class="box c5" x="680" y="16" width="60" height="34" rx="6"/><text class="txt mid small" x="710" y="38">nⁿ</text>
+  <text class="txt small muted" x="20" y="40">each box is o( the next )</text>
+  <text class="txt small muted" x="20" y="60">quasi-polynomial n^{log n}</text>
+  <text class="txt small muted" x="20" y="78">sits between polynomials and 2ⁿ</text>
+</svg>
+<figcaption><b>Figure 12.2</b> 1 ≺ log log n ≺ log n ≺ (log n)ᵏ ≺ n^ε ≺ n ≺ n log n ≺ n² ≺ n³ ≺ n^{log n} ≺ 2ⁿ ≺ 3ⁿ ≺ n! ≺ nⁿ.</figcaption>
+</figure>
+
+<div class="callout tip">
+  <div class="callout-title">The log trick</div>
+  <p>To compare f and g, compare log f and log g. If log f − log g → −∞ then f = o(g). Careful: log f = Θ(log g) does <b>not</b> give f = Θ(g)
+  (log 2ⁿ = n and log 4ⁿ = 2n are Θ of each other, but 2ⁿ = o(4ⁿ)). The trick decides o / ω whenever the logs differ by more than a constant factor.</p>
+</div>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Pair</th><th>Take logs (base 2)</th><th>Verdict</th></tr></thead>
+<tbody>
+<tr><td>n^{log n} vs 2ⁿ</td><td>log² n vs n</td><td>n^{log n} = o(2ⁿ)</td></tr>
+<tr><td>(log n)^{log n} vs n^{log log n}</td><td>log n · log log n vs log log n · log n</td><td>equal: Θ (they are the same function)</td></tr>
+<tr><td>(log n)! vs n^k</td><td>Θ(log n · log log n) vs k log n</td><td>(log n)! = ω(n^k) for every constant k</td></tr>
+<tr><td>2^{log n} vs n; 4^{log n} vs n²; (√2)^{log n} vs √n</td><td>identities: a^{log_b n} = n^{log_b a}</td><td>all Θ (equal)</td></tr>
+<tr><td>n^{1/log n}</td><td>(1/log n)·log n = 1</td><td>= 2, so Θ(1)</td></tr>
+<tr><td>log(n!) vs n log n</td><td>Stirling: n! ≈ √(2πn)(n/e)ⁿ</td><td>log(n!) = Θ(n log n)</td></tr>
+<tr><td>n! vs nⁿ</td><td>n log n − n log e vs n log n</td><td>n! = o(nⁿ) (ratio ≈ √(2πn)·e⁻ⁿ → 0)</td></tr>
+<tr><td>n! vs 2ⁿ</td><td>Θ(n log n) vs n</td><td>n! = ω(2ⁿ)</td></tr>
+<tr><td>√(log n) vs log log n</td><td>½ log log n vs log log log n</td><td>log log n = o(√log n)</td></tr>
+<tr><td>2^{√log n} vs (log n)²</td><td>√log n vs 2 log log n</td><td>2^{√log n} = ω((log n)²) but o(n^ε)</td></tr>
+<tr><td>n^{0.001} vs (log n)^{1000}</td><td>0.001 log n vs 1000 log log n</td><td>(log n)^{1000} = o(n^{0.001})</td></tr>
+<tr><td>2^{2^n} vs 2^{n²}</td><td>2ⁿ vs n²</td><td>2^{2^n} = ω(2^{n²})</td></tr>
+</tbody></table></div>
+
+<div class="growth-plot" data-fns="log2(n); sqrt(n); n; n*log2(n); n^2; 2^n" data-max="64"></div>
+
+<div class="drill" data-options="f = o(g)|f = Θ(g)|f = ω(g)" data-title="Drill: compare f with g">
+  <div class="drill-item" data-a="f = Θ(g)" data-why="Lower-order terms vanish: (n² + 100n)/n² → 1.">f = n² + 100n, g = n²</div>
+  <div class="drill-item" data-a="f = Θ(g)" data-why="log n² = 2 log n, a constant factor.">f = log n², g = log n</div>
+  <div class="drill-item" data-a="f = o(g)" data-why="2ⁿ/3ⁿ = (2/3)ⁿ → 0.">f = 2ⁿ, g = 3ⁿ</div>
+  <div class="drill-item" data-a="f = o(g)" data-why="n!/nⁿ = (1/n)(2/n)…(n/n) ≤ 1/n → 0.">f = n!, g = nⁿ</div>
+  <div class="drill-item" data-a="f = Θ(g)" data-why="Stirling: log n! = n log n − n log e + O(log n).">f = log(n!), g = n log n</div>
+  <div class="drill-item" data-a="f = ω(g)" data-why="Any polynomial power beats any polylog: (log n)⁵ = o(n^{1/2}).">f = √n, g = (log n)⁵</div>
+  <div class="drill-item" data-a="f = Θ(g)" data-why="4^{log₂ n} = (2^{log₂ n})² = n².">f = 4^{log₂ n}, g = n²</div>
+  <div class="drill-item" data-a="f = o(g)" data-why="Logs: log² n vs n.">f = n^{log n}, g = 2ⁿ</div>
+  <div class="drill-item" data-a="f = Θ(g)" data-why="Both are 2^{log n · log log n}.">f = (log n)^{log n}, g = n^{log log n}</div>
+  <div class="drill-item" data-a="f = o(g)" data-why="Logs: log log log n vs ½ log log n.">f = log log n, g = √(log n)</div>
+  <div class="drill-item" data-a="f = o(g)" data-why="n log n / n^{1.01} = log n / n^{0.01} → 0.">f = n log n, g = n^{1.01}</div>
+  <div class="drill-item" data-a="f = ω(g)" data-why="Exponents: 2ⁿ vs n².">f = 2^{2ⁿ}, g = 2^{n²}</div>
+  <div class="drill-item" data-a="f = Θ(g)" data-why="n^{1/log n} = 2 for every n &gt; 1.">f = n^{1/log₂ n}, g = 1</div>
+  <div class="drill-item" data-a="f = ω(g)" data-why="2²ⁿ/2ⁿ = 2ⁿ → ∞; constants in exponents matter.">f = 2^{2n}, g = 2ⁿ</div>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="sums">
+<h2>Sums you must be able to write down</h2>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Sum</th><th>Closed form / order</th></tr></thead>
+<tbody>
+<tr><td>Σ_{i=1}^{n} i</td><td>n(n + 1)/2 = Θ(n²)</td></tr>
+<tr><td>Σ_{i=1}^{n} i²</td><td>n(n + 1)(2n + 1)/6 = Θ(n³)</td></tr>
+<tr><td>Σ_{i=1}^{n} i³</td><td>(n(n + 1)/2)² = Θ(n⁴)</td></tr>
+<tr><td>Σ_{i=1}^{n} iᵖ</td><td>Θ(n^{p+1})</td></tr>
+<tr><td>Σ_{i=0}^{k} rⁱ</td><td>(r^{k+1} − 1)/(r − 1): Θ(r^k) for r &gt; 1, Θ(1) for r &lt; 1</td></tr>
+<tr><td>1 + 2 + 4 + … + 2ᵏ</td><td>2^{k+1} − 1 (twice the last term)</td></tr>
+<tr><td>n + n/2 + n/4 + … + 1</td><td>&lt; 2n</td></tr>
+<tr><td>Hₙ = Σ 1/i</td><td>ln n + γ + o(1) = Θ(log n)</td></tr>
+<tr><td>Σ_{i=1}^{n} log i = log n!</td><td>Θ(n log n)</td></tr>
+<tr><td>Σ_{i=1}^{n} i·2ⁱ</td><td>(n − 1)2^{n+1} + 2 = Θ(n2ⁿ)</td></tr>
+<tr><td>Σ_{i≥0} i/2ⁱ</td><td>2 (used in build-heap: Σ h/2ʰ = O(1))</td></tr>
+<tr><td>Σ_{i=1}^{n} ⌊n/i⌋</td><td>Θ(n log n) (harmonic)</td></tr>
+</tbody></table></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="loops">
+<h2>Counting loop iterations exactly</h2>
+<p>Method: write the number of inner iterations as a function of the outer variable, then sum over the values the outer variable actually takes.
+For a variable that multiplies (i *= 2), substitute i = 2ᵗ and sum over t.</p>
+
+<div class="tbl-wrap"><table class="tbl dense">
+<thead><tr><th>#</th><th>Code</th><th>Exact count</th><th>Θ</th><th>Example</th></tr></thead>
+<tbody>
+<tr><td>L1</td><td><code>for(i=1;i&lt;=n;i++) for(j=1;j&lt;=i;j++)</code></td><td>n(n + 1)/2</td><td>n²</td><td>n = 10: 55</td></tr>
+<tr><td>L2</td><td><code>for(i=1;i&lt;=n;i*=2)</code></td><td>⌊log₂ n⌋ + 1</td><td>log n</td><td>n = 100: 7</td></tr>
+<tr><td>L3</td><td><code>for(i=2;i&lt;=n;i=i*i)</code></td><td>⌊log₂ log₂ n⌋ + 1</td><td>log log n</td><td>n = 2³²: 6 (2, 4, 16, 256, 2¹⁶, 2³²)</td></tr>
+<tr><td>L4</td><td><code>for(i=1;i&lt;=n;i++) for(j=1;j&lt;=n;j*=2)</code></td><td>n(⌊log₂ n⌋ + 1)</td><td>n log n</td><td>n = 16: 80</td></tr>
+<tr><td>L5</td><td><code>for(i=1;i&lt;=n;i*=2) for(j=1;j&lt;=i;j++)</code></td><td>2^{⌊log₂ n⌋+1} − 1</td><td>n</td><td>n = 16: 31</td></tr>
+<tr><td>L6</td><td><code>for(i=1;i&lt;=n;i++) for(j=i;j&lt;=n;j+=i)</code></td><td>Σ ⌊n/i⌋</td><td>n log n</td><td>n = 10: 27</td></tr>
+<tr><td>L7</td><td><code>for(i=n;i&gt;0;i/=2) for(j=0;j&lt;i;j++)</code></td><td>n + ⌊n/2⌋ + ⌊n/4⌋ + … </td><td>n</td><td>n = 100: 197</td></tr>
+<tr><td>L8</td><td><code>for(i=1;i*i&lt;=n;i++)</code></td><td>⌊√n⌋</td><td>√n</td><td>n = 50: 7</td></tr>
+<tr><td>L9</td><td><code>for(i=1;i&lt;=n;i++) for(j=1;j&lt;=i*i;j++)</code></td><td>n(n + 1)(2n + 1)/6</td><td>n³</td><td>n = 5: 55</td></tr>
+<tr><td>L10</td><td><code>i=1; while(i&lt;n) i=3*i;</code></td><td>⌈log₃ n⌉</td><td>log n</td><td>n = 100: 5</td></tr>
+<tr><td>L11</td><td><code>for(i=1;i&lt;=n;i++) for(j=1;j&lt;=n;j+=i)</code></td><td>Σ (⌊(n − 1)/i⌋ + 1)</td><td>n log n</td><td>n = 10: 33</td></tr>
+<tr><td>L12</td><td><code>for(i=1;i&lt;=n;i++) for(j=1;j&lt;=n;j*=2) for(k=1;k&lt;=j;k++)</code></td><td>n(2^{⌊log n⌋+1} − 1)</td><td>n²</td><td>n = 16: 496</td></tr>
+</tbody></table></div>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 170" role="img" aria-label="Counting L5 and L7 as geometric series">
+  <text class="txt bold" x="20" y="22">L5: i = 1, 2, 4, …, 2ᵏ (k = ⌊log₂ n⌋), inner loop runs i times</text>
+  <rect class="box c1" x="20" y="34" width="10" height="20"/><rect class="box c1" x="34" y="34" width="20" height="20"/><rect class="box c1" x="58" y="34" width="40" height="20"/>
+  <rect class="box c1" x="102" y="34" width="80" height="20"/><rect class="box c1" x="186" y="34" width="160" height="20"/>
+  <text class="txt small" x="360" y="49">1 + 2 + 4 + 8 + 16 = 31 = 2·16 − 1   → Θ(n), not Θ(n log n)</text>
+  <text class="txt bold" x="20" y="96">L7: i = n, n/2, n/4, …, 1, inner loop runs i times</text>
+  <rect class="box c3" x="20" y="108" width="200" height="20"/><rect class="box c3" x="224" y="108" width="100" height="20"/><rect class="box c3" x="328" y="108" width="50" height="20"/>
+  <rect class="box c3" x="382" y="108" width="24" height="20"/><rect class="box c3" x="410" y="108" width="12" height="20"/><rect class="box c3" x="426" y="108" width="6" height="20"/>
+  <text class="txt small" x="450" y="123">100 + 50 + 25 + 12 + 6 + 3 + 1 = 197 &lt; 2n</text>
+  <text class="txt small muted" x="20" y="156">A geometric series is dominated by its largest term: the two nested loops cost Θ(n) in total.</text>
+</svg>
+<figcaption><b>Figure 12.3</b> Nested loops are not always "multiply the bounds". When one loop variable doubles or halves, sum the geometric series.</figcaption>
+</figure>
+
+<pre><code>/* A typical NAT: how many times is count++ executed for n = 100? (L7) */
+int count = 0;
+for (int i = n; i &gt; 0; i /= 2)          /* i = 100, 50, 25, 12, 6, 3, 1 */
+    for (int j = 0; j &lt; i; j++)
+        count++;                         /* 100+50+25+12+6+3+1 = 197 */</code></pre>
+</section>
+
+<!-- ============================================================ -->
+<section id="amortised">
+<h2>Amortised analysis</h2>
+<p>An occasional expensive operation can be paid for by many cheap ones. Amortised cost bounds the <b>total</b> cost of any sequence of n operations;
+it is a worst-case guarantee, not an average over random inputs.</p>
+
+<div class="grid-3">
+  <div class="card c1"><h4>Aggregate</h4><p>Bound the total T(n) of n operations directly; amortised cost = T(n)/n.</p></div>
+  <div class="card c3"><h4>Accounting</h4><p>Charge each operation a fixed fee; cheap operations store credit that pays for later expensive ones. Credit must never go negative.</p></div>
+  <div class="card c4"><h4>Potential</h4><p>Define Φ(state) ≥ Φ(initial). Amortised cost = actual cost + ΔΦ. The sum of amortised costs bounds the actual total.</p></div>
+</div>
+
+<h3>Dynamic array (doubling)</h3>
+<p>Start with capacity 1; when full, allocate double the capacity and copy everything. Appending element k + 1 when k is a power of 2 copies k elements.</p>
+<figure class="diagram">
+<svg viewBox="0 0 760 150" role="img" aria-label="Dynamic array doubling copies">
+  <text class="txt bold" x="20" y="22">16 appends, capacity 1 → 2 → 4 → 8 → 16</text>
+  <g>
+  <rect class="box c2" x="20" y="40" width="22" height="22"/><text class="txt tiny mid" x="31" y="80">1</text>
+  <rect class="box c5" x="50" y="40" width="22" height="22"/><text class="txt tiny mid" x="61" y="80">2*</text>
+  <rect class="box c5" x="80" y="40" width="22" height="22"/><text class="txt tiny mid" x="91" y="80">3*</text>
+  <rect class="box c2" x="110" y="40" width="22" height="22"/><text class="txt tiny mid" x="121" y="80">4</text>
+  <rect class="box c5" x="140" y="40" width="22" height="22"/><text class="txt tiny mid" x="151" y="80">5*</text>
+  <rect class="box c2" x="170" y="40" width="22" height="22"/><rect class="box c2" x="200" y="40" width="22" height="22"/><rect class="box c2" x="230" y="40" width="22" height="22"/>
+  <rect class="box c5" x="260" y="40" width="22" height="22"/><text class="txt tiny mid" x="271" y="80">9*</text>
+  <rect class="box c2" x="290" y="40" width="22" height="22"/><rect class="box c2" x="320" y="40" width="22" height="22"/><rect class="box c2" x="350" y="40" width="22" height="22"/>
+  <rect class="box c2" x="380" y="40" width="22" height="22"/><rect class="box c2" x="410" y="40" width="22" height="22"/><rect class="box c2" x="440" y="40" width="22" height="22"/><rect class="box c2" x="470" y="40" width="22" height="22"/>
+  </g>
+  <text class="txt small" x="510" y="56">* = resize before the write</text>
+  <text class="txt small" x="20" y="110">copies = 1 + 2 + 4 + 8 = 15; writes = 16; total 31 &lt; 3·16</text>
+  <text class="txt small c4" x="20" y="134">Accounting: charge 3 per append — 1 for the write, 2 saved to copy this element and one older element at the next doubling.</text>
+</svg>
+<figcaption><b>Figure 12.4</b> Doubling: n appends cost at most 3n in total, so each append is amortised O(1). Growing by a constant (+10 slots) instead gives Θ(n²) total.</figcaption>
+</figure>
+<p>Potential version: Φ = 2·size − capacity (≥ 0 after the first resize). A cheap append: actual 1, ΔΦ = 2, amortised 3. An append that doubles from
+capacity k (size k → k + 1): actual k + 1, Φ goes from 2k − k = k to 2(k + 1) − 2k = 2, so ΔΦ = 2 − k and the amortised cost is 3.</p>
+
+<h3>Binary counter</h3>
+<p>Incrementing a counter flips trailing 1s to 0 and one 0 to 1. Bit i flips every 2ⁱ increments, so n increments from 0 flip
+Σ ⌊n/2ⁱ⌋ = 2n − popcount(n) &lt; 2n bits: amortised O(1) per increment, although one increment can cost Θ(log n). n = 16 → 31 flips; n = 20 → 38 flips.</p>
+
+<h3>Multipop stack and queue from two stacks</h3>
+<p>MULTIPOP(k) pops min(k, size) items. Each pushed item is popped at most once, so n operations of PUSH / POP / MULTIPOP cost O(n) total.
+Likewise a queue built from two stacks moves each element from the in-stack to the out-stack at most once: every operation is amortised O(1) (chapter 06).</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="recurrences">
+<h2>Recurrences</h2>
+<p>A recursive algorithm's running time is a recurrence: T(n) = (cost of the subproblems) + (cost of dividing and combining). Base cases are constants and
+do not affect the Θ unless the recursion depth is tiny.</p>
+
+<h3>1. Substitution (guess and prove by induction)</h3>
+<p>Claim T(n) = 2T(⌊n/2⌋) + n is O(n log n). Assume T(k) ≤ c·k log k for k &lt; n. Then
+T(n) ≤ 2c(n/2)log(n/2) + n = cn log n − cn + n ≤ cn log n for c ≥ 1. Base cases are handled by choosing n₀ = 2 and a large enough c.
+A wrong guess shows up as an inequality that cannot be closed (proving T(n) = 2T(n/2) + n is O(n) fails: you get cn + n, not ≤ cn).</p>
+
+<h3>2. Recursion tree</h3>
+<figure class="diagram">
+<svg viewBox="0 0 760 270" role="img" aria-label="Recursion tree for T(n) = 2T(n/2) + n">
+  <text class="txt bold" x="20" y="22">T(n) = 2T(n/2) + n</text>
+  <rect class="box c1" x="330" y="34" width="60" height="26" rx="5"/><text class="txt mid small" x="360" y="52">n</text>
+  <line class="ln" x1="345" y1="60" x2="250" y2="92"/><line class="ln" x1="375" y1="60" x2="470" y2="92"/>
+  <rect class="box c1" x="220" y="92" width="60" height="26" rx="5"/><text class="txt mid small" x="250" y="110">n/2</text>
+  <rect class="box c1" x="440" y="92" width="60" height="26" rx="5"/><text class="txt mid small" x="470" y="110">n/2</text>
+  <line class="ln" x1="240" y1="118" x2="190" y2="150"/><line class="ln" x1="260" y1="118" x2="310" y2="150"/>
+  <line class="ln" x1="460" y1="118" x2="410" y2="150"/><line class="ln" x1="480" y1="118" x2="530" y2="150"/>
+  <rect class="box c1" x="165" y="150" width="50" height="24" rx="5"/><text class="txt mid tiny" x="190" y="167">n/4</text>
+  <rect class="box c1" x="285" y="150" width="50" height="24" rx="5"/><text class="txt mid tiny" x="310" y="167">n/4</text>
+  <rect class="box c1" x="385" y="150" width="50" height="24" rx="5"/><text class="txt mid tiny" x="410" y="167">n/4</text>
+  <rect class="box c1" x="505" y="150" width="50" height="24" rx="5"/><text class="txt mid tiny" x="530" y="167">n/4</text>
+  <text class="txt mid" x="360" y="200">⋮</text>
+  <g>
+  <rect class="box c2" x="120" y="214" width="20" height="20"/><rect class="box c2" x="146" y="214" width="20" height="20"/><rect class="box c2" x="172" y="214" width="20" height="20"/>
+  <text class="txt small" x="210" y="229">…  n leaves, each Θ(1)  …</text>
+  <rect class="box c2" x="520" y="214" width="20" height="20"/><rect class="box c2" x="546" y="214" width="20" height="20"/><rect class="box c2" x="572" y="214" width="20" height="20"/>
+  </g>
+  <text class="txt small c4" x="620" y="52">level 0: n</text>
+  <text class="txt small c4" x="620" y="110">level 1: 2·n/2 = n</text>
+  <text class="txt small c4" x="620" y="167">level 2: 4·n/4 = n</text>
+  <text class="txt small c4" x="620" y="229">leaves: n·Θ(1)</text>
+  <text class="txt small" x="20" y="258">log₂ n levels × n per level = Θ(n log n). Exact with T(1) = 1, n = 2ᵏ: T(n) = n log₂ n + n.</text>
+</svg>
+<figcaption><b>Figure 12.5</b> Recursion tree: add the cost of each level. Equal levels give (per-level cost) × depth; decreasing levels are dominated by the root, increasing ones by the leaves.</figcaption>
+</figure>
+
+<p>Unequal split: T(n) = T(n/3) + T(2n/3) + n. Every full level costs n; the shortest branch has depth log₃ n and the longest log_{3/2} n, so
+T(n) is between n log₃ n and n log_{3/2} n: Θ(n log n). The same holds for any fixed-ratio split (1 : 9 quicksort partitions).</p>
+
+<h3>3. Master theorem</h3>
+<div class="formula">
+  <div class="f-name">T(n) = a·T(n/b) + f(n), a ≥ 1, b &gt; 1; compare f with n^{log_b a} (the leaf count)</div>
+  <div class="f-expr">Case 1: f = O(n^{log_b a − ε}) ⇒ T = Θ(n^{log_b a})<br>Case 2: f = Θ(n^{log_b a}) ⇒ T = Θ(n^{log_b a} log n)<br>Case 3: f = Ω(n^{log_b a + ε}) and a·f(n/b) ≤ c·f(n), c &lt; 1 ⇒ T = Θ(f(n))</div>
+  <div class="f-where">ε &gt; 0 is a constant: the difference must be <em>polynomial</em>. Case 3 needs the regularity condition (automatic for polynomial f).</div>
+</div>
+
+<div class="formula">
+  <div class="f-name">Extended form, f(n) = Θ(nᵏ logᵖ n)</div>
+  <div class="f-expr">k &lt; log_b a ⇒ Θ(n^{log_b a})<br>k = log_b a: p &gt; −1 ⇒ Θ(nᵏ log^{p+1} n); p = −1 ⇒ Θ(nᵏ log log n); p &lt; −1 ⇒ Θ(nᵏ)<br>k &gt; log_b a: p ≥ 0 ⇒ Θ(nᵏ logᵖ n); p &lt; 0 ⇒ Θ(nᵏ)</div>
+  <div class="f-where">This closes the "gaps" of the basic theorem such as 2T(n/2) + n log n = Θ(n log² n) and 2T(n/2) + n/log n = Θ(n log log n).</div>
+</div>
+
+<div class="master-calc" data-a="4" data-b="2" data-k="2" data-p="0"></div>
+
+<div class="callout trap">
+  <div class="callout-title">When the master theorem does not apply</div>
+  <ul>
+    <li>a is not a constant ≥ 1 (T(n) = n·T(n/2) + 1) or b is not a constant &gt; 1.</li>
+    <li>Subtractive recurrences: T(n) = T(n − 1) + n, T(n) = 2T(n − 1) + 1 — unroll them instead.</li>
+    <li>Unequal splits T(n/3) + T(2n/3) — use a recursion tree (or Akra–Bazzi).</li>
+    <li>f(n) not of the form nᵏ logᵖ n and in a gap of the basic version, or failing regularity (f(n) = n(2 − cos n)).</li>
+    <li>f negative, or a &lt; 1 (T(n) = ½T(n/2) + n).</li>
+  </ul>
+</div>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 220" role="img" aria-label="Level costs in the three master theorem cases">
+  <text class="txt bold mid" x="130" y="20">Case 1: leaves dominate</text>
+  <text class="txt bold mid" x="380" y="20">Case 2: all levels equal</text>
+  <text class="txt bold mid" x="630" y="20">Case 3: root dominates</text>
+  <rect class="box c1" x="110" y="34" width="40" height="18"/><rect class="box c1" x="95" y="58" width="70" height="18"/>
+  <rect class="box c1" x="70" y="82" width="120" height="18"/><rect class="box c1" x="40" y="106" width="180" height="18"/>
+  <rect class="box c1" x="20" y="130" width="220" height="18"/>
+  <rect class="box c4" x="300" y="34" width="160" height="18"/><rect class="box c4" x="300" y="58" width="160" height="18"/>
+  <rect class="box c4" x="300" y="82" width="160" height="18"/><rect class="box c4" x="300" y="106" width="160" height="18"/>
+  <rect class="box c4" x="300" y="130" width="160" height="18"/>
+  <rect class="box c3" x="530" y="34" width="200" height="18"/><rect class="box c3" x="565" y="58" width="130" height="18"/>
+  <rect class="box c3" x="590" y="82" width="80" height="18"/><rect class="box c3" x="607" y="106" width="46" height="18"/>
+  <rect class="box c3" x="620" y="130" width="20" height="18"/>
+  <text class="txt small mid" x="130" y="170">8T(n/2) + n²: n², 2n², 4n², …</text>
+  <text class="txt small mid" x="130" y="188">increasing geometric ⇒ last level</text>
+  <text class="txt small mid c1" x="130" y="206">Θ(n^{log_b a}) = Θ(n³)</text>
+  <text class="txt small mid" x="380" y="170">4T(n/2) + n²: n², n², n², …</text>
+  <text class="txt small mid" x="380" y="188">log n equal levels</text>
+  <text class="txt small mid c4" x="380" y="206">Θ(n² log n)</text>
+  <text class="txt small mid" x="630" y="170">2T(n/2) + n²: n², n²/2, n²/4, …</text>
+  <text class="txt small mid" x="630" y="188">decreasing geometric ⇒ first level</text>
+  <text class="txt small mid c3" x="630" y="206">Θ(f(n)) = Θ(n²)</text>
+</svg>
+<figcaption><b>Figure 12.6</b> Bar width = total cost of one level of the recursion tree. The master theorem is just "which end of a geometric series wins".</figcaption>
+</figure>
+
+<h3>4. Change of variables</h3>
+<ol class="steps">
+  <li>T(n) = 2T(√n) + log n. Put n = 2ᵐ, S(m) = T(2ᵐ): S(m) = 2S(m/2) + m ⇒ S(m) = Θ(m log m) ⇒ T(n) = Θ(log n · log log n).</li>
+  <li>T(n) = T(√n) + 1 ⇒ S(m) = S(m/2) + 1 = Θ(log m) ⇒ T(n) = Θ(log log n).</li>
+  <li>T(n) = √n·T(√n) + n. Divide by n: T(n)/n = T(√n)/√n + 1 ⇒ with U(n) = T(n)/n, U(n) = U(√n) + 1 = Θ(log log n) ⇒ T(n) = Θ(n log log n).</li>
+</ol>
+
+<h3>5. Unrolling subtract-and-conquer</h3>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Recurrence (T(1) = 1 or T(0) = 0)</th><th>Unrolled</th><th>Θ</th></tr></thead>
+<tbody>
+<tr><td>T(n) = T(n − 1) + 1</td><td>n</td><td>n</td></tr>
+<tr><td>T(n) = T(n − 1) + n</td><td>n(n + 1)/2</td><td>n²</td></tr>
+<tr><td>T(n) = T(n − 1) + log n</td><td>log n!</td><td>n log n</td></tr>
+<tr><td>T(n) = 2T(n − 1) + 1</td><td>2ⁿ − 1</td><td>2ⁿ</td></tr>
+<tr><td>T(n) = T(n − 1) + T(n − 2) + 1</td><td>2F(n + 1) − 1 (Fibonacci calls)</td><td>φⁿ ≈ 1.618ⁿ</td></tr>
+<tr><td>T(n) = a·T(n − b) + f(n), a &gt; 1</td><td></td><td>O(a^{n/b} f(n))</td></tr>
+</tbody></table></div>
+<p><b>Akra–Bazzi</b> (one line): for T(n) = Σ aᵢT(bᵢn) + f(n), find p with Σ aᵢbᵢᵖ = 1; then T(n) = Θ(nᵖ(1 + ∫₁ⁿ f(u)/u^{p+1} du)). For T(n/3) + T(2n/3) + n, p = 1 and the integral is log n.</p>
+
+<h3>Recurrences to know on sight</h3>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Recurrence</th><th>Solution</th><th>Where it appears</th></tr></thead>
+<tbody>
+<tr><td>T(n/2) + 1</td><td>Θ(log n)</td><td>binary search</td></tr>
+<tr><td>T(n/2) + n</td><td>Θ(n)</td><td>quickselect best case, halving work</td></tr>
+<tr><td>2T(n/2) + 1</td><td>Θ(n)</td><td>tree traversal, max of an array by D&amp;C</td></tr>
+<tr><td>2T(n/2) + n</td><td>Θ(n log n)</td><td>merge sort, balanced quicksort</td></tr>
+<tr><td>2T(n/2) + n log n</td><td>Θ(n log² n)</td><td>extended case 2</td></tr>
+<tr><td>2T(n/2) + n/log n</td><td>Θ(n log log n)</td><td>extended case 2, p = −1</td></tr>
+<tr><td>T(n − 1) + 1</td><td>Θ(n)</td><td>linear recursion</td></tr>
+<tr><td>T(n − 1) + n</td><td>Θ(n²)</td><td>quicksort worst case, selection sort</td></tr>
+<tr><td>2T(n − 1) + 1</td><td>Θ(2ⁿ)</td><td>Tower of Hanoi</td></tr>
+<tr><td>T(√n) + 1</td><td>Θ(log log n)</td><td>van Emde Boas-style</td></tr>
+<tr><td>2T(√n) + log n</td><td>Θ(log n log log n)</td><td>change of variables</td></tr>
+<tr><td>T(n/3) + T(2n/3) + n</td><td>Θ(n log n)</td><td>unbalanced split</td></tr>
+<tr><td>T(n/5) + T(7n/10) + n</td><td>Θ(n)</td><td>median of medians (1/5 + 7/10 &lt; 1)</td></tr>
+<tr><td>3T(n/2) + n</td><td>Θ(n^{log₂ 3}) ≈ n^{1.585}</td><td>Karatsuba</td></tr>
+<tr><td>7T(n/2) + n²</td><td>Θ(n^{log₂ 7}) ≈ n^{2.81}</td><td>Strassen</td></tr>
+<tr><td>8T(n/2) + n²</td><td>Θ(n³)</td><td>naive D&amp;C matrix multiplication</td></tr>
+<tr><td>4T(n/2) + n²</td><td>Θ(n² log n)</td><td>case 2</td></tr>
+</tbody></table></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="code-to-rec">
+<h2>From recursive code to a recurrence</h2>
+<p>Write T(n) = (number of recursive calls) × T(their size) + (work done in this call outside the calls). Read the code literally:
+two textual calls are two calls, even if they compute the same value.</p>
+
+<div class="grid-2">
+<div>
+<pre><code>/* (a) two identical calls */
+int g(int n) {
+    if (n &lt;= 1) return 1;
+    return g(n-1) + g(n-1);
+}
+/* T(n) = 2T(n-1) + 1 = Θ(2ⁿ) */
+
+/* (b) one call, result reused */
+int g2(int n) {
+    if (n &lt;= 1) return 1;
+    return 2 * g2(n-1);
+}
+/* T(n) = T(n-1) + 1 = Θ(n) */</code></pre>
+</div>
+<div>
+<pre><code>/* (c) fast power */
+long pw(long x, int n) {
+    if (n == 0) return 1;
+    long h = pw(x, n/2);
+    return (n % 2) ? h*h*x : h*h;
+}
+/* T(n) = T(n/2) + 1 = Θ(log n) */
+
+/* (d) same, but recomputing */
+long pw2(long x, int n) {
+    if (n == 0) return 1;
+    if (n % 2) return pw2(x,n/2)*pw2(x,n/2)*x;
+    return pw2(x,n/2)*pw2(x,n/2);
+}
+/* T(n) = 2T(n/2) + 1 = Θ(n) */</code></pre>
+</div>
+</div>
+
+<div class="grid-2">
+<div>
+<pre><code>/* (e) linear work, two halves */
+void h(int n) {
+    if (n &lt;= 1) return;
+    for (int i = 0; i &lt; n; i++) work();
+    h(n/2); h(n/2);
+}
+/* T(n) = 2T(n/2) + n = Θ(n log n) */</code></pre>
+</div>
+<div>
+<pre><code>/* (f) logarithmic work, one half */
+void k(int n) {
+    if (n &lt;= 1) return;
+    for (int i = 1; i &lt; n; i *= 2) work();
+    k(n/2);
+}
+/* T(n) = T(n/2) + log n = Θ(log² n) */</code></pre>
+</div>
+</div>
+
+<div class="callout exam">
+  <div class="callout-title">Counting calls versus counting time</div>
+  <p>For (a), the number of calls C(n) = 2C(n − 1) + 1 with C(1) = 1 gives C(n) = 2ⁿ − 1. For a function whose only work is the
+  recursion, "how many times is the function called?" and "what is its time?" have the same order but different exact values;
+  NAT questions ask for the exact count, so set up the recurrence for exactly the quantity asked (calls, additions, prints) with its own base case.</p>
+</div>
+
+<h3>Complexities of the standard algorithms</h3>
+<div class="tbl-wrap"><table class="tbl dense">
+<thead><tr><th>Algorithm</th><th>Best</th><th>Average</th><th>Worst</th><th>Extra space</th></tr></thead>
+<tbody>
+<tr><td>Linear search</td><td>Θ(1)</td><td>Θ(n)</td><td>Θ(n)</td><td>Θ(1)</td></tr>
+<tr><td>Binary search</td><td>Θ(1)</td><td>Θ(log n)</td><td>Θ(log n)</td><td>Θ(1) iterative, Θ(log n) recursive</td></tr>
+<tr><td>Insertion sort</td><td>Θ(n)</td><td>Θ(n²)</td><td>Θ(n²)</td><td>Θ(1)</td></tr>
+<tr><td>Selection sort</td><td>Θ(n²)</td><td>Θ(n²)</td><td>Θ(n²)</td><td>Θ(1)</td></tr>
+<tr><td>Bubble sort (with flag)</td><td>Θ(n)</td><td>Θ(n²)</td><td>Θ(n²)</td><td>Θ(1)</td></tr>
+<tr><td>Merge sort</td><td>Θ(n log n)</td><td>Θ(n log n)</td><td>Θ(n log n)</td><td>Θ(n)</td></tr>
+<tr><td>Quicksort</td><td>Θ(n log n)</td><td>Θ(n log n)</td><td>Θ(n²)</td><td>Θ(log n) avg stack</td></tr>
+<tr><td>Heap sort</td><td>Θ(n log n)</td><td>Θ(n log n)</td><td>Θ(n log n)</td><td>Θ(1)</td></tr>
+<tr><td>Counting / radix sort</td><td colspan="3">Θ(n + k) / Θ(d(n + k))</td><td>Θ(n + k)</td></tr>
+<tr><td>Build heap (bottom-up)</td><td colspan="3">Θ(n)</td><td>Θ(1)</td></tr>
+<tr><td>BFS / DFS (adjacency lists)</td><td colspan="3">Θ(V + E)</td><td>Θ(V)</td></tr>
+<tr><td>Dijkstra (binary heap)</td><td colspan="3">O((V + E) log V)</td><td>Θ(V)</td></tr>
+<tr><td>Bellman–Ford</td><td colspan="3">O(VE)</td><td>Θ(V)</td></tr>
+<tr><td>Floyd–Warshall</td><td colspan="3">Θ(V³)</td><td>Θ(V²)</td></tr>
+<tr><td>Kruskal / Prim (binary heap)</td><td colspan="3">O(E log V)</td><td>Θ(V + E)</td></tr>
+<tr><td>Matrix-chain DP / LCS DP</td><td colspan="3">Θ(n³) / Θ(mn)</td><td>Θ(n²) / Θ(mn)</td></tr>
+</tbody></table></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="space">
+<h2>Space complexity</h2>
+<ul>
+  <li><b>Auxiliary space</b> = extra memory beyond the input; <b>total space</b> = input + auxiliary. "In-place" means O(1) auxiliary (sometimes O(log n) stack is tolerated).</li>
+  <li>Recursion uses one stack frame per active call: space = Θ(maximum recursion depth) × frame size, not the number of calls.
+  Recursive Fibonacci makes Θ(φⁿ) calls but uses only Θ(n) stack.</li>
+  <li>Merge sort: Θ(n) auxiliary (merge buffer) + Θ(log n) stack. Quicksort: Θ(log n) average stack, Θ(n) worst; recursing on the smaller side first
+  bounds it by O(log n) always. Heap sort: O(1).</li>
+  <li>A DP table of size m × n costs Θ(mn) space; keeping only two rows reduces many of them to Θ(min(m, n)).</li>
+  <li>BFS / DFS need Θ(n) for visited flags and the queue / stack.</li>
+</ul>
+<pre><code>int f(int n) {                 /* time: T(n) = 2T(n/2) + 1 = Θ(n) calls */
+    if (n &lt;= 1) return 1;      /* space: depth log₂ n ⇒ Θ(log n) stack */
+    return f(n / 2) + f(n / 2);
+}</code></pre>
+</section>
+
+<!-- ============================================================ -->
+<section id="worked">
+<h2>Worked GATE-style problems</h2>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W1</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks · PYQ pattern</span></div>
+  <p>Arrange in increasing order of asymptotic growth: f₁ = 2ⁿ, f₂ = n^{log n}, f₃ = n¹⁰⁰, f₄ = (log n)!</p>
+  <ol class="opts"><li>f₃, f₂, f₄, f₁</li><li>f₃, f₄, f₂, f₁</li><li>f₄, f₃, f₂, f₁</li><li>f₃, f₂, f₁, f₄</li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Take log₂: log f₁ = n; log f₂ = log² n; log f₃ = 100 log n; log f₄ = log((log n)!) = Θ(log n · log log n) (Stirling with m = log n).</p>
+    <p>Order of the logs: 100 log n ≺ log n log log n ≺ log² n ≺ n, and each pair differs by more than a constant factor, so the functions themselves are in that order.</p>
+    <p class="ans">Answer: (B) f₃, f₄, f₂, f₁</p>
+  </div></details>
+</div>
+
+<div class="q mcq msq" data-answer="A,C,D">
+  <div class="q-head"><span class="q-num">W2</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>Which statements are true?</p>
+  <ol class="opts"><li>2^{n+1} = O(2ⁿ)</li><li>2^{2n} = O(2ⁿ)</li><li>log(n!) = Θ(n log n)</li><li>n^{1/log₂ n} = Θ(1)</li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>(A) 2^{n+1} = 2·2ⁿ ✓. (B) 2^{2n}/2ⁿ = 2ⁿ → ∞ ✗. (C) Stirling ✓. (D) n^{1/log₂ n} = 2^{log₂ n / log₂ n} = 2 ✓.</p>
+    <p class="ans">Answer: A, C, D</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="197">
+  <div class="q-head"><span class="q-num">W3</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+<pre><code>int count = 0;
+for (int i = 100; i &gt; 0; i /= 2)
+    for (int j = 0; j &lt; i; j++)
+        count++;</code></pre>
+  <p>Final value of count?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>i takes 100, 50, 25, 12, 6, 3, 1 (integer division) and the inner loop runs i times: 100 + 50 + 25 + 12 + 6 + 3 + 1 = 197.</p>
+    <p class="ans">Answer: 197</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="6">
+  <div class="q-head"><span class="q-num">W4</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>How many times does the body of <code>for (i = 2; i &lt;= n; i = i * i)</code> execute when n = 2³²? (Assume i is wide enough not to overflow.)</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>i = 2^{2ᵗ} after t iterations: 2¹, 2², 2⁴, 2⁸, 2¹⁶, 2³² are all ≤ 2³²; the next value 2⁶⁴ is not. Six iterations = log₂ log₂ n + 1 = 5 + 1.</p>
+    <p class="ans">Answer: 6</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="33">
+  <div class="q-head"><span class="q-num">W5</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+<pre><code>int c = 0;
+for (int i = 1; i &lt;= n; i++)
+    for (int j = 1; j &lt;= n; j += i)
+        c++;</code></pre>
+  <p>Value of c for n = 10?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>For each i, j = 1, 1 + i, 1 + 2i, … ≤ n gives ⌊(n − 1)/i⌋ + 1 values:
+    i = 1: 10, i = 2: 5, i = 3: 4, i = 4: 3, i = 5: 2, i = 6: 2, i = 7: 2, i = 8: 2, i = 9: 2, i = 10: 1. Sum = 33. Asymptotically Σ n/i = Θ(n log n).</p>
+    <p class="ans">Answer: 33</p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">W6</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>T(n) = 4T(n/2) + n² solves to</p>
+  <ol class="opts"><li>Θ(n²)</li><li>Θ(n³)</li><li>Θ(n² log n)</li><li>Θ(n² log² n)</li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>log₂ 4 = 2 = k with p = 0: case 2, Θ(n² log n). Each of the log n levels of the recursion tree costs exactly n².</p>
+    <p class="ans">Answer: (C)</p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">W7</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks · PYQ pattern</span></div>
+  <p>T(n) = 2T(√n) + log n, T(2) = 1. Then T(n) is</p>
+  <ol class="opts"><li>Θ(log n)</li><li>Θ(log log n)</li><li>Θ(√n log n)</li><li>Θ(log n · log log n)</li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>n = 2ᵐ, S(m) = T(2ᵐ): S(m) = 2S(m/2) + m = Θ(m log m). With m = log n: Θ(log n · log log n).</p>
+    <p class="ans">Answer: (D)</p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W8</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>T(n) = T(n/3) + T(2n/3) + cn is</p>
+  <ol class="opts"><li>Θ(n)</li><li>Θ(n log n)</li><li>Θ(n^{log_{3/2} 2})</li><li>Θ(n²)</li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Recursion tree: every complete level sums to cn (n/3 + 2n/3 = n). Depth between log₃ n and log_{3/2} n, both Θ(log n). Total Θ(n log n).</p>
+    <p class="ans">Answer: (B)</p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">W9</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>T(n) = 3T(n/4) + n log n is</p>
+  <ol class="opts"><li>Θ(n log n)</li><li>Θ(n^{log₄ 3})</li><li>Θ(n log² n)</li><li>Θ(n)</li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>log₄ 3 ≈ 0.79 &lt; k = 1: case 3. Regularity: 3·(n/4)log(n/4) ≤ (3/4) n log n ✓. T(n) = Θ(n log n).</p>
+    <p class="ans">Answer: (A)</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="11264">
+  <div class="q-head"><span class="q-num">W10</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>T(1) = 1 and T(n) = 2T(n/2) + n for n a power of 2. Compute T(1024).</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Divide by n: T(n)/n = T(n/2)/(n/2) + 1, so T(n)/n = T(1)/1 + log₂ n = 1 + log₂ n. T(n) = n log₂ n + n.
+    T(1024) = 1024 × 10 + 1024 = 11 264. (Check: T(2) = 2·1 + 2 = 4 = 2·1 + 2 ✓.)</p>
+    <p class="ans">Answer: 11264</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="5050">
+  <div class="q-head"><span class="q-num">W11</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>T(1) = 1, T(n) = T(n − 1) + n. Compute T(100).</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Unroll: T(n) = 1 + 2 + … + n = n(n + 1)/2. T(100) = 5050.</p>
+    <p class="ans">Answer: 5050</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="127">
+  <div class="q-head"><span class="q-num">W12</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>A dynamic array starts with capacity 1 and doubles its capacity (copying every element) whenever an append finds it full.
+  How many element copies are made during 100 appends to an empty array?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Resizes happen at appends number 2, 3, 5, 9, 17, 33, 65, copying 1, 2, 4, 8, 16, 32, 64 elements. 1 + 2 + … + 64 = 127.
+    Total work = 100 writes + 127 copies = 227 &lt; 3 × 100: amortised O(1).</p>
+    <p class="ans">Answer: 127</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="38">
+  <div class="q-head"><span class="q-num">W13</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>A binary counter starts at 0 and is incremented 20 times. How many bit flips happen in total?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Bit i flips ⌊20/2ⁱ⌋ times: 20 + 10 + 5 + 2 + 1 = 38 = 2·20 − popcount(20) = 40 − 2.</p>
+    <p class="ans">Answer: 38</p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">W14</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>For <code>int f(int n){ if (n &lt;= 1) return 1; return f(n/2) + f(n/2); }</code>, the time and the stack space are</p>
+  <ol class="opts"><li>Θ(log n), Θ(log n)</li><li>Θ(n log n), Θ(n)</li><li>Θ(n), Θ(log n)</li><li>Θ(n), Θ(n)</li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Time T(n) = 2T(n/2) + 1 = Θ(n) (case 1). At any moment only one path from the root is active: depth log₂ n, so Θ(log n) stack.</p>
+    <p class="ans">Answer: (C)</p>
+  </div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="practice">
+<h2>Practice set</h2>
+
+<div class="q nat" data-answer="55">
+  <div class="q-head"><span class="q-num">P1</span><span class="q-tag nat">NAT</span></div>
+  <p>How many times does the innermost statement of <code>for(i=1;i&lt;=5;i++) for(j=1;j&lt;=i*i;j++) s++;</code> run?</p>
+  <details class="solution"><summary>Solution</summary><div><p>1 + 4 + 9 + 16 + 25 = 55. <span class="ans">55</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="5">
+  <div class="q-head"><span class="q-num">P2</span><span class="q-tag nat">NAT</span></div>
+  <p><code>i = 1; while (i &lt; 100) i = 3 * i;</code> Number of iterations?</p>
+  <details class="solution"><summary>Solution</summary><div><p>i: 1 → 3 → 9 → 27 → 81 → 243: five multiplications. ⌈log₃ 100⌉ = 5. <span class="ans">5</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P3</span><span class="q-tag">MCQ</span></div>
+  <p>T(n) = 2T(n/2) + n / log n is</p>
+  <ol class="opts"><li>Θ(n)</li><li>Θ(n log log n)</li><li>Θ(n log n)</li><li>not solvable by any form of the master theorem</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>k = 1 = log₂ 2, p = −1: extended case 2 gives Θ(n log log n) (level i costs n / log(n/2ⁱ), a harmonic sum). <span class="ans">(B)</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">P4</span><span class="q-tag">MCQ</span></div>
+  <p>T(n) = 8T(n/2) + n² is</p>
+  <ol class="opts"><li>Θ(n²)</li><li>Θ(n² log n)</li><li>Θ(n^{2.81})</li><li>Θ(n³)</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>log₂ 8 = 3 &gt; 2: case 1. <span class="ans">(D)</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="1023">
+  <div class="q-head"><span class="q-num">P5</span><span class="q-tag nat">NAT</span></div>
+  <p>T(1) = 1, T(n) = 2T(n − 1) + 1. Compute T(10).</p>
+  <details class="solution"><summary>Solution</summary><div><p>T(n) = 2ⁿ − 1 (Tower of Hanoi): 1023. <span class="ans">1023</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P6</span><span class="q-tag">MCQ</span></div>
+  <p>T(n) = T(√n) + 1 is</p>
+  <ol class="opts"><li>Θ(log log n)</li><li>Θ(log n)</li><li>Θ(√n)</li><li>Θ(1)</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>m = log n: S(m) = S(m/2) + 1 = Θ(log m). <span class="ans">(A)</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P7</span><span class="q-tag">MCQ</span></div>
+  <p>Σ_{i=1}^{n} n/i is</p>
+  <ol class="opts"><li>Θ(n)</li><li>Θ(n²)</li><li>Θ(n log n)</li><li>Θ(log n)</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>n·Hₙ = Θ(n log n). <span class="ans">(C)</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P8</span><span class="q-tag">MCQ</span></div>
+  <p>Which function is <b>not</b> O(n²)?</p>
+  <ol class="opts"><li>n^{1.99}</li><li>n² log n</li><li>1000n² + n</li><li>n log n</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>n² log n / n² = log n → ∞. <span class="ans">(B)</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="31">
+  <div class="q-head"><span class="q-num">P9</span><span class="q-tag nat">NAT</span></div>
+  <p><code>for(i=1;i&lt;=16;i*=2) for(j=1;j&lt;=i;j++) s++;</code> Final s (starting at 0)?</p>
+  <details class="solution"><summary>Solution</summary><div><p>1 + 2 + 4 + 8 + 16 = 31. <span class="ans">31</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P10</span><span class="q-tag">MCQ</span></div>
+  <p>f(n) = (log n)¹⁰, g(n) = n^{0.1}. Then</p>
+  <ol class="opts"><li>f = o(g)</li><li>f = Θ(g)</li><li>f = ω(g)</li><li>they are incomparable</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Every polylog is o of every positive power of n (logs: 10 log log n vs 0.1 log n). <span class="ans">(A)</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P11</span><span class="q-tag">MCQ</span></div>
+  <p>Compare f = n^{log log n} and g = (log n)^{log n}.</p>
+  <ol class="opts"><li>f = o(g)</li><li>f = ω(g)</li><li>f = Θ(g)</li><li>incomparable</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>log f = log log n · log n = log g; in fact f = g exactly. <span class="ans">(C)</span></p></div></details>
+</div>
+
+<div class="q mcq msq" data-answer="A,C,D">
+  <div class="q-head"><span class="q-num">P12</span><span class="q-tag msq">MSQ</span></div>
+  <p>For positive functions f, g, which always hold?</p>
+  <ol class="opts"><li>f = o(g) ⇒ f = O(g)</li><li>f = O(g) ⇒ f = o(g)</li><li>f = Θ(g) ⇔ g = Θ(f)</li><li>max(f, g) = Θ(f + g)</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>(B) fails for f = g. (D): max ≤ f + g ≤ 2 max. <span class="ans">A, C, D</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">P13</span><span class="q-tag">MCQ</span></div>
+  <p>Time of <code>for(i=1;i&lt;=n;i++) for(j=1;j&lt;=n;j*=2) for(k=1;k&lt;=j;k++) s++;</code></p>
+  <ol class="opts"><li>Θ(n log n)</li><li>Θ(n log² n)</li><li>Θ(n)</li><li>Θ(n²)</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>For each i the inner two loops cost 1 + 2 + 4 + … ≤ 2n = Θ(n); times n gives Θ(n²) (n = 16: 16 × 31 = 496). <span class="ans">(D)</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P14</span><span class="q-tag">MCQ</span></div>
+  <p>T(n) = 16T(n/4) + n² is</p>
+  <ol class="opts"><li>Θ(n²)</li><li>Θ(n^{2.5})</li><li>Θ(n² log n)</li><li>Θ(n⁴)</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>log₄ 16 = 2 = k: case 2. <span class="ans">(C)</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P15</span><span class="q-tag">MCQ</span></div>
+  <p>Which recurrence can the master theorem (even the extended form) <b>not</b> solve?</p>
+  <ol class="opts"><li>T(n) = 2T(n/2) + n log n</li><li>T(n) = T(n − 1) + n</li><li>T(n) = 9T(n/3) + n</li><li>T(n) = T(2n/3) + 1</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>(B) is subtractive (b would not be a divisor). (D) has a = 1, b = 3/2, giving Θ(log n). <span class="ans">(B)</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="7">
+  <div class="q-head"><span class="q-num">P16</span><span class="q-tag nat">NAT</span></div>
+  <p><code>for (i = 1; i * i &lt;= 50; i++) s++;</code> Number of iterations?</p>
+  <details class="solution"><summary>Solution</summary><div><p>i = 1 … 7 (49 ≤ 50, 64 &gt; 50): ⌊√50⌋ = 7. <span class="ans">7</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P17</span><span class="q-tag">MCQ</span></div>
+  <p>A stack supports PUSH, POP and MULTIPOP(k). Starting empty, any sequence of n operations costs</p>
+  <ol class="opts"><li>O(n)</li><li>O(n log n)</li><li>O(n²)</li><li>O(nk)</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Each element is popped at most once after its single push: total pops ≤ pushes ≤ n. <span class="ans">(A)</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">P18</span><span class="q-tag">MCQ</span></div>
+  <p>If the array grows by a constant 10 slots (instead of doubling) whenever it is full, n appends cost in total</p>
+  <ol class="opts"><li>Θ(n)</li><li>Θ(n log n)</li><li>Θ(n^{1.5})</li><li>Θ(n²)</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Copies 10 + 20 + 30 + … + n ≈ n²/20 = Θ(n²): amortised Θ(n) per append. <span class="ans">(D)</span></p></div></details>
+</div>
+
+<div class="q nat" data-answer="15">
+  <div class="q-head"><span class="q-num">P19</span><span class="q-tag nat">NAT</span></div>
+  <p><code>void f(int n){ if (n &lt;= 1) return; printf("*"); f(n/2); f(n/2); }</code> How many stars does f(16) print?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Calls with argument &gt; 1: one f(16), two f(8), four f(4), eight f(2) — each prints once: 1 + 2 + 4 + 8 = 15 = n − 1. <span class="ans">15</span></p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P20</span><span class="q-tag">MCQ</span></div>
+  <p>T(n) = T(n/2) + T(n/4) + n is</p>
+  <ol class="opts"><li>Θ(n)</li><li>Θ(n log n)</li><li>Θ(n^{log₂ 3})</li><li>Θ(n²)</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Level i of the recursion tree costs (3/4)ⁱ n, a decreasing geometric series bounded by 4n; the root level alone is n. Θ(n). <span class="ans">(A)</span></p></div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="traps">
+<h2>Traps and night-before revision</h2>
+
+<div class="callout trap">
+  <div class="callout-title">Mistakes that cost marks</div>
+  <ul>
+    <li>Multiplying loop bounds when one loop variable doubles: Σ 2ᵗ is Θ(n), not Θ(n log n).</li>
+    <li>Treating constants in exponents as harmless: 2^{2n} ≠ O(2ⁿ), 4^{log n} = n², not n.</li>
+    <li>Concluding f = Θ(g) from log f = Θ(log g).</li>
+    <li>Applying case 2 of the basic master theorem to n log n or n / log n (use the extended form).</li>
+    <li>Using the master theorem on T(n − 1) recurrences or on unequal splits.</li>
+    <li>Forgetting that the last iteration of a halving loop (i = 1) still runs.</li>
+    <li>Equating the number of recursive calls with stack space (space = depth).</li>
+    <li>Calling amortised cost an average over random inputs; it is a worst-case bound on totals.</li>
+    <li>Saying "worst case is Ω(…)" when the question asks for a tight bound.</li>
+  </ul>
+</div>
+
+<div class="quick-rev">
+  <h3>Night-before list</h3>
+  <ol>
+    <li>O ≤, Ω ≥, Θ =, o &lt;, ω &gt;; limit 0 / constant / ∞.</li>
+    <li>1 ≺ log log n ≺ log n ≺ logᵏ n ≺ n^ε ≺ n ≺ n log n ≺ n² ≺ n^{log n} ≺ 2ⁿ ≺ 3ⁿ ≺ n! ≺ nⁿ.</li>
+    <li>Compare by logs; a^{log_b n} = n^{log_b a}; n^{1/log n} = 2.</li>
+    <li>log n! = Θ(n log n); (log n)! = ω(any polynomial); n^{log log n} = (log n)^{log n}.</li>
+    <li>Σ i = Θ(n²); Σ iᵖ = Θ(n^{p+1}); Hₙ = Θ(log n); Σ 2ⁱ up to 2ᵏ = 2^{k+1} − 1.</li>
+    <li>i *= 2 loop: ⌊log₂ n⌋ + 1; i = i*i: ⌊log log n⌋ + 1; i*i ≤ n: ⌊√n⌋.</li>
+    <li>Halving outer loop with inner loop of i: &lt; 2n total.</li>
+    <li>Σ ⌊n/i⌋ = Θ(n log n).</li>
+    <li>Doubling array: n appends ≤ 3n; constant growth: Θ(n²).</li>
+    <li>Binary counter: 2n − popcount(n) flips; multipop and two-stack queue amortised O(1).</li>
+    <li>Master: compare f with n^{log_b a}; leaves win / tie (× log) / root wins.</li>
+    <li>Extended case 2: p &gt; −1 → log^{p+1}; p = −1 → log log; p &lt; −1 → nothing.</li>
+    <li>T(√n): substitute n = 2ᵐ.</li>
+    <li>T(n − 1) + n = Θ(n²); 2T(n − 1) + 1 = 2ⁿ − 1.</li>
+    <li>T(n/3) + T(2n/3) + n = Θ(n log n); T(n/5) + T(7n/10) + n = Θ(n).</li>
+    <li>2T(n/2) + n with T(1) = 1: exactly n log₂ n + n.</li>
+    <li>Space of recursion = depth × frame; merge sort Θ(n) extra; quicksort O(log n) average stack.</li>
+  </ol>
+</div>
+</section>
+
+</main>
+
+<aside id="toc" aria-label="On this page"></aside>
+</div>
+
+<script src="assets/dsa-core.js"></script>
+<script src="assets/dsa-ds.js"></script>
+<script src="assets/dsa-graph.js"></script>
+<script src="assets/dsa-algo.js"></script>
+</body>
+</html>
