@@ -1,0 +1,831 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>01 · Compiler Structure &amp; Phases — GATE CSE Compiler Design</title>
+<script>(function(){try{var t=localStorage.getItem('cd-theme');if(!t)t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.setAttribute('data-theme',t);}catch(e){}})();</script>
+<link rel="stylesheet" href="assets/cd.css">
+</head>
+<body data-page="01">
+<svg class="svg-defs" aria-hidden="true" focusable="false"><defs>
+  <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c1" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c2" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c3" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c4" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c5" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c6" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c6" d="M0,0 L10,5 L0,10 z"/></marker>
+</defs></svg>
+
+<div class="app">
+<nav id="sidebar" aria-label="Chapters"></nav>
+
+<main class="content">
+
+<header class="chapter-hero">
+  <div class="eyebrow">Chapter 01 · Foundations</div>
+  <h1>Compiler Structure, Phases &amp; the Symbol Table</h1>
+  <p class="lede">Every Compiler Design question assumes one picture: a source program flowing through a fixed sequence of phases (lexical,
+  syntax and semantic analysis, intermediate code generation, optimisation, code generation), each phase reading the previous phase's
+  output and all of them sharing a symbol table and an error handler. This chapter builds that picture with the classic
+  <code>position = initial + rate * 60</code> walk-through, then covers the facts GATE asks directly: which phase does what,
+  which phase detects which error, front end vs back end, passes, symbol-table organisation, compiler-construction tools, and
+  cross-compilers / bootstrapping with T-diagrams.</p>
+  <div class="meta-row">
+    <span class="chip c1"><b>Syllabus</b> foundation for every Section 7 topic</span>
+    <span class="chip c4"><b>GATE weight</b> ≈ 0–1 direct question / year (phase &amp; error questions)</span>
+    <span class="chip c2"><b>Reading</b> ~1.5 h</span>
+  </div>
+</header>
+
+<div class="radar">
+  <div class="radar-title">🎯 Exam radar: how GATE tests this chapter</div>
+  <ul>
+    <li><span class="r-topic">Which phase does / detects X</span><span class="r-bar" style="--v:85%"></span><span class="r-note">Keywords recognised in lexical analysis; type checking in semantic analysis; undeclared variable = semantic error; missing semicolon = syntax error.</span></li>
+    <li><span class="r-topic">Order &amp; output of phases</span><span class="r-bar" style="--v:55%"></span><span class="r-note">Token stream → parse tree → annotated tree → three-address code → optimised code → target code; machine-dependent vs independent phases.</span></li>
+    <li><span class="r-topic">Compiler vs interpreter, language processors</span><span class="r-bar" style="--v:40%"></span><span class="r-note">Who produces object code, who reports errors one at a time, what the linker and loader do.</span></li>
+    <li><span class="r-topic">Symbol table</span><span class="r-bar" style="--v:40%"></span><span class="r-note">Contents, who inserts / looks up, hash table complexity, nested scopes.</span></li>
+    <li><span class="r-topic">Cross-compilers &amp; bootstrapping</span><span class="r-bar" style="--v:25%"></span><span class="r-note">T-diagram composition; number of compilations; m languages × n machines with a shared IR.</span></li>
+  </ul>
+</div>
+
+<!-- ============================================================ -->
+<section id="language-processors">
+<h2>Language processors</h2>
+
+<div class="callout def">
+  <div class="callout-title">Compiler</div>
+  <p>A <strong>compiler</strong> is a program that reads a program in one language (the <em>source</em> language) and translates it into an
+  equivalent program in another language (the <em>target</em> language), reporting any errors in the source program it detects during the
+  translation. The target is usually machine language (or assembly); the target program is then run separately on inputs to produce outputs.</p>
+</div>
+
+<p>A compiler never runs alone. The <strong>language-processing system</strong> around it is:</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 780 250" role="img" aria-label="Language-processing system">
+  <rect class="box c6" x="10" y="90" width="110" height="50" rx="8"/><text class="txt mid small bold" x="65" y="112">source</text><text class="txt mid tiny" x="65" y="128">program (.c)</text>
+  <rect class="box c4" x="150" y="90" width="110" height="50" rx="8"/><text class="txt mid bold" x="205" y="120">Preprocessor</text>
+  <rect class="box c1" x="290" y="90" width="100" height="50" rx="8"/><text class="txt mid bold" x="340" y="120">Compiler</text>
+  <rect class="box c3" x="420" y="90" width="100" height="50" rx="8"/><text class="txt mid bold" x="470" y="120">Assembler</text>
+  <rect class="box c2" x="550" y="90" width="110" height="50" rx="8"/><text class="txt mid bold" x="605" y="112">Linker /</text><text class="txt mid bold" x="605" y="130">Loader</text>
+  <rect class="box c6" x="690" y="90" width="80" height="50" rx="8"/><text class="txt mid small bold" x="730" y="112">target</text><text class="txt mid tiny" x="730" y="128">in memory</text>
+  <line class="ln" x1="120" y1="115" x2="148" y2="115" marker-end="url(#arr)"/>
+  <line class="ln" x1="260" y1="115" x2="288" y2="115" marker-end="url(#arr)"/>
+  <line class="ln" x1="390" y1="115" x2="418" y2="115" marker-end="url(#arr)"/>
+  <line class="ln" x1="520" y1="115" x2="548" y2="115" marker-end="url(#arr)"/>
+  <line class="ln" x1="660" y1="115" x2="688" y2="115" marker-end="url(#arr)"/>
+  <text class="txt tiny mid muted" x="275" y="80">modified</text><text class="txt tiny mid muted" x="275" y="68">source</text>
+  <text class="txt tiny mid muted" x="405" y="80">assembly</text>
+  <text class="txt tiny mid muted" x="535" y="68">relocatable</text><text class="txt tiny mid muted" x="535" y="80">object (.o)</text>
+  <rect class="box plain" x="520" y="175" width="170" height="40" rx="6"/><text class="txt mid tiny" x="605" y="192">library files, other</text><text class="txt mid tiny" x="605" y="206">relocatable object files</text>
+  <line class="ln dash" x1="605" y1="175" x2="605" y2="142" marker-end="url(#arr)"/>
+  <text class="txt tiny c4" x="150" y="165">macros, #include,</text><text class="txt tiny c4" x="150" y="179">#if (conditional compilation)</text>
+  <text class="txt tiny c2" x="545" y="40">resolve external references,</text><text class="txt tiny c2" x="545" y="54">relocate, load into memory</text>
+</svg>
+<figcaption><b>Figure 1.1</b> A language-processing system: preprocessor → compiler → assembler → linker/loader.</figcaption>
+</figure>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Processor</th><th>Input → output</th><th>Key job</th></tr></thead>
+<tbody>
+<tr><td><strong>Preprocessor</strong></td><td>source → modified source</td><td>Macro expansion (<code>#define</code>), file inclusion (<code>#include</code>), conditional compilation, removing comments (in C the preprocessor replaces comments by a space). May also extend a language (rational preprocessors).</td></tr>
+<tr><td><strong>Compiler</strong></td><td>source → assembly / machine code</td><td>Analysis + synthesis (the subject of these notes).</td></tr>
+<tr><td><strong>Assembler</strong></td><td>assembly → relocatable machine code</td><td>Usually two passes: pass 1 builds the symbol table of labels and their addresses; pass 2 translates each instruction.</td></tr>
+<tr><td><strong>Linker</strong> (link editor)</td><td>object files + libraries → one executable</td><td>Resolves external references (a call to <code>printf</code> defined in a library), combines sections, performs relocation.</td></tr>
+<tr><td><strong>Loader</strong></td><td>executable → memory</td><td>Places the program in memory, adjusts relocatable addresses, starts execution.</td></tr>
+<tr><td><strong>Interpreter</strong></td><td>source + input → output</td><td>Executes the source directly, statement by statement; no target program is produced.</td></tr>
+</tbody></table></div>
+
+<h3>Compiler vs interpreter</h3>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Aspect</th><th>Compiler</th><th>Interpreter</th></tr></thead>
+<tbody>
+<tr><td>Unit of translation</td><td>Whole program, before it runs</td><td>One statement (or line) at a time, while running</td></tr>
+<tr><td>Object / target code</td><td>Produced (saved, reused)</td><td>Not produced</td></tr>
+<tr><td>Execution speed</td><td>Fast (translation done once)</td><td>Slower (re-analyses as it executes; loops re-interpreted)</td></tr>
+<tr><td>Error reporting</td><td>Reports many errors after analysing the program; nothing runs until it compiles</td><td>Stops at the first error it reaches; earlier statements have already run</td></tr>
+<tr><td>Diagnostics / debugging</td><td>Harder (runs machine code)</td><td>Easier (source and state available)</td></tr>
+<tr><td>Memory</td><td>Target program only at run time</td><td>Interpreter + source in memory</td></tr>
+<tr><td>Examples</td><td>C, C++, Fortran, Go</td><td>Python, shell, classic BASIC, JavaScript (originally)</td></tr>
+</tbody></table></div>
+
+<div class="callout note">
+  <div class="callout-title">Hybrid compilers</div>
+  <p>Java source is compiled to <strong>bytecode</strong> (an intermediate language); the Java virtual machine then interprets the bytecode, and a
+  <strong>just-in-time (JIT) compiler</strong> translates frequently executed bytecode to machine code at run time. Other variants: a
+  <strong>cross-compiler</strong> runs on machine A and produces code for machine B; an <strong>incremental compiler</strong> recompiles only the
+  changed parts; a <strong>source-to-source</strong> compiler (transpiler) outputs another high-level language; a <strong>decompiler</strong> goes
+  from machine code back to a high-level language.</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="phases">
+<h2>The phases of a compiler</h2>
+
+<p>A compiler has two parts. <strong>Analysis</strong> (the <em>front end</em>) breaks the source into pieces, imposes grammatical structure,
+checks meaning and builds an intermediate representation plus the symbol table. <strong>Synthesis</strong> (the <em>back end</em>) builds the
+target program from the intermediate representation and the symbol table. Each part is a sequence of <strong>phases</strong>:</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 520" role="img" aria-label="Phases of a compiler">
+  <rect class="box c4" x="18" y="20" width="400" height="296" rx="12" style="fill-opacity:.25"/>
+  <text class="txt bold c4" x="30" y="40">Front end (analysis) · machine-independent</text>
+  <rect class="box c1" x="18" y="330" width="400" height="176" rx="12" style="fill-opacity:.25"/>
+  <text class="txt bold c1" x="30" y="350">Back end (synthesis)</text>
+  <g>
+    <rect class="box plain" x="110" y="50" width="220" height="30" rx="6"/><text class="txt mid small" x="220" y="70">character stream</text>
+    <rect class="box c6" x="110" y="96" width="220" height="34" rx="6"/><text class="txt mid bold" x="220" y="118">1 · Lexical analyser</text>
+    <rect class="box c6" x="110" y="152" width="220" height="34" rx="6"/><text class="txt mid bold" x="220" y="174">2 · Syntax analyser</text>
+    <rect class="box c6" x="110" y="208" width="220" height="34" rx="6"/><text class="txt mid bold" x="220" y="230">3 · Semantic analyser</text>
+    <rect class="box c6" x="110" y="264" width="220" height="34" rx="6"/><text class="txt mid bold" x="220" y="286">4 · Intermediate code generator</text>
+    <rect class="box c3" x="110" y="364" width="220" height="34" rx="6"/><text class="txt mid bold" x="220" y="386">5 · Machine-independent optimiser</text>
+    <rect class="box c3" x="110" y="420" width="220" height="34" rx="6"/><text class="txt mid bold" x="220" y="442">6 · Code generator</text>
+    <rect class="box plain" x="110" y="470" width="220" height="30" rx="6"/><text class="txt mid small" x="220" y="490">target-machine code</text>
+    <line class="ln" x1="220" y1="80" x2="220" y2="94" marker-end="url(#arr)"/>
+    <line class="ln" x1="220" y1="130" x2="220" y2="150" marker-end="url(#arr)"/>
+    <line class="ln" x1="220" y1="186" x2="220" y2="206" marker-end="url(#arr)"/>
+    <line class="ln" x1="220" y1="242" x2="220" y2="262" marker-end="url(#arr)"/>
+    <line class="ln" x1="220" y1="298" x2="220" y2="362" marker-end="url(#arr)"/>
+    <line class="ln" x1="220" y1="398" x2="220" y2="418" marker-end="url(#arr)"/>
+    <line class="ln" x1="220" y1="454" x2="220" y2="468" marker-end="url(#arr)"/>
+    <text class="txt tiny c4" x="228" y="145">token stream</text>
+    <text class="txt tiny c4" x="228" y="201">syntax (parse) tree</text>
+    <text class="txt tiny c4" x="228" y="257">annotated syntax tree</text>
+    <text class="txt tiny c4" x="228" y="322">intermediate representation (e.g. three-address code)</text>
+    <text class="txt tiny c4" x="228" y="413">optimised IR</text>
+  </g>
+  <rect class="box c2" x="470" y="160" width="250" height="70" rx="10"/>
+  <text class="txt mid bold" x="595" y="190">Symbol table</text><text class="txt mid tiny" x="595" y="210">names, types, scopes, storage — used by all phases</text>
+  <rect class="box c5" x="470" y="300" width="250" height="70" rx="10"/>
+  <text class="txt mid bold" x="595" y="330">Error handler</text><text class="txt mid tiny" x="595" y="350">report, recover, continue — every phase</text>
+  <line class="ln dash c2" x1="330" y1="113" x2="470" y2="185"/><line class="ln dash c2" x1="330" y1="169" x2="470" y2="190"/>
+  <line class="ln dash c2" x1="330" y1="225" x2="470" y2="200"/><line class="ln dash c2" x1="330" y1="281" x2="470" y2="210"/>
+  <line class="ln dash c2" x1="330" y1="381" x2="470" y2="220"/><line class="ln dash c2" x1="330" y1="437" x2="470" y2="226"/>
+  <line class="ln dash c5" x1="330" y1="125" x2="470" y2="320"/><line class="ln dash c5" x1="330" y1="181" x2="470" y2="325"/>
+  <line class="ln dash c5" x1="330" y1="237" x2="470" y2="335"/>
+  <text class="txt tiny muted" x="470" y="410">An optional machine-dependent optimiser</text>
+  <text class="txt tiny muted" x="470" y="424">(peephole, register allocation, instruction</text>
+  <text class="txt tiny muted" x="470" y="438">scheduling) follows the code generator.</text>
+</svg>
+<figcaption><b>Figure 1.2</b> Six phases, the shared symbol table and the error handler. Front end: phases 1–4; back end: 5–6.</figcaption>
+</figure>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Phase</th><th>Input → output</th><th>What it does</th><th>Formal tool</th></tr></thead>
+<tbody>
+<tr><td>Lexical analysis (scanning)</td><td>characters → tokens</td><td>Groups characters into lexemes and emits tokens <code>&lt;token-name, attribute&gt;</code>; strips blanks and comments; recognises keywords, identifiers, constants, operators; enters identifiers into the symbol table.</td><td>Regular expressions, finite automata (DFA)</td></tr>
+<tr><td>Syntax analysis (parsing)</td><td>tokens → parse / syntax tree</td><td>Checks the token sequence against the grammar; builds the tree; reports syntax errors.</td><td>Context-free grammars, pushdown automata</td></tr>
+<tr><td>Semantic analysis</td><td>tree → annotated tree</td><td>Type checking, coercions (<code>inttofloat</code>), declaration-before-use, scope rules, argument count/type, <code>break</code> inside loop; gathers type information into the symbol table.</td><td>Attribute grammars / SDDs, type systems</td></tr>
+<tr><td>Intermediate code generation</td><td>annotated tree → IR</td><td>Produces machine-independent code, e.g. three-address code: at most one operator on the right, explicit temporaries.</td><td>Syntax-directed translation</td></tr>
+<tr><td>Code optimisation</td><td>IR → better IR</td><td>Removes redundancy: common sub-expressions, dead code, constant folding / propagation, loop-invariant code motion.</td><td>Data-flow analysis</td></tr>
+<tr><td>Code generation</td><td>IR → target code</td><td>Instruction selection, register allocation and assignment, instruction ordering.</td><td>Tree matching, graph colouring</td></tr>
+</tbody></table></div>
+
+<h3>The classic walk-through: <code>position = initial + rate * 60</code></h3>
+<p>Assume <code>position</code>, <code>initial</code> and <code>rate</code> are declared <code>float</code>. Follow the statement through every phase.</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 640" role="img" aria-label="Translation of position = initial + rate * 60">
+  <rect class="box plain" x="230" y="8" width="300" height="30" rx="6"/><text class="txt mid mono small" x="380" y="28">position = initial + rate * 60</text>
+  <rect class="box c6" x="275" y="52" width="210" height="26" rx="6"/><text class="txt mid small bold" x="380" y="70">Lexical analyser</text>
+  <rect class="box plain" x="130" y="92" width="500" height="30" rx="6"/><text class="txt mid mono small" x="380" y="112">⟨id,1⟩ ⟨=⟩ ⟨id,2⟩ ⟨+⟩ ⟨id,3⟩ ⟨*⟩ ⟨60⟩</text>
+  <rect class="box c6" x="275" y="136" width="210" height="26" rx="6"/><text class="txt mid small bold" x="380" y="154">Syntax analyser</text>
+  <!-- syntax tree -->
+  <g transform="translate(60,170)">
+    <circle class="box c1" cx="120" cy="14" r="13"/><text class="txt mid mono bold" x="120" y="19">=</text>
+    <text class="txt mid mono small" x="60" y="58">⟨id,1⟩</text>
+    <circle class="box c1" cx="180" cy="54" r="13"/><text class="txt mid mono bold" x="180" y="59">+</text>
+    <text class="txt mid mono small" x="130" y="98">⟨id,2⟩</text>
+    <circle class="box c1" cx="230" cy="94" r="13"/><text class="txt mid mono bold" x="230" y="99">*</text>
+    <text class="txt mid mono small" x="190" y="138">⟨id,3⟩</text><text class="txt mid mono small" x="270" y="138">60</text>
+    <line class="ln" x1="112" y1="24" x2="70" y2="46"/><line class="ln" x1="128" y1="24" x2="172" y2="44"/>
+    <line class="ln" x1="172" y1="64" x2="140" y2="86"/><line class="ln" x1="188" y1="64" x2="222" y2="84"/>
+    <line class="ln" x1="222" y1="104" x2="198" y2="126"/><line class="ln" x1="238" y1="104" x2="262" y2="126"/>
+    <text class="txt tiny muted" x="0" y="160">syntax tree</text>
+  </g>
+  <g transform="translate(400,170)">
+    <circle class="box c1" cx="120" cy="14" r="13"/><text class="txt mid mono bold" x="120" y="19">=</text>
+    <text class="txt mid mono small" x="60" y="58">⟨id,1⟩</text>
+    <circle class="box c1" cx="180" cy="54" r="13"/><text class="txt mid mono bold" x="180" y="59">+</text>
+    <text class="txt mid mono small" x="130" y="98">⟨id,2⟩</text>
+    <circle class="box c1" cx="230" cy="94" r="13"/><text class="txt mid mono bold" x="230" y="99">*</text>
+    <text class="txt mid mono small" x="190" y="138">⟨id,3⟩</text>
+    <rect class="box c3" x="240" y="118" width="80" height="24" rx="5"/><text class="txt mid mono small" x="280" y="135">inttofloat</text>
+    <text class="txt mid mono small" x="280" y="170">60</text>
+    <line class="ln" x1="112" y1="24" x2="70" y2="46"/><line class="ln" x1="128" y1="24" x2="172" y2="44"/>
+    <line class="ln" x1="172" y1="64" x2="140" y2="86"/><line class="ln" x1="188" y1="64" x2="222" y2="84"/>
+    <line class="ln" x1="222" y1="104" x2="198" y2="126"/><line class="ln" x1="238" y1="104" x2="262" y2="118"/>
+    <line class="ln" x1="280" y1="142" x2="280" y2="158"/>
+    <text class="txt tiny muted" x="0" y="190">after semantic analysis (60 is an int; coerced)</text>
+  </g>
+  <line class="ln" x1="330" y1="250" x2="420" y2="250" marker-end="url(#arr)"/><text class="txt tiny mid c6 bold" x="375" y="242">semantic</text>
+  <rect class="box c6" x="275" y="384" width="210" height="26" rx="6"/><text class="txt mid small bold" x="380" y="402">Intermediate code generator</text>
+  <rect class="box plain" x="230" y="418" width="300" height="72" rx="6"/>
+  <text class="txt mono small" x="250" y="436">t1 = inttofloat(60)</text><text class="txt mono small" x="250" y="452">t2 = id3 * t1</text>
+  <text class="txt mono small" x="250" y="468">t3 = id2 + t2</text><text class="txt mono small" x="250" y="484">id1 = t3</text>
+  <rect class="box c3" x="275" y="498" width="210" height="26" rx="6"/><text class="txt mid small bold" x="380" y="516">Code optimiser</text>
+  <rect class="box plain" x="230" y="530" width="300" height="38" rx="6"/>
+  <text class="txt mono small" x="250" y="546">t1 = id3 * 60.0</text><text class="txt mono small" x="250" y="562">id1 = id2 + t1</text>
+  <rect class="box c3" x="275" y="574" width="210" height="26" rx="6"/><text class="txt mid small bold" x="380" y="592">Code generator</text>
+  <text class="txt mono small" x="560" y="560">LDF  R2, id3</text><text class="txt mono small" x="560" y="576">MULF R2, R2, #60.0</text>
+  <text class="txt mono small" x="560" y="592">LDF  R1, id2</text><text class="txt mono small" x="560" y="608">ADDF R1, R1, R2</text><text class="txt mono small" x="560" y="624">STF  id1, R1</text>
+  <line class="ln" x1="485" y1="587" x2="552" y2="587" marker-end="url(#arr)"/>
+  <rect class="box c2" x="20" y="420" width="190" height="90" rx="8"/>
+  <text class="txt bold small" x="30" y="438">Symbol table</text>
+  <text class="txt mono tiny" x="30" y="456">1  position  float …</text><text class="txt mono tiny" x="30" y="472">2  initial   float …</text><text class="txt mono tiny" x="30" y="488">3  rate      float …</text>
+</svg>
+<figcaption><b>Figure 1.3</b> <code>position = initial + rate * 60</code> through all six phases (Dragon book Fig. 1.7). <code>⟨id,1⟩</code> means "identifier, symbol-table entry 1".</figcaption>
+</figure>
+
+<ol class="steps">
+  <li><b>Lexical:</b> 7 lexemes → 7 tokens. Identifiers become <code>⟨id, k⟩</code> where k points into the symbol table; <code>=</code>, <code>+</code>,
+  <code>*</code> have no attribute; the number gives <code>⟨60⟩</code> (or <code>⟨number, 60⟩</code>). Blanks are discarded.</li>
+  <li><b>Syntax:</b> the tree shows <code>*</code> below <code>+</code> (precedence) and the assignment at the root.</li>
+  <li><b>Semantic:</b> <code>rate</code> is float, <code>60</code> is an integer → insert the coercion <code>inttofloat(60)</code>.</li>
+  <li><b>Intermediate code:</b> three-address code, one operator per instruction, temporaries <code>t1…t3</code>.</li>
+  <li><b>Optimisation:</b> do the conversion at compile time (60 → 60.0) and remove the copy through <code>t3</code>: 4 instructions → 2.</li>
+  <li><b>Code generation:</b> registers chosen, <code>F</code> = floating-point instructions, <code>#</code> = immediate.</li>
+</ol>
+
+<div class="lex-count">position = initial + rate * 60</div>
+
+<div class="callout trap">
+  <div class="callout-title">Trap: "the phase that ..." questions</div>
+  <ul>
+    <li><b>Keywords</b> are recognised by the <em>lexical</em> analyser (as reserved words) — not by the parser.</li>
+    <li><b>Type checking</b> and <b>type conversion insertion</b> are <em>semantic</em> analysis.</li>
+    <li><b>Parse tree / syntax tree</b> is built by the <em>syntax</em> analyser; the semantic analyser only decorates it.</li>
+    <li><b>Register allocation</b> and <b>instruction selection</b> are <em>code generation</em> (machine-dependent).</li>
+    <li>The <b>symbol table</b> is created mainly in the analysis phases but is used by <em>all</em> phases.</li>
+  </ul>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="front-back-end">
+<h2>Front end, back end and why an IR</h2>
+
+<div class="grid-2">
+  <div class="card c4"><h4>Front end (analysis)</h4><p>Lexical, syntax and semantic analysis + intermediate code generation (and machine-independent optimisation is
+  often counted with it). Depends on the <strong>source language</strong>, not on the target machine.</p></div>
+  <div class="card c1"><h4>Back end (synthesis)</h4><p>Code generation and machine-dependent optimisation (register allocation, peephole, scheduling). Depends on the
+  <strong>target machine</strong> and the IR, not on the source language.</p></div>
+</div>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 230" role="img" aria-label="m front ends and n back ends share one IR">
+  <text class="txt bold small" x="20" y="22">Without an IR: m × n compilers</text>
+  <g>
+    <rect class="box c4" x="20" y="40" width="80" height="26" rx="5"/><text class="txt mid small" x="60" y="58">C</text>
+    <rect class="box c4" x="20" y="90" width="80" height="26" rx="5"/><text class="txt mid small" x="60" y="108">Fortran</text>
+    <rect class="box c4" x="20" y="140" width="80" height="26" rx="5"/><text class="txt mid small" x="60" y="158">Rust</text>
+    <rect class="box c1" x="240" y="40" width="80" height="26" rx="5"/><text class="txt mid small" x="280" y="58">x86</text>
+    <rect class="box c1" x="240" y="90" width="80" height="26" rx="5"/><text class="txt mid small" x="280" y="108">ARM</text>
+    <rect class="box c1" x="240" y="140" width="80" height="26" rx="5"/><text class="txt mid small" x="280" y="158">RISC-V</text>
+    <line class="ln thin" x1="100" y1="53" x2="240" y2="53"/><line class="ln thin" x1="100" y1="53" x2="240" y2="103"/><line class="ln thin" x1="100" y1="53" x2="240" y2="153"/>
+    <line class="ln thin" x1="100" y1="103" x2="240" y2="53"/><line class="ln thin" x1="100" y1="103" x2="240" y2="103"/><line class="ln thin" x1="100" y1="103" x2="240" y2="153"/>
+    <line class="ln thin" x1="100" y1="153" x2="240" y2="53"/><line class="ln thin" x1="100" y1="153" x2="240" y2="103"/><line class="ln thin" x1="100" y1="153" x2="240" y2="153"/>
+    <text class="txt mid small c5 bold" x="170" y="195">3 × 3 = 9 compilers</text>
+  </g>
+  <text class="txt bold small" x="420" y="22">With a shared IR: m + n components</text>
+  <g>
+    <rect class="box c4" x="420" y="40" width="80" height="26" rx="5"/><text class="txt mid small" x="460" y="58">C FE</text>
+    <rect class="box c4" x="420" y="90" width="80" height="26" rx="5"/><text class="txt mid small" x="460" y="108">Fortran FE</text>
+    <rect class="box c4" x="420" y="140" width="80" height="26" rx="5"/><text class="txt mid small" x="460" y="158">Rust FE</text>
+    <ellipse class="box c2" cx="580" cy="103" rx="40" ry="24"/><text class="txt mid bold" x="580" y="108">IR</text>
+    <rect class="box c1" x="660" y="40" width="80" height="26" rx="5"/><text class="txt mid small" x="700" y="58">x86 BE</text>
+    <rect class="box c1" x="660" y="90" width="80" height="26" rx="5"/><text class="txt mid small" x="700" y="108">ARM BE</text>
+    <rect class="box c1" x="660" y="140" width="80" height="26" rx="5"/><text class="txt mid small" x="700" y="158">RISC-V BE</text>
+    <line class="ln thin" x1="500" y1="53" x2="542" y2="96"/><line class="ln thin" x1="500" y1="103" x2="540" y2="103"/><line class="ln thin" x1="500" y1="153" x2="542" y2="110"/>
+    <line class="ln thin" x1="618" y1="96" x2="660" y2="53"/><line class="ln thin" x1="620" y1="103" x2="660" y2="103"/><line class="ln thin" x1="618" y1="110" x2="660" y2="153"/>
+    <text class="txt mid small c2 bold" x="580" y="195">3 + 3 = 6 components</text>
+  </g>
+</svg>
+<figcaption><b>Figure 1.4</b> A common intermediate representation turns m × n compilers into m front ends + n back ends.</figcaption>
+</figure>
+
+<div class="formula">
+  <div class="f-name">Retargeting arithmetic</div>
+  <div class="f-expr">without IR: m × n full compilers &nbsp;·&nbsp; with IR: m front ends + n back ends</div>
+  <div class="f-where">Adding one new language costs one front end; adding one new machine costs one back end. Also, machine-independent
+  optimisations are written once, on the IR.</div>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="passes">
+<h2>Phases vs passes</h2>
+
+<p>A <strong>phase</strong> is a logical step of translation. A <strong>pass</strong> is one complete reading of the program (source or an intermediate
+form) from start to end, producing an output file / data structure. Several phases are usually grouped into one pass: e.g. lexical, syntax and
+semantic analysis and IR generation interleave in a single pass, with the parser calling the lexer "get next token" on demand.</p>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th></th><th>Single-pass compiler</th><th>Multi-pass compiler</th></tr></thead>
+<tbody>
+<tr><td>Reads the source</td><td>Once</td><td>Several times (source, then IR files/trees)</td></tr>
+<tr><td>Speed / memory</td><td>Faster, less memory</td><td>Slower, more memory, but each pass is simpler</td></tr>
+<tr><td>Optimisation</td><td>Limited (cannot look ahead)</td><td>Global optimisation possible</td></tr>
+<tr><td>Forward references</td><td>Need special handling (e.g. <strong>backpatching</strong> jump targets, or declare-before-use rules as in Pascal)</td><td>Resolved naturally in a later pass</td></tr>
+<tr><td>Example</td><td>Pascal (designed for one pass), early C compilers</td><td>Modern optimising compilers (GCC, LLVM)</td></tr>
+</tbody></table></div>
+
+<div class="callout tip">
+  <div class="callout-title">Lexer as a subroutine</div>
+  <p>The lexer and parser do not run as separate passes: the parser calls <code>getNextToken()</code>, the lexer reads characters until it has one
+  lexeme and returns the token. Reasons to keep them as separate <em>phases</em>: simpler design (the grammar need not describe white space and
+  comments), efficiency (specialised buffering and DFAs), portability (input-device specifics stay in the lexer).</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="symbol-table">
+<h2>The symbol table</h2>
+
+<div class="callout def">
+  <div class="callout-title">Symbol table</div>
+  <p>A data structure with one record per name (variable, function, type, label, constant) that stores the name's <strong>attributes</strong>:
+  lexeme, kind, type, scope / nesting level, storage class, size, relative address (offset), for arrays the dimensions, for functions the number and
+  types of parameters and the return type, and the declaration line. Operations: <code>insert(name, attrs)</code>, <code>lookup(name)</code>,
+  and for nested scopes <code>enterScope()</code> / <code>exitScope()</code>.</p>
+</div>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Phase</th><th>Use of the symbol table</th></tr></thead>
+<tbody>
+<tr><td>Lexical</td><td>Inserts identifiers (in simple designs) and returns a pointer as the token attribute; keywords may be pre-loaded as reserved words.</td></tr>
+<tr><td>Syntax / semantic</td><td>Adds types, scopes, offsets from declarations; looks names up to check declaration-before-use, type compatibility, argument counts.</td></tr>
+<tr><td>Intermediate code / optimisation</td><td>Types decide which operator (int vs float) and widths decide array offsets.</td></tr>
+<tr><td>Code generation</td><td>Addresses / offsets and storage classes decide the addressing mode; sizes decide memory allocation.</td></tr>
+</tbody></table></div>
+
+<h3>Organisation</h3>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Structure</th><th>Insert</th><th>Lookup</th><th>Remarks</th></tr></thead>
+<tbody>
+<tr><td>Unordered list / array</td><td>O(1)</td><td>O(n)</td><td>Simple; fine for few names. n names, e lookups → O(n·e) total.</td></tr>
+<tr><td>Ordered (sorted) array</td><td>O(n)</td><td>O(log n)</td><td>Binary search; inserting shifts entries.</td></tr>
+<tr><td>Binary search tree</td><td>O(log n) avg</td><td>O(log n) avg</td><td>O(n) worst for unbalanced trees; balanced trees guarantee O(log n).</td></tr>
+<tr><td><strong>Hash table</strong></td><td>O(1) avg</td><td>O(1) avg</td><td>The usual choice in real compilers (chaining).</td></tr>
+</tbody></table></div>
+
+<h3>Nested scopes</h3>
+<p>In a block-structured language the same name can be declared in several nested blocks. The most-closely-nested rule: a use refers to the
+declaration in the innermost enclosing block. Implementation: a <strong>chain of symbol tables</strong>, one per block, each pointing to the table of its
+enclosing block (or a single hash table plus a stack of scope markers). Lookup searches the current table, then the enclosing ones.</p>
+
+<div class="grid-2">
+<pre><code>{ int x; char y;          // B1
+    { bool y;             // B2
+        x;   // int  (B1)
+        y;   // bool (B2)
+    }
+    x;   // int  (B1)
+    y;   // char (B1)
+}</code></pre>
+<figure class="diagram" style="margin:0">
+<svg viewBox="0 0 340 200" role="img" aria-label="Chained symbol tables">
+  <rect class="box c2" x="20" y="20" width="140" height="70" rx="8"/><text class="txt bold small" x="30" y="40">B1 table</text>
+  <text class="txt mono small" x="30" y="60">x : int</text><text class="txt mono small" x="30" y="78">y : char</text>
+  <rect class="box c4" x="180" y="110" width="140" height="70" rx="8"/><text class="txt bold small" x="190" y="130">B2 table</text>
+  <text class="txt mono small" x="190" y="150">y : bool</text>
+  <path class="ln c4" d="M180,150 C120,150 90,130 90,92" marker-end="url(#arr-c4)"/>
+  <text class="txt tiny c4" x="60" y="140">enclosing</text>
+  <text class="txt tiny muted" x="180" y="195">lookup(x) in B2: miss → B1: int</text>
+</svg>
+</figure>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="errors">
+<h2>Errors: which phase detects what</h2>
+
+<p>Each phase detects the errors that violate the rules it checks. This is the single most-asked fact from this chapter.</p>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Error (C program)</th><th>Detected in</th><th>Why</th></tr></thead>
+<tbody>
+<tr><td><code>a = b @ c;</code> (illegal character)</td><td>Lexical</td><td><code>@</code> starts no token pattern.</td></tr>
+<tr><td><code>char *s = "abc;</code> (unterminated string)</td><td>Lexical</td><td>The string-literal pattern never closes on the line.</td></tr>
+<tr><td><code>/* comment</code> never closed</td><td>Lexical</td><td>Comment pattern unterminated at end of file.</td></tr>
+<tr><td><code>int 2abc;</code> (identifier starting with a digit)</td><td>Lexical</td><td>A number followed by letters is a malformed numeric constant (invalid suffix).</td></tr>
+<tr><td><code>x = 3.14.15;</code> / <code>0x;</code></td><td>Lexical</td><td>Malformed number.</td></tr>
+<tr><td><code>a = b + c</code> (missing semicolon)</td><td>Syntax</td><td>Tokens are fine; the sequence violates the grammar.</td></tr>
+<tr><td><code>if (a &gt; b { … }</code> (unbalanced parentheses)</td><td>Syntax</td><td>Grammar error.</td></tr>
+<tr><td><code>x = * 5;</code>, <code>a = b + ;</code></td><td>Syntax</td><td>Grammar error.</td></tr>
+<tr><td><code>int int x;</code> / <code>else</code> without <code>if</code></td><td>Syntax</td><td>Grammar error.</td></tr>
+<tr><td><code>fi (a == b) x = 1;</code> (misspelled <code>if</code>)</td><td>Syntax (usually)</td><td><code>fi</code> is a valid identifier; <code>fi(a==b)</code> parses as a call, then <code>x</code> after <code>)</code> is a syntax error. (If it parsed, an undeclared <code>fi</code> would be semantic.) The lexer cannot know it is a typo.</td></tr>
+<tr><td>Use of an undeclared variable</td><td>Semantic</td><td>Needs the symbol table (context-sensitive).</td></tr>
+<tr><td>Multiple declaration of the same name in one scope</td><td>Semantic</td><td>Symbol-table check.</td></tr>
+<tr><td><code>int x; x = "hello";</code> (type mismatch)</td><td>Semantic</td><td>Type checking.</td></tr>
+<tr><td>Wrong number / types of arguments in a call</td><td>Semantic</td><td>Compares with the function's declaration.</td></tr>
+<tr><td><code>break;</code> outside a loop or switch</td><td>Semantic</td><td>Context rule, not expressible in the CFG used by the parser.</td></tr>
+<tr><td>Array index on a non-array, calling a non-function, <code>%</code> on floats</td><td>Semantic</td><td>Type checking.</td></tr>
+<tr><td>Division by zero (<code>x / y</code> with y = 0), array index out of bounds, null-pointer dereference</td><td>Run time (not the compiler)</td><td>Depends on values at run time. (A constant <code>x / 0</code> may produce a warning.)</td></tr>
+<tr><td>Infinite loop, wrong formula</td><td>Not detected (logical error)</td><td>The program is legal.</td></tr>
+</tbody></table></div>
+
+<div class="drill" data-options="Lexical|Syntax|Semantic|Run time / none" data-title="Drill: which phase reports this error?">
+  <div class="drill-item" data-a="Lexical" data-why="# outside a preprocessor line / $ / @ are not C characters: no token pattern matches."><code>total = a $ b;</code></div>
+  <div class="drill-item" data-a="Syntax" data-why="Every token is legal; two identifiers in a row with no operator violates the grammar."><code>x = a b;</code></div>
+  <div class="drill-item" data-a="Semantic" data-why="The parser accepts it; the symbol table shows y was never declared."><code>int x; x = y + 1;</code> (y not declared)</div>
+  <div class="drill-item" data-a="Lexical" data-why="The string literal pattern needs a closing quote before the newline."><code>printf("hello);</code></div>
+  <div class="drill-item" data-a="Semantic" data-why="Type checking: a struct cannot be added to an int."><code>struct P p; int k = p + 1;</code></div>
+  <div class="drill-item" data-a="Syntax" data-why="Unbalanced parentheses: the CFG expects ')' before '{'."><code>while (i &lt; n { i++; }</code></div>
+  <div class="drill-item" data-a="Run time / none" data-why="Legal code; the value of d is known only at run time."><code>int d = read(); int q = 10 / d;</code> with d = 0</div>
+  <div class="drill-item" data-a="Semantic" data-why="Function declared with two parameters, called with one: checked against the symbol table."><code>int f(int a, int b); … f(3);</code></div>
+  <div class="drill-item" data-a="Lexical" data-why="A token cannot start with a digit and continue with letters: malformed number."><code>int 9lives = 9;</code></div>
+  <div class="drill-item" data-a="Semantic" data-why="The CFG allows break anywhere a statement is allowed; the context rule is checked semantically."><code>int main() { break; }</code></div>
+  <div class="drill-item" data-a="Syntax" data-why="Missing semicolon between the two statements."><code>a = 1 b = 2;</code></div>
+  <div class="drill-item" data-a="Run time / none" data-why="C does not check bounds; the compiler accepts it."><code>int a[5]; a[7] = 1;</code></div>
+</div>
+
+<h3>Error recovery strategies</h3>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Strategy</th><th>Idea</th><th>Used in</th></tr></thead>
+<tbody>
+<tr><td><strong>Panic mode</strong></td><td>Discard input symbols until a <em>synchronising token</em> (e.g. <code>;</code>, <code>}</code>) is found. Simple, never loops forever; may skip a lot.</td><td>Lexer (delete characters), LL and LR parsers</td></tr>
+<tr><td><strong>Phrase level</strong></td><td>Local correction of the remaining input: insert a missing <code>;</code>, delete an extra comma, replace a token. Risk of infinite loops if insertions are unchecked.</td><td>Parsers (error routines in table blanks)</td></tr>
+<tr><td><strong>Error productions</strong></td><td>Extend the grammar with productions for common mistakes, so they are recognised and reported precisely.</td><td>Parsers (e.g. <code>error</code> token in Yacc)</td></tr>
+<tr><td><strong>Global correction</strong></td><td>Find the minimum number of insertions / deletions / changes that makes the program legal. Too costly in practice; a yardstick.</td><td>Theory</td></tr>
+</tbody></table></div>
+<p>Lexical recovery moves: delete one character, insert a missing character, replace a character, transpose two adjacent characters.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="tools">
+<h2>Compiler-construction tools</h2>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Tool</th><th>Input</th><th>Generates</th></tr></thead>
+<tbody>
+<tr><td><strong>Scanner generator</strong> (Lex, Flex)</td><td>Regular expressions for tokens + actions</td><td>A lexical analyser (DFA-driven) — Chapter 2</td></tr>
+<tr><td><strong>Parser generator</strong> (Yacc, Bison)</td><td>A context-free grammar + actions</td><td>An LALR(1) parser — Chapter 6</td></tr>
+<tr><td>ANTLR</td><td>Grammar</td><td>An LL(*) recursive-descent parser</td></tr>
+<tr><td>Syntax-directed translation engines</td><td>SDT rules</td><td>Code that walks the parse tree and produces IR — Chapter 7</td></tr>
+<tr><td>Code-generator generators</td><td>Rules translating IR operations to machine instructions</td><td>Instruction selectors (tree pattern matching)</td></tr>
+<tr><td>Data-flow analysis engines</td><td>Transfer functions, meet</td><td>Optimisation passes — Chapters 11–12</td></tr>
+<tr><td>Compiler-construction toolkits</td><td>—</td><td>Integrated sets (e.g. LLVM)</td></tr>
+</tbody></table></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="bootstrapping">
+<h2>T-diagrams, cross-compilers and bootstrapping</h2>
+
+<p>A compiler involves three languages: source <b>S</b>, target <b>T</b> and implementation <b>I</b> (the language the compiler itself is written in).
+Write it as <span class="set">S<sub>I</sub>T</span> or draw a <strong>T-diagram</strong>: S on the left arm, T on the right arm, I on the stem.</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 250" role="img" aria-label="T-diagrams">
+  <defs></defs>
+  <g transform="translate(20,20)">
+    <path class="box c4" d="M0,0 H180 V40 H120 V100 H60 V40 H0 Z"/>
+    <text class="txt mid bold" x="30" y="26">S</text><text class="txt mid bold" x="150" y="26">T</text><text class="txt mid bold" x="90" y="80">I</text>
+    <text class="txt tiny muted" x="0" y="125">compiler from S to T written in I</text>
+  </g>
+  <g transform="translate(290,20)">
+    <path class="box c1" d="M0,0 H180 V40 H120 V100 H60 V40 H0 Z"/>
+    <text class="txt mid bold" x="30" y="26">C</text><text class="txt mid bold" x="150" y="26">B</text><text class="txt mid bold" x="90" y="80">A</text>
+    <text class="txt tiny muted" x="-30" y="125">cross-compiler: runs on A, produces code for B</text>
+  </g>
+  <g transform="translate(560,20)">
+    <path class="box c2" d="M0,0 H180 V40 H120 V100 H60 V40 H0 Z"/>
+    <text class="txt mid bold" x="30" y="26">C</text><text class="txt mid bold" x="150" y="26">A</text><text class="txt mid bold" x="90" y="80">A</text>
+    <text class="txt tiny muted" x="0" y="125">native (self-resident) compiler on A</text>
+  </g>
+  <text class="txt small" x="20" y="185"><tspan class="bold">Composition rule.</tspan> Feeding a program written in L through a compiler L → M gives the same program written in M.</text>
+  <text class="txt small" x="20" y="207">For a compiler: if X<tspan dy="4" class="tiny">L</tspan><tspan dy="-4">Y</tspan> (a compiler from X to Y written in L) is compiled by L<tspan dy="4" class="tiny">M</tspan><tspan dy="-4">M</tspan> running on machine M,</text>
+  <text class="txt small" x="20" y="229">the output is X<tspan dy="4" class="tiny">M</tspan><tspan dy="-4">Y</tspan>: the same compiler, now runnable on M. Only the stem language changes.</text>
+</svg>
+<figcaption><b>Figure 1.5</b> T-diagrams. The stem is what the compiler program is written in; the arms are what it translates from and to.</figcaption>
+</figure>
+
+<h3>Worked: building a native C compiler for a new machine B</h3>
+<p>We have a native C compiler on machine A, <span class="set">C<sub>A</sub>A</span>. We want <span class="set">C<sub>B</sub>B</span>.</p>
+<ol class="steps">
+  <li>Write a new back end and get a compiler <em>for</em> B written in C: <span class="set">C<sub>C</sub>B</span> (this is source code).</li>
+  <li>Compile it on A with <span class="set">C<sub>A</sub>A</span> → <span class="set">C<sub>A</sub>B</span>: a <strong>cross-compiler</strong> (runs on A, emits B code).</li>
+  <li>Compile <span class="set">C<sub>C</sub>B</span> again, this time with the cross-compiler <span class="set">C<sub>A</sub>B</span> → <span class="set">C<sub>B</sub>B</span>: native on B.</li>
+</ol>
+<p>Two compilations, both on A. The final compiler is then moved to B. This "a compiler compiles itself" process is <strong>bootstrapping</strong>.</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 230" role="img" aria-label="Bootstrapping a compiler for machine B">
+  <g transform="translate(10,20)">
+    <path class="box c4" d="M0,0 H150 V34 H100 V84 H50 V34 H0 Z"/><text class="txt mid bold" x="25" y="23">C</text><text class="txt mid bold" x="125" y="23">B</text><text class="txt mid bold" x="75" y="68">C</text>
+    <path class="box c2" d="M100,84 H250 V118 H200 V168 H150 V118 H100 Z"/><text class="txt mid bold" x="125" y="107">C</text><text class="txt mid bold" x="225" y="107">A</text><text class="txt mid bold" x="175" y="152">A</text>
+    <path class="box c1" d="M260,0 H410 V34 H360 V84 H310 V34 H260 Z"/><text class="txt mid bold" x="285" y="23">C</text><text class="txt mid bold" x="385" y="23">B</text><text class="txt mid bold" x="335" y="68">A</text>
+    <line class="ln" x1="200" y1="60" x2="255" y2="40" marker-end="url(#arr)"/>
+    <text class="txt small bold c1" x="210" y="200">step 2 → cross-compiler</text>
+  </g>
+  <g transform="translate(400,20)">
+    <path class="box c4" d="M0,0 H150 V34 H100 V84 H50 V34 H0 Z"/><text class="txt mid bold" x="25" y="23">C</text><text class="txt mid bold" x="125" y="23">B</text><text class="txt mid bold" x="75" y="68">C</text>
+    <path class="box c1" d="M100,84 H250 V118 H200 V168 H150 V118 H100 Z"/><text class="txt mid bold" x="125" y="107">C</text><text class="txt mid bold" x="225" y="107">B</text><text class="txt mid bold" x="175" y="152">A</text>
+    <path class="box c2" d="M200,0 H350 V34 H300 V84 H250 V34 H200 Z" transform="translate(0,0)"/><text class="txt mid bold" x="225" y="23">C</text><text class="txt mid bold" x="325" y="23">B</text><text class="txt mid bold" x="275" y="68">B</text>
+    <text class="txt small bold c2" x="150" y="200">step 3 → native compiler on B</text>
+  </g>
+</svg>
+<figcaption><b>Figure 1.6</b> Bootstrapping: the compiler source <span class="set">C<sub>C</sub>B</span> (purple) is compiled twice.</figcaption>
+</figure>
+
+<div class="callout remember">
+  <div class="callout-title">Remember</div>
+  <ul>
+    <li><b>Cross-compiler</b>: runs on one machine, generates code for another (stem ≠ right arm).</li>
+    <li><b>Self-compiling compiler</b>: written in its own source language (stem = left arm), e.g. a C compiler written in C.</li>
+    <li>Bootstrapping a new language: write a small compiler for a subset in an existing language, then write the full compiler in the subset and compile it with the small one.</li>
+  </ul>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="worked">
+<h2>Worked GATE-style problems</h2>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">W1</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>In a compiler, keywords of a language are recognised during</p>
+  <ol class="opts"><li>parsing of the program</li><li>code generation</li><li>lexical analysis of the program</li><li>data-flow analysis</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Keywords are lexemes matched by the scanner (reserved words, often pre-loaded in the symbol table), so the parser receives the token <code>if</code>, not the characters. <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">W2</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>The error "variable <code>count</code> used but not declared" is detected by the</p>
+  <ol class="opts"><li>lexical analyser</li><li>syntax analyser</li><li>semantic analyser</li><li>code generator</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>The token stream and grammar are fine; only a symbol-table lookup reveals the missing declaration. Declaration-before-use is a context-sensitive check → <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A,B,D">
+  <div class="q-head"><span class="q-num">W3</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>Which of the following are detected by the lexical analyser of a C compiler?</p>
+  <ol class="opts"><li>An unterminated string literal</li><li>The character <code>@</code> in an expression</li><li>A missing semicolon</li><li>The "identifier" <code>5sum</code></li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>(A) and (B) fail every token pattern; (D) is a malformed number (digits followed by letters). A missing semicolon (C) is a grammar violation — syntax. <span class="ans">A, B, D</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W4</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Type checking is normally done during</p>
+  <ol class="opts"><li>lexical analysis</li><li>semantic analysis</li><li>code optimisation</li><li>code generation</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">B</span>. The semantic analyser decorates the tree with types and inserts coercions such as <code>inttofloat</code>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="9">
+  <div class="q-head"><span class="q-num">W5</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>A company supports 4 source languages on 5 target machines. With a common intermediate representation, how many separate front-end + back-end components are needed?</p>
+  <details class="solution"><summary>Solution</summary><div><p>m + n = 4 + 5 = <span class="ans">9</span> (versus m × n = 20 complete compilers without an IR).</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">W6</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>A compiler that runs on machine X and produces code for machine Y is called a</p>
+  <ol class="opts"><li>one-pass compiler</li><li>incremental compiler</li><li>just-in-time compiler</li><li>cross-compiler</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">D</span>. In T-diagram terms: stem X, right arm Y.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="7">
+  <div class="q-head"><span class="q-num">W7</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>How many tokens does the lexical analyser produce for <code>position = initial + rate * 60</code>?</p>
+  <details class="solution"><summary>Solution</summary><div><p><code>position</code>, <code>=</code>, <code>initial</code>, <code>+</code>, <code>rate</code>, <code>*</code>, <code>60</code> → <span class="ans">7</span>. Blanks are not tokens. (Try it in the token counter above.)</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W8</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Which phase of a compiler is the most machine-dependent?</p>
+  <ol class="opts"><li>Syntax analysis</li><li>Code generation</li><li>Semantic analysis</li><li>Intermediate code generation</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Code generation chooses instructions, registers and addressing modes of the target machine. <span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">W9</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Which data structure gives the best average-case time for both insertion and lookup in a symbol table?</p>
+  <ol class="opts"><li>Linear list</li><li>Sorted array with binary search</li><li>Hash table</li><li>Unbalanced binary search tree</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Hash table: O(1) average for both. Sorted array: O(log n) lookup but O(n) insert; list: O(n) lookup; unbalanced BST: O(n) worst. <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A,B,C">
+  <div class="q-head"><span class="q-num">W10</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>Which tasks are typically done by the lexical analyser?</p>
+  <ol class="opts"><li>Removing comments and white space</li><li>Keeping track of line numbers for error messages</li><li>Entering identifiers into the symbol table</li><li>Checking that operands of <code>+</code> have compatible types</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>(D) is type checking, a semantic task. <span class="ans">A, B, C</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">W11</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>The correct order of phases is</p>
+  <ol class="opts"><li>syntax → lexical → semantic → code generation</li><li>lexical → semantic → syntax → intermediate code</li><li>lexical → syntax → intermediate code → semantic</li><li>lexical → syntax → semantic → intermediate code → optimisation → code generation</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">D</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W12</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Consider: <code>int x; float y; … y = x + 2.5;</code>. Which phase inserts the conversion of <code>x</code> to float?</p>
+  <ol class="opts"><li>Lexical analysis</li><li>Semantic analysis</li><li>Code optimisation</li><li>Code generation</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Coercions are part of type checking: the semantic analyser marks <code>inttofloat(x)</code>. <span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="2">
+  <div class="q-head"><span class="q-num">W13</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>A native C compiler exists on machine A. A C compiler for machine B has been written in C. How many times must the compiler source be compiled (on A) to obtain a C compiler that runs natively on B?</p>
+  <details class="solution"><summary>Solution</summary><div><p>First compile <span class="set">C<sub>C</sub>B</span> with <span class="set">C<sub>A</sub>A</span> → cross-compiler <span class="set">C<sub>A</sub>B</span>. Then compile <span class="set">C<sub>C</sub>B</span> with <span class="set">C<sub>A</sub>B</span> → <span class="set">C<sub>B</sub>B</span>. <span class="ans">2</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">W14</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Which statement about interpreters is TRUE?</p>
+  <ol class="opts"><li>An interpreter does not generate a target program; it executes statements directly.</li><li>Interpreted programs usually run faster than compiled ones.</li><li>An interpreter reports all errors before executing any statement.</li><li>An interpreter needs a linker to combine object files.</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">A</span>. (B) false — re-analysis makes interpretation slower; (C) describes a compiler; (D) linkers work on object code, which an interpreter does not produce.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">W15</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>The output of the semantic analyser is</p>
+  <ol class="opts"><li>a token stream</li><li>three-address code</li><li>an annotated (decorated) syntax tree</li><li>relocatable machine code</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">C</span>: the syntax tree with types and coercions attached.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W16</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>In the program below (static, block-structured scope), the declarations used at points P and Q are</p>
+<pre><code>{ int a; float b;          // block 1
+    { char a;              // block 2
+        a = 'x';  /* P */
+    }
+    b = a;        /* Q */
+}</code></pre>
+  <ol class="opts"><li>P: int a; Q: char a</li><li>P: char a; Q: int a</li><li>P: char a; Q: char a</li><li>P: int a; Q: int a</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Most-closely-nested rule: at P the innermost declaration of <code>a</code> is block 2's <code>char a</code>; at Q block 2 has ended, so <code>a</code> is block 1's <code>int a</code>. <span class="ans">B</span>.</p></div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="practice">
+<h2>Practice set</h2>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P1</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>The syntax analyser takes as input</p>
+  <ol class="opts"><li>a character stream</li><li>a token stream</li><li>three-address code</li><li>an annotated syntax tree</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">P2</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>The symbol table is used by</p>
+  <ol class="opts"><li>the lexical analyser only</li><li>the parser only</li><li>the code generator only</li><li>all phases</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">D</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P3</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p><code>int x = 10 y = 20;</code> contains an error detected by the</p>
+  <ol class="opts"><li>syntax analyser</li><li>lexical analyser</li><li>semantic analyser</li><li>code generator</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>A comma (or semicolon) is missing between the declarators: tokens are fine, the grammar is not. <span class="ans">A</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P4</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Which component resolves a call to a function defined in a separately compiled file?</p>
+  <ol class="opts"><li>Preprocessor</li><li>Assembler</li><li>Linker</li><li>Lexical analyser</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">C</span>: external references are resolved at link time.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="12">
+  <div class="q-head"><span class="q-num">P5</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Without a shared intermediate representation, how many complete compilers are needed for 3 languages and 4 machines?</p>
+  <details class="solution"><summary>Solution</summary><div><p>3 × 4 = <span class="ans">12</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P6</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Macro expansion and file inclusion are done by the</p>
+  <ol class="opts"><li>compiler's semantic analyser</li><li>preprocessor</li><li>loader</li><li>assembler</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A,C">
+  <div class="q-head"><span class="q-num">P7</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>Which belong to the front end of a compiler?</p>
+  <ol class="opts"><li>Parsing</li><li>Register allocation</li><li>Type checking</li><li>Instruction selection</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Register allocation and instruction selection are back-end (machine-dependent). <span class="ans">A, C</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P8</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Which error is NOT detected at compile time by a C compiler?</p>
+  <ol class="opts"><li>Undeclared identifier</li><li>Missing closing brace</li><li>Integer division by a variable whose value is 0 at run time</li><li>Unterminated comment</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">C</span> depends on run-time values.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">P9</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Which formalism is used to specify the tokens of a language?</p>
+  <ol class="opts"><li>Context-free grammars</li><li>Attribute grammars</li><li>Turing machines</li><li>Regular expressions</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">D</span>; they are implemented as finite automata.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P10</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>A compiler for language L written in L itself is</p>
+  <ol class="opts"><li>a cross-compiler</li><li>a self-compiling compiler (used in bootstrapping)</li><li>an interpreter</li><li>a decompiler</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P11</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Which statement about passes is TRUE?</p>
+  <ol class="opts"><li>Several phases can be grouped into one pass.</li><li>Every phase must be a separate pass.</li><li>A single-pass compiler can always do global optimisation.</li><li>The number of passes equals the number of phases.</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">A</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P12</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Using a sorted array for a symbol table of n names, the cost of one insertion and one lookup is</p>
+  <ol class="opts"><li>O(1), O(1)</li><li>O(log n), O(n)</li><li>O(n), O(log n)</li><li>O(n), O(n)</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Insert must shift entries (O(n)); lookup is binary search (O(log n)). <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P13</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p><code>return 5;</code> inside a function declared <code>void f()</code> is reported by the</p>
+  <ol class="opts"><li>lexical analyser</li><li>semantic analyser</li><li>syntax analyser</li><li>loader</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Grammatically fine; the return type check needs the function's declared type. <span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">P14</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Yacc generates a</p>
+  <ol class="opts"><li>lexical analyser</li><li>code generator</li><li>recursive-descent parser</li><li>LALR(1) parser</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">D</span>. (Lex generates the lexical analyser.)</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A,D">
+  <div class="q-head"><span class="q-num">P15</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>Which are reasons to separate lexical analysis from syntax analysis?</p>
+  <ol class="opts"><li>The grammar becomes simpler (no white space / comments in it)</li><li>It makes the language context-sensitive</li><li>It allows parsing without a symbol table</li><li>The scanner can use specialised, fast input buffering</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">A, D</span> (plus portability).</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P16</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>In <code>position = initial + rate * 60</code> (all float), the optimiser turns four three-address instructions into two. Which optimisation removes <code>inttofloat</code> at compile time?</p>
+  <ol class="opts"><li>Dead-code elimination</li><li>Strength reduction</li><li>Constant folding</li><li>Loop-invariant code motion</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Converting the constant 60 to 60.0 at compile time is evaluating a constant expression: constant folding. <span class="ans">C</span>.</p></div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="revision">
+<h2>Traps and quick revision</h2>
+
+<div class="callout trap">
+  <div class="callout-title">Mistakes that cost marks</div>
+  <ul>
+    <li>Calling an undeclared variable or a type mismatch a <em>syntax</em> error: both are <em>semantic</em>.</li>
+    <li>Calling a missing semicolon a lexical error: the tokens are valid; the <em>sequence</em> is wrong.</li>
+    <li>Thinking the parser recognises keywords: the lexer does.</li>
+    <li>Mixing up phase and pass: a pass reads the whole program once; several phases fit in one pass.</li>
+    <li>Writing m × n when a common IR is given: it is m + n.</li>
+    <li>Swapping the stem and the right arm of a T-diagram: the stem is the implementation language (where it runs).</li>
+    <li>Saying division by zero or array bounds are compile-time errors in C: they are run-time.</li>
+  </ul>
+</div>
+
+<div class="quick-rev">
+  <ul>
+    <li>Compiler: source → target, reports errors; interpreter: executes directly, no target program.</li>
+    <li>Pipeline: preprocessor → compiler → assembler → linker → loader.</li>
+    <li>Six phases: lexical, syntax, semantic, IC generation, optimisation, code generation.</li>
+    <li>Outputs: tokens → parse/syntax tree → annotated tree → IR (TAC) → optimised IR → target code.</li>
+    <li>Front end = analysis (source-dependent); back end = synthesis (machine-dependent).</li>
+    <li>Lexer ↔ regular expressions / DFA; parser ↔ CFG / PDA; semantic ↔ attributes / types.</li>
+    <li>Keywords: lexical. Type checking, coercions, declarations, argument counts: semantic.</li>
+    <li>Missing ; / unbalanced () : syntax. Illegal char, unterminated string/comment, 2abc: lexical.</li>
+    <li>Division by zero, array bounds, null pointer: run time.</li>
+    <li>Symbol table: used by all phases; hash table O(1) average; scopes = chained tables.</li>
+    <li>Recovery: panic mode, phrase level, error productions, global correction.</li>
+    <li>Lex/Flex → scanner; Yacc/Bison → LALR(1) parser.</li>
+    <li>m languages, n machines: m × n compilers or m + n components with an IR.</li>
+    <li>Pass = one full read; single-pass needs backpatching for forward jumps.</li>
+    <li>T-diagram: left arm source, right arm target, stem implementation language.</li>
+    <li>Cross-compiler: runs on A, emits code for B. Bootstrapping: compile the compiler source twice.</li>
+    <li>Java: compiled to bytecode, then interpreted / JIT-compiled.</li>
+  </ul>
+</div>
+</section>
+
+</main>
+
+<aside id="toc" aria-label="On this page"></aside>
+</div>
+
+<script src="assets/cd-core.js"></script>
+<script src="assets/cd-parse.js"></script>
+<script src="assets/cd-ir.js"></script>
+<script src="assets/cd-runtime.js"></script>
+</body>
+</html>

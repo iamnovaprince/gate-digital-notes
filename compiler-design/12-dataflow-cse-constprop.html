@@ -1,0 +1,1090 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>12 · Data Flow II: CSE, Constant Propagation &amp; Loop Optimisation — GATE CSE Compiler Design</title>
+<script>(function(){try{var t=localStorage.getItem('cd-theme');if(!t)t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.setAttribute('data-theme',t);}catch(e){}})();</script>
+<link rel="stylesheet" href="assets/cd.css">
+</head>
+<body data-page="12">
+<svg class="svg-defs" aria-hidden="true" focusable="false"><defs>
+  <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c1" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c2" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c3" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c4" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c5" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c6" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c6" d="M0,0 L10,5 L0,10 z"/></marker>
+</defs></svg>
+
+<div class="app">
+<nav id="sidebar" aria-label="Chapters"></nav>
+
+<main class="content">
+
+<header class="chapter-hero">
+  <div class="eyebrow">Chapter 12 · Optimisation</div>
+  <h1>Data Flow II: Common Sub-expressions, Constant Propagation &amp; Loop Optimisation</h1>
+  <p class="lede">Chapter 11 built the data-flow framework with liveness and reaching definitions. This chapter applies the same
+  machinery to the two other analyses the syllabus names: <strong>available expressions</strong>, which drives global
+  <strong>common sub-expression elimination</strong>, and <strong>constant propagation</strong> on the UNDEF / constant / NAC lattice.
+  Around them sit very busy expressions, partial redundancy, copy propagation, dead code that appears after propagation, and the
+  classic loop optimisations (code motion, induction variables, strength reduction, unrolling, jamming). Every set in every table
+  below was computed with the page's data-flow engine.</p>
+  <div class="meta-row">
+    <span class="chip c1"><b>Syllabus</b> Data flow analyses: constant propagation, common sub expression elimination</span>
+    <span class="chip c4"><b>GATE weight</b> ≈ 1 question / year shared with ch. 10–11 (sets, CSE, constants, loop facts)</span>
+    <span class="chip c2"><b>Reading</b> ~2.5 h</span>
+  </div>
+</header>
+
+<div class="radar">
+  <div class="radar-title">🎯 Exam radar: how GATE tests this chapter</div>
+  <ul>
+    <li><span class="r-topic">Classify an analysis</span><span class="r-bar" style="--v:80%"></span><span class="r-note">Forward / backward, may (∪) / must (∩), initial values. MSQ favourite: "which of these are backward / must analyses?"</span></li>
+    <li><span class="r-topic">Available expressions on a CFG</span><span class="r-bar" style="--v:60%"></span><span class="r-note">Which expressions are available at a block entry; which computations are redundant (global CSE).</span></li>
+    <li><span class="r-topic">Constant propagation result</span><span class="r-bar" style="--v:55%"></span><span class="r-note">Value of a variable at a point after propagation; meet of two different constants; the non-distributive diamond.</span></li>
+    <li><span class="r-topic">Loop optimisations</span><span class="r-bar" style="--v:50%"></span><span class="r-note">Name the transformation (code motion, strength reduction, IV elimination, unrolling, jamming); count operations saved.</span></li>
+    <li><span class="r-topic">Copy propagation + dead code</span><span class="r-bar" style="--v:40%"></span><span class="r-note">How many statements remain after propagation and dead-code elimination.</span></li>
+  </ul>
+</div>
+
+<!-- ============================================================ -->
+<section id="avail">
+<h2>Available expressions</h2>
+
+<div class="callout def">
+  <div class="callout-title">Available expression</div>
+  <p>An expression <code>x op y</code> is <strong>available at a point p</strong> if <em>every</em> path from the entry node to p evaluates
+  <code>x op y</code>, and after the last such evaluation on each path there is no assignment to <code>x</code> or <code>y</code>. If it is
+  available, a recomputation at p is <strong>redundant</strong>: the earlier value can be reused.</p>
+</div>
+
+<p>"Every path" makes this a <strong>must</strong> analysis: the meet is intersection. Information flows with control (an evaluation earlier
+on the path makes a later one redundant), so it is a <strong>forward</strong> analysis.</p>
+
+<h3>Local sets: e_gen and e_kill</h3>
+<p>For a block B, walk its statements in order keeping the set of expressions available so far. For a statement <code>x = y op z</code>:
+first <strong>add</strong> <code>y op z</code>, then <strong>remove</strong> every expression that uses <code>x</code> (the assignment
+destroys them, including <code>y op z</code> itself if x is y or z).</p>
+<ul>
+  <li><strong>e_gen[B]</strong> = the set left at the end of the walk: expressions computed in B and not killed afterwards in B.</li>
+  <li><strong>e_kill[B]</strong> = the expressions of the program (the universe U) that use a variable assigned in B and are not in e_gen[B].</li>
+</ul>
+
+<div class="grid-2">
+<div>
+<p><strong>Example A.</strong> One block, four statements:</p>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Statement</th><th>Available after it</th></tr></thead>
+<tbody>
+<tr><td><code>a = b + c</code></td><td><span class="set">{ b+c }</span></td></tr>
+<tr><td><code>b = a - d</code></td><td>add a−d, kill b+c → <span class="set">{ a−d }</span></td></tr>
+<tr><td><code>c = b + c</code></td><td>add b+c, kill (uses c) b+c → <span class="set">{ a−d }</span></td></tr>
+<tr><td><code>d = a - d</code></td><td>add a−d, kill (uses d) a−d → <span class="set">∅</span></td></tr>
+</tbody></table></div>
+<p>e_gen = ∅ even though four expressions were computed; e_kill = { b+c, a−d }.</p>
+</div>
+<div>
+<p><strong>Example B.</strong></p>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Statement</th><th>Available after it</th></tr></thead>
+<tbody>
+<tr><td><code>x = a * b</code></td><td><span class="set">{ a*b }</span></td></tr>
+<tr><td><code>a = x + 1</code></td><td>add x+1, kill a*b → <span class="set">{ x+1 }</span></td></tr>
+<tr><td><code>y = a * b</code></td><td><span class="set">{ x+1, a*b }</span></td></tr>
+<tr><td><code>z = x + 1</code></td><td><span class="set">{ x+1, a*b }</span></td></tr>
+</tbody></table></div>
+<p><code>y = a * b</code> is <em>not</em> redundant (a changed); <code>z = x + 1</code> <em>is</em> (it can become <code>z = a</code>).
+e_gen = { x+1, a*b }.</p>
+</div>
+</div>
+
+<h3>The equations</h3>
+<div class="formula-grid">
+<div class="formula">
+  <div class="f-name">Transfer (forward)</div>
+  <div class="f-expr">OUT[B] = e_gen[B] ∪ (IN[B] − e_kill[B])</div>
+  <div class="f-where">Same shape as reaching definitions.</div>
+</div>
+<div class="formula">
+  <div class="f-name">Meet (must, ∩)</div>
+  <div class="f-expr">IN[B] = ∩ OUT[P] over predecessors P</div>
+  <div class="f-where">Available only if available along <em>all</em> incoming edges.</div>
+</div>
+<div class="formula">
+  <div class="f-name">Boundary and initialisation</div>
+  <div class="f-expr">OUT[entry] = ∅ ; OUT[B] = U for every other B</div>
+  <div class="f-where">Nothing is available when the program starts. Start the rest at U (all expressions) and let ∩ shrink them.</div>
+</div>
+</div>
+
+<div class="callout trap">
+  <div class="callout-title">Why initialise to U, not ∅?</div>
+  <p>With ∩, starting from ∅ is a trap: in a loop, IN[header] = OUT[before loop] ∩ OUT[loop end]; if OUT[loop end] starts as ∅ the
+  intersection is ∅ and it can never grow back, so expressions that really are available (computed before the loop, not killed inside)
+  are lost. U gives the <strong>largest</strong> (maximum) fixed point, which is the right (still safe) answer for a must problem.
+  Reaching definitions and liveness (∪) start from ∅ and give the least fixed point.</p>
+</div>
+
+<h3>Worked table 1: a diamond</h3>
+<pre><code>B1: a = b + c;  d = e * f        → B2, B3
+B2: b = 7;      x = e * f        → B4
+B3: y = b + c                    → B4
+B4: z = b + c;  w = e * f</code></pre>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 380" role="img" aria-label="Available expressions on a diamond flow graph">
+  <rect class="box c1" x="280" y="20" width="200" height="62" rx="8"/><text class="txt bold small" x="292" y="40">B1</text>
+  <text class="txt mono small" x="320" y="40">a = b + c</text><text class="txt mono small" x="320" y="60">d = e * f</text>
+  <rect class="box c4" x="90" y="140" width="200" height="62" rx="8"/><text class="txt bold small" x="102" y="160">B2</text>
+  <text class="txt mono small" x="130" y="160">b = 7</text><text class="txt mono small" x="130" y="180">x = e * f</text>
+  <rect class="box c3" x="470" y="140" width="200" height="62" rx="8"/><text class="txt bold small" x="482" y="160">B3</text>
+  <text class="txt mono small" x="510" y="170">y = b + c</text>
+  <rect class="box c2" x="280" y="270" width="200" height="62" rx="8"/><text class="txt bold small" x="292" y="290">B4</text>
+  <text class="txt mono small" x="320" y="290">z = b + c</text><text class="txt mono small" x="320" y="310">w = e * f</text>
+  <line class="ln" x1="330" y1="82" x2="230" y2="138" marker-end="url(#arr)"/>
+  <line class="ln" x1="430" y1="82" x2="530" y2="138" marker-end="url(#arr)"/>
+  <line class="ln" x1="230" y1="202" x2="330" y2="268" marker-end="url(#arr)"/>
+  <line class="ln" x1="530" y1="202" x2="430" y2="268" marker-end="url(#arr)"/>
+  <text class="txt tiny muted" x="490" y="40">IN = ∅</text><text class="txt tiny c1" x="490" y="56">OUT = {b+c, e*f}</text>
+  <text class="txt tiny c4" x="10" y="132">IN = {b+c, e*f}</text><text class="txt tiny c4" x="10" y="222">OUT = {e*f}  (b = 7 kills b+c)</text>
+  <text class="txt tiny c3" x="560" y="132">IN = {b+c, e*f}</text><text class="txt tiny c3" x="560" y="222">OUT = {b+c, e*f}</text>
+  <text class="txt tiny c2" x="490" y="285">IN = {b+c,e*f} ∩ {e*f}</text><text class="txt tiny c2" x="490" y="300">     = {e*f}</text>
+  <text class="txt tiny bold c5" x="130" y="198">x: redundant</text>
+  <text class="txt tiny bold c5" x="590" y="170">y: redundant</text>
+  <text class="txt tiny bold c5" x="300" y="350">w = e * f redundant;  z = b + c NOT (killed on the B2 path)</text>
+</svg>
+<figcaption><b>Figure 12.1</b> Available expressions on the diamond. Only <code>e*f</code> survives both paths into B4.</figcaption>
+</figure>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Block</th><th>e_gen</th><th>e_kill</th><th>Pass 1 IN</th><th>Pass 1 OUT</th><th>Pass 2</th></tr></thead>
+<tbody>
+<tr><td>B1</td><td>{ b+c, e*f }</td><td>∅</td><td>∅ (entry)</td><td>{ b+c, e*f }</td><td>same</td></tr>
+<tr><td>B2</td><td>{ e*f }</td><td>{ b+c }</td><td>{ b+c, e*f }</td><td>{ e*f }</td><td>same</td></tr>
+<tr><td>B3</td><td>{ b+c }</td><td>∅</td><td>{ b+c, e*f }</td><td>{ b+c, e*f }</td><td>same</td></tr>
+<tr><td>B4</td><td>{ b+c, e*f }</td><td>∅</td><td>{ e*f }</td><td>{ b+c, e*f }</td><td>same</td></tr>
+</tbody></table></div>
+<p>U = { b+c, e*f }. Visiting blocks in order, pass 1 already reaches the fixed point (no back edges); pass 2 only confirms it
+(the widget reports 2 passes). <strong>Redundant evaluations:</strong> <code>x = e * f</code> in B2, <code>y = b + c</code> in B3 and
+<code>w = e * f</code> in B4: three of the six. <code>z = b + c</code> is not redundant: along B1→B2→B4 the assignment <code>b = 7</code>
+killed it.</p>
+
+<p>Try it (change a statement and watch the sets):</p>
+<div class="dfa-calc" data-analysis="avail">
+B1: a = b + c; d = e * f -> B2 B3
+B2: b = 7; x = e * f -> B4
+B3: y = b + c -> B4
+B4: z = b + c; w = e * f
+</div>
+
+<h3>Worked table 2: a loop (where initialisation matters)</h3>
+<pre><code>B1: x = a + b                         → B2
+B2: y = a * c;  if i &lt; n              → B3, B4
+B3: a = a + 1;  i = i + 1             → B2   (back edge)
+B4: z = a + b;  w = a * c</code></pre>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 330" role="img" aria-label="Available expressions in a loop">
+  <rect class="box c1" x="260" y="16" width="200" height="44" rx="8"/><text class="txt bold small" x="272" y="43">B1</text><text class="txt mono small" x="305" y="43">x = a + b</text>
+  <rect class="box c4" x="260" y="110" width="200" height="60" rx="8"/><text class="txt bold small" x="272" y="130">B2</text><text class="txt mono small" x="305" y="130">y = a * c</text><text class="txt mono small" x="305" y="150">if i &lt; n</text>
+  <rect class="box c3" x="530" y="110" width="200" height="60" rx="8"/><text class="txt bold small" x="542" y="130">B3</text><text class="txt mono small" x="575" y="130">a = a + 1</text><text class="txt mono small" x="575" y="150">i = i + 1</text>
+  <rect class="box c2" x="260" y="230" width="200" height="60" rx="8"/><text class="txt bold small" x="272" y="250">B4</text><text class="txt mono small" x="305" y="250">z = a + b</text><text class="txt mono small" x="305" y="270">w = a * c</text>
+  <line class="ln" x1="360" y1="60" x2="360" y2="108" marker-end="url(#arr)"/>
+  <line class="ln" x1="460" y1="130" x2="528" y2="130" marker-end="url(#arr)"/>
+  <path class="ln c3" d="M630,170 C630,205 500,205 440,172" marker-end="url(#arr-c3)"/>
+  <text class="txt tiny c3" x="560" y="215">back edge</text>
+  <line class="ln" x1="360" y1="170" x2="360" y2="228" marker-end="url(#arr)"/>
+  <text class="txt tiny c1" x="475" y="42">OUT[B1] = {a+b}</text>
+  <text class="txt tiny c4" x="20" y="125">IN[B2] = {a+b} ∩ OUT[B3]</text><text class="txt tiny c4" x="20" y="140">pass 1: OUT[B3]=U → {a+b}</text><text class="txt tiny c4" x="20" y="155">pass 2: OUT[B3]=∅ → ∅</text>
+  <text class="txt tiny c3" x="540" y="190">kills all four</text>
+  <text class="txt tiny c2" x="475" y="250">IN[B4] = {a*c}</text><text class="txt tiny c2" x="475" y="266">w redundant, z not</text>
+</svg>
+<figcaption><b>Figure 12.2</b> B3 assigns a and i, so it kills every expression; a+b does not survive the trip around the loop.</figcaption>
+</figure>
+
+<p>U = { a+b, a*c, a+1, i+1 }. e_gen: B1 { a+b }, B2 { a*c }, B3 ∅ (a+1 and i+1 are killed by their own assignments), B4 { a+b, a*c }.
+e_kill[B3] = all four.</p>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Block</th><th>Init OUT</th><th>Pass 1 IN / OUT</th><th>Pass 2 IN / OUT</th><th>Pass 3</th></tr></thead>
+<tbody>
+<tr><td>B1</td><td>—</td><td>∅ / { a+b }</td><td>∅ / { a+b }</td><td>same</td></tr>
+<tr><td>B2</td><td>U</td><td>{a+b} ∩ U = { a+b } / { a*c, a+b }</td><td>{a+b} ∩ ∅ = ∅ / { a*c }</td><td>same</td></tr>
+<tr><td>B3</td><td>U</td><td>{ a*c, a+b } / ∅</td><td>{ a*c } / ∅</td><td>same</td></tr>
+<tr><td>B4</td><td>U</td><td>{ a*c, a+b } / { a*c, a+b }</td><td>{ a*c } / { a*c, a+b }</td><td>same</td></tr>
+</tbody></table></div>
+<p>Final: IN[B4] = { a*c }. So <code>w = a * c</code> is redundant (B2 recomputes a*c on every iteration and the exit edge leaves from
+B2), but <code>z = a + b</code> is not: after one trip round the loop a has changed. Pass 1 was too optimistic because OUT[B3] still
+held its initial U; pass 2 corrects it; pass 3 sees no change (3 passes).</p>
+
+<div class="dfa-calc" data-analysis="avail">
+B1: x = a + b -> B2
+B2: y = a * c; if i &lt; n -> B3 B4
+B3: a = a + 1; i = i + 1 -> B2
+B4: z = a + b; w = a * c
+</div>
+
+<h3>Worked table 3: ∅ versus U initialisation</h3>
+<pre><code>B1: x = a + b                        → B2
+B2: i = i + 1;  if i &lt; n             → B2 (self-loop), B3
+B3: y = a + b</code></pre>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th></th><th>IN[B2] = OUT[B1] ∩ OUT[B2]</th><th>OUT[B2]</th><th>IN[B3]</th><th>Is y = a + b redundant?</th></tr></thead>
+<tbody>
+<tr><td>Correct: OUT[B2] starts at U</td><td>{a+b} ∩ U = { a+b }</td><td>{ a+b }</td><td>{ a+b }</td><td class="yes">Yes (a, b never change)</td></tr>
+<tr><td>Wrong: OUT[B2] starts at ∅</td><td>{a+b} ∩ ∅ = ∅</td><td>∅ (stays)</td><td>∅</td><td class="no">"No": a missed optimisation</td></tr>
+</tbody></table></div>
+<p>Both answers are <em>safe</em> (∅ never claims something false), but only U finds the maximum fixed point. Starting with U is what
+the engine and the Dragon book do.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="global-cse">
+<h2>Global common sub-expression elimination</h2>
+
+<p>Local CSE (chapter 10, DAG / value numbering) works inside one block. Available expressions extend it across blocks:</p>
+<ol class="steps">
+  <li>Compute IN[B] for available expressions.</li>
+  <li>For a statement <code>s: x = y op z</code> in B with <code>y op z</code> available at s (in IN[B] and not killed earlier in B), search
+  backwards along every path from B for the evaluations of <code>y op z</code> that reach s (the last evaluation on each path).</li>
+  <li>Create a new temporary <code>u</code>. Replace each found evaluation <code>w = y op z</code> by <code>u = y op z; w = u</code>.</li>
+  <li>Replace s by <code>x = u</code>.</li>
+</ol>
+<p>The <strong>same temporary on every path</strong> is the point: at B4 we do not know which predecessor ran, so the value must be in a
+name that all of them write. The new copies <code>w = u</code> are then cleaned up by copy propagation and dead-code elimination.</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 330" role="img" aria-label="Global CSE before and after">
+  <text class="txt bold" x="120" y="20">Before</text><text class="txt bold" x="500" y="20">After</text>
+  <rect class="box c1" x="70" y="35" width="170" height="50" rx="6"/><text class="txt mono tiny" x="82" y="55">a = b + c</text><text class="txt mono tiny" x="82" y="73">d = e * f</text>
+  <rect class="box c4" x="10" y="130" width="140" height="50" rx="6"/><text class="txt mono tiny" x="20" y="150">b = 7</text><text class="txt mono tiny" x="20" y="168">x = e * f</text>
+  <rect class="box c3" x="170" y="130" width="140" height="50" rx="6"/><text class="txt mono tiny" x="180" y="160">y = b + c</text>
+  <rect class="box c2" x="70" y="230" width="170" height="50" rx="6"/><text class="txt mono tiny" x="82" y="250">z = b + c</text><text class="txt mono tiny" x="82" y="268">w = e * f</text>
+  <line class="ln" x1="120" y1="85" x2="80" y2="128" marker-end="url(#arr)"/><line class="ln" x1="190" y1="85" x2="240" y2="128" marker-end="url(#arr)"/>
+  <line class="ln" x1="80" y1="180" x2="125" y2="228" marker-end="url(#arr)"/><line class="ln" x1="240" y1="180" x2="185" y2="228" marker-end="url(#arr)"/>
+  <line class="ln dash" x1="370" y1="30" x2="370" y2="310"/>
+  <rect class="box c1" x="460" y="35" width="190" height="76" rx="6"/><text class="txt mono tiny c5" x="472" y="52">t2 = b + c</text><text class="txt mono tiny" x="472" y="66">a = t2</text><text class="txt mono tiny c5" x="472" y="80">t1 = e * f</text><text class="txt mono tiny" x="472" y="94">d = t1</text>
+  <rect class="box c4" x="390" y="150" width="150" height="50" rx="6"/><text class="txt mono tiny" x="400" y="170">b = 7</text><text class="txt mono tiny c5" x="400" y="188">x = t1</text>
+  <rect class="box c3" x="570" y="150" width="150" height="50" rx="6"/><text class="txt mono tiny c5" x="580" y="180">y = t2</text>
+  <rect class="box c2" x="460" y="250" width="190" height="50" rx="6"/><text class="txt mono tiny" x="472" y="270">z = b + c</text><text class="txt mono tiny c5" x="472" y="288">w = t1</text>
+  <line class="ln" x1="510" y1="111" x2="470" y2="148" marker-end="url(#arr)"/><line class="ln" x1="600" y1="111" x2="640" y2="148" marker-end="url(#arr)"/>
+  <line class="ln" x1="470" y1="200" x2="520" y2="248" marker-end="url(#arr)"/><line class="ln" x1="640" y1="200" x2="590" y2="248" marker-end="url(#arr)"/>
+  <text class="txt tiny muted" x="660" y="270">z stays: b+c</text><text class="txt tiny muted" x="660" y="284">not available</text>
+</svg>
+<figcaption><b>Figure 12.3</b> Global CSE on the diamond of Figure 12.1: three evaluations become copies of t1 / t2.</figcaption>
+</figure>
+
+<div class="callout trap">
+  <div class="callout-title">Traps in global CSE questions</div>
+  <ul>
+    <li>An expression computed on <em>one</em> path only is <strong>partially</strong> redundant, not available: global CSE cannot remove it
+    (that is PRE's job, next section).</li>
+    <li>"Same text" is not "same value": <code>a + b</code> after <code>a = a + 1</code> is a different value.</li>
+    <li>Commutativity: <code>b + c</code> and <code>c + b</code> are different expressions to the basic analysis unless operands are put
+    in a canonical order (value numbering usually does).</li>
+    <li>Global CSE can <em>increase</em> register pressure (u is live across blocks); compilers weigh this.</li>
+  </ul>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="vbusy">
+<h2>Very busy (anticipated) expressions and partial redundancy</h2>
+
+<div class="callout def">
+  <div class="callout-title">Very busy expression</div>
+  <p>An expression <code>x op y</code> is <strong>very busy</strong> (anticipated) at point p if, along <em>every</em> path from p to the
+  exit, it is evaluated before any assignment to <code>x</code> or <code>y</code>. Then it can be computed once at p (code hoisting) and
+  every later evaluation reuses that value; the program is never made to compute something it would not have computed.</p>
+</div>
+
+<div class="formula-grid">
+<div class="formula"><div class="f-name">Backward transfer</div><div class="f-expr">IN[B] = e_use[B] ∪ (OUT[B] − e_kill[B])</div><div class="f-where">e_use[B]: expressions evaluated in B before any assignment to their operands in B.</div></div>
+<div class="formula"><div class="f-name">Meet (must)</div><div class="f-expr">OUT[B] = ∩ IN[S] over successors S</div><div class="f-where">IN[exit] = ∅; others initialised to U.</div></div>
+</div>
+
+<p>Same structure as liveness (backward, "used before killed"), but with ∩ because the expression must be needed on <em>all</em> paths.</p>
+
+<pre><code>B1: if a &gt; b                          → B2, B3
+B2: x = b - a;  y = a - b             → B4
+B3: y = b - a;  a = 0;  x = a - b     → B4
+B4: print(x)</code></pre>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Block</th><th>e_use</th><th>e_kill</th><th>OUT</th><th>IN</th></tr></thead>
+<tbody>
+<tr><td>B4</td><td>∅</td><td>∅</td><td>∅ (exit)</td><td>∅</td></tr>
+<tr><td>B3</td><td>{ b−a } (a−b comes after <code>a = 0</code>)</td><td>{ b−a, a−b }</td><td>∅</td><td>{ b−a }</td></tr>
+<tr><td>B2</td><td>{ b−a, a−b }</td><td>∅</td><td>∅</td><td>{ b−a, a−b }</td></tr>
+<tr><td>B1</td><td>∅</td><td>∅</td><td>IN[B2] ∩ IN[B3] = { b−a }</td><td>{ b−a }</td></tr>
+</tbody></table></div>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 250" role="img" aria-label="Hoisting a very busy expression">
+  <rect class="box c1" x="290" y="15" width="180" height="58" rx="8"/><text class="txt mono small" x="305" y="38">if a &gt; b</text><text class="txt mono small c5" x="305" y="60">t = b - a   ← hoisted</text>
+  <rect class="box c4" x="80" y="120" width="220" height="58" rx="8"/><text class="txt mono small" x="95" y="142">x = t</text><text class="txt mono small" x="95" y="162">y = a - b</text>
+  <rect class="box c3" x="460" y="120" width="220" height="74" rx="8"/><text class="txt mono small" x="475" y="140">y = t</text><text class="txt mono small" x="475" y="158">a = 0</text><text class="txt mono small" x="475" y="176">x = a - b</text>
+  <line class="ln" x1="330" y1="73" x2="230" y2="118" marker-end="url(#arr)"/><line class="ln" x1="430" y1="73" x2="530" y2="118" marker-end="url(#arr)"/>
+  <text class="txt tiny c2" x="490" y="40">OUT[B1] = {b−a}: very busy, hoist it</text>
+  <text class="txt tiny muted" x="80" y="215">a−b is needed in B2 but in B3 only after a = 0, so it is not very busy at B1 and stays put.</text>
+</svg>
+<figcaption><b>Figure 12.4</b> Code hoisting: <code>b − a</code> is evaluated on both branches before a changes, so it moves into B1.</figcaption>
+</figure>
+
+<div class="dfa-calc" data-analysis="vbusy">
+B1: if a > b -> B2 B3
+B2: x = b - a; y = a - b -> B4
+B3: y = b - a; a = 0; x = a - b -> B4
+B4: print(x)
+</div>
+
+<h3>Partial redundancy elimination (one paragraph)</h3>
+<p>An expression is <strong>partially redundant</strong> at p if it is available along <em>some</em> but not all paths to p. Example:
+<code>a + b</code> is computed in the left branch of an if, not in the right, and again after the join. Neither available expressions
+(not on all paths) nor hoisting removes it. <strong>PRE</strong> (Morel–Renvoise; the modern form is <em>lazy code motion</em>,
+Knoop–Rüthing–Steffen) inserts <code>t = a + b</code> on the paths where it is missing (here: at the end of the right branch), turning the
+partial redundancy into a full one, then deletes the later evaluation. It uses <em>anticipated</em> (very busy) expressions to decide
+where insertion is safe and <em>available</em> expressions to decide what is redundant, and places computations as late as possible
+to keep register pressure low. PRE subsumes global CSE and loop-invariant code motion (an invariant is partially redundant with
+itself around the back edge). Edges from a block with several successors to a block with several predecessors (<em>critical edges</em>)
+are split first so there is a place to insert.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="constprop">
+<h2>Constant propagation</h2>
+
+<p>Goal: find, at every point, the variables whose value is the same constant on every execution, then replace their uses by that
+constant (and fold the arithmetic). Unlike the set-based analyses, each variable gets a value from a <strong>lattice</strong>.</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 640 230" role="img" aria-label="Constant propagation lattice">
+  <rect class="box c3" x="250" y="12" width="140" height="40" rx="20"/><text class="txt mid bold" x="320" y="37">UNDEF (⊤)</text>
+  <rect class="box c1" x="40" y="95" width="60" height="36" rx="18"/><text class="txt mid" x="70" y="118">…</text>
+  <rect class="box c1" x="130" y="95" width="60" height="36" rx="18"/><text class="txt mid" x="160" y="118">−2</text>
+  <rect class="box c1" x="220" y="95" width="60" height="36" rx="18"/><text class="txt mid" x="250" y="118">−1</text>
+  <rect class="box c1" x="310" y="95" width="60" height="36" rx="18"/><text class="txt mid" x="340" y="118">0</text>
+  <rect class="box c1" x="400" y="95" width="60" height="36" rx="18"/><text class="txt mid" x="430" y="118">1</text>
+  <rect class="box c1" x="490" y="95" width="60" height="36" rx="18"/><text class="txt mid" x="520" y="118">2</text>
+  <rect class="box c1" x="580" y="95" width="50" height="36" rx="18"/><text class="txt mid" x="605" y="118">…</text>
+  <rect class="box c5" x="250" y="178" width="140" height="40" rx="20"/><text class="txt mid bold" x="320" y="203">NAC (⊥)</text>
+  <line class="ln faint" x1="300" y1="52" x2="70" y2="95"/><line class="ln faint" x1="305" y1="52" x2="160" y2="95"/><line class="ln faint" x1="312" y1="52" x2="250" y2="95"/>
+  <line class="ln faint" x1="320" y1="52" x2="340" y2="95"/><line class="ln faint" x1="328" y1="52" x2="430" y2="95"/><line class="ln faint" x1="335" y1="52" x2="520" y2="95"/><line class="ln faint" x1="340" y1="52" x2="605" y2="95"/>
+  <line class="ln faint" x1="70" y1="131" x2="300" y2="178"/><line class="ln faint" x1="160" y1="131" x2="305" y2="178"/><line class="ln faint" x1="250" y1="131" x2="312" y2="178"/>
+  <line class="ln faint" x1="340" y1="131" x2="320" y2="178"/><line class="ln faint" x1="430" y1="131" x2="328" y2="178"/><line class="ln faint" x1="520" y1="131" x2="335" y2="178"/><line class="ln faint" x1="605" y1="131" x2="340" y2="178"/>
+  <text class="txt tiny muted" x="420" y="30">no definition seen yet (optimistic)</text>
+  <text class="txt tiny muted" x="420" y="200">not a constant: conflicting values</text>
+</svg>
+<figcaption><b>Figure 12.5</b> The constant-propagation lattice for one variable: infinitely wide, but only three levels high, so a variable's
+value can drop at most twice and the iteration terminates.</figcaption>
+</figure>
+
+<div class="grid-2">
+<div>
+<h3>Meet (at a join point)</h3>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>v₁ ∧ v₂</th><th>UNDEF</th><th>c₂</th><th>NAC</th></tr></thead>
+<tbody>
+<tr><th>UNDEF</th><td>UNDEF</td><td>c₂</td><td>NAC</td></tr>
+<tr><th>c₁</th><td>c₁</td><td>c₁ if c₁ = c₂, else NAC</td><td>NAC</td></tr>
+<tr><th>NAC</th><td>NAC</td><td>NAC</td><td>NAC</td></tr>
+</tbody></table></div>
+<p>UNDEF is the identity (an edge that has not delivered a value yet does not spoil a constant); NAC absorbs everything.</p>
+</div>
+<div>
+<h3>Transfer for <code>x = …</code></h3>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Statement</th><th>New value of x</th></tr></thead>
+<tbody>
+<tr><td><code>x = c</code> (constant)</td><td>c</td></tr>
+<tr><td><code>x = y</code></td><td>value of y</td></tr>
+<tr><td><code>x = y op z</code></td><td>if y or z is NAC → NAC; else if both constants → y op z folded; else → UNDEF</td></tr>
+<tr><td><code>x = read()</code>, a call result, <code>*p</code></td><td>NAC</td></tr>
+<tr><td>any other statement</td><td>unchanged (identity)</td></tr>
+</tbody></table></div>
+</div>
+</div>
+
+<p>The analysis is forward, IN[B] = ∧ OUT[P] over predecessors (variable by variable), OUT[B] = f_B(IN[B]). Initialise every OUT to
+UNDEF for every variable. At the entry, variables can be taken as UNDEF (the usual textbook choice, and the widget's default) or as NAC
+when they may hold unknown inputs (the widget's <code>data-entry="nac"</code>).</p>
+
+<h3>Worked example 1: straight propagation through a diamond</h3>
+<pre><code>B1: a = 3;  b = a + 2;  if p &gt; 0       → B2, B3
+B2: c = b * 2;  d = a                  → B4
+B3: c = 10;  d = 3                     → B4
+B4: e = c + d</code></pre>
+<p>OUT[B1]: a = 3, b = 5. OUT[B2]: c = 5 × 2 = 10, d = 3. OUT[B3]: c = 10, d = 3. At B4 both edges agree (10 ∧ 10 = 10, 3 ∧ 3 = 3),
+so <code>e = 10 + 3 = 13</code>. The whole program folds to constants (p stays UNDEF: it is never assigned).</p>
+<div class="dfa-calc" data-analysis="const">
+B1: a = 3; b = a + 2; if p > 0 -> B2 B3
+B2: c = b * 2; d = a -> B4
+B3: c = 10; d = 3 -> B4
+B4: e = c + d
+</div>
+
+<h3>Worked example 2: a loop (the optimistic UNDEF at work)</h3>
+<pre><code>B1: i = 0;  x = 4                      → B2
+B2: if i &lt; 10                          → B3, B4
+B3: y = x * 2;  i = i + 1              → B2
+B4: z = x + y</code></pre>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Pass</th><th>IN[B2] = OUT[B1] ∧ OUT[B3]</th><th>OUT[B3]</th><th>IN[B4] / OUT[B4]</th></tr></thead>
+<tbody>
+<tr><td>1</td><td>i = 0 ∧ UNDEF = 0; x = 4; y = UNDEF</td><td>i = 1, x = 4, y = 8</td><td>i = 0, x = 4, y = UNDEF / z = UNDEF</td></tr>
+<tr><td>2</td><td>i = 0 ∧ 1 = <strong>NAC</strong>; x = 4; y = UNDEF ∧ 8 = <strong>8</strong></td><td>i = NAC, x = 4, y = 8</td><td>i = NAC, x = 4, y = 8 / z = <strong>12</strong></td></tr>
+<tr><td>3</td><td colspan="3">no change: fixed point (3 passes)</td></tr>
+</tbody></table></div>
+<p>i is NAC (0 then 1, 2, …). y is reported as 8 at B4 because the B1 edge brings UNDEF (y has no definition on that path) and the
+meet treats UNDEF as "no information yet". In a real program that reads y uninitialised on the zero-trip path, a compiler may
+legitimately assume anything. If y were initialised in B1 (<code>y = 8</code>) the result would be the same 8; if it were
+<code>y = 0</code>, y would become NAC.</p>
+<div class="dfa-calc" data-analysis="const">
+B1: i = 0; x = 4 -> B2
+B2: if i &lt; 10 -> B3 B4
+B3: y = x * 2; i = i + 1 -> B2
+B4: z = x + y
+</div>
+
+<h3>Worked example 3: why constant propagation is not distributive</h3>
+<pre><code>B1: if c &gt; 0                           → B2, B3
+B2: x = 2;  y = 3                      → B4
+B3: x = 3;  y = 2                      → B4
+B4: z = x + y</code></pre>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 260" role="img" aria-label="Non-distributive constant propagation">
+  <rect class="box c1" x="300" y="12" width="160" height="40" rx="8"/><text class="txt mono mid small" x="380" y="37">if c &gt; 0</text>
+  <rect class="box c4" x="100" y="90" width="170" height="50" rx="8"/><text class="txt mono small" x="115" y="112">x = 2</text><text class="txt mono small" x="115" y="130">y = 3</text>
+  <rect class="box c3" x="490" y="90" width="170" height="50" rx="8"/><text class="txt mono small" x="505" y="112">x = 3</text><text class="txt mono small" x="505" y="130">y = 2</text>
+  <rect class="box c2" x="300" y="180" width="160" height="40" rx="8"/><text class="txt mono mid small" x="380" y="205">z = x + y</text>
+  <line class="ln" x1="340" y1="52" x2="200" y2="88" marker-end="url(#arr)"/><line class="ln" x1="420" y1="52" x2="560" y2="88" marker-end="url(#arr)"/>
+  <line class="ln" x1="200" y1="140" x2="340" y2="178" marker-end="url(#arr)"/><line class="ln" x1="560" y1="140" x2="420" y2="178" marker-end="url(#arr)"/>
+  <text class="txt tiny c4" x="10" y="170">path 1: z = 2 + 3 = 5</text>
+  <text class="txt tiny c3" x="600" y="170">path 2: z = 3 + 2 = 5</text>
+  <text class="txt tiny c5 bold" x="250" y="245">meet first: x = 2 ∧ 3 = NAC, y = 3 ∧ 2 = NAC ⇒ z = NAC   (MOP says 5)</text>
+</svg>
+<figcaption><b>Figure 12.6</b> f(a ∧ b) ≠ f(a) ∧ f(b): applying the transfer function after the meet loses the fact that z = 5 on both paths.</figcaption>
+</figure>
+
+<p>Let f be the transfer function of B4. The ideal answer, the <strong>meet over all paths</strong> (MOP), applies f on each path then
+meets: f(x=2,y=3) ∧ f(x=3,y=2) gives z = 5 ∧ 5 = 5. The iterative algorithm computes the <strong>maximum fixed point</strong> (MFP): it
+meets first, f(x=NAC, y=NAC), giving z = NAC. For a <strong>distributive</strong> framework, f(a ∧ b) = f(a) ∧ f(b) and MFP = MOP (reaching
+definitions, liveness, available and very busy expressions are distributive: they are gen/kill problems). Constant propagation is only
+<strong>monotone</strong>, so MFP is safe but may be less precise: MFP ⊑ MOP. The same answer appears with <code>data-entry="nac"</code>:</p>
+<div class="dfa-calc" data-analysis="const" data-entry="nac">
+B1: if c > 0 -> B2 B3
+B2: x = 2; y = 3 -> B4
+B3: x = 3; y = 2 -> B4
+B4: z = x + y
+</div>
+
+<h3>Conditional constant propagation (one paragraph)</h3>
+<p>Plain constant propagation assumes every edge can execute. <strong>Sparse conditional constant propagation</strong> (Wegman–Zadeck,
+on SSA form) also tracks which edges are executable: a branch whose condition folds to a constant marks only one successor executable,
+and values flowing along non-executable edges are ignored (they stay UNDEF, the identity of the meet). Example: <code>x = 1; if x &gt; 0</code>
+→ B2 (<code>y = 3</code>) / B3 (<code>y = 2</code>) → B4 (<code>z = y * x</code>). Plain propagation meets 3 and 2 and reports y = NAC,
+z = NAC (try it in the widget above by editing the text). Conditional propagation sees that <code>x &gt; 0</code> is always true, so
+B3 is unreachable, y = 3 and z = 3, and B3 plus the test can be deleted. It finds strictly more constants and more dead code than doing the
+two optimisations separately in any order.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="copyprop">
+<h2>Copy propagation and the dead code it leaves</h2>
+
+<div class="callout def">
+  <div class="callout-title">Copy propagation</div>
+  <p>After a copy <code>s: x = y</code>, replace a later use of <code>x</code> by <code>y</code>. Globally this is legal at a use u when
+  (1) s is the <em>only</em> definition of x reaching u (ud-chain), and (2) on every path from s to u there is no assignment to
+  <code>y</code> (otherwise y has a different value at u). Condition (2) is a forward must problem: the copies "available" at u
+  (c_gen / c_kill, meet ∩), exactly like available expressions with copies instead of expressions.</p>
+</div>
+
+<p>Copy propagation does not shrink the code by itself: it makes the copy <code>x = y</code> <strong>dead</strong> (x has no uses left),
+and dead-code elimination (liveness, chapter 11) removes it. Constant propagation does the same for <code>x = 5</code>. Copies are
+everywhere after CSE (<code>w = u</code>), after SSA destruction and after inlining, which is why this pair runs again and again.</p>
+
+<div class="grid-2">
+<div>
+<p><strong>Small case</strong> (only w live at the end):</p>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Original</th><th>After copy prop.</th><th>After dead code</th></tr></thead>
+<tbody>
+<tr><td><code>x = y</code></td><td><code>x = y</code></td><td><s>removed</s></td></tr>
+<tr><td><code>z = x + 1</code></td><td><code>z = y + 1</code></td><td><code>z = y + 1</code></td></tr>
+<tr><td><code>w = x * z</code></td><td><code>w = y * z</code></td><td><code>w = y * z</code></td></tr>
+</tbody></table></div>
+<p>3 statements → 2.</p>
+</div>
+<div class="callout trap">
+  <div class="callout-title">When a copy must not be propagated</div>
+  <pre><code>x = y
+y = y + 1      ← y changes
+z = x * 2      ← x is the OLD y</code></pre>
+  <p>Replacing x by y in the last line is wrong. Also wrong: propagating when another definition of x reaches the use along some path.</p>
+</div>
+</div>
+
+<h3>Chaining the local passes</h3>
+<p>The optimiser below runs constant propagation → folding → copy propagation → CSE → dead code, and repeats until nothing changes,
+with only <code>y</code> live at the end. Follow the rounds:</p>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Original</th><th>Round 1</th><th>Round 2 (final)</th></tr></thead>
+<tbody>
+<tr><td><code>a = 4</code></td><td>dead (after b uses 4)</td><td>—</td></tr>
+<tr><td><code>b = a * 2</code></td><td><code>b = 8</code> (propagate, fold)</td><td>dead</td></tr>
+<tr><td><code>c = b + x</code></td><td><code>c = b + x</code></td><td><code>c = 8 + x</code></td></tr>
+<tr><td><code>d = c</code></td><td>dead (copy propagated)</td><td>—</td></tr>
+<tr><td><code>e = d + x</code></td><td><code>e = c + x</code></td><td><code>e = c + x</code></td></tr>
+<tr><td><code>f = b + x</code></td><td><code>f = c</code> (CSE: b + x is c)</td><td>dead</td></tr>
+<tr><td><code>y = e * f</code></td><td><code>y = e * f</code></td><td><code>y = e * c</code></td></tr>
+</tbody></table></div>
+<p>7 statements → 3: <code>c = 8 + x; e = c + x; y = e * c</code>. Note that one round is not enough: each pass exposes work for the others.</p>
+<div class="opt-sim" data-live="y" data-passes="prop fold copy cse dead" data-repeat="yes">
+a = 4
+b = a * 2
+c = b + x
+d = c
+e = d + x
+f = b + x
+y = e * f
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="loops">
+<h2>Loop optimisations</h2>
+
+<p>Programs spend most of their time in inner loops, so the biggest wins come from making loop bodies cheaper. Recall from chapter 10:
+a <strong>back edge</strong> n → h is an edge whose head h dominates its tail n; the <strong>natural loop</strong> of the back edge is h plus
+every node that can reach n without passing through h. A <strong>preheader</strong> is a new block inserted before the header that
+receives all edges entering the loop from outside; hoisted code goes there.</p>
+
+<h3>Running example</h3>
+<div class="grid-2">
+<pre><code>(1)  i = 0
+(2)  n = 100
+(3)  t1 = 4 * i
+(4)  t2 = a[t1]
+(5)  t3 = n * 2
+(6)  s = s + t2
+(7)  s = s + t3
+(8)  i = i + 1
+(9)  if i &lt; n goto (3)
+(10) x = s</code></pre>
+<div>
+<p>Leaders: (1) first instruction, (3) target of the jump, (10) follows the jump. Blocks: B1 = {1, 2}, B2 = {3 … 9}, B3 = {10}.
+Edges B1→B2, B2→B2 (back edge), B2→B3. The natural loop is {B2}; the body runs 100 times (i = 0 … 99).</p>
+<p>Per iteration: two multiplications (<code>4 * i</code>, <code>n * 2</code>) → 200 multiplications in total.</p>
+</div>
+</div>
+<div class="bb-cfg">
+(1) i = 0
+(2) n = 100
+(3) t1 = 4 * i
+(4) t2 = a[t1]
+(5) t3 = n * 2
+(6) s = s + t2
+(7) s = s + t3
+(8) i = i + 1
+(9) if i &lt; n goto (3)
+(10) x = s
+</div>
+
+<h3>1. Loop-invariant code motion (LICM)</h3>
+<p>A statement <code>s: x = y op z</code> is <strong>loop-invariant</strong> if each operand is a constant, or all its reaching definitions are
+outside the loop, or exactly one definition reaches it and that definition is itself an invariant statement in the loop (found by
+iterating, using reaching definitions). In the example <code>t3 = n * 2</code> is invariant: the only definition of n is (2), outside the loop.</p>
+<p>An invariant <code>s: x = …</code> may be moved to the preheader only if:</p>
+<ol class="steps">
+  <li>the block of s <strong>dominates every loop exit</strong> at which x is live (otherwise x might be set on a path where the original
+  program did not set it);</li>
+  <li><strong>no other statement in the loop assigns x</strong>;</li>
+  <li><strong>no use of x in the loop is reached by another definition</strong> of x (e.g. a use before s in the first iteration that should see the
+  value from before the loop);</li>
+  <li>(practical) moving it cannot raise an exception that the original program avoided (a division that is guarded by a test inside the loop).</li>
+</ol>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 280" role="img" aria-label="Loop-invariant code motion into a preheader">
+  <text class="txt bold" x="110" y="20">Before</text><text class="txt bold" x="510" y="20">After</text>
+  <rect class="box c1" x="60" y="35" width="170" height="40" rx="6"/><text class="txt mono tiny" x="72" y="60">i = 0; n = 100</text>
+  <rect class="box c4" x="60" y="105" width="170" height="110" rx="6"/>
+  <text class="txt mono tiny" x="72" y="124">t1 = 4 * i</text><text class="txt mono tiny" x="72" y="140">t2 = a[t1]</text><text class="txt mono tiny c5" x="72" y="156">t3 = n * 2</text>
+  <text class="txt mono tiny" x="72" y="172">s = s + t2; s = s + t3</text><text class="txt mono tiny" x="72" y="188">i = i + 1</text><text class="txt mono tiny" x="72" y="204">if i &lt; n goto B2</text>
+  <line class="ln" x1="145" y1="75" x2="145" y2="103" marker-end="url(#arr)"/>
+  <path class="ln c4" d="M230,190 C285,190 285,120 232,120" marker-end="url(#arr-c4)"/>
+  <rect class="box plain" x="60" y="240" width="170" height="28" rx="6"/><text class="txt mono tiny" x="72" y="258">x = s</text>
+  <line class="ln" x1="145" y1="215" x2="145" y2="238" marker-end="url(#arr)"/>
+  <line class="ln dash" x1="380" y1="30" x2="380" y2="270"/>
+  <rect class="box c1" x="460" y="30" width="170" height="30" rx="6"/><text class="txt mono tiny" x="472" y="50">i = 0; n = 100</text>
+  <rect class="box c2" x="460" y="75" width="170" height="30" rx="6"/><text class="txt mono tiny c5" x="472" y="95">t3 = n * 2  (preheader)</text>
+  <rect class="box c4" x="460" y="120" width="170" height="100" rx="6"/>
+  <text class="txt mono tiny" x="472" y="139">t1 = 4 * i</text><text class="txt mono tiny" x="472" y="155">t2 = a[t1]</text><text class="txt mono tiny" x="472" y="171">s = s + t2; s = s + t3</text>
+  <text class="txt mono tiny" x="472" y="187">i = i + 1</text><text class="txt mono tiny" x="472" y="203">if i &lt; n goto B2</text>
+  <line class="ln" x1="545" y1="60" x2="545" y2="73" marker-end="url(#arr)"/><line class="ln" x1="545" y1="105" x2="545" y2="118" marker-end="url(#arr)"/>
+  <path class="ln c4" d="M630,195 C685,195 685,135 632,135" marker-end="url(#arr-c4)"/>
+  <rect class="box plain" x="460" y="240" width="170" height="28" rx="6"/><text class="txt mono tiny" x="472" y="258">x = s</text>
+  <line class="ln" x1="545" y1="220" x2="545" y2="238" marker-end="url(#arr)"/>
+  <text class="txt tiny c2" x="640" y="95">runs once</text>
+</svg>
+<figcaption><b>Figure 12.7</b> Code motion: the invariant <code>n * 2</code> is computed once in the preheader instead of 100 times
+(200 → 101 multiplications).</figcaption>
+</figure>
+
+<h3>2. Induction variables and strength reduction</h3>
+<p>A <strong>basic induction variable</strong> is changed in the loop only by <code>i = i ± c</code> (c loop-invariant). A <strong>derived</strong>
+induction variable is a linear function of one: <code>j = c₁ * i + c₂</code> (its family is (i, c₁, c₂)). Here i is basic (step 1) and
+<code>t1 = 4 * i</code> is derived with triple (i, 4, 0): every time i grows by 1, t1 grows by 4.</p>
+<p><strong>Strength reduction</strong> replaces the multiplication by an addition: initialise <code>t1 = 4 * i</code> (i.e. 0) in the preheader and,
+right after <code>i = i + 1</code>, add <code>t1 = t1 + 4</code>. Other strength reductions: <code>x * 2 → x + x</code> or <code>x &lt;&lt; 1</code>,
+<code>x ** 2 → x * x</code>, <code>x / 8 → x &gt;&gt; 3</code> (unsigned).</p>
+
+<h3>3. Induction-variable elimination</h3>
+<p>After strength reduction, i is used only to compute itself and in the test <code>i &lt; n</code>. Rewrite the test with the derived variable:
+<code>i &lt; n ⇔ 4*i &lt; 4*n ⇔ t1 &lt; t4</code> where <code>t4 = 4 * n</code> (= 400) is computed in the preheader. Then i is dead and its
+increment is removed.</p>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Original loop</th><th>After LICM + strength reduction</th><th>After IV elimination</th></tr></thead>
+<tbody><tr>
+<td><pre><code>i = 0
+n = 100
+L: t1 = 4 * i
+   t2 = a[t1]
+   t3 = n * 2
+   s = s + t2
+   s = s + t3
+   i = i + 1
+   if i &lt; n goto L
+x = s</code></pre></td>
+<td><pre><code>i = 0
+n = 100
+t3 = n * 2
+t1 = 0
+L: t2 = a[t1]
+   s = s + t2
+   s = s + t3
+   i = i + 1
+   t1 = t1 + 4
+   if i &lt; n goto L
+x = s</code></pre></td>
+<td><pre><code>n = 100
+t3 = n * 2
+t1 = 0
+t4 = 4 * n
+L: t2 = a[t1]
+   s = s + t2
+   s = s + t3
+   t1 = t1 + 4
+   if t1 &lt; t4 goto L
+x = s</code></pre></td>
+</tr>
+<tr><td>loop: 7 instructions, 2 multiplications × 100</td><td>loop: 6 instructions, 0 multiplications</td><td>loop: 5 instructions, 0 multiplications</td></tr>
+</tbody></table></div>
+<p>(Constant propagation would go further: n = 100, so t3 = 200 and t4 = 400.)</p>
+
+<h3>4. The other loop transformations (one line each)</h3>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Transformation</th><th>What it does</th><th>Example</th></tr></thead>
+<tbody>
+<tr><td><strong>Loop unrolling</strong></td><td>Replicates the body k times and runs the loop n/k times: fewer tests and jumps, more instruction-level parallelism, larger code.</td><td><code>for(i=0;i&lt;100;i++) a[i]=0;</code> unrolled by 4 → 25 iterations of <code>a[i]=0; a[i+1]=0; a[i+2]=0; a[i+3]=0; i+=4</code></td></tr>
+<tr><td><strong>Loop jamming / fusion</strong></td><td>Merges two adjacent loops over the same range into one (one set of tests, better locality), if no dependence is violated.</td><td><code>for i: a[i]=0;</code> + <code>for i: b[i]=1;</code> → <code>for i: { a[i]=0; b[i]=1; }</code></td></tr>
+<tr><td>Loop fission (distribution)</td><td>The reverse of jamming: splits a loop into two (locality, vectorisation).</td><td></td></tr>
+<tr><td>Loop unswitching</td><td>Moves a loop-invariant <code>if</code> out of the loop, duplicating the loop in each branch.</td><td></td></tr>
+<tr><td>Loop interchange</td><td>Swaps nested loops for cache-friendly (row-major) traversal.</td><td></td></tr>
+<tr><td><strong>Code motion</strong>, <strong>strength reduction</strong>, <strong>IV elimination</strong></td><td>As above: the three "classic" loop optimisations.</td><td></td></tr>
+</tbody></table></div>
+<p>"Loop heading", "loop rolling" and the like are distractor names, not optimisations.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="summary">
+<h2>Summary of the data-flow analyses</h2>
+
+<figure class="diagram">
+<svg viewBox="0 0 640 260" role="img" aria-label="Direction versus meet of the four classic analyses">
+  <text class="txt bold mid" x="250" y="22">Forward</text><text class="txt bold mid" x="490" y="22">Backward</text>
+  <text class="txt bold" x="12" y="100">May (∪)</text><text class="txt bold" x="12" y="205">Must (∩)</text>
+  <rect class="box c1" x="130" y="40" width="240" height="95" rx="10"/><text class="txt mid bold" x="250" y="80">Reaching definitions</text><text class="txt mid tiny" x="250" y="100">init ∅ · ud-chains, constant prop. input</text>
+  <rect class="box c4" x="390" y="40" width="200" height="95" rx="10"/><text class="txt mid bold" x="490" y="80">Live variables</text><text class="txt mid tiny" x="490" y="100">init ∅ · dead code, registers</text>
+  <rect class="box c2" x="130" y="150" width="240" height="95" rx="10"/><text class="txt mid bold" x="250" y="190">Available expressions</text><text class="txt mid tiny" x="250" y="210">OUT[entry]=∅, others U · global CSE</text>
+  <rect class="box c3" x="390" y="150" width="200" height="95" rx="10"/><text class="txt mid bold" x="490" y="190">Very busy expressions</text><text class="txt mid tiny" x="490" y="210">IN[exit]=∅, others U · hoisting</text>
+</svg>
+<figcaption><b>Figure 12.8</b> The 2 × 2 of gen/kill analyses. Constant propagation is forward with a lattice meet; copy propagation is forward must.</figcaption>
+</figure>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Analysis</th><th>Domain</th><th>Direction</th><th>Meet</th><th>May / must</th><th>Transfer</th><th>Boundary</th><th>Initial</th><th>Used for</th></tr></thead>
+<tbody>
+<tr><td>Reaching definitions</td><td>sets of definitions</td><td>forward</td><td>∪</td><td>may</td><td>gen ∪ (IN − kill)</td><td>OUT[entry] = ∅</td><td>∅</td><td>ud/du-chains, invariants, const. prop.</td></tr>
+<tr><td>Live variables</td><td>sets of variables</td><td>backward</td><td>∪</td><td>may</td><td>use ∪ (OUT − def)</td><td>IN[exit] = ∅ (or live-out)</td><td>∅</td><td>dead code, register allocation</td></tr>
+<tr><td>Available expressions</td><td>sets of expressions</td><td>forward</td><td>∩</td><td>must</td><td>e_gen ∪ (IN − e_kill)</td><td>OUT[entry] = ∅</td><td>U</td><td>global CSE</td></tr>
+<tr><td>Very busy / anticipated</td><td>sets of expressions</td><td>backward</td><td>∩</td><td>must</td><td>e_use ∪ (OUT − e_kill)</td><td>IN[exit] = ∅</td><td>U</td><td>hoisting, PRE</td></tr>
+<tr><td>Copy propagation</td><td>sets of copies</td><td>forward</td><td>∩</td><td>must</td><td>c_gen ∪ (IN − c_kill)</td><td>OUT[entry] = ∅</td><td>U</td><td>copy propagation</td></tr>
+<tr><td>Constant propagation</td><td>map var → lattice</td><td>forward</td><td>lattice ∧</td><td>—</td><td>evaluate statements</td><td>entry: UNDEF (or NAC)</td><td>UNDEF</td><td>folding, dead branches</td></tr>
+</tbody></table></div>
+
+<div class="callout remember">
+  <div class="callout-title">Facts GATE MSQs pick from</div>
+  <ul>
+    <li>Forward: reaching definitions, available expressions, copy propagation, constant propagation. Backward: liveness, very busy.</li>
+    <li>May (∪, init ∅, least fixed point): reaching definitions, liveness. Must (∩, init U, greatest fixed point): available, very busy.</li>
+    <li>Gen/kill frameworks are distributive (MFP = MOP); constant propagation is monotone but <strong>not distributive</strong>.</li>
+    <li>Forward problems converge fastest visiting blocks in reverse postorder; backward in postorder. Passes ≤ (loop depth + 2) for these.</li>
+    <li>All of them are conservative: a "may" analysis may over-approximate, a "must" analysis may under-approximate; neither breaks the program.</li>
+  </ul>
+</div>
+
+<div class="drill" data-options="Code motion|Strength reduction|IV elimination|Loop unrolling|Loop jamming|Global CSE|Copy propagation|Constant folding" data-title="Drill: name the optimisation">
+  <div class="drill-item" data-a="Code motion" data-why="An invariant computation leaves the loop for the preheader."><code>while(i&lt;n){ k = p*q; a[i]=k+i; i++; }</code> → <code>k = p*q; while(i&lt;n){ a[i]=k+i; i++; }</code></div>
+  <div class="drill-item" data-a="Strength reduction" data-why="A multiplication by the induction variable becomes a repeated addition."><code>t = 4*i</code> inside the loop → <code>t = t + 4</code> after <code>i++</code></div>
+  <div class="drill-item" data-a="IV elimination" data-why="The loop test is rewritten on the derived variable so i can be deleted."><code>if i &lt; n</code> → <code>if t1 &lt; t4</code> (t1 = 4i, t4 = 4n), i removed</div>
+  <div class="drill-item" data-a="Loop unrolling" data-why="The body is replicated, the number of iterations and tests shrinks."><code>for(i=0;i&lt;8;i++) s+=a[i];</code> → 4 iterations of two additions each</div>
+  <div class="drill-item" data-a="Loop jamming" data-why="Two loops over the same range merged into one."><code>for i: x[i]=0; for i: y[i]=0;</code> → <code>for i: { x[i]=0; y[i]=0; }</code></div>
+  <div class="drill-item" data-a="Global CSE" data-why="The expression is available on every path into the block, so a temporary is reused across blocks."><code>b+c</code> computed in both arms of an if and again after the join → reuse a temporary</div>
+  <div class="drill-item" data-a="Copy propagation" data-why="A use of x after x = y is replaced by y."><code>x = y; z = x + 1</code> → <code>x = y; z = y + 1</code></div>
+  <div class="drill-item" data-a="Constant folding" data-why="An expression of constants is evaluated at compile time."><code>t = 60 * 3.0</code> → <code>t = 180.0</code></div>
+  <div class="drill-item" data-a="Strength reduction" data-why="A cheaper operation computes the same value."><code>y = x * 2</code> → <code>y = x + x</code></div>
+  <div class="drill-item" data-a="Code motion" data-why="An expression of loop-invariant operands in the loop condition is computed once before the loop."><code>while (i &lt; limit - 2)</code> → <code>t = limit - 2; while (i &lt; t)</code></div>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="worked">
+<h2>Worked GATE-style problems</h2>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">W1</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Available-expressions analysis, used for global common sub-expression elimination, is a</p>
+  <ol class="opts"><li>backward analysis with union as the meet</li><li>forward analysis with union as the meet</li><li>forward analysis with intersection as the meet</li><li>backward analysis with intersection as the meet</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Availability depends on what was computed <em>before</em> the point (forward) along <em>every</em> path (must, ∩). <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="3">
+  <div class="q-head"><span class="q-num">W2</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>Consider the flow graph: B1: <code>a = b + c; d = e * f</code> → B2, B3; B2: <code>b = 7; x = e * f</code> → B4; B3: <code>y = b + c</code> → B4;
+  B4: <code>z = b + c; w = e * f</code>. How many of the six expression evaluations are fully redundant (the expression is available just before them)?</p>
+  <details class="solution"><summary>Solution</summary><div>
+  <p>e_gen: B1 {b+c, e*f}; B2 {e*f}, e_kill[B2] = {b+c}; B3 {b+c}. IN[B2] = IN[B3] = {b+c, e*f}; OUT[B2] = {e*f}, OUT[B3] = {b+c, e*f};
+  IN[B4] = {e*f}.</p>
+  <p>Redundant: <code>x = e * f</code> (B2), <code>y = b + c</code> (B3), <code>w = e * f</code> (B4). Not: the two in B1 (entry, nothing available) and
+  <code>z = b + c</code> (killed by <code>b = 7</code> on the B2 path). <span class="ans">3</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A,C">
+  <div class="q-head"><span class="q-num">W3</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>B1: <code>x = a + b</code> → B2; B2: <code>y = a * c; if i &lt; n</code> → B3, B4; B3: <code>a = a + 1; i = i + 1</code> → B2; B4: <code>z = a + b; w = a * c</code>.
+  For available expressions, which statements are true at the fixed point?</p>
+  <ol class="opts"><li><code>a * c</code> is available at the entry of B4</li><li><code>a + b</code> is available at the entry of B4</li><li>OUT[B3] = ∅</li><li>IN[B2] = { a + b }</li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+  <p>B3 assigns a and i, so it kills every expression and generates none: OUT[B3] = ∅ (C true). IN[B2] = OUT[B1] ∩ OUT[B3] = {a+b} ∩ ∅ = ∅ (D false;
+  {a+b} is only the over-optimistic pass-1 value). OUT[B2] = {a*c} = IN[B4] (A true, B false). <span class="ans">A, C</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W4</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>B1: <code>x = a + b</code> → B2; B2: <code>i = i + 1; if i &lt; n</code> → B2, B3; B3: <code>y = a + b</code>. Available expressions are computed
+  iteratively with OUT[B1] boundary ∅. Is <code>a + b</code> found available at the entry of B3?</p>
+  <ol class="opts"><li>Yes, whether OUT[B2] is initialised to ∅ or to U</li><li>Yes if OUT[B2] is initialised to U; no if it is initialised to ∅</li><li>No if OUT[B2] is initialised to U; yes if it is initialised to ∅</li><li>No in both cases</li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+  <p>With U: IN[B2] = {a+b} ∩ U = {a+b}; B2 kills only i+1, so OUT[B2] = {a+b} and it is stable; IN[B3] = {a+b}.
+  With ∅: IN[B2] = {a+b} ∩ ∅ = ∅, OUT[B2] = ∅ forever. Only U gives the maximum fixed point. <span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W5</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>In the block <code>x = a * b; a = x + 1; y = a * b; z = x + 1</code>, which statement can be replaced by a copy of an earlier result?</p>
+  <ol class="opts"><li><code>y = a * b</code> only</li><li><code>z = x + 1</code> only</li><li>both</li><li>neither</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><code>a = x + 1</code> kills <code>a * b</code>, so y's expression is a new value. x is unchanged since
+  <code>a = x + 1</code>, so <code>z = x + 1</code> becomes <code>z = a</code>. <span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W6</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>In constant propagation a join has three incoming edges carrying x = 4, x = UNDEF and x = 4. The value of x at the join is</p>
+  <ol class="opts"><li>UNDEF</li><li>4</li><li>NAC</li><li>8</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>UNDEF is the identity of the meet and 4 ∧ 4 = 4. <span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="13">
+  <div class="q-head"><span class="q-num">W7</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>B1: <code>a = 3; b = a + 2; if p &gt; 0</code> → B2, B3; B2: <code>c = b * 2; d = a</code> → B4; B3: <code>c = 10; d = 3</code> → B4;
+  B4: <code>e = c + d</code>. After constant propagation, e is the constant ____.</p>
+  <details class="solution"><summary>Solution</summary><div><p>OUT[B1]: a = 3, b = 5. OUT[B2]: c = 10, d = 3. OUT[B3]: c = 10, d = 3. Meets agree, so
+  e = 10 + 3 = <span class="ans">13</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W8</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>B1: <code>if c &gt; 0</code> → B2, B3; B2: <code>x = 2; y = 3</code> → B4; B3: <code>x = 3; y = 2</code> → B4; B4: <code>z = x + y</code>.
+  The iterative constant-propagation algorithm concludes about z at the end of B4:</p>
+  <ol class="opts"><li>z = 5, and z is indeed 5 on every execution</li><li>z = NAC, although z is 5 on every execution</li><li>z = UNDEF</li><li>z = NAC, and z really takes two different values</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>At B4's entry x = 2 ∧ 3 = NAC and y = 3 ∧ 2 = NAC, so z = NAC. The meet-over-paths answer is 5;
+  the gap exists because the framework is not distributive. <span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A,B,D">
+  <div class="q-head"><span class="q-num">W9</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>B1: <code>i = 0; x = 4</code> → B2; B2: <code>if i &lt; 10</code> → B3, B4; B3: <code>y = x * 2; i = i + 1</code> → B2; B4: <code>z = x + y</code>.
+  Using constant propagation with UNDEF at entry, which hold at the fixed point?</p>
+  <ol class="opts"><li>x = 4 at the entry of B4</li><li>y = 8 at the entry of B4</li><li>i = 10 at the entry of B4</li><li>z = 12 at the end of B4</li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+  <p>IN[B2] = OUT[B1] ∧ OUT[B3]: i = 0 ∧ 1 = NAC (C false: the analysis does not reason about the exit condition), x = 4 ∧ 4 = 4,
+  y = UNDEF ∧ 8 = 8. So at B4 x = 4, y = 8, z = 12. Three passes. <span class="ans">A, B, D</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A,C">
+  <div class="q-head"><span class="q-num">W10</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>B1: <code>if a &gt; b</code> → B2, B3; B2: <code>x = b - a; y = a - b</code> → B4; B3: <code>y = b - a; a = 0; x = a - b</code> → B4; B4: <code>print(x)</code>.
+  Which are true?</p>
+  <ol class="opts"><li><code>b - a</code> is very busy at the end of B1</li><li><code>a - b</code> is very busy at the end of B1</li><li><code>b - a</code> can be hoisted into B1 and both later evaluations replaced</li><li>Very busy expressions is a forward analysis</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>IN[B2] = {b−a, a−b}; IN[B3] = {b−a} (a−b is evaluated only after <code>a = 0</code>). OUT[B1] = IN[B2] ∩ IN[B3] = {b−a}.
+  The analysis is backward. <span class="ans">A, C</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="3">
+  <div class="q-head"><span class="q-num">W11</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>The block <code>a = 4; b = a * 2; c = b + x; d = c; e = d + x; f = b + x; y = e * f</code> (only y live at exit) is optimised repeatedly with
+  constant propagation, folding, copy propagation, local CSE and dead-code elimination until nothing changes. How many statements remain?</p>
+  <details class="solution"><summary>Solution</summary><div>
+  <p>Round 1: b = 8; e = c + x (copy d); f = c (b + x is the value already in c); a = 4 and d = c dead. Round 2: c = 8 + x; y = e * c; b = 8 and f = c dead.
+  Final <code>c = 8 + x; e = c + x; y = e * c</code>: <span class="ans">3</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="200">
+  <div class="q-head"><span class="q-num">W12</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>The loop <code>i = 0; n = 100; L: t1 = 4 * i; t2 = a[t1]; t3 = n * 2; s = s + t2; s = s + t3; i = i + 1; if i &lt; n goto L</code> is executed.
+  How many multiplications are executed in total (unoptimised)?</p>
+  <details class="solution"><summary>Solution</summary><div><p>The body runs for i = 0, 1, …, 99: 100 iterations × 2 multiplications = <span class="ans">200</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="101">
+  <div class="q-head"><span class="q-num">W13</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>In the loop of W12, only loop-invariant code motion is applied. How many multiplications are executed now?</p>
+  <details class="solution"><summary>Solution</summary><div><p><code>t3 = n * 2</code> moves to the preheader (n is defined only outside). 1 + 100 × (4 * i) =
+  <span class="ans">101</span>. Strength reduction of <code>4 * i</code> would bring it to 1 (or 2 with <code>t4 = 4 * n</code> after IV elimination).</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">W14</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>A loop-invariant statement <code>s: x = y + z</code> is to be moved to the loop's preheader. Which condition is NOT required?</p>
+  <ol class="opts"><li>The block containing s dominates all loop exits at which x is live</li><li>No other statement in the loop assigns to x</li><li>No use of x in the loop is reached by any definition of x other than s</li><li>y and z are compile-time constants</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Invariance only needs y and z unchanged inside the loop (constants or defined outside), not constant.
+  A–C are the three textbook conditions. <span class="ans">D</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W15</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>In a loop containing <code>i = i + 1</code> (the only assignment to i) and <code>t1 = 4 * i</code>, the variable t1 is</p>
+  <ol class="opts"><li>a basic induction variable</li><li>a derived induction variable in the family of i</li><li>loop-invariant</li><li>dead</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>t1 = 4·i + 0 is a linear function of the basic induction variable i: triple (i, 4, 0). It is the candidate for
+  strength reduction. <span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A,C">
+  <div class="q-head"><span class="q-num">W16</span><span class="q-tag msq">MSQ</span><span class="q-marks">1 mark</span></div>
+  <p>Which of the following data-flow analyses are backward analyses?</p>
+  <ol class="opts"><li>Live-variable analysis</li><li>Available expressions</li><li>Very busy expressions</li><li>Reaching definitions</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Liveness and very busy expressions ask about the future (uses after the point). <span class="ans">A, C</span>.</p></div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="practice">
+<h2>Practice set</h2>
+
+<div class="q nat" data-answer="0">
+  <div class="q-head"><span class="q-num">P1</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>B1: <code>x = a + b; y = a * b</code> → B2; B2: <code>if x &gt; y</code> → B3, B4; B3: <code>a = x - 1</code> → B5; B4: <code>z = a + b</code> → B5;
+  B5: <code>w = a * b; v = a + b</code>. How many expressions are available at the entry of B5?</p>
+  <details class="solution"><summary>Solution</summary><div><p>OUT[B3] = {x−1} (a = … kills a+b, a*b); OUT[B4] = {a+b, a*b}. IN[B5] = {x−1} ∩ {a+b, a*b} = ∅:
+  <span class="ans">0</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P2</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>In P1, OUT[B4] equals</p>
+  <ol class="opts"><li>{ a + b }</li><li>{ a + b, a * b }</li><li>{ a + b, a * b, x − 1 }</li><li>∅</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>IN[B4] = OUT[B2] = OUT[B1] = {a+b, a*b} (B1 kills x−1); B4 generates a+b again and kills nothing in U. <span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="1">
+  <div class="q-head"><span class="q-num">P3</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>B1: <code>a = 2; b = 3</code> → B2, B3; B2: <code>c = a + b; a = 5</code> → B4; B3: <code>c = 5; b = 0</code> → B4; B4: <code>d = a * b; e = c</code>.
+  How many of the variables a, b, c are constants at the entry of B4?</p>
+  <details class="solution"><summary>Solution</summary><div><p>a: 5 ∧ 2 = NAC. b: 3 ∧ 0 = NAC. c: 5 ∧ 5 = 5. So only c (and then e = 5, d = NAC): <span class="ans">1</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P4</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>B1: <code>if p &gt; 0</code> → B2, B3; B2: <code>x = a + b</code> → B4; B3: <code>y = a + b; a = 1</code> → B4. At the end of B1, <code>a + b</code> is</p>
+  <ol class="opts"><li>very busy</li><li>not very busy because B3 assigns a</li><li>available</li><li>dead</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Both successors evaluate a + b before a changes (B3's assignment comes after its use): IN[B2] = IN[B3] = {a+b},
+  so OUT[B1] = {a+b}. Nothing computed it before B1, so it is not available. <span class="ans">A</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P5</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>In constant propagation, before <code>x = y + z</code> we have y = NAC and z = UNDEF. After the statement x is</p>
+  <ol class="opts"><li>UNDEF</li><li>equal to y</li><li>NAC</li><li>0</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Any NAC operand makes the result NAC; only when neither is NAC and one is UNDEF is the result UNDEF. <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A,B">
+  <div class="q-head"><span class="q-num">P6</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>A copy <code>s: x = y</code> may be propagated into a use u of x (replace x by y) when</p>
+  <ol class="opts"><li>s is the only definition of x reaching u</li><li>y is not assigned on any path from s to u</li><li>x is not live after u</li><li>s and u are in the same basic block</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>The two textbook conditions are A and B. Liveness of x after u and being in one block are irrelevant (global copy propagation works across blocks). <span class="ans">A, B</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P7</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Replacing <code>y = x * 2</code> by <code>y = x + x</code> is an example of</p>
+  <ol class="opts"><li>constant folding</li><li>copy propagation</li><li>strength reduction</li><li>code motion</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>A costly operator replaced by a cheaper one. <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="2">
+  <div class="q-head"><span class="q-num">P8</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p><code>x = y; z = x + 1; w = x * z</code>, with only w live at the end. After copy propagation and dead-code elimination, how many statements remain?</p>
+  <details class="solution"><summary>Solution</summary><div><p><code>z = y + 1; w = y * z</code>; the copy is dead. <span class="ans">2</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="25">
+  <div class="q-head"><span class="q-num">P9</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p><code>for (i = 0; i &lt; 100; i++) a[i] = 0;</code> is unrolled by a factor of 4. How many times is the (new) loop body executed?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Each new iteration does four of the old ones: 100 / 4 = <span class="ans">25</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P10</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Combining the bodies of two adjacent loops that run over the same index range into one loop is called</p>
+  <ol class="opts"><li>loop unrolling</li><li>loop jamming</li><li>loop fission</li><li>loop-invariant code motion</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Jamming (fusion). Fission is the reverse. <span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B,C">
+  <div class="q-head"><span class="q-num">P11</span><span class="q-tag msq">MSQ</span><span class="q-marks">1 mark</span></div>
+  <p>Which analyses use intersection as the meet operator?</p>
+  <ol class="opts"><li>Reaching definitions</li><li>Available expressions</li><li>Very busy expressions</li><li>Live variables</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>The two must analyses. <span class="ans">B, C</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P12</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p><code>a + b</code> is computed in the then-branch of an if, not in the else-branch, and again after the join (operands unchanged). The third evaluation is</p>
+  <ol class="opts"><li>fully redundant; global CSE removes it</li><li>loop-invariant</li><li>partially redundant; PRE inserts a computation in the else-branch and removes it</li><li>very busy at the join</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Available on one incoming path only. <span class="ans">C</span>. (It <em>is</em> anticipated at the join, which is what makes
+  insertion safe, but "very busy at the join" does not describe the transformation.)</p></div></details>
+</div>
+
+<div class="q nat" data-answer="3">
+  <div class="q-head"><span class="q-num">P13</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>B1: <code>x = 1; if x &gt; 0</code> → B2, B3; B2: <code>y = 3</code> → B4; B3: <code>y = 2</code> → B4; B4: <code>z = y * x</code>.
+  Sparse <em>conditional</em> constant propagation finds z = ____ at the end of B4.</p>
+  <details class="solution"><summary>Solution</summary><div><p>x = 1 makes <code>x &gt; 0</code> true, so the edge to B3 is never executable and B3's y = 2 is ignored:
+  y = 3, z = 3 × 1 = <span class="ans">3</span>. (Plain constant propagation, as in the widget, gives y = NAC and z = NAC.)</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">P14</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>In iterative available-expressions analysis, OUT[B] of a non-entry block is initialised to</p>
+  <ol class="opts"><li>∅</li><li>e_gen[B]</li><li>IN[entry]</li><li>U, the set of all expressions</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">D</span>. ∩ can only shrink sets; starting from U gives the maximum fixed point.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P15</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>B1: <code>t = a * b; u = c + d</code> → B2, B3; B2: <code>a = 5; v = c + d</code> → B4; B3: <code>w = a * b</code> → B4; B4: <code>x = a * b; y = c + d</code>.
+  Which statements of B4 can be removed by global CSE?</p>
+  <ol class="opts"><li><code>x = a * b</code> only</li><li><code>y = c + d</code> only</li><li>both</li><li>neither</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>OUT[B2] = {c+d} (a = 5 kills a*b); OUT[B3] = {a*b, c+d}; IN[B4] = {c+d}. y uses a temporary written in B1 for u (B2's v
+  also reads it). <span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="400">
+  <div class="q-head"><span class="q-num">P16</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>In the loop of W12 (n = 100), after strength reduction t1 starts at 0 and grows by 4. Induction-variable elimination rewrites the test
+  <code>i &lt; n</code> as <code>t1 &lt; K</code>. After constant propagation K = ____.</p>
+  <details class="solution"><summary>Solution</summary><div><p>t1 = 4i, so i &lt; n ⇔ t1 &lt; 4n = <span class="ans">400</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">P17</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Which of the following is NOT a loop optimisation?</p>
+  <ol class="opts"><li>Induction-variable elimination</li><li>Loop unrolling</li><li>Loop jamming</li><li>Loop heading</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>"Loop heading" is not an optimisation (PYQ pattern distractor). <span class="ans">D</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A,B,C">
+  <div class="q-head"><span class="q-num">P18</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>For which frameworks does the iterative algorithm always compute the meet-over-all-paths solution (the framework is distributive)?</p>
+  <ol class="opts"><li>Reaching definitions</li><li>Live variables</li><li>Available expressions</li><li>Constant propagation</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Gen/kill frameworks are distributive; constant propagation is not (the x = 2, y = 3 / x = 3, y = 2 diamond).
+  <span class="ans">A, B, C</span>.</p></div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="revision">
+<h2>Traps and quick revision</h2>
+
+<div class="callout trap">
+  <div class="callout-title">Mistakes that cost marks</div>
+  <ul>
+    <li>Using ∪ for available expressions ("computed on some path" is partial redundancy, not availability).</li>
+    <li>Initialising available / very busy sets to ∅: you get a safe but too-small answer in loops; the convention is U (except the boundary).</li>
+    <li>Forgetting that <code>x = x + 1</code> kills <code>x + 1</code> itself: it is not in e_gen.</li>
+    <li>Calling an expression available at B4 because it is available at the end of <em>one</em> predecessor.</li>
+    <li>Meeting two different constants to "either": c₁ ∧ c₂ = NAC.</li>
+    <li>Treating UNDEF like NAC at a join: UNDEF ∧ c = c.</li>
+    <li>Answering 5 for the x = 2, y = 3 / x = 3, y = 2 diamond: the iterative algorithm gives NAC (MOP would give 5).</li>
+    <li>Claiming i = 10 after a loop <code>while (i &lt; 10) i++</code>: plain constant propagation does not use branch conditions; i is NAC.</li>
+    <li>Hoisting an invariant whose block does not dominate the exits, or whose target is assigned twice in the loop.</li>
+    <li>Mixing up unrolling (replicate body) and jamming (merge loops).</li>
+    <li>Thinking copy propagation alone removes code: dead-code elimination removes the copy afterwards.</li>
+  </ul>
+</div>
+
+<div class="quick-rev">
+  <ul>
+    <li>Available: forward, ∩, must; OUT = e_gen ∪ (IN − e_kill); OUT[entry] = ∅, others U.</li>
+    <li><code>x = y op z</code>: add y op z, then kill every expression using x.</li>
+    <li>Redundant evaluation ⇔ expression in IN and not killed before it in the block.</li>
+    <li>Global CSE: one new temporary written on every path that reaches the redundant use.</li>
+    <li>Very busy (anticipated): backward, ∩; enables hoisting.</li>
+    <li>PRE / lazy code motion: insert where partially available, delete the now fully redundant copy; subsumes CSE and LICM.</li>
+    <li>Constant lattice: UNDEF (⊤) above all constants above NAC (⊥); height 3.</li>
+    <li>Meet: UNDEF ∧ v = v; c ∧ c = c; c₁ ∧ c₂ = NAC; NAC ∧ v = NAC.</li>
+    <li><code>x = y op z</code>: NAC if any operand NAC; folded if both constant; else UNDEF.</li>
+    <li>Constant propagation is monotone, not distributive: MFP may be less precise than MOP.</li>
+    <li>Conditional (Wegman–Zadeck) constant propagation also prunes non-executable edges.</li>
+    <li>Copy propagation: only definition of x reaching u, and y unchanged on every path.</li>
+    <li>Propagation creates dead code; DCE (liveness) removes it; iterate passes.</li>
+    <li>LICM conditions: dominates exits where x live; only one def of x in loop; no other def reaches uses.</li>
+    <li>Basic IV: i = i ± c. Derived IV: j = c·i + d.</li>
+    <li>Strength reduction: j = j + c·step after i's increment; x*2 → x+x.</li>
+    <li>IV elimination: rewrite the test on the derived variable (i &lt; n ⇒ t &lt; c·n), delete i.</li>
+    <li>Unrolling: body × k, iterations / k. Jamming: merge two loops. Fission: split.</li>
+    <li>Forward: reaching, available, copy, constant. Backward: live, very busy.</li>
+    <li>May (∪): reaching, live. Must (∩): available, very busy, copy.</li>
+    <li>Loop body of a back edge n → h: h plus nodes that reach n without h; preheader receives entering edges.</li>
+  </ul>
+</div>
+</section>
+
+</main>
+
+<aside id="toc" aria-label="On this page"></aside>
+</div>
+
+<script src="assets/cd-core.js"></script>
+<script src="assets/cd-parse.js"></script>
+<script src="assets/cd-ir.js"></script>
+<script src="assets/cd-runtime.js"></script>
+</body>
+</html>

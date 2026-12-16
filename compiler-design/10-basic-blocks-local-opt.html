@@ -1,0 +1,1151 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>10 · Basic Blocks, Flow Graphs &amp; Local Optimisation — GATE CSE Compiler Design</title>
+<script>(function(){try{var t=localStorage.getItem('cd-theme');if(!t)t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.setAttribute('data-theme',t);}catch(e){}})();</script>
+<link rel="stylesheet" href="assets/cd.css">
+</head>
+<body data-page="10">
+<svg class="svg-defs" aria-hidden="true" focusable="false"><defs>
+  <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c1" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c2" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c3" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c4" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c5" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c6" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c6" d="M0,0 L10,5 L0,10 z"/></marker>
+</defs></svg>
+
+<div class="app">
+<nav id="sidebar" aria-label="Chapters"></nav>
+
+<main class="content">
+
+<header class="chapter-hero">
+  <div class="eyebrow">Chapter 10 · Optimisation</div>
+  <h1>Basic Blocks, Flow Graphs &amp; Local Optimisation</h1>
+  <p class="lede">Optimisation starts by cutting three-address code into <b>basic blocks</b>: straight-line runs that are always
+  entered at the top and left at the bottom. Inside one block we build a <b>DAG</b> to find common sub-expressions and dead code,
+  fold and propagate constants, and count how many <b>registers</b> the block needs. Between blocks we draw a <b>flow graph</b>,
+  find its dominators, back edges and loops: the input to the data-flow analyses of the next two chapters. GATE asks for exact
+  numbers here: blocks, edges, DAG nodes and edges, SSA variables, and minimum registers.</p>
+  <div class="meta-row">
+    <span class="chip c1"><b>Syllabus</b> Local optimisation (+ flow graphs, register needs)</span>
+    <span class="chip c4"><b>GATE weight</b> ≈ 1–2 questions / year (NAT counts are common)</span>
+    <span class="chip c2"><b>Reading</b> ~2.5 h</span>
+  </div>
+</header>
+
+<div class="radar">
+  <div class="radar-title">🎯 Exam radar: how GATE tests this chapter</div>
+  <ul>
+    <li><span class="r-topic">Number of basic blocks / leaders / CFG edges</span><span class="r-bar" style="--v:85%"></span><span class="r-note">NAT; apply the three leader rules mechanically</span></li>
+    <li><span class="r-topic">DAG node / edge count, CSE from a DAG</span><span class="r-bar" style="--v:80%"></span><span class="r-note">watch for algebraic identities in the key (6/6 vs 8/10)</span></li>
+    <li><span class="r-topic">Minimum registers without spilling</span><span class="r-bar" style="--v:75%"></span><span class="r-note">max live values at any point; branches too</span></li>
+    <li><span class="r-topic">SSA: total variables</span><span class="r-bar" style="--v:55%"></span><span class="r-note">new version per assignment + originals that are only read</span></li>
+    <li><span class="r-topic">Which optimisation is this? (fold, copy prop, strength reduction, peephole)</span><span class="r-bar" style="--v:60%"></span><span class="r-note">1-mark MCQ / MSQ</span></li>
+    <li><span class="r-topic">Dominators, back edges, natural loops</span><span class="r-bar" style="--v:40%"></span><span class="r-note">occasional; also prerequisite for chapter 12</span></li>
+    <li><span class="r-topic">Sethi–Ullman labels</span><span class="r-bar" style="--v:30%"></span><span class="r-note">rare, but quick marks</span></li>
+  </ul>
+</div>
+
+<!-- ===================================================== -->
+<section id="basic-blocks">
+<h2>Basic blocks and leaders</h2>
+
+<div class="callout def">
+  <div class="callout-title">Definition: basic block</div>
+  <p>A <b>basic block</b> is a maximal sequence of consecutive three-address instructions such that
+  (1) control can enter only through the <b>first</b> instruction (no jumps into the middle), and
+  (2) control leaves only at the <b>last</b> instruction (no halting or branching except possibly at the end).
+  Once the first instruction runs, every instruction of the block runs, in order.</p>
+</div>
+
+<p>To partition a listing we first mark the <b>leaders</b>, the instructions that start a block. Each block then runs from a
+leader up to (not including) the next leader, or to the end of the program.</p>
+
+<div class="formula">
+  <div class="f-name">The three leader rules (Dragon book Algorithm 8.5)</div>
+  <div class="f-expr">1. the first instruction of the program &nbsp;·&nbsp; 2. every target of a jump (conditional or unconditional) &nbsp;·&nbsp; 3. every instruction that immediately follows a jump</div>
+  <div class="f-where">Rule 3 applies to conditional jumps too: the fall-through instruction after <code>if … goto</code> starts a new block. <code>return</code> / <code>halt</code> also end a block, so the next instruction is a leader.</div>
+</div>
+
+<ol class="steps">
+  <li>Number the instructions. Mark instruction 1.</li>
+  <li>For every <code>goto L</code> and <code>if … goto L</code>, mark the instruction labelled <code>L</code> (rule 2) and the instruction just after the jump (rule 3).</li>
+  <li>Sort the marked instructions. Block <i>k</i> = leader <i>k</i> … (leader <i>k</i>+1) − 1.</li>
+  <li>Number of basic blocks = number of distinct leaders. (ENTRY and EXIT nodes, if drawn, are <em>not</em> counted.)</li>
+</ol>
+
+<h3>Worked example 1: a summing loop</h3>
+<div class="grid-2">
+<div>
+<pre><code>(1) i = 0
+(2) s = 0
+(3) L1: if i &gt;= n goto L2
+(4) t1 = 4 * i
+(5) t2 = a[t1]
+(6) s = s + t2
+(7) i = i + 1
+(8) goto L1
+(9) L2: return s</code></pre>
+</div>
+<div>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Leader</th><th>Reason</th><th>Block</th></tr></thead>
+<tbody>
+<tr><td>(1)</td><td>first instruction</td><td>B1 = 1–2</td></tr>
+<tr><td>(3)</td><td>target of <code>goto L1</code> in (8)</td><td>B2 = 3</td></tr>
+<tr><td>(4)</td><td>follows the jump in (3)</td><td>B3 = 4–8</td></tr>
+<tr><td>(9)</td><td>target of (3); also follows (8)</td><td>B4 = 9</td></tr>
+</tbody></table></div>
+<p>4 leaders ⇒ <b>4 basic blocks</b>. Edges: B1→B2 (fall through), B2→B4 (jump taken), B2→B3 (fall through), B3→B2 (goto) = <b>4 edges</b>.</p>
+</div>
+</div>
+
+<figure class="diagram">
+<svg viewBox="0 0 620 300" role="img" aria-label="Flow graph of the summing loop">
+  <rect class="box c1" x="40" y="20" width="200" height="50" rx="8"/>
+  <text class="txt small bold" x="52" y="38">B1</text><text class="txt mono small" x="90" y="38">i = 0</text><text class="txt mono small" x="90" y="58">s = 0</text>
+  <rect class="box c2" x="40" y="110" width="200" height="40" rx="8"/>
+  <text class="txt small bold" x="52" y="135">B2</text><text class="txt mono small" x="82" y="135">if i &gt;= n goto B4</text>
+  <rect class="box c3" x="40" y="190" width="200" height="96" rx="8"/>
+  <text class="txt small bold" x="52" y="208">B3</text>
+  <text class="txt mono small" x="90" y="208">t1 = 4 * i</text><text class="txt mono small" x="90" y="226">t2 = a[t1]</text>
+  <text class="txt mono small" x="90" y="244">s = s + t2</text><text class="txt mono small" x="90" y="262">i = i + 1</text><text class="txt mono small" x="90" y="280">goto B2</text>
+  <rect class="box c4" x="380" y="110" width="160" height="40" rx="8"/>
+  <text class="txt small bold" x="392" y="135">B4</text><text class="txt mono small" x="430" y="135">return s</text>
+  <line class="ln" x1="140" y1="70" x2="140" y2="108" marker-end="url(#arr)"/>
+  <line class="ln" x1="140" y1="150" x2="140" y2="188" marker-end="url(#arr)"/>
+  <text class="txt tiny muted" x="146" y="174">false</text>
+  <line class="ln" x1="240" y1="130" x2="378" y2="130" marker-end="url(#arr)"/>
+  <text class="txt tiny muted mid" x="310" y="122">true</text>
+  <path class="ln c5 thick" d="M40,238 C0,238 0,130 38,130" fill="none" marker-end="url(#arr-c5)"/>
+  <text class="txt tiny c5 bold" x="0" y="184">back edge</text>
+  <text class="txt tiny muted" x="300" y="230">loop = {B2, B3}, header B2</text>
+  <text class="txt tiny muted" x="300" y="248">idom: B2←B1, B3←B2, B4←B2</text>
+</svg>
+<figcaption><b>Figure 10.1</b> Flow graph of the summing loop. The back edge B3→B2 closes the natural loop {B2, B3}.</figcaption>
+</figure>
+
+<p>Try it: edit the listing below (renumber, add a jump) and watch leaders, blocks, edges and loops recompute.</p>
+<div class="bb-cfg">(1) i = 0
+(2) s = 0
+(3) L1: if i &gt;= n goto L2
+(4) t1 = 4 * i
+(5) t2 = a[t1]
+(6) s = s + t2
+(7) i = i + 1
+(8) goto L1
+(9) L2: return s</div>
+
+<h3>Worked example 2: Dragon book Figure 8.7 (two nested loops then a loop)</h3>
+<p>This 17-instruction listing (set a 10 × 10 matrix to the identity) is the textbook's standard exercise.</p>
+<div class="grid-2">
+<div>
+<pre><code>1)  i = 1
+2)  j = 1
+3)  t1 = 10 * i
+4)  t2 = t1 + j
+5)  t3 = 8 * t2
+6)  t4 = t3 - 88
+7)  a[t4] = 0.0
+8)  j = j + 1
+9)  if j &lt;= 10 goto (3)
+10) i = i + 1
+11) if i &lt;= 10 goto (2)
+12) i = 1
+13) t5 = i - 1
+14) t6 = 88 * t5
+15) a[t6] = 1.0
+16) i = i + 1
+17) if i &lt;= 10 goto (13)</code></pre>
+</div>
+<div>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Leader</th><th>Reason</th></tr></thead>
+<tbody>
+<tr><td>1</td><td>first instruction</td></tr>
+<tr><td>2</td><td>target of 11</td></tr>
+<tr><td>3</td><td>target of 9</td></tr>
+<tr><td>10</td><td>follows conditional jump 9</td></tr>
+<tr><td>12</td><td>follows conditional jump 11</td></tr>
+<tr><td>13</td><td>target of 17</td></tr>
+</tbody></table></div>
+<p><b>6 leaders ⇒ 6 blocks</b>: B1 = {1}, B2 = {2}, B3 = {3–9}, B4 = {10–11}, B5 = {12}, B6 = {13–17}.</p>
+<p>Edges (8): B1→B2, B2→B3, B3→B3, B3→B4, B4→B2, B4→B5, B5→B6, B6→B6 (B6's fall-through goes to EXIT, not counted).</p>
+</div>
+</div>
+
+<div class="bb-cfg">1) i = 1
+2) j = 1
+3) t1 = 10 * i
+4) t2 = t1 + j
+5) t3 = 8 * t2
+6) t4 = t3 - 88
+7) a[t4] = 0.0
+8) j = j + 1
+9) if j &lt;= 10 goto (3)
+10) i = i + 1
+11) if i &lt;= 10 goto (2)
+12) i = 1
+13) t5 = i - 1
+14) t6 = 88 * t5
+15) a[t6] = 1.0
+16) i = i + 1
+17) if i &lt;= 10 goto (13)</div>
+
+<h3>Worked examples 3 and 4: if-else and a loop with an inner branch</h3>
+<div class="grid-2">
+<div class="card c2">
+<h4>If-else, then a clamp</h4>
+<pre><code>(1) read x
+(2) if x &gt; 0 goto (5)
+(3) y = -x
+(4) goto (6)
+(5) y = x
+(6) z = y * 2
+(7) if z &gt; 100 goto (9)
+(8) z = 100
+(9) print z</code></pre>
+<p>Leaders: 1; 3 (follows 2); 5 (target of 2, follows 4); 6 (target of 4); 8 (follows 7); 9 (target of 7). <b>6 blocks</b>,
+<b>7 edges</b>: B1→B2, B1→B3, B2→B4, B3→B4, B4→B5, B4→B6, B5→B6. No back edge, so no loop.</p>
+</div>
+<div class="card c3">
+<h4>Count matches in an array</h4>
+<pre><code>1) i = 0
+2) j = 0
+3) if j &gt;= n goto 9
+4) t = a[j]
+5) if t != x goto 7
+6) i = i + 1
+7) j = j + 1
+8) goto 3
+9) return i</code></pre>
+<p>Leaders: 1, 3, 4, 6, 7, 9 ⇒ <b>6 blocks</b>, <b>7 edges</b> (B1→B2, B2→B3, B2→B6, B3→B4, B3→B5, B4→B5, B5→B2).
+Back edge B5→B2; natural loop {B2, B3, B4, B5}.</p>
+</div>
+</div>
+
+<div class="bb-cfg">(1) read x
+(2) if x &gt; 0 goto (5)
+(3) y = -x
+(4) goto (6)
+(5) y = x
+(6) z = y * 2
+(7) if z &gt; 100 goto (9)
+(8) z = 100
+(9) print z</div>
+
+<div class="bb-cfg">1) i = 0
+2) j = 0
+3) if j &gt;= n goto 9
+4) t = a[j]
+5) if t != x goto 7
+6) i = i + 1
+7) j = j + 1
+8) goto 3
+9) return i</div>
+
+<div class="callout trap">
+  <div class="callout-title">Leader traps</div>
+  <ul>
+    <li>Forgetting rule 3 for a <em>conditional</em> jump: the instruction after <code>if … goto</code> is a leader even though control can fall into it.</li>
+    <li>Marking the jump instruction itself as a leader: the jump <em>ends</em> a block; the <em>next</em> one is the leader.</li>
+    <li>Counting a leader twice when it qualifies under two rules (instruction 9 in example 1): count distinct instructions.</li>
+    <li>A label alone does not create a leader; only a label that some jump actually targets does.</li>
+    <li>Counting ENTRY / EXIT as blocks. GATE counts only real blocks unless it says otherwise.</li>
+  </ul>
+</div>
+</section>
+
+<!-- ===================================================== -->
+<section id="flow-graphs">
+<h2>Flow graphs</h2>
+<p>A <b>flow graph</b> (control-flow graph, CFG) has the basic blocks as nodes and an edge B → C when C can run right after B:</p>
+<div class="grid-2">
+  <div class="card c1"><h4>Jump edge</h4><p>The last instruction of B is a jump (conditional or not) to the leader of C.</p></div>
+  <div class="card c2"><h4>Fall-through edge</h4><p>C follows B in program order and B does <em>not</em> end in an unconditional jump (B may end in a conditional jump or in no jump at all).</p></div>
+</div>
+<ul>
+  <li>B is a <b>predecessor</b> of C, C a <b>successor</b> of B. A block ending with a conditional jump has 2 successors (target and fall-through); with <code>goto</code>, 1; with <code>return</code>, 0 (only EXIT).</li>
+  <li>Many texts add an <b>ENTRY</b> node with an edge to B1, and an <b>EXIT</b> node reached from every block that can leave the program. Unless the question says so, do not count these nodes or their edges.</li>
+  <li>The jump targets are rewritten to block names: <code>if i &gt;= n goto B4</code>. Then inserting or deleting instructions inside a block does not disturb the targets.</li>
+  <li><b>Unreachable blocks</b> (no path from the entry) are dead code and can be deleted.</li>
+</ul>
+<div class="callout tip">
+  <div class="callout-title">Counting edges quickly</div>
+  <p>Edges = Σ over blocks of (number of successors): a block ending in <code>if … goto</code> contributes 2 (1 if the target is the
+  very next block), in <code>goto</code> contributes 1, in a plain statement contributes 1 (fall through), and the last block, or a
+  block ending in <code>return</code>, contributes 0. Figure 8.7: B1 1 + B2 1 + B3 2 + B4 2 + B5 1 + B6 1 (self loop; its fall-through
+  is EXIT) = 8.</p>
+</div>
+</section>
+
+<!-- ===================================================== -->
+<section id="loops">
+<h2>Loops: dominators, back edges, natural loops</h2>
+
+<div class="callout def">
+  <div class="callout-title">Definitions</div>
+  <ul>
+    <li>Node <b>d dominates n</b> (d dom n) if every path from the entry to n passes through d. Every node dominates itself.</li>
+    <li>The <b>immediate dominator</b> idom(n) is the last dominator of n (other than n) on every path from the entry; every node except the entry has exactly one, so the dominators form a <b>dominator tree</b>.</li>
+    <li>A <b>back edge</b> is an edge a → h where h dom a (the head dominates the tail).</li>
+    <li>The <b>natural loop</b> of back edge n → h is h plus every node that can reach n without going through h. h is the <b>header</b>: the single entry of the loop.</li>
+    <li>A flow graph is <b>reducible</b> if, after removing all back edges, the rest is acyclic (every retreating edge in a depth-first search is a back edge). Code built only from if/while/for/break/continue is always reducible; a two-entry loop made with goto is not.</li>
+  </ul>
+</div>
+
+<div class="formula">
+  <div class="f-name">Iterative dominator equations (forward, meet = ∩)</div>
+  <div class="f-expr">Dom(entry) = {entry}; &nbsp; Dom(n) = {n} ∪ ⋂<sub>p ∈ pred(n)</sub> Dom(p)</div>
+  <div class="f-where">Initialise every other Dom(n) to the set of all nodes and repeat until nothing changes.</div>
+</div>
+
+<figure class="diagram">
+<svg viewBox="0 0 700 330" role="img" aria-label="Flow graph of Figure 8.7 with back edges and its dominator tree">
+  <g>
+    <rect class="box c1" x="60" y="10" width="110" height="30" rx="6"/><text class="txt small bold mid" x="115" y="30">B1: i = 1</text>
+    <rect class="box c1" x="60" y="62" width="110" height="30" rx="6"/><text class="txt small bold mid" x="115" y="82">B2: j = 1</text>
+    <rect class="box c2" x="60" y="114" width="110" height="30" rx="6"/><text class="txt small bold mid" x="115" y="134">B3: 3–9</text>
+    <rect class="box c1" x="60" y="166" width="110" height="30" rx="6"/><text class="txt small bold mid" x="115" y="186">B4: 10–11</text>
+    <rect class="box c1" x="60" y="218" width="110" height="30" rx="6"/><text class="txt small bold mid" x="115" y="238">B5: i = 1</text>
+    <rect class="box c3" x="60" y="270" width="110" height="30" rx="6"/><text class="txt small bold mid" x="115" y="290">B6: 13–17</text>
+    <line class="ln" x1="115" y1="40" x2="115" y2="60" marker-end="url(#arr)"/>
+    <line class="ln" x1="115" y1="92" x2="115" y2="112" marker-end="url(#arr)"/>
+    <line class="ln" x1="115" y1="144" x2="115" y2="164" marker-end="url(#arr)"/>
+    <line class="ln" x1="115" y1="196" x2="115" y2="216" marker-end="url(#arr)"/>
+    <line class="ln" x1="115" y1="248" x2="115" y2="268" marker-end="url(#arr)"/>
+    <path class="ln c5 thick" d="M170,124 C215,118 215,140 172,136" fill="none" marker-end="url(#arr-c5)"/>
+    <path class="ln c5 thick" d="M60,181 C10,170 10,85 58,77" fill="none" marker-end="url(#arr-c5)"/>
+    <path class="ln c5 thick" d="M170,280 C215,274 215,296 172,292" fill="none" marker-end="url(#arr-c5)"/>
+    <text class="txt tiny c5 bold" x="218" y="134">B3→B3</text>
+    <text class="txt tiny c5 bold" x="0" y="130">B4→B2</text>
+    <text class="txt tiny c5 bold" x="218" y="290">B6→B6</text>
+    <text class="txt tiny muted" x="20" y="322">flow graph: 8 edges, 3 back edges (red)</text>
+  </g>
+  <g transform="translate(330,0)">
+    <text class="txt small bold" x="0" y="20">Loops</text>
+    <text class="txt small" x="0" y="44">B3→B3 : loop {B3} (inner j-loop)</text>
+    <text class="txt small" x="0" y="66">B4→B2 : loop {B2, B3, B4} (outer i-loop)</text>
+    <text class="txt small" x="0" y="88">B6→B6 : loop {B6}</text>
+    <text class="txt small bold" x="0" y="130">Dominator tree (a chain here)</text>
+    <text class="txt mono small" x="0" y="154">B1 → B2 → B3 → B4 → B5 → B6</text>
+    <text class="txt small" x="0" y="184">Dom(B4) = {B1, B2, B3, B4}: every path to B4</text>
+    <text class="txt small" x="0" y="204">goes through B3 (B4 is reached only from B3).</text>
+    <text class="txt small" x="0" y="234">Check a back edge: B4→B2 is a back edge</text>
+    <text class="txt small" x="0" y="254">because B2 dom B4.</text>
+    <text class="txt small" x="0" y="284">Natural loop of B4→B2: start {B2, B4}, add</text>
+    <text class="txt small" x="0" y="304">predecessors of B4 (B3) but stop at B2.</text>
+  </g>
+</svg>
+<figcaption><b>Figure 10.2</b> Figure 8.7 as a flow graph. Three back edges give three natural loops; the {B3} loop is nested inside {B2, B3, B4}.</figcaption>
+</figure>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Graph</th><th>Back edges</th><th>Natural loops</th><th>Immediate dominators</th></tr></thead>
+<tbody>
+<tr><td>Summing loop (Fig. 10.1)</td><td>B3→B2</td><td>{B2, B3}</td><td>B2←B1, B3←B2, B4←B2</td></tr>
+<tr><td>Figure 8.7</td><td>B3→B3, B4→B2, B6→B6</td><td>{B3}, {B2,B3,B4}, {B6}</td><td>a chain B1…B6</td></tr>
+<tr><td>If-else / clamp</td><td>none</td><td>none</td><td>B2,B3,B4←B1; B5,B6←B4</td></tr>
+<tr><td>Count matches</td><td>B5→B2</td><td>{B2,B3,B4,B5}</td><td>B2←B1, B3←B2, B4←B3, B5←B3, B6←B2</td></tr>
+</tbody></table></div>
+
+<div class="callout note">
+  <div class="callout-title">Why loops matter</div>
+  <p>Programs spend most of their time in loops, so the big global optimisations (code motion of loop-invariant computations,
+  induction-variable elimination, strength reduction of <code>4 * i</code>) are all loop optimisations. They need the header
+  (where to put a <b>preheader</b> for hoisted code) and the loop body. Chapter 12 does them; this chapter finds the loops.</p>
+</div>
+</section>
+
+<!-- ===================================================== -->
+<section id="next-use">
+<h2>Next-use information and liveness inside a block</h2>
+<p>The code generator needs to know, at each instruction, whether a value will be used again (keep it in a register) or not
+(free the register). A name x is <b>live</b> at a point if its current value is used later along some path; the <b>next use</b>
+of x after instruction i is the first later instruction j that reads x with no assignment to x in between.</p>
+
+<div class="formula">
+  <div class="f-name">Backward scan of one block (Dragon book Algorithm 8.7)</div>
+  <div class="f-expr">for i = last … first, instruction i: x = y op z<br>
+  (1) attach to i the current table entries of x, y, z;<br>
+  (2) set x "not live, no next use";<br>
+  (3) set y and z "live, next use = i".</div>
+  <div class="f-where">Start the table with the variables live on exit (usually all user variables, no temporaries). Order of (2) and (3) matters: in <code>x = x + 1</code>, x ends up live.</div>
+</div>
+
+<h3>Worked example 3: block <code>t1 = a + b; t2 = t1 * c; t3 = t1 − d; a = t2 + t3</code>, only a live on exit</h3>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>#</th><th>Instruction</th><th>Info attached (state just after i)</th><th>Live after i</th></tr></thead>
+<tbody>
+<tr><td>—</td><td>(entry)</td><td></td><td><code>{a, b, c, d}</code> live on entry</td></tr>
+<tr><td>1</td><td><code>t1 = a + b</code></td><td>t1 next use 2; a, b no next use (a is redefined in 4)</td><td><code>{t1, c, d}</code></td></tr>
+<tr><td>2</td><td><code>t2 = t1 * c</code></td><td>t2 next use 4; t1 next use 3; c none</td><td><code>{t1, t2, d}</code></td></tr>
+<tr><td>3</td><td><code>t3 = t1 - d</code></td><td>t3 next use 4; t1, d none</td><td><code>{t2, t3}</code></td></tr>
+<tr><td>4</td><td><code>a = t2 + t3</code></td><td>a live on exit; t2, t3 none</td><td><code>{a}</code></td></tr>
+</tbody></table></div>
+<p>The register allocator reads the table: after instruction 3, t1's register can be reused; after 4, t2's and t3's. The largest
+live set is the 4 values live on entry; we return to this in <a href="#registers">register needs</a>.</p>
+</section>
+
+<!-- ===================================================== -->
+<section id="dag">
+<h2>DAG representation of a basic block</h2>
+<p>A <b>directed acyclic graph</b> of a block shares one node per distinct value, which exposes local common sub-expressions,
+dead assignments and the true data dependences.</p>
+
+<div class="callout def">
+  <div class="callout-title">Construction (value numbering)</div>
+  <ol>
+    <li><b>Leaves</b>: one per initial value of a name or constant, labelled with a subscript 0: <code>b<sub>0</sub></code>, <code>c<sub>0</sub></code>, <code>4</code>.</li>
+    <li>For <code>x = y op z</code>: find the nodes currently holding y and z. If a node with label <i>op</i> and exactly these children already exists, <b>reuse</b> it (a common sub-expression); else create it.</li>
+    <li><b>Attach</b> x to that node and detach x from the node it labelled before (x is "killed" there).</li>
+    <li>For a copy <code>x = y</code>: no new node; just attach x to y's node.</li>
+    <li><b>Array / pointer stores</b> <code>a[j] = y</code> create a <code>[]=</code> node and <b>kill</b> every node that reads array a (or, for <code>*p = y</code>, every node that could be aliased), so a later <code>a[i]</code> is not reused.</li>
+  </ol>
+  <p>Count: nodes = leaves + interior nodes; edges = operand links (2 per binary node, 1 per unary).</p>
+</div>
+
+<h3>Worked example 4: Dragon book Example 8.10</h3>
+<div class="grid-2">
+<div>
+<pre><code>a = b + c
+b = a - d
+c = b + c
+d = a - d</code></pre>
+<ul>
+  <li><code>a = b + c</code>: new node + (b<sub>0</sub>, c<sub>0</sub>), label a.</li>
+  <li><code>b = a − d</code>: new node − (+, d<sub>0</sub>), label b.</li>
+  <li><code>c = b + c</code>: children are the <em>new</em> b and c<sub>0</sub>: different from the first +, so new node, label c.</li>
+  <li><code>d = a − d</code>: a is still the first +, d is still d<sub>0</sub>: same as b's node ⇒ <b>reuse</b>, label d.</li>
+</ul>
+<p><b>6 nodes</b> (3 leaves + 3 interior), <b>6 edges</b>.</p>
+</div>
+<figure class="diagram">
+<svg viewBox="0 0 300 240" role="img" aria-label="DAG of Example 8.10">
+  <circle class="box c1" cx="150" cy="30" r="17"/><text class="txt mid mono bold" x="150" y="35">+</text><text class="txt small c1 bold" x="174" y="34">c</text>
+  <circle class="box c2" cx="90" cy="100" r="17"/><text class="txt mid mono bold" x="90" y="105">−</text><text class="txt small c2 bold" x="40" y="104">b, d</text>
+  <circle class="box c3" cx="60" cy="170" r="17"/><text class="txt mid mono bold" x="60" y="175">+</text><text class="txt small c3 bold" x="20" y="174">a</text>
+  <text class="txt mid mono" x="40" y="225">b₀</text><text class="txt mid mono" x="120" y="225">c₀</text><text class="txt mid mono" x="200" y="160">d₀</text>
+  <line class="ln" x1="140" y1="44" x2="100" y2="86" marker-end="url(#arr)"/>
+  <line class="ln" x1="157" y1="46" x2="124" y2="210" marker-end="url(#arr)"/>
+  <line class="ln" x1="83" y1="115" x2="66" y2="154" marker-end="url(#arr)"/>
+  <line class="ln" x1="104" y1="110" x2="190" y2="150" marker-end="url(#arr)"/>
+  <line class="ln" x1="54" y1="186" x2="44" y2="210" marker-end="url(#arr)"/>
+  <line class="ln" x1="71" y1="184" x2="114" y2="212" marker-end="url(#arr)"/>
+</svg>
+<figcaption><b>Figure 10.3</b> b and d label the same node: <code>d = a − d</code> is a common sub-expression.</figcaption>
+</figure>
+</div>
+
+<h3>Reconstructing code from the DAG</h3>
+<ol class="steps">
+  <li>Visit interior nodes in an order that respects the edges (children first; the original order always works).</li>
+  <li>For each node, compute it once into one of its labels, preferring a label that is <b>live on exit</b>; copy into the other live labels.</li>
+  <li>A node whose labels are all dead on exit and that no other node uses produces no code (<b>dead code</b>). Delete such roots repeatedly.</li>
+  <li>Watch the kills: do not overwrite a name whose old value a later node still needs (that is why we sometimes need a temporary).</li>
+</ol>
+<div class="grid-2">
+  <div class="card c1"><h4>All of a, b, c, d live on exit</h4><pre><code>a = b + c
+b = a - d
+d = b
+c = b + c</code></pre></div>
+  <div class="card c2"><h4>Only a, c, d live (b dead)</h4><pre><code>a = b + c
+d = a - d
+c = d + c</code></pre><p>One subtraction saved; b's value lives in d.</p></div>
+</div>
+
+<div class="dag-block" data-live="a c d">a = b + c
+b = a - d
+c = b + c
+d = a - d</div>
+
+<h3>Worked example 5: the "6 nodes and 6 edges" PYQ pattern</h3>
+<pre><code>a = b + c
+c = a + d
+d = b + c
+e = d - b
+a = e + b</code></pre>
+<div class="grid-2">
+<div class="card c4">
+<h4>Plain value numbering: 8 nodes, 10 edges</h4>
+<p>Leaves b<sub>0</sub>, c<sub>0</sub>, d<sub>0</sub>; interior +(b,c)[a], +(·,d)[c], +(b,·)[d], −(·,b)[e], +(·,b)[a]. Nothing repeats
+<em>syntactically</em>, so 3 + 5 = 8 nodes and 5 × 2 = 10 edges. This is what the widget below shows.</p>
+</div>
+<div class="card c2">
+<h4>With algebra (the expected key): 6 nodes, 6 edges</h4>
+<p><code>e = d − b = (b + c₁) − b = c₁</code>: e is just attached to c's node. Then <code>a = e + b = c₁ + b</code>, which by commutativity
+is d's node <code>b + c₁</code>: attach a there. Nodes: b<sub>0</sub>, c<sub>0</sub>, d<sub>0</sub>, +(b,c), +(·,d)[c, e], +(b,·)[d, a] = <b>6 nodes, 6 edges</b>.</p>
+</div>
+</div>
+<figure class="diagram">
+<svg viewBox="0 0 320 230" role="img" aria-label="Minimal DAG with 6 nodes">
+  <circle class="box c2" cx="160" cy="30" r="17"/><text class="txt mid mono bold" x="160" y="35">+</text><text class="txt small c2 bold" x="184" y="34">d, a</text>
+  <circle class="box c3" cx="210" cy="100" r="17"/><text class="txt mid mono bold" x="210" y="105">+</text><text class="txt small c3 bold" x="234" y="104">c, e</text>
+  <circle class="box c1" cx="150" cy="160" r="17"/><text class="txt mid mono bold" x="150" y="165">+</text><text class="txt small c1 bold" x="112" y="164">a</text>
+  <text class="txt mid mono" x="70" y="218">b₀</text><text class="txt mid mono" x="190" y="218">c₀</text><text class="txt mid mono" x="280" y="170">d₀</text>
+  <line class="ln" x1="150" y1="44" x2="76" y2="202" marker-end="url(#arr)"/>
+  <line class="ln" x1="172" y1="43" x2="202" y2="85" marker-end="url(#arr)"/>
+  <line class="ln" x1="200" y1="114" x2="162" y2="147" marker-end="url(#arr)"/>
+  <line class="ln" x1="222" y1="114" x2="272" y2="158" marker-end="url(#arr)"/>
+  <line class="ln" x1="140" y1="174" x2="80" y2="204" marker-end="url(#arr)"/>
+  <line class="ln" x1="160" y1="174" x2="186" y2="204" marker-end="url(#arr)"/>
+</svg>
+<figcaption><b>Figure 10.4</b> The minimal DAG: e = c and a = d after simplification. (The first <code>a</code> label is overwritten.)</figcaption>
+</figure>
+<div class="callout exam">
+  <div class="callout-title">How to answer "minimum number of nodes and edges"</div>
+  <p>"Minimum" invites algebraic simplification (x + y − y = x, commutativity). If an option matches plain value numbering
+  (8 and 10) and another matches the simplified DAG (6 and 6), the official key has been the <b>simplified</b> one. When the
+  question just says "the DAG", use plain value numbering with commutativity of + and *.</p>
+</div>
+
+<div class="dag-block" data-live="a c d e">a = b + c
+c = a + d
+d = b + c
+e = d - b
+a = e + b</div>
+
+<h3>Worked example 6: array kills and commutativity</h3>
+<div class="grid-2">
+<div class="card c5">
+<h4><code>x = a[i]; a[j] = y; z = a[i]</code></h4>
+<p>The store <code>a[j] = y</code> might change <code>a[i]</code> (i may equal j), so it kills the <code>=[]</code> node for x. The second
+<code>a[i]</code> gets a <b>new</b> node: 7 nodes, 7 edges, and no CSE. Same rule for <code>*p = …</code> (kills everything p may point to)
+and for procedure calls.</p>
+</div>
+<div class="card c6">
+<h4><code>x = a + b; y = b + a; z = x * y</code></h4>
+<p>Without commutativity: 5 nodes, 6 edges. With it, <code>b + a</code> matches <code>a + b</code>: 4 nodes, 4 edges, and with only z live the code is
+<code>t1 = a + b; z = t1 * t1</code>.</p>
+</div>
+</div>
+<div class="dag-block" data-live="x z">x = a[i]
+a[j] = y
+z = a[i]</div>
+<div class="dag-block" data-live="z" data-commute="yes">x = a + b
+y = b + a
+z = x * y</div>
+
+<h3>Worked example 7: dot product body</h3>
+<pre><code>t1 = 4 * i
+t2 = a[t1]
+t3 = 4 * i
+t4 = b[t3]
+t5 = t2 * t4
+prod = prod + t5</code></pre>
+<p>t1 and t3 share the node <code>4 * i</code>. Leaves: 4, i, a, b, prod<sub>0</sub> (5); interior: *, =[] (a), =[] (b), *, + (5) ⇒
+<b>10 nodes, 10 edges</b>. With only prod live: <code>t1 = 4 * i; t2 = a[t1]; t3 = b[t1]; t4 = t2 * t3; prod = prod + t4</code> (5 instructions instead of 6).</p>
+<div class="dag-block" data-live="prod">t1 = 4 * i
+t2 = a[t1]
+t3 = 4 * i
+t4 = b[t3]
+t5 = t2 * t4
+prod = prod + t5</div>
+
+<h3>SSA form: counting variables</h3>
+<p>In <b>static single assignment</b> form every assignment writes a fresh version (x<sub>1</sub>, x<sub>2</sub>, …) and every use names the version that
+reaches it. Inside one block no φ-functions are needed. The DAG and SSA give the same information: every node is one SSA value.</p>
+<div class="formula">
+  <div class="f-name">Total variables in SSA (straight-line code)</div>
+  <div class="f-expr">total = (number of assignments) + (number of distinct names read before being assigned)</div>
+  <div class="f-where">The second group keeps its original name (it is the incoming value).</div>
+</div>
+<div class="grid-2">
+<div class="card c1"><h4>Known PYQ</h4><pre><code>x = u - t      x1 = u - t
+y = x * v      y1 = x1 * v
+x = y + w      x2 = y1 + w
+y = t - z      y2 = t - z
+y = x * y      y3 = x2 * y2</code></pre><p>5 new versions + u, t, v, w, z = <b>10</b>.</p></div>
+<div class="card c2"><h4>Another</h4><pre><code>p = a - b      p1 = a - b
+q = p * c      q1 = p1 * c
+p = u * v      p2 = u * v
+q = p + q      q2 = p2 + q1</code></pre><p>4 new versions + a, b, c, u, v = <b>9</b>.</p></div>
+</div>
+</section>
+
+<!-- ===================================================== -->
+<section id="local-opt">
+<h2>Local optimisations</h2>
+<p>A <b>local</b> optimisation looks at one basic block only; a <b>global</b> one uses data-flow information across blocks
+(chapters 11–12). Each transformation below must preserve meaning: same values in every live variable at the end of the block.</p>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Transformation</th><th>Before</th><th>After</th><th>Condition</th></tr></thead>
+<tbody>
+<tr><td>Constant folding</td><td><code>x = 3 * 4</code></td><td><code>x = 12</code></td><td>all operands constant (careful with overflow / floating point)</td></tr>
+<tr><td>Constant propagation</td><td><code>x = 12; y = x + 2</code></td><td><code>y = 12 + 2</code> → <code>y = 14</code></td><td>x holds a known constant at the use</td></tr>
+<tr><td>Copy propagation</td><td><code>a = b; c = a + d</code></td><td><code>c = b + d</code></td><td>neither a nor b reassigned between the copy and the use</td></tr>
+<tr><td>Common sub-expression elimination</td><td><code>t1 = b * c; t2 = b * c</code></td><td><code>t2 = t1</code></td><td>b, c not changed in between</td></tr>
+<tr><td>Algebraic identities</td><td><code>x + 0</code>, <code>x * 1</code>, <code>x − x</code>, <code>x / 1</code>, <code>x * 0</code></td><td><code>x</code>, <code>x</code>, <code>0</code>, <code>x</code>, <code>0</code></td><td>exact in integer arithmetic</td></tr>
+<tr><td>Strength reduction</td><td><code>x * 2</code>, <code>x ** 2</code>, <code>x * 8</code>, <code>x / 2</code></td><td><code>x + x</code>, <code>x * x</code>, <code>x &lt;&lt; 3</code>, <code>x &gt;&gt; 1</code></td><td>replace an expensive operator by a cheaper one (/ by shift only for non-negative x)</td></tr>
+<tr><td>Dead-code elimination</td><td><code>a = b + c</code> never used</td><td>(deleted)</td><td>target not live after the instruction, no side effect</td></tr>
+<tr><td>Reordering independent statements</td><td><code>t1 = b + c; t2 = x + y</code></td><td>either order</td><td>neither reads what the other writes (needed for scheduling and to shorten live ranges)</td></tr>
+<tr><td>Renaming temporaries</td><td><code>t = b + c</code></td><td><code>u = b + c</code> (all uses changed)</td><td>gives normal-form blocks: each temporary assigned once</td></tr>
+</tbody></table></div>
+
+<p>Each widget below runs only the named pass(es), so you can see exactly what each transformation does.</p>
+<div class="grid-2">
+<div><h4>Constant folding</h4><div class="opt-sim" data-live="x" data-passes="fold">x = 3 * 4</div></div>
+<div><h4>Propagation + folding until nothing changes</h4><div class="opt-sim" data-live="x y z" data-passes="prop fold" data-repeat="yes">x = 12
+y = x + 2
+z = y * x</div></div>
+<div><h4>Copy propagation then dead code</h4><div class="opt-sim" data-live="c e" data-passes="copy dead">a = b
+c = a + d
+e = a * 2</div></div>
+<div><h4>Local CSE</h4><div class="opt-sim" data-live="x" data-passes="cse">t1 = b * c
+t2 = b * c
+x = t1 + t2</div></div>
+<div><h4>Algebraic identities and strength reduction</h4><div class="opt-sim" data-live="a b c d e f" data-passes="algebra">a = x + 0
+b = y * 1
+c = z * 2
+d = w * 0
+e = p - p
+f = q / 1</div></div>
+<div><h4>Dead code (only g live)</h4><div class="opt-sim" data-live="g" data-passes="dead">a = b + c
+d = a * 2
+a = e - f
+g = a + 1</div></div>
+</div>
+<p>In the dead-code example, <code>d = a * 2</code> is dead (d not live), which makes the first <code>a = b + c</code> dead too
+(its only use was in the deleted instruction): dead-code removal must be repeated.</p>
+
+<h3>Worked example 8: all passes together</h3>
+<div class="grid-2">
+<div><pre><code>a = 2
+b = a * 4
+c = b + x
+d = b + x
+e = d * 1
+f = c</code></pre><p>live on exit: e, f</p></div>
+<div><ol class="steps">
+  <li>prop + fold: <code>b = 2 * 4 = 8</code>, so <code>c = 8 + x</code>, <code>d = 8 + x</code>.</li>
+  <li>CSE: <code>d = c</code>. algebra: <code>e = d</code>.</li>
+  <li>copy: <code>e = c</code>, <code>f = c</code>.</li>
+  <li>dead: a, b, d are not live and have no remaining uses.</li>
+  <li>Result: <code>c = 8 + x; e = c; f = c</code> (3 rounds).</li>
+</ol></div>
+</div>
+<div class="opt-sim" data-live="e f" data-passes="fold prop copy cse algebra dead" data-repeat="yes">a = 2
+b = a * 4
+c = b + x
+d = b + x
+e = d * 1
+f = c</div>
+
+<div class="opt-sim" data-live="r u" data-passes="fold prop copy cse algebra dead" data-repeat="yes">i = 0
+t = i * 4
+u = t + base
+v = b * c
+w = b * c
+r = v + w</div>
+<p>Here <code>t = 0 * 4 = 0</code>, <code>u = 0 + base = base</code>, <code>w</code> becomes <code>v</code>, giving <code>u = base; v = b * c; r = v + v</code>.</p>
+
+<div class="callout trap">
+  <div class="callout-title">Optimisation traps</div>
+  <ul>
+    <li>Copy propagation does not itself delete the copy; dead-code elimination does, once the copy has no uses left.</li>
+    <li>Strength reduction in a loop (<code>t = 4 * i</code> → <code>t = t + 4</code>) needs an induction variable: that is a <em>loop</em> optimisation, not local.</li>
+    <li>CSE is blocked by any assignment to an operand in between (and by stores through an array / pointer for loads).</li>
+    <li>"Dead" means not live <em>after</em> the instruction: <code>x = x + 1</code> with x live later is not dead.</li>
+    <li>Constant folding of floating-point may change results (rounding); compilers fold integers freely.</li>
+  </ul>
+</div>
+</section>
+
+<!-- ===================================================== -->
+<section id="peephole">
+<h2>Peephole optimisation</h2>
+<p>A <b>peephole</b> optimiser slides a small window (a few instructions) over the <em>target</em> code (or IR) and replaces any
+pattern it recognises with a shorter or faster one. One improvement often exposes another, so it is run repeatedly.</p>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Kind</th><th>Before</th><th>After</th></tr></thead>
+<tbody>
+<tr><td>Redundant load / store</td><td><code>ST a, R0</code><br><code>LD R0, a</code></td><td><code>ST a, R0</code> (the load is redundant if the store has no label)</td></tr>
+<tr><td>Unreachable code</td><td><code>if debug == 1 goto L1; goto L2; L1: print…; L2:</code> with debug = 0</td><td><code>goto L2</code> becomes fall-through; the print block is unreachable and deleted</td></tr>
+<tr><td>Jumps to jumps (flow-of-control)</td><td><code>goto L1 … L1: goto L2</code></td><td><code>goto L2</code> (and L1 removed if no other jump uses it)</td></tr>
+<tr><td>Jump to conditional jump</td><td><code>if a &lt; b goto L1 … L1: goto L2</code></td><td><code>if a &lt; b goto L2</code></td></tr>
+<tr><td>Algebraic simplification</td><td><code>x = x + 0</code>, <code>x = x * 1</code></td><td>(deleted)</td></tr>
+<tr><td>Strength reduction</td><td><code>MUL R1, #2</code></td><td><code>ADD R1, R1</code> or <code>SHL R1, 1</code></td></tr>
+<tr><td>Machine idioms</td><td><code>ADD R1, #1</code></td><td><code>INC R1</code>; auto-increment addressing for <code>a[i++]</code></td></tr>
+</tbody></table></div>
+<div class="callout remember">
+  <div class="callout-title">Remember</div>
+  <p>Peephole optimisation is local to a tiny window, needs no data-flow analysis, and the patterns are usually machine-dependent
+  (machine idioms are by definition). It does not need the code to be a basic block: jumps-to-jumps works across blocks.</p>
+</div>
+</section>
+
+<!-- ===================================================== -->
+<section id="machine-indep">
+<h2>Machine-independent vs machine-dependent optimisation</h2>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th></th><th>Machine-independent</th><th>Machine-dependent</th></tr></thead>
+<tbody>
+<tr><td>Works on</td><td>intermediate code (TAC, SSA)</td><td>target code</td></tr>
+<tr><td>Phase</td><td>code optimiser (between IR generation and code generation)</td><td>code generator / after it</td></tr>
+<tr><td>Examples</td><td>constant folding / propagation, copy propagation, CSE, dead code, loop-invariant code motion, induction-variable elimination, strength reduction in loops</td><td>register allocation, instruction selection, instruction scheduling (pipeline), machine idioms (INC, auto-increment), use of addressing modes, peephole on target code</td></tr>
+<tr><td>Needs to know</td><td>only program semantics</td><td>register count, instruction costs, pipeline, cache</td></tr>
+<tr><td>Scope</td><td>local (block), global (procedure), inter-procedural</td><td>usually local / peephole</td></tr>
+</tbody></table></div>
+<p>Other classifications that appear in MCQs: <b>local</b> (one block) vs <b>global</b> (one procedure, uses data-flow analysis) vs
+<b>inter-procedural</b>; and <b>loop optimisations</b>: code motion, induction variables, strength reduction, loop unrolling, loop jamming (fusion).</p>
+</section>
+
+<!-- ===================================================== -->
+<section id="registers">
+<h2>Register needs of a block</h2>
+<div class="callout def">
+  <div class="callout-title">Minimum registers without spilling</div>
+  <p>If every value must be in a register from its definition (or from entry) until its last use, the minimum number of registers is
+  the <b>maximum number of values live at the same time</b> at any point of the code. Values live on entry count (they are already in
+  registers), and a result whose operands are still live afterwards needs a register of its own at that instruction.</p>
+</div>
+<div class="formula">
+  <div class="f-name">Rule used in these notes and in the widget</div>
+  <div class="f-expr">need(i) = max( |live before i| , |live after i ∪ {target of i}| ); &nbsp; registers = max over all i</div>
+  <div class="f-where">A target that is dead still occupies a register for an instant. Operands that die at i can share their register with the result (x = y op z may reuse y's register when y dies).</div>
+</div>
+
+<h3>Worked example 9: straight-line code</h3>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Code</th><th>Live-out</th><th>Live sets (before each instruction → after the last)</th><th>Registers</th></tr></thead>
+<tbody>
+<tr><td><code>t1 = a + b; t2 = c + d; t3 = t1 * t2</code></td><td>t3</td><td>{a,b,c,d} → {t1,c,d} → {t1,t2} → {t3}</td><td><b>4</b> (on entry)</td></tr>
+<tr><td><code>a = b + c; d = a * a</code></td><td>d</td><td>{b,c} → {a} → {d}</td><td><b>2</b></td></tr>
+<tr><td><code>x = a + b; y = x * c; z = y − a; w = z + y</code></td><td>w</td><td>{a,b,c} → {x,a,c} → {y,a} → {z,y} → {w}</td><td><b>3</b></td></tr>
+<tr><td><code>t1 = a * b; t2 = t1 + c; t3 = t1 − d; t4 = t2 * t3</code></td><td>t4</td><td>{a,b,c,d} → {t1,c,d} → {t1,t2,d} → {t2,t3} → {t4}</td><td><b>4</b></td></tr>
+</tbody></table></div>
+<div class="reg-calc" data-mode="code" data-live-out="w">x = a + b
+y = x * c
+z = y - a
+w = z + y</div>
+
+<h3>Worked example 10: the 3-register PYQ pattern</h3>
+<p>All variables are local; only the value returned (here r) is needed at the end:</p>
+<div class="grid-2">
+<pre><code>a = 1
+b = 10
+c = 20
+d = a + b
+e = c + d
+f = c + e
+b = c + e
+e = b + f
+d = 5 + e
+r = d + f      (return r)</code></pre>
+<div>
+<p>Live sets after each instruction: {a} → {a,b} → {a,b,c} → {c,d} → {c,e} → {c,e,f} → {b,f} → {e,f} → {d,f} → {r}.
+The maximum is <b>3</b> (after <code>c = 20</code> and after <code>f = c + e</code>). At <code>b = c + e</code>, c and e die, so b
+reuses one of their registers. Answer: <b>3 registers</b>.</p>
+<p>(The real question wrote <code>return d + f</code>; we use <code>r = d + f</code> with r live, which needs the same count.)</p>
+</div>
+</div>
+<div class="reg-calc" data-mode="code" data-live-out="r">a = 1
+b = 10
+c = 20
+d = a + b
+e = c + d
+f = c + e
+b = c + e
+e = b + f
+d = 5 + e
+r = d + f</div>
+
+<h3>Worked example 11: code with a branch (PYQ pattern)</h3>
+<pre><code>c = a + b;  d = c * a;  e = c + a;  x = c * c;
+if (x &gt; a) { y = a * a; }
+else       { d = d * d;  e = e * e; }</code></pre>
+<p>Only a and b are live on entry; nothing is needed after the if. Liveness goes backwards through both arms: the else-arm needs d
+and e, the then-arm needs a, and the condition needs x and a. Just after <code>e = c + a</code> the live set is {a, c, d, e}
+(c is still needed for <code>x = c * c</code>): <b>4 registers</b>. You cannot do it in 3 because four distinct values are all
+needed later at that point.</p>
+<div class="reg-calc" data-mode="code">B1: c = a + b; d = c * a; e = c + a; x = c * c; if x &gt; a -&gt; B2 B3
+B2: y = a * a -&gt; exit
+B3: d = d * d; e = e * e</div>
+
+<div class="callout note">
+  <div class="callout-title">Spilling and a simple code generator</div>
+  <p>When the live values exceed the registers, some value must be <b>spilled</b>: stored to memory and reloaded before its next use,
+  which costs a store and a load. A good victim is the value whose next use is farthest away (next-use information) or a value that is
+  already in memory unchanged (its register can be freed with no store). The Dragon book's <b>simple code generator</b> keeps a
+  <b>register descriptor</b> (which names each register holds) and an <b>address descriptor</b> (where the current value of each name
+  lives: register, memory, or both). For <code>x = y op z</code>, <b>getReg</b> picks registers: reuse the register already holding y
+  if y is not live afterwards, else an empty register, else spill one; emit <code>LD</code> for operands not in registers, then
+  <code>OP</code>, and update the descriptors. Live variables are stored back at the end of the block.</p>
+</div>
+</section>
+
+<!-- ===================================================== -->
+<section id="sethi-ullman">
+<h2>Sethi–Ullman labelling for expression trees</h2>
+<p>For an expression <em>tree</em> (no common sub-expressions) the minimum registers needed to evaluate it without storing temporaries
+is computed bottom-up:</p>
+<div class="formula">
+  <div class="f-name">Labels (Ershov numbers)</div>
+  <div class="f-expr">leaf: 1 (but a <b>right</b> leaf is 0 on a machine whose instructions can take a memory operand) <br>
+  interior node with children labels l₁, l₂: label = max(l₁, l₂) if l₁ ≠ l₂, else l₁ + 1</div>
+  <div class="f-where">The root's label is the minimum number of registers. Evaluate the child with the larger label first; with equal labels one register stays busy holding the first result, hence +1.</div>
+</div>
+<div class="grid-2">
+  <div class="card c1"><h4>"regs" machine (operands must be in registers)</h4><p>Every leaf = 1. <code>(a + b) * (c + d)</code>: each + has two 1-leaves → 2; root has 2, 2 → <b>3</b>.</p></div>
+  <div class="card c2"><h4>"mem" machine (<code>OP R, mem</code> allowed)</h4><p>Left leaf 1, right leaf 0. <code>a + b</code> → max(1, 0) = 1; root 1, 1 → <b>2</b>.</p></div>
+</div>
+
+<figure class="diagram">
+<svg viewBox="0 0 640 230" role="img" aria-label="Sethi-Ullman labelled tree">
+  <circle class="box c5" cx="320" cy="26" r="17"/><text class="txt mid mono bold" x="320" y="31">−</text><text class="txt small c5 bold" x="344" y="24">4 / 3</text>
+  <circle class="box c3" cx="170" cy="90" r="17"/><text class="txt mid mono bold" x="170" y="95">*</text><text class="txt small c3 bold" x="194" y="88">3 / 2</text>
+  <circle class="box c3" cx="470" cy="90" r="17"/><text class="txt mid mono bold" x="470" y="95">*</text><text class="txt small c3 bold" x="494" y="88">3 / 2</text>
+  <circle class="box c1" cx="95" cy="150" r="15"/><text class="txt mid mono bold" x="95" y="155">+</text><text class="txt tiny c1 bold" x="58" y="148">2/1</text>
+  <circle class="box c1" cx="245" cy="150" r="15"/><text class="txt mid mono bold" x="245" y="155">+</text><text class="txt tiny c1 bold" x="266" y="148">2/1</text>
+  <circle class="box c1" cx="395" cy="150" r="15"/><text class="txt mid mono bold" x="395" y="155">+</text><text class="txt tiny c1 bold" x="358" y="148">2/1</text>
+  <circle class="box c1" cx="545" cy="150" r="15"/><text class="txt mid mono bold" x="545" y="155">+</text><text class="txt tiny c1 bold" x="566" y="148">2/1</text>
+  <text class="txt mid mono" x="65" y="212">a</text><text class="txt mid mono" x="125" y="212">b</text>
+  <text class="txt mid mono" x="215" y="212">c</text><text class="txt mid mono" x="275" y="212">d</text>
+  <text class="txt mid mono" x="365" y="212">e</text><text class="txt mid mono" x="425" y="212">f</text>
+  <text class="txt mid mono" x="515" y="212">g</text><text class="txt mid mono" x="575" y="212">h</text>
+  <text class="txt tiny muted" x="65" y="226">1/1</text><text class="txt tiny muted" x="118" y="226">1/0</text>
+  <line class="ln" x1="306" y1="36" x2="184" y2="80"/><line class="ln" x1="334" y1="36" x2="456" y2="80"/>
+  <line class="ln" x1="158" y1="102" x2="105" y2="138"/><line class="ln" x1="182" y1="102" x2="235" y2="138"/>
+  <line class="ln" x1="458" y1="102" x2="405" y2="138"/><line class="ln" x1="482" y1="102" x2="535" y2="138"/>
+  <line class="ln" x1="87" y1="163" x2="68" y2="198"/><line class="ln" x1="103" y1="163" x2="122" y2="198"/>
+  <line class="ln" x1="237" y1="163" x2="218" y2="198"/><line class="ln" x1="253" y1="163" x2="272" y2="198"/>
+  <line class="ln" x1="387" y1="163" x2="368" y2="198"/><line class="ln" x1="403" y1="163" x2="422" y2="198"/>
+  <line class="ln" x1="537" y1="163" x2="518" y2="198"/><line class="ln" x1="553" y1="163" x2="572" y2="198"/>
+</svg>
+<figcaption><b>Figure 10.5</b> <code>(a+b)*(c+d) − (e+f)*(g+h)</code> labelled "regs / mem": <b>4</b> registers if all operands must be loaded, <b>3</b> if the right operand may be in memory.</figcaption>
+</figure>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Expression</th><th>regs model</th><th>mem model</th></tr></thead>
+<tbody>
+<tr><td><code>(a + b) * (c + d)</code></td><td>3</td><td>2</td></tr>
+<tr><td><code>(a − b) + e * (c + d)</code></td><td>3</td><td>2</td></tr>
+<tr><td><code>a + b + c + d</code> (left-deep)</td><td>2</td><td>1</td></tr>
+<tr><td><code>a + (b + (c + d))</code> (right-deep)</td><td>2</td><td>2</td></tr>
+<tr><td><code>(a+b)*(c+d) − (e+f)*(g+h)</code></td><td>4</td><td>3</td></tr>
+</tbody></table></div>
+<p>Left-deep chains need few registers because each new operand is a leaf; right-deep chains force the left value to wait.</p>
+<div class="grid-2">
+<div class="reg-calc" data-mode="tree" data-machine="regs">(a + b) * (c + d) - (e + f) * (g + h)</div>
+<div class="reg-calc" data-mode="tree" data-machine="mem">(a + b) * (c + d) - (e + f) * (g + h)</div>
+</div>
+</section>
+
+<!-- ===================================================== -->
+<section id="drill-sec">
+<h2>Drill: name the transformation</h2>
+<div class="drill" data-options="Constant folding|Constant propagation|Copy propagation|CSE|Dead-code elimination|Strength reduction|Peephole" data-title="Drill: which optimisation turns the left into the right?">
+  <div class="drill-item" data-a="Constant folding" data-why="Both operands are literals; the value is computed at compile time."><code>x = 60 * 24</code> → <code>x = 1440</code></div>
+  <div class="drill-item" data-a="Constant propagation" data-why="x is known to be 5 at the use; its value replaces the name."><code>x = 5; y = x + z</code> → <code>x = 5; y = 5 + z</code></div>
+  <div class="drill-item" data-a="Copy propagation" data-why="The use of a is replaced by b because a = b is a copy."><code>a = b; c = a * 2</code> → <code>a = b; c = b * 2</code></div>
+  <div class="drill-item" data-a="CSE" data-why="b + c is already computed in t and neither operand changed."><code>t = b + c; u = b + c</code> → <code>t = b + c; u = t</code></div>
+  <div class="drill-item" data-a="Dead-code elimination" data-why="The value assigned to y is never used before y is reassigned."><code>y = a * b; y = 3; print y</code> → <code>y = 3; print y</code></div>
+  <div class="drill-item" data-a="Strength reduction" data-why="Multiplication by a power of two replaced by a cheaper shift."><code>x = y * 8</code> → <code>x = y &lt;&lt; 3</code></div>
+  <div class="drill-item" data-a="Peephole" data-why="A jump to a jump is collapsed in the target code window."><code>goto L1 … L1: goto L2</code> → <code>goto L2</code></div>
+  <div class="drill-item" data-a="Strength reduction" data-why="Squaring by exponentiation replaced by one multiplication."><code>x = y ** 2</code> → <code>x = y * y</code></div>
+  <div class="drill-item" data-a="Peephole" data-why="Machine idiom: an add of 1 becomes an increment instruction."><code>ADD R1, #1</code> → <code>INC R1</code></div>
+  <div class="drill-item" data-a="Dead-code elimination" data-why="The condition is always false, so the guarded code is unreachable."><code>if (0) { f(); }</code> → (nothing)</div>
+  <div class="drill-item" data-a="Constant folding" data-why="A constant condition is evaluated at compile time."><code>if 3 &gt; 2 goto L</code> → <code>goto L</code></div>
+  <div class="drill-item" data-a="CSE" data-why="Same address computation 4*i appears twice in the block."><code>t1 = 4*i; …; t3 = 4*i</code> → <code>t3 = t1</code></div>
+</div>
+</section>
+
+<!-- ===================================================== -->
+<section id="worked">
+<h2>Worked GATE-style problems</h2>
+
+<div class="q nat" data-answer="4">
+  <div class="q-head"><span class="q-num">W1</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>How many basic blocks does this code have?</p>
+<pre><code>1) f = 1
+2) i = 2
+3) if i &gt; n goto 7
+4) f = f * i
+5) i = i + 1
+6) goto 3
+7) return f</code></pre>
+  <details class="solution"><summary>Solution</summary><div><p>Leaders: 1 (first), 3 (target of 6), 4 (follows conditional jump 3), 7 (target of 3, follows 6). Blocks {1,2}, {3}, {4,5,6}, {7}: <span class="ans">4</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="6">
+  <div class="q-head"><span class="q-num">W2</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>For the 17-instruction listing of Figure 8.7 (section <a href="#basic-blocks">Basic blocks</a>), how many basic blocks are there?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Leaders: 1 (first); 2 (target of 11); 3 (target of 9); 10 (after jump 9); 12 (after jump 11); 13 (target of 17). <span class="ans">6</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="8">
+  <div class="q-head"><span class="q-num">W3</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>For the same listing, how many edges does the flow graph have (no ENTRY / EXIT nodes)?</p>
+  <details class="solution"><summary>Solution</summary><div><p>B1→B2, B2→B3, B3→B3, B3→B4, B4→B2, B4→B5, B5→B6, B6→B6: <span class="ans">8</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">W4</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>Consider the basic block <code>a = b + c; c = a + d; d = b + c; e = d − b; a = e + b</code>. The minimum number of nodes and
+  edges present in the DAG representation of the block are, respectively:</p>
+  <ol class="opts"><li>6 and 6</li><li>8 and 10</li><li>9 and 12</li><li>4 and 4</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>e = d − b = (b + c₁) − b = c₁, so e labels c's node; a = e + b = c₁ + b = d's node. Nodes: b₀, c₀, d₀, +(b,c), +(·,d), +(b,·): 6 nodes, 6 edges.
+  (8 and 10 is plain value numbering without simplification, a distractor.) <span class="ans">A</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="10">
+  <div class="q-head"><span class="q-num">W5</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>The minimum number of total variables required to convert the following code to static single assignment form is ____.</p>
+<pre><code>x = u - t;
+y = x * v;
+x = y + w;
+y = t - z;
+y = x * y;</code></pre>
+  <details class="solution"><summary>Solution</summary><div><p>Five assignments ⇒ x1, y1, x2, y2, y3. Names only read: u, t, v, w, z (5). Total <span class="ans">10</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="4">
+  <div class="q-head"><span class="q-num">W6</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>Only a and b are live on entry and no variable is live after the if-statement. What is the minimum number of registers needed
+  to execute this code without spilling?</p>
+<pre><code>c = a + b; d = c * a; e = c + a; x = c * c;
+if (x &gt; a) { y = a * a; } else { d = d * d; e = e * e; }</code></pre>
+  <details class="solution"><summary>Solution</summary><div><p>After <code>e = c + a</code>: a (needed by the condition and the then-arm), c (needed by <code>x = c * c</code>), d and e (else-arm) are all live: 4. No point needs more. <span class="ans">4</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="3">
+  <div class="q-head"><span class="q-num">W7</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>All variables are in registers and only the final result is needed. Minimum registers without spilling?</p>
+<pre><code>a = 1; b = 10; c = 20; d = a + b; e = c + d; f = c + e;
+b = c + e; e = b + f; d = 5 + e; return d + f;</code></pre>
+  <details class="solution"><summary>Solution</summary><div><p>Live after each statement: {a}, {a,b}, {a,b,c}, {c,d}, {c,e}, {c,e,f}, {b,f}, {e,f}, {d,f}. Maximum 3. <span class="ans">3</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A,C,D">
+  <div class="q-head"><span class="q-num">W8</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>Which of the following are machine-independent optimisations?</p>
+  <ol class="opts"><li>Loop-invariant code motion</li><li>Replacing <code>ADD R1, #1</code> with <code>INC R1</code></li><li>Common sub-expression elimination</li><li>Constant folding</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Code motion, CSE and folding work on the IR without knowing the target. Using INC is a machine idiom (peephole, machine-dependent). <span class="ans">A, C, D</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W9</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>The block <code>a = b + c; b = a − d; c = b + c; d = a − d</code> is optimised with its DAG, and only a, c and d are live on exit.
+  Which code is correct?</p>
+  <ol class="opts"><li><code>a = b + c; b = a − d; c = b + c</code></li><li><code>a = b + c; d = a − d; c = d + c</code></li><li><code>a = b + c; d = a − d; c = a + c</code></li><li><code>d = b + c − d; c = d + c</code></li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>b and d share the − node; b is dead so compute it into d. c's node is + (that node, c₀), so <code>c = d + c</code>. Option A never sets d. <span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="3">
+  <div class="q-head"><span class="q-num">W10</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>How many natural loops does the flow graph of Figure 8.7 have?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Back edges B3→B3, B4→B2, B6→B6; each gives one natural loop ({B3}, {B2,B3,B4}, {B6}). <span class="ans">3</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="4">
+  <div class="q-head"><span class="q-num">W11</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>Using Sethi–Ullman labelling on a machine where both operands must be in registers, how many registers are needed to evaluate
+  <code>(a + b) * (c + d) − (e + f) * (g + h)</code> without storing intermediate results?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Leaves 1; each + gets 2; each * gets 2 = 2 → 3; root 3 = 3 → 4. <span class="ans">4</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">W12</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Replacing <code>x = y * 2</code> by <code>x = y + y</code> is an example of</p>
+  <ol class="opts"><li>constant folding</li><li>copy propagation</li><li>strength reduction</li><li>code motion</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>A costly multiply becomes a cheap add. <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="10">
+  <div class="q-head"><span class="q-num">W13</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>How many nodes are in the DAG of <code>t1 = 4 * i; t2 = a[t1]; t3 = 4 * i; t4 = b[t3]; t5 = t2 * t4; prod = prod + t5</code>
+  (leaves included; arrays a and b are leaves)?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Leaves 4, i, a, b, prod₀ (5). Interior: <code>4 * i</code> (shared by t1, t3), <code>a[·]</code>, <code>b[·]</code>, <code>*</code>, <code>+</code> (5). <span class="ans">10</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">W14</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>After constant propagation, folding, copy propagation, CSE, algebraic simplification and dead-code elimination (repeated until
+  nothing changes), with only e and f live on exit, the block <code>a = 2; b = a * 4; c = b + x; d = b + x; e = d * 1; f = c</code> becomes</p>
+  <ol class="opts"><li><code>b = 8; c = b + x; e = c; f = c</code></li><li><code>c = 8 + x; d = c; e = d; f = c</code></li><li><code>e = 8 + x; f = 8 + x</code></li><li><code>c = 8 + x; e = c; f = c</code></li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>b = 8 folds into c and d; d = c by CSE; e = d * 1 = d = c; a, b, d become dead. C computes 8 + x twice, which CSE would undo. <span class="ans">D</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A,B">
+  <div class="q-head"><span class="q-num">W15</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>In the flow graph of Figure 8.7 (B1…B6), which statements are true?</p>
+  <ol class="opts"><li>B2 dominates B4.</li><li>B4 → B2 is a back edge.</li><li>B5 belongs to the natural loop of B4 → B2.</li><li>B3 → B4 is a back edge.</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Every path to B4 passes B2 (and B3): A true. B2 dom B4, so B4→B2 is a back edge: B true. Loop of B4→B2 = {B2,B3,B4}: C false. B4 does not dominate B3: D false. <span class="ans">A, B</span>.</p></div></details>
+</div>
+</section>
+
+<!-- ===================================================== -->
+<section id="practice">
+<h2>Practice problems</h2>
+
+<div class="q nat" data-answer="6">
+  <div class="q-head"><span class="q-num">P1</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Number of basic blocks in: <code>(1) read x (2) if x &gt; 0 goto (5) (3) y = −x (4) goto (6) (5) y = x (6) z = y * 2 (7) if z &gt; 100 goto (9) (8) z = 100 (9) print z</code></p>
+  <details class="solution"><summary>Solution</summary><div><p>Leaders 1, 3, 5, 6, 8, 9. <span class="ans">6</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="7">
+  <div class="q-head"><span class="q-num">P2</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Number of edges in the flow graph of P1.</p>
+  <details class="solution"><summary>Solution</summary><div><p>B1→B2, B1→B3, B2→B4, B3→B4, B4→B5, B4→B6, B5→B6. <span class="ans">7</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="6">
+  <div class="q-head"><span class="q-num">P3</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>Number of leaders in: <code>1) i = 0 2) j = 0 3) if j &gt;= n goto 9 4) t = a[j] 5) if t != x goto 7 6) i = i + 1 7) j = j + 1 8) goto 3 9) return i</code></p>
+  <details class="solution"><summary>Solution</summary><div><p>1 (first), 3 (target of 8), 4 (after 3), 6 (after 5), 7 (target of 5), 9 (target of 3, after 8). <span class="ans">6</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P4</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>In P3's flow graph, the natural loop of the back edge into block B2 (instruction 3) is</p>
+  <ol class="opts"><li>{B2, B5}</li><li>{B2, B3, B4, B5}</li><li>{B1, B2, B3, B4, B5}</li><li>{B3, B4, B5}</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Back edge B5→B2. Nodes reaching B5 without passing B2: B3, B4. Loop = {B2, B3, B4, B5}. <span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P5</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Treating + and * as commutative, the DAG of <code>x = a + b; y = b + a; z = x * y</code> has how many nodes and edges?</p>
+  <ol class="opts"><li>5 and 6</li><li>5 and 4</li><li>4 and 4</li><li>3 and 2</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Leaves a, b; one + node (x, y); one * node with both edges to the + node. 4 nodes, 4 edges. <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="6">
+  <div class="q-head"><span class="q-num">P6</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>Number of nodes in the DAG of <code>p = q * r; q = p + s; t = q * r; u = p + s</code>.</p>
+  <details class="solution"><summary>Solution</summary><div><p>Leaves q₀, r₀, s₀. <code>*(q₀,r₀)</code> [p]; <code>+(p,s₀)</code> [q]; <code>t = q * r</code> uses the new q, so new <code>*</code> [t]; <code>u = p + s</code> matches q's node [u]. 3 + 3 = <span class="ans">6</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="7">
+  <div class="q-head"><span class="q-num">P7</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>Number of nodes in the DAG of <code>a = b + c; b = b − d; c = c + d; e = b + c</code>.</p>
+  <details class="solution"><summary>Solution</summary><div><p>Leaves b₀, c₀, d₀; four interior nodes, none shared (b and c are reassigned before <code>b + c</code> is recomputed). <span class="ans">7</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P8</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>In <code>x = a[i]; a[j] = y; z = a[i]</code>, the DAG does not let z reuse x's node because</p>
+  <ol class="opts"><li>the store to <code>a[j]</code> may change <code>a[i]</code> (i may equal j)</li><li>DAGs never share array loads</li><li>x is dead</li><li>i is reassigned</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Array stores kill all nodes reading the array. <span class="ans">A</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A,C">
+  <div class="q-head"><span class="q-num">P9</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>Which statements about basic blocks are true?</p>
+  <ol class="opts"><li>The instruction following a conditional jump is a leader.</li><li>A conditional jump instruction is always a leader.</li><li>A block can have at most two successors when it ends in a two-way conditional jump.</li><li>Every labelled instruction is a leader.</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>B: the jump ends a block. D: only a label that is the target of some jump. <span class="ans">A, C</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="4">
+  <div class="q-head"><span class="q-num">P10</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>Minimum registers for <code>t1 = a * b; t2 = t1 + c; t3 = t1 − d; t4 = t2 * t3</code>, with a, b, c, d live on entry and only t4 live on exit.</p>
+  <details class="solution"><summary>Solution</summary><div><p>4 values live on entry; after <code>t1 = a * b</code>: {t1, c, d}; then {t1, t2, d}; {t2, t3}; {t4}. Maximum 4. <span class="ans">4</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="3">
+  <div class="q-head"><span class="q-num">P11</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Minimum registers for <code>p = a + b; q = p * p; r = q − a; s = r + b</code> (a, b live on entry; s live on exit).</p>
+  <details class="solution"><summary>Solution</summary><div><p>{a,b} → {p,a,b} → {q,a,b} → {r,b} → {s}. Maximum 3. <span class="ans">3</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="2">
+  <div class="q-head"><span class="q-num">P12</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Sethi–Ullman, on a machine with register-memory instructions (right leaf label 0): registers needed for <code>(a − b) + e * (c + d)</code>.</p>
+  <details class="solution"><summary>Solution</summary><div><p><code>a − b</code>: 1; <code>c + d</code>: 1; <code>e * (c+d)</code>: left leaf 1, right 1 → 2; root max(1, 2) = 2. <span class="ans">2</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="9">
+  <div class="q-head"><span class="q-num">P13</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Total variables in the SSA form of <code>p = a − b; q = p * c; p = u * v; q = p + q</code>.</p>
+  <details class="solution"><summary>Solution</summary><div><p>p1, q1, p2, q2 + a, b, c, u, v. <span class="ans">9</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P14</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>After copy propagation and dead-code elimination (c and e live), <code>a = b; c = a + d; e = a * 2</code> becomes</p>
+  <ol class="opts"><li><code>a = b; c = b + d; e = b * 2</code></li><li><code>c = b + d; e = b * 2</code></li><li><code>c = a + d; e = a * 2</code></li><li><code>e = b * 2</code></li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Uses of a become b; then <code>a = b</code> has no uses and a is dead. <span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A,B,D">
+  <div class="q-head"><span class="q-num">P15</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>Which are typical peephole optimisations?</p>
+  <ol class="opts"><li>Removing a load right after a store of the same register to the same location</li><li>Replacing a jump to an unconditional jump by a jump to the final target</li><li>Global register allocation by graph colouring</li><li>Using an auto-increment addressing mode</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Graph colouring needs whole-procedure liveness; it is not a window optimisation. <span class="ans">A, B, D</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">P16</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>An edge a → h in a flow graph is a back edge if and only if</p>
+  <ol class="opts"><li>h comes before a in program order</li><li>a dominates h</li><li>h is the entry node</li><li>h dominates a</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>By definition the head dominates the tail. (A describes a retreating edge in some orders, which equals a back edge only in reducible graphs.) <span class="ans">D</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="2">
+  <div class="q-head"><span class="q-num">P17</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Minimum registers for <code>a = b + c; d = a * a</code> (b, c live on entry; only d live on exit).</p>
+  <details class="solution"><summary>Solution</summary><div><p>Live: {b,c} → {a} → {d}. At the first instruction b and c die, so a can take one of their registers. <span class="ans">2</span>.</p></div></details>
+</div>
+</section>
+
+<!-- ===================================================== -->
+<section id="revision">
+<h2>Traps and quick revision</h2>
+
+<div class="callout trap">
+  <div class="callout-title">Mistakes that cost marks</div>
+  <ul>
+    <li>Skipping rule 3 after a <em>conditional</em> jump, or making the jump itself a leader.</li>
+    <li>Counting ENTRY / EXIT as blocks, or the edge to EXIT as a flow-graph edge.</li>
+    <li>Reusing a DAG node after one of its operands was reassigned (b + c after b changed is a <em>new</em> node).</li>
+    <li>Reusing an array load across a store to the same array.</li>
+    <li>Answering 8/10 when the question asks for the <em>minimum</em> DAG and offers 6/6.</li>
+    <li>SSA count: forgetting the original names that are only read (u, t, v, w, z).</li>
+    <li>Register count: forgetting values live on entry, or the values needed by the <em>other</em> branch.</li>
+    <li>Sethi–Ullman: giving a right leaf label 1 on a register-memory machine (it is 0), or forgetting +1 for equal labels.</li>
+  </ul>
+</div>
+
+<div class="quick-rev">
+  <ul>
+    <li>Leaders: first instruction, jump targets, instruction after any jump.</li>
+    <li>Blocks = number of leaders; a block runs leader … next leader − 1.</li>
+    <li>CFG edge B→C: B jumps to C, or C follows B and B does not end in goto.</li>
+    <li>d dom n: every path from entry to n goes through d; idom gives the dominator tree.</li>
+    <li>Back edge a→h: h dom a. Natural loop: h + nodes reaching a without passing h.</li>
+    <li>Reducible: removing back edges leaves an acyclic graph; structured code is reducible.</li>
+    <li>Next-use: scan the block backwards; attach info, kill the target, make operands live.</li>
+    <li>DAG: leaves x₀, reuse (op, children), attach labels, kill on reassignment, stores kill loads.</li>
+    <li>DAG nodes include leaves; edges = 2 per binary node.</li>
+    <li>Rebuild from DAG: one instruction per needed node, prefer live labels, copy into extra live labels.</li>
+    <li>SSA total = assignments + names read before any assignment.</li>
+    <li>Fold: constants only; propagate: known constant replaces name; copy prop: x = y lets uses of x read y.</li>
+    <li>Strength reduction: x*2 → x+x, x² → x*x, x*8 → x&lt;&lt;3.</li>
+    <li>Dead code: target not live afterwards; repeat after each deletion.</li>
+    <li>Peephole: redundant LD/ST, unreachable code, jump chains, algebra, machine idioms (INC).</li>
+    <li>Machine-dependent: register allocation, instruction selection / scheduling, idioms.</li>
+    <li>Min registers = max values simultaneously live (entry values count).</li>
+    <li>Branch code: take the union of what each arm needs.</li>
+    <li>Sethi–Ullman: equal children → +1, else max; mem machine right leaf = 0.</li>
+    <li>Spill: store and later reload; pick the value with the farthest next use.</li>
+    <li>getReg: reuse the operand's register if it dies, else a free one, else spill.</li>
+  </ul>
+</div>
+</section>
+
+</main>
+<aside id="toc" aria-label="On this page"></aside>
+</div>
+
+<script src="assets/cd-core.js"></script>
+<script src="assets/cd-parse.js"></script>
+<script src="assets/cd-ir.js"></script>
+<script src="assets/cd-runtime.js"></script>
+</body>
+</html>

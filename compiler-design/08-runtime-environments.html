@@ -1,0 +1,853 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>08 · Runtime Environments — GATE CSE Compiler Design</title>
+<script>(function(){try{var t=localStorage.getItem('cd-theme');if(!t)t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.setAttribute('data-theme',t);}catch(e){}})();</script>
+<link rel="stylesheet" href="assets/cd.css">
+</head>
+<body data-page="08">
+<svg class="svg-defs" aria-hidden="true" focusable="false"><defs>
+  <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c1" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c2" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c3" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c4" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c5" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c6" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c6" d="M0,0 L10,5 L0,10 z"/></marker>
+</defs></svg>
+
+<div class="app">
+<nav id="sidebar" aria-label="Chapters"></nav>
+
+<main class="content">
+
+<header class="chapter-hero">
+  <div class="eyebrow">Chapter 08 · Translation</div>
+  <h1>Runtime Environments: Storage, Activations, Scope &amp; Parameter Passing</h1>
+  <p class="lede">A compiler must decide, at compile time, where every name will live at run time and how a procedure call will find its data.
+  This chapter covers the run-time picture GATE asks about: the layout of a running program (code, static data, heap, stack), static vs stack vs
+  heap allocation, activation trees and the control stack, the fields of an activation record and who fills them, access links and displays for
+  nested procedures, <strong>static vs dynamic scoping</strong> output questions, the four <strong>parameter-passing</strong> methods with their
+  classic traps (<code>swap(i, a[i])</code>, aliasing, Jensen's device), and heap management with garbage collection.</p>
+  <div class="meta-row">
+    <span class="chip c1"><b>Syllabus</b> Runtime environments</span>
+    <span class="chip c4"><b>GATE weight</b> ≈ 1 question / year (scope or parameter-passing output, recursion / activation records)</span>
+    <span class="chip c2"><b>Reading</b> ~2.5 h</span>
+  </div>
+</header>
+
+<div class="radar">
+  <div class="radar-title">🎯 Exam radar: how GATE tests this chapter</div>
+  <ul>
+    <li><span class="r-topic">Static vs dynamic scope output</span><span class="r-bar" style="--v:85%"></span><span class="r-note">A short program with a global and a local of the same name; "what is printed under static / dynamic scoping?"</span></li>
+    <li><span class="r-topic">Parameter-passing output</span><span class="r-bar" style="--v:75%"></span><span class="r-note">Call by value / reference / value-result / name: final values after a call, especially with aliasing (same variable passed twice) or <code>a[i]</code>.</span></li>
+    <li><span class="r-topic">Storage allocation facts</span><span class="r-bar" style="--v:55%"></span><span class="r-note">Recursion needs a stack; dynamic data needs a heap; static allocation and FORTRAN; what an activation record holds.</span></li>
+    <li><span class="r-topic">Activation trees / recursion counts</span><span class="r-bar" style="--v:45%"></span><span class="r-note">Number of calls of a recursive function, maximum number of activation records on the stack.</span></li>
+    <li><span class="r-topic">Access links, displays, GC</span><span class="r-bar" style="--v:25%"></span><span class="r-note">Which AR the access link points to; reference counting and cycles; dangling references.</span></li>
+  </ul>
+</div>
+
+<!-- ============================================================ -->
+<section id="storage-organisation">
+<h2>Storage organisation of a running program</h2>
+
+<p>The operating system gives the program a logical address space. The compiler (with the OS and linker) divides it into areas whose sizes are
+fixed or variable:</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 340" role="img" aria-label="Run-time memory layout">
+  <rect class="box c4" x="200" y="20" width="220" height="50" rx="4"/><text class="txt mid bold" x="310" y="42">Code</text><text class="txt mid tiny" x="310" y="60">target instructions (size fixed at compile time)</text>
+  <rect class="box c2" x="200" y="70" width="220" height="50" rx="4"/><text class="txt mid bold" x="310" y="92">Static / global data</text><text class="txt mid tiny" x="310" y="110">globals, static locals, constants</text>
+  <rect class="box c3" x="200" y="120" width="220" height="60" rx="4"/><text class="txt mid bold" x="310" y="146">Heap</text><text class="txt mid tiny" x="310" y="164">malloc / new; grows toward higher addresses ↓</text>
+  <rect class="box plain" x="200" y="180" width="220" height="70" rx="4"/><text class="txt mid small muted" x="310" y="218">free memory</text>
+  <rect class="box c1" x="200" y="250" width="220" height="70" rx="4"/><text class="txt mid bold" x="310" y="278">Stack</text><text class="txt mid tiny" x="310" y="296">activation records; grows toward lower addresses ↑</text>
+  <line class="ln c3 thick" x1="310" y1="182" x2="310" y2="205" marker-end="url(#arr-c3)"/>
+  <line class="ln c1 thick" x1="310" y1="248" x2="310" y2="225" marker-end="url(#arr-c1)"/>
+  <text class="txt small" x="440" y="30">low addresses</text><text class="txt small" x="440" y="318">high addresses</text>
+  <text class="txt small c4" x="40" y="48">fixed size,</text><text class="txt small c4" x="40" y="64">known statically</text>
+  <text class="txt small c3" x="40" y="150">variable size,</text><text class="txt small c3" x="40" y="166">explicit lifetime</text>
+  <text class="txt small c1" x="40" y="280">variable size,</text><text class="txt small c1" x="40" y="296">LIFO lifetime</text>
+  <text class="txt tiny muted" x="440" y="210">heap and stack grow toward each other,</text><text class="txt tiny muted" x="440" y="224">so either can use the free space</text>
+</svg>
+<figcaption><b>Figure 8.1</b> Typical subdivision of run-time memory (Dragon book Fig. 7.1). Code and static data are fixed; heap and stack change while the program runs.</figcaption>
+</figure>
+
+<div class="callout def">
+  <div class="callout-title">Static vs dynamic storage decisions</div>
+  <p>A storage-allocation decision is <strong>static</strong> if the compiler can make it by looking only at the program text (e.g. the address of a
+  global); it is <strong>dynamic</strong> if it can be made only while the program runs (e.g. where the locals of the 7th recursive call live).
+  Dynamic storage comes from the <strong>stack</strong> (names local to a procedure, LIFO lifetimes) or the <strong>heap</strong> (data that may
+  outlive the procedure that created it).</p>
+</div>
+
+<h3>Three allocation strategies</h3>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th></th><th>Static allocation</th><th>Stack allocation</th><th>Heap allocation</th></tr></thead>
+<tbody>
+<tr><td>When addresses are bound</td><td>Compile / link time, once for the whole run</td><td>At each call (new AR pushed); freed at return</td><td>At an explicit request (<code>malloc</code>, <code>new</code>); freed explicitly or by GC</td></tr>
+<tr><td>Recursion</td><td class="no">✗ — one copy of each local; a recursive call would overwrite the caller's locals</td><td class="yes">✓ — every activation gets its own record</td><td class="yes">✓ (ARs can even live in the heap, e.g. closures)</td></tr>
+<tr><td>Dynamic data structures (lists, trees whose size is known only at run time)</td><td class="no">✗</td><td class="no">✗ (data dies at return)</td><td class="yes">✓</td></tr>
+<tr><td>Locals keep their values between calls</td><td class="yes">✓ (like C <code>static</code>)</td><td class="no">✗</td><td>depends on the program</td></tr>
+<tr><td>Sizes must be known at compile time</td><td>Yes (all objects)</td><td>Fixed-size part yes; variable-length arrays can sit at the top of the AR</td><td>No</td></tr>
+<tr><td>Speed</td><td>Fastest (absolute addresses)</td><td>Fast (offset from a frame pointer)</td><td>Slowest (search free list, fragmentation, GC)</td></tr>
+<tr><td>Typical use</td><td>FORTRAN-77, globals and <code>static</code> variables in C</td><td>Locals and parameters in C, Pascal, Java methods</td><td>Objects, linked structures, strings of unknown size</td></tr>
+</tbody></table></div>
+
+<div class="callout trap">
+  <div class="callout-title">Trap: what needs what</div>
+  <ul>
+    <li><b>Recursion</b> requires <em>dynamic</em> allocation of activation records (a stack). Static allocation alone cannot support it.</li>
+    <li><b>Dynamic data structures</b> (memory whose amount or lifetime is not tied to a call) require a <em>heap</em>.</li>
+    <li>A language with neither recursion nor dynamic data (classic FORTRAN-77) can be implemented with static allocation only.</li>
+  </ul>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="activations">
+<h2>Procedure activations, activation trees and the control stack</h2>
+
+<p>Each execution of a procedure body is an <strong>activation</strong>; its <strong>lifetime</strong> is the time from the call to the return.
+Because a called procedure finishes before its caller continues, lifetimes are properly nested. That lets us draw all activations of one run as a
+tree:</p>
+
+<div class="callout def">
+  <div class="callout-title">Activation tree</div>
+  <ul>
+    <li>Each node is one activation; the root is the activation of <code>main</code> (or the first call).</li>
+    <li>The children of node p are the activations called by p, in left-to-right order of their calls.</li>
+    <li>The sequence of calls = <strong>preorder</strong> of the tree; the sequence of returns = <strong>postorder</strong>.</li>
+    <li>At any moment, the <strong>control stack</strong> holds exactly the activations on the path from the root to the node currently executing.</li>
+  </ul>
+</div>
+
+<p>So "the maximum number of activation records on the stack" = the height of the activation tree counted in nodes (its depth), and "the number
+of activations" = the number of nodes. Try both on <code>fib</code>:</p>
+
+<div class="act-tree" data-call="fib(4)">
+int fib(int n) {
+  if (n &lt;= 1) return n;
+  return fib(n - 1) + fib(n - 2);
+}
+</div>
+
+<div class="formula">
+  <div class="f-name">Number of activations of the naive Fibonacci</div>
+  <div class="f-expr">C(n) = C(n − 1) + C(n − 2) + 1, &nbsp; C(0) = C(1) = 1 &nbsp;⇒&nbsp; C(n) = 2·F(n + 1) − 1</div>
+  <div class="f-where">F(1) = F(2) = 1. C(4) = 2·5 − 1 = 9, C(5) = 2·8 − 1 = 15, C(6) = 2·13 − 1 = 25. Maximum stack depth for fib(n) = n activations (fib(n), fib(n−1), …, fib(1)), plus main if counted.</div>
+</div>
+
+<h3>A divide-and-conquer recursion (quicksort shape)</h3>
+<p>The recursion below splits a range like quicksort does with a perfect pivot. The tree is balanced, so depth grows only logarithmically even though
+every element is reached.</p>
+<div class="act-tree" data-call="qs(1, 7)">
+void qs(int lo, int hi) {
+  if (lo &gt;= hi) return;
+  int m = (lo + hi) / 2;
+  qs(lo, m - 1);
+  qs(m + 1, hi);
+}
+</div>
+<p><code>qs(1,7)</code> → <code>qs(1,3)</code>, <code>qs(5,7)</code> → four leaf calls <code>qs(1,1)</code>, <code>qs(3,3)</code>, <code>qs(5,5)</code>,
+<code>qs(7,7)</code>: 7 activations, maximum 3 records on the stack.</p>
+
+<h3>Printing on the way down and on the way up</h3>
+<p>Statements before the recursive call run in preorder (going down); statements after it run in postorder (coming back up).</p>
+<div class="act-tree" data-call="f(3)">
+void f(int n) { if (n == 0) return; print(n); f(n - 1); print(n); }
+</div>
+<p>Output <code>3 2 1 1 2 3</code>; activations of f: f(3), f(2), f(1), f(0) — 4 records of f on the stack at the deepest point (5 if the record of <code>main</code> that called f(3) is counted).</p>
+
+<div class="callout tip">
+  <div class="callout-title">Counting tricks</div>
+  <ul>
+    <li>For a recursion with two calls, write the count recurrence C(n) = 1 + Σ C(arguments) and solve it with small values first.</li>
+    <li>Max stack depth follows the <em>longest</em> chain of arguments, e.g. fib(n) → fib(n−1) → … → fib(1).</li>
+    <li>"How many times is 'x' printed" = the number of tree nodes that execute the print.</li>
+  </ul>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="activation-record">
+<h2>Activation records</h2>
+
+<p>An <strong>activation record</strong> (AR, or <em>frame</em>) is the block of storage for one activation. On a stack-based implementation the AR is
+pushed at the call and popped at the return. Its fields (Dragon book order, top = closer to the caller):</p>
+
+<div class="grid-2">
+<figure class="diagram" style="margin:0">
+<svg viewBox="0 0 360 380" role="img" aria-label="Activation record fields">
+  <rect class="box c6" x="60" y="10" width="240" height="44" rx="3"/><text class="txt mid bold small" x="180" y="37">Actual parameters</text>
+  <rect class="box c6" x="60" y="54" width="240" height="44" rx="3"/><text class="txt mid bold small" x="180" y="81">Returned value</text>
+  <rect class="box c1" x="60" y="98" width="240" height="44" rx="3"/><text class="txt mid bold small" x="180" y="118">Control link</text><text class="txt mid tiny" x="180" y="134">→ caller's AR (dynamic link)</text>
+  <rect class="box c4" x="60" y="142" width="240" height="44" rx="3"/><text class="txt mid bold small" x="180" y="162">Access link</text><text class="txt mid tiny" x="180" y="178">→ lexically enclosing AR (static link)</text>
+  <rect class="box c3" x="60" y="186" width="240" height="56" rx="3"/><text class="txt mid bold small" x="180" y="208">Saved machine status</text><text class="txt mid tiny" x="180" y="226">return address, saved registers</text>
+  <rect class="box c2" x="60" y="242" width="240" height="56" rx="3"/><text class="txt mid bold small" x="180" y="264">Local data</text><text class="txt mid tiny" x="180" y="282">locals of the procedure</text>
+  <rect class="box plain" x="60" y="298" width="240" height="56" rx="3"/><text class="txt mid bold small" x="180" y="320">Temporaries</text><text class="txt mid tiny" x="180" y="338">t1, t2 … from expression evaluation</text>
+  <path class="ln c1" d="M300,120 C340,120 340,40 302,30" marker-end="url(#arr-c1)"/>
+  <text class="txt tiny c1" x="320" y="78">to</text><text class="txt tiny c1" x="312" y="90">caller</text>
+  <text class="txt tiny muted" x="10" y="372">filled partly by the caller (top) and partly by the callee (bottom)</text>
+</svg>
+</figure>
+<div>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Field</th><th>Purpose</th></tr></thead>
+<tbody>
+<tr><td>Actual parameters</td><td>Values / addresses supplied by the caller (often passed in registers when possible).</td></tr>
+<tr><td>Returned value</td><td>Space for the callee's result, read by the caller (often a register).</td></tr>
+<tr><td>Control (dynamic) link</td><td>Points to the caller's AR; restored on return. Used by dynamic scoping.</td></tr>
+<tr><td>Access (static) link</td><td>Points to the AR of the procedure that <em>lexically encloses</em> this one; used to reach non-local data under static scope with nested procedures. Not needed in C (no nested functions).</td></tr>
+<tr><td>Saved machine status</td><td>Return address (the caller's PC) and registers to restore.</td></tr>
+<tr><td>Local data</td><td>Locals declared in the procedure; offsets known at compile time.</td></tr>
+<tr><td>Temporaries</td><td>Values of intermediate expressions that do not fit in registers.</td></tr>
+</tbody></table></div>
+<div class="callout trap"><div class="callout-title">Not in the AR</div><p>Global variables and the program's code are <em>not</em> stored in an activation record; they are in static storage / the code area. Heap objects created by the call are also outside the AR (only the pointer may be local).</p></div>
+</div>
+</div>
+
+<h3>Calling and return sequences</h3>
+<p>The <strong>calling sequence</strong> allocates the AR and fills in its fields; the <strong>return sequence</strong> restores the machine state. The
+work is split between caller and callee. Design rule: fields whose sizes are fixed early (parameters, return value, links, status) sit in the middle
+so that the callee can address them with fixed offsets from the frame pointer <code>top_sp</code>.</p>
+
+<div class="grid-2">
+<div class="card c1"><h4>Calling sequence</h4>
+<ol>
+<li><b>Caller</b> evaluates the actual parameters and stores them.</li>
+<li><b>Caller</b> stores the return address and the old <code>top_sp</code> (control link) in the callee's AR, then increments <code>top_sp</code>.</li>
+<li><b>Callee</b> saves registers and other status.</li>
+<li><b>Callee</b> initialises its local data and begins execution.</li>
+</ol></div>
+<div class="card c2"><h4>Return sequence</h4>
+<ol>
+<li><b>Callee</b> places the return value next to the parameters.</li>
+<li><b>Callee</b> restores <code>top_sp</code> and the registers using the saved status, then jumps to the return address.</li>
+<li><b>Caller</b> copies the return value into its own AR (it knows where, relative to <code>top_sp</code>).</li>
+</ol></div>
+</div>
+
+<div class="callout note">
+  <div class="callout-title">Variable-length data on the stack</div>
+  <p>Arrays whose size depends on a parameter can still live on the stack: the fixed part of the AR holds a pointer to each such array, and the arrays
+  themselves are placed after the fixed part. <code>top</code> marks the actual top of stack; <code>top_sp</code> points to the end of the fixed-length
+  fields, so locals are still addressed with fixed offsets.</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="scope">
+<h2>Static vs dynamic scope</h2>
+
+<div class="callout def">
+  <div class="callout-title">Scope rules for non-local names</div>
+  <p><strong>Static (lexical) scope</strong>: a non-local name refers to the declaration in the nearest <em>textually</em> enclosing block / procedure —
+  decided at compile time from the program text (C, Pascal, Java, Python). <strong>Dynamic scope</strong>: a non-local name refers to the declaration in the
+  <em>most recently activated</em> procedure that is still active and declares it — decided at run time by walking the control stack (early Lisp, APL,
+  Bash, Perl <code>local</code>). Local names are identical under both rules; only free (non-local) names differ.</p>
+</div>
+
+<h3>The canonical example</h3>
+<pre><code>int x = 1;
+void f() { print(x); }          // x is free in f
+void g() { int x = 2; f(); }
+main()  { g(); }</code></pre>
+<p>Static scope: <code>f</code> is written at the outer level, so its <code>x</code> is the global → prints <b>1</b>. Dynamic scope: when <code>f</code>
+runs, the stack is main → g → f; the most recent activation declaring <code>x</code> is g → prints <b>2</b>.</p>
+
+<div class="scope-sim" data-scope="both">
+int x = 10, y = 20;
+void A() { x = x + 1; print(x, y); }
+void B() { int x = 5; y = y * 2; A(); print(x); }
+main() { B(); print(x, y); }
+</div>
+
+<ol class="steps">
+  <li><b>Static:</b> A's <code>x</code> is the global. B doubles the global <code>y</code> (40), then A makes global x = 11 and prints <code>11 40</code>. B prints its own <code>x</code> = 5. main prints <code>11 40</code>. Output <code>11 40 5 11 40</code>.</li>
+  <li><b>Dynamic:</b> A's <code>x</code> resolves to B's local (B is the most recent active procedure declaring x): it becomes 6, A prints <code>6 40</code>; B prints <code>6</code>; the global x was never touched: main prints <code>10 40</code>. Output <code>6 40 6 10 40</code>.</li>
+</ol>
+
+<h3>Nested procedures</h3>
+<p>With nested procedures, static scope follows the nesting of the <em>definitions</em>, not of the calls:</p>
+<div class="scope-sim" data-scope="both">
+int x = 10;
+void p() {
+  int x = 20;
+  void q() { print(x); }
+  void r() { int x = 30; q(); }
+  r();
+}
+main() { p(); print(x); }
+</div>
+<p>Static: <code>q</code> is defined inside <code>p</code>, so its <code>x</code> is p's 20 → <code>20 10</code>. Dynamic: q was called by r, whose
+<code>x</code> is 30 → <code>30 10</code>.</p>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th></th><th>Static scope</th><th>Dynamic scope</th></tr></thead>
+<tbody>
+<tr><td>Binding decided</td><td>Compile time, from program text</td><td>Run time, from the call chain</td></tr>
+<tr><td>Implementation</td><td>Access links or displays (nested procedures); in C just globals + locals</td><td><b>Deep access</b>: search the control stack via control links; <b>shallow access</b>: one central table holding the current binding of each name, saved/restored at entry/exit</td></tr>
+<tr><td>Readability / type checking</td><td>Easy to reason about, statically type-checkable</td><td>A procedure's meaning depends on who calls it</td></tr>
+<tr><td>Languages</td><td>C, C++, Java, Pascal, Python, Scheme</td><td>Early Lisp, APL, SNOBOL, shell, Perl <code>local</code>, Emacs Lisp (default)</td></tr>
+</tbody></table></div>
+
+<div class="callout tip">
+  <div class="callout-title">Method for any scope question</div>
+  <ol>
+    <li>Mark every <em>free</em> name in each procedure (used but not declared there).</li>
+    <li>Static: resolve it once, by looking at the enclosing text (outward).</li>
+    <li>Dynamic: draw the call stack at the moment of use and take the top-most activation that declares the name; globals last.</li>
+    <li>Track assignments to <em>whichever</em> variable was resolved — a dynamic-scope write may change a caller's local, leaving the global untouched.</li>
+  </ol>
+</div>
+
+<div class="callout note">
+  <div class="callout-title">Dangling references</div>
+  <p>A <strong>dangling reference</strong> is a reference to storage that has been deallocated: returning the address of a local
+  (<code>int *f() { int x; return &amp;x; }</code> — x's AR is popped at return), or using a pointer after <code>free(p)</code>. Stack discipline
+  and explicit freeing both create the risk; garbage collection removes the second kind.</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="access-links">
+<h2>Nested procedures: access links and displays</h2>
+
+<p>In a language with nested procedures (Pascal, ML, Ada; not C) a procedure can use the locals of the procedures that enclose it. The compiler knows
+each name's <strong>nesting depth</strong> (outermost procedure = depth 1, each nesting adds 1) and its offset; at run time it must find the right AR.</p>
+
+<h3>Access links</h3>
+<p>Each AR holds an <strong>access link</strong> to the most recent AR of its lexically enclosing procedure. A name declared at depth n<sub>x</sub>
+used in a procedure at depth n<sub>p</sub> is reached by following n<sub>p</sub> − n<sub>x</sub> access links, then using the name's offset.</p>
+
+<div class="formula">
+  <div class="f-name">Setting the access link when p (depth n<sub>p</sub>) calls q (depth n<sub>q</sub>)</div>
+  <div class="f-expr">n<sub>q</sub> &gt; n<sub>p</sub> (then n<sub>q</sub> = n<sub>p</sub> + 1): q's access link → p's AR &nbsp;·&nbsp; n<sub>q</sub> ≤ n<sub>p</sub>: follow n<sub>p</sub> − n<sub>q</sub> + 1 access links from p's AR</div>
+  <div class="f-where">Recursive call (q = p, n<sub>q</sub> = n<sub>p</sub>): follow 1 link — the new AR gets the same access link as p's AR.</div>
+</div>
+
+<pre><code>sort {                          // depth 1
+    int a[11];
+    readArray() { … a … }       // depth 2
+    exchange(i, j) { … a … }    // depth 2
+    quicksort(m, n) {           // depth 2
+        int v;
+        partition(y, z) {       // depth 3: uses a, v, exchange
+            … a … v … exchange(i, j) …
+        }
+        … partition(m, n); quicksort(m, i); quicksort(i+1, n) …
+    }
+    … readArray(); quicksort(1, 9) …
+}</code></pre>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 330" role="img" aria-label="Control stack with access links">
+  <g>
+    <rect class="box c2" x="250" y="10" width="190" height="40" rx="4"/><text class="txt mid bold" x="345" y="35">sort</text>
+    <rect class="box c1" x="250" y="60" width="190" height="40" rx="4"/><text class="txt mid bold" x="345" y="85">quicksort(1, 9)</text>
+    <rect class="box c1" x="250" y="110" width="190" height="40" rx="4"/><text class="txt mid bold" x="345" y="135">quicksort(1, 3)</text>
+    <rect class="box c4" x="250" y="160" width="190" height="40" rx="4"/><text class="txt mid bold" x="345" y="185">partition(1, 3)</text>
+    <rect class="box c3" x="250" y="210" width="190" height="40" rx="4"/><text class="txt mid bold" x="345" y="235">exchange(1, 3)</text>
+    <path class="ln c4" d="M440,80 C500,80 500,30 442,30" marker-end="url(#arr-c4)"/>
+    <path class="ln c4" d="M440,130 C530,130 530,30 442,30" marker-end="url(#arr-c4)"/>
+    <path class="ln c4" d="M440,180 C490,180 490,130 442,130" marker-end="url(#arr-c4)"/>
+    <path class="ln c4" d="M440,230 C580,230 580,30 442,30" marker-end="url(#arr-c4)"/>
+    <path class="ln dash c1" d="M250,80 C210,80 210,30 248,30" marker-end="url(#arr-c1)"/>
+    <path class="ln dash c1" d="M250,130 C210,130 210,80 248,80" marker-end="url(#arr-c1)"/>
+    <path class="ln dash c1" d="M250,180 C210,180 210,130 248,130" marker-end="url(#arr-c1)"/>
+    <path class="ln dash c1" d="M250,230 C210,230 210,180 248,180" marker-end="url(#arr-c1)"/>
+    <text class="txt small c4 bold" x="590" y="60">access links (solid)</text>
+    <text class="txt tiny" x="590" y="80">quicksort → sort (depth 2 → 1)</text>
+    <text class="txt tiny" x="590" y="96">partition → quicksort(1,3)</text>
+    <text class="txt tiny" x="590" y="112">  (its own enclosing, most recent)</text>
+    <text class="txt tiny" x="590" y="128">exchange → sort: caller</text>
+    <text class="txt tiny" x="590" y="144">partition is depth 3, exchange</text>
+    <text class="txt tiny" x="590" y="160">depth 2 → follow 3 − 2 + 1 = 2</text>
+    <text class="txt tiny" x="590" y="176">links from partition's record</text>
+    <text class="txt small c1 bold" x="40" y="60">control links</text><text class="txt small c1 bold" x="40" y="76">(dashed) → caller</text>
+    <text class="txt tiny muted" x="250" y="280">stack grows downward in this picture; exchange is on top</text>
+  </g>
+</svg>
+<figcaption><b>Figure 8.2</b> Control links follow the calls; access links follow the program text. (Dragon book Fig. 7.11.)</figcaption>
+</figure>
+
+<h3>Displays</h3>
+<p>A <strong>display</strong> is an array <code>d</code> with one pointer per nesting depth: <code>d[i]</code> points to the highest (most recent) AR on the
+stack for a procedure at depth i. A non-local at depth i is reached in <em>one</em> step: <code>d[i]</code> + offset — instead of following a chain of
+access links. When a procedure at depth i is called, its AR saves the old <code>d[i]</code> and <code>d[i]</code> is set to the new AR; on return the old
+value is restored.</p>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th></th><th>Access links</th><th>Display</th></tr></thead>
+<tbody>
+<tr><td>Cost of reaching a non-local at distance k</td><td>k memory references (follow k links)</td><td>Constant (one lookup in d)</td></tr>
+<tr><td>Cost of a call</td><td>Compute the link (≤ depth steps)</td><td>Save / restore one display entry</td></tr>
+<tr><td>Storage</td><td>One word per AR</td><td>One array of size = max nesting depth (+ one saved entry per AR)</td></tr>
+</tbody></table></div>
+
+<div class="callout remember">
+  <div class="callout-title">Remember</div>
+  <ul>
+    <li>Control link = dynamic link = to the caller. Access link = static link = to the lexically enclosing procedure's most recent AR.</li>
+    <li>C has no nested functions, so a C frame needs no access link: non-locals are globals (static addresses).</li>
+    <li>Procedures passed as parameters carry their access link with them (a closure = code pointer + access link).</li>
+  </ul>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="parameter-passing">
+<h2>Parameter passing</h2>
+
+<p><strong>Actual parameters</strong> are what the caller writes (<code>swap(i, a[i])</code>); <strong>formal parameters</strong> are the names in the
+procedure definition. The methods differ in what the callee gets and when results flow back.</p>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Method</th><th>What is passed</th><th>Effect of assigning to the formal</th><th>Notes</th></tr></thead>
+<tbody>
+<tr><td><strong>Call by value</strong></td><td>The r-value (a copy)</td><td>Only the local copy changes; the caller sees nothing</td><td>C, Java primitives. Arrays in C decay to a pointer, so <code>a[k] = …</code> inside still changes the caller's array.</td></tr>
+<tr><td><strong>Call by reference</strong> (address)</td><td>The l-value (address) of the actual; an expression gets a temporary</td><td>Immediately changes the caller's variable</td><td>C++ <code>&amp;</code>, Pascal <code>var</code>, Fortran. Aliasing possible.</td></tr>
+<tr><td><strong>Call by value-result</strong> (copy-restore, copy-in copy-out)</td><td>A copy, and the l-value remembered at call time</td><td>Local copy changes; at <em>return</em> the final values are copied back to the actuals' addresses</td><td>Ada <code>in out</code> (for scalars). Differs from reference only with aliasing or non-local access during the call.</td></tr>
+<tr><td><strong>Call by name</strong></td><td>The unevaluated actual expression (a <em>thunk</em>: code + environment)</td><td>The actual is re-evaluated in the caller's environment at <em>every</em> use, and assignment goes to it</td><td>Algol-60; macro-like but hygienic. Laziness. Jensen's device, <code>swap(i, a[i])</code> fails.</td></tr>
+<tr><td>Call by need</td><td>Thunk evaluated at most once (memoised)</td><td>—</td><td>Haskell (lazy evaluation).</td></tr>
+</tbody></table></div>
+
+<h3>Example 1: <code>swap(i, a[i])</code></h3>
+<p>Run the same program under every method. The simulator shows the printed values for each method:</p>
+<div class="scope-sim" data-scope="static" data-pass="all">
+int i = 1;
+int a[3] = {5, 2, 7};
+void swap(int x, int y) { int t = x; x = y; y = t; }
+main() { swap(i, a[i]); print(i, a[0], a[1], a[2]); }
+</div>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Method</th><th>Trace</th><th>i, a[0], a[1], a[2]</th></tr></thead>
+<tbody>
+<tr><td>Value</td><td>x, y are copies (1, 2); swapping them changes nothing</td><td>1 5 2 7</td></tr>
+<tr><td>Reference</td><td>x ≡ i, y ≡ a[1] (index fixed at call): t = 1; i = 2; a[1] = 1</td><td>2 5 1 7</td></tr>
+<tr><td>Value-result</td><td>x = 1, y = 2 swapped locally to 2, 1; copied back: i ← 2, a[1] ← 1 (address computed at call)</td><td>2 5 1 7</td></tr>
+<tr><td>Name</td><td>t = i (1); i = a[i] → i = a[1] = 2; a[i] = t → <em>a[2]</em> = 1 (i is now 2!)</td><td>2 5 2 1</td></tr>
+</tbody></table></div>
+<p>Call by name makes <code>swap</code> impossible to write correctly in general — the classic reason it was abandoned.</p>
+
+<h3>Example 2: aliasing — the same variable passed twice</h3>
+<div class="scope-sim" data-scope="static" data-pass="all">
+int a = 1;
+void p(int x, int y) { x = x + 1; y = y + 10; }
+main() { p(a, a); print(a); }
+</div>
+<ol class="steps">
+  <li><b>Value:</b> copies only → a = 1.</li>
+  <li><b>Reference / name:</b> x and y are both a: a = 2, then a = 12 → 12.</li>
+  <li><b>Value-result:</b> x = 1 + 1 = 2, y = 1 + 10 = 11 (independent copies); at return copy x → a (2), then y → a (11): the last copy wins → <b>11</b>.</li>
+</ol>
+<div class="callout trap">
+  <div class="callout-title">Trap: the copy-back order</div>
+  <p>Value-result results depend on the order of copying back when two formals alias the same actual. These notes (and most keys) copy back left to right,
+  so the <em>last</em> parameter's value wins. Read the question for a stated order.</p>
+</div>
+
+<h3>Example 3: a global changed through a parameter</h3>
+<div class="scope-sim" data-scope="static" data-pass="all">
+int g = 1;
+void p(int x) { x = 5; print(g); }
+main() { p(g); print(g); }
+</div>
+<p>Inside p, <code>print(g)</code> sees the change only if x is an alias of g <em>during</em> the call: reference and name print <code>5 5</code>;
+value-result prints <code>1 5</code> (the copy-back happens at return); value prints <code>1 1</code>.</p>
+
+<h3>Example 4: call by name re-evaluates the expression</h3>
+<pre><code>int a = 1, b = 2;
+void p(int x) { a = 10; print(x); }
+main() { p(a + b); }</code></pre>
+<p>By value x = 3 → prints 3. By name every use of x re-evaluates <code>a + b</code> in main's environment: after <code>a = 10</code> it is 12 → prints 12.
+(By reference the expression <code>a + b</code> gets a temporary holding 3 → prints 3.)</p>
+
+<h3>Example 5: Jensen's device</h3>
+<p>Call by name lets one procedure compute Σ e for any expression e of the loop variable:</p>
+<div class="scope-sim" data-scope="static" data-pass="value">
+int i;
+int a[5] = {1, 2, 3, 4, 5};
+int sum(name int k, int lo, int hi, name int e) {
+  int s = 0;
+  for (k = lo; k &lt;= hi; k = k + 1) s = s + e;
+  return s;
+}
+main() { print(sum(i, 0, 4, a[i]), sum(i, 1, 3, i * i)); }
+</div>
+<p><code>k</code> and <code>e</code> are by name (the keyword <code>name</code> before a parameter overrides the default). Assigning to k assigns to i; each use of
+e re-evaluates <code>a[i]</code> or <code>i * i</code> with the current i: Σ a[0..4] = 15 and 1 + 4 + 9 = 14.</p>
+
+<div class="callout remember">
+  <div class="callout-title">When do the methods agree?</div>
+  <ul>
+    <li>If the callee never assigns to a formal and no aliasing exists, all four give the same result (but name may evaluate an expression several times — side effects!).</li>
+    <li>Reference and value-result agree unless there is aliasing (two formals for one variable, or a formal and a global for one variable) or the callee does not return normally.</li>
+    <li>Reference and name agree when every actual is a simple variable (no array element whose index changes, no expression).</li>
+  </ul>
+</div>
+
+<div class="drill" data-options="Value|Reference|Value-result|Name" data-title="Drill: which method is described?">
+  <div class="drill-item" data-a="Name" data-why="Re-evaluation in the caller's environment at every use is call by name (thunks).">The actual <code>a[i]</code> is re-evaluated each time the formal is used.</div>
+  <div class="drill-item" data-a="Value-result" data-why="Copy in at the call, copy out at the return.">The caller's variable changes only when the procedure returns.</div>
+  <div class="drill-item" data-a="Reference" data-why="The formal is an alias for the actual's address, so changes are immediate.">An assignment to the formal is immediately visible through a global that names the same variable.</div>
+  <div class="drill-item" data-a="Value" data-why="The callee works on a copy; nothing flows back.">Nothing the callee does to the formal can affect the caller.</div>
+  <div class="drill-item" data-a="Name" data-why="Jensen's device depends on re-evaluating e with the changed loop index.">Jensen's device works only with this method.</div>
+  <div class="drill-item" data-a="Reference" data-why="Passing an address of the same variable twice makes both formals aliases, and both updates accumulate.">p(a, a) with x = x + 1; y = y + 10 starting from a = 1 leaves a = 12, and the index of an array argument is fixed at the call.</div>
+  <div class="drill-item" data-a="Value-result" data-why="Independent copies 2 and 11; the last copy-back wins.">p(a, a) with x = x + 1; y = y + 10 starting from a = 1 leaves a = 11.</div>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="heap">
+<h2>Heap management and garbage collection</h2>
+
+<p>The <strong>memory manager</strong> keeps track of free heap space and serves <em>allocation</em> (find a free chunk of the requested size) and
+<em>deallocation</em> (return a chunk). Goals: space efficiency (low fragmentation), program efficiency (locality), low overhead.</p>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Placement policy</th><th>Idea</th><th>Remark</th></tr></thead>
+<tbody>
+<tr><td>First fit</td><td>Take the first free chunk that is large enough</td><td>Fast; small fragments collect at the front</td></tr>
+<tr><td>Next fit</td><td>First fit, but start searching where the last search ended</td><td>Spreads allocations; often more fragmentation</td></tr>
+<tr><td>Best fit</td><td>Take the smallest chunk that is large enough</td><td>Keeps big chunks for big requests; leaves tiny unusable slivers; slower search (bins help)</td></tr>
+<tr><td>Worst fit</td><td>Take the largest chunk</td><td>Leftovers stay usable; large requests may fail later</td></tr>
+</tbody></table></div>
+
+<p><strong>External fragmentation</strong>: enough free memory in total but no single chunk is large enough. <strong>Internal fragmentation</strong>:
+a chunk larger than requested (rounding to block sizes). Adjacent free chunks are <strong>coalesced</strong> on deallocation (boundary tags, doubly linked
+free list).</p>
+
+<h3>Manual deallocation problems</h3>
+<ul>
+  <li><b>Memory leak</b>: unreachable storage never freed (lost pointer).</li>
+  <li><b>Dangling pointer</b>: storage freed while still referenced; a later use reads garbage or corrupts another object.</li>
+</ul>
+
+<h3>Garbage collection</h3>
+<p>A <strong>garbage collector</strong> reclaims chunks that are no longer <em>reachable</em> from the <strong>root set</strong> (globals, stack variables,
+registers). Reachability is the safe approximation of "will never be used again".</p>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Collector</th><th>How</th><th>Strength</th><th>Weakness</th></tr></thead>
+<tbody>
+<tr><td><strong>Reference counting</strong></td><td>Each object counts the pointers to it; free it when the count drops to 0 (recursively decrement its children)</td><td>Incremental: no long pauses; garbage freed immediately</td><td><b>Cannot reclaim cyclic garbage</b> (counts never reach 0); overhead on every pointer assignment</td></tr>
+<tr><td><strong>Mark-and-sweep</strong></td><td>Mark everything reachable from the roots (graph traversal), then sweep the heap freeing unmarked chunks</td><td>Handles cycles; no per-assignment cost</td><td>Stop-the-world pauses; sweep cost ∝ heap size; fragmentation stays</td></tr>
+<tr><td>Mark-and-compact</td><td>Mark, then slide live objects together and update pointers</td><td>Removes fragmentation</td><td>Several passes over the heap</td></tr>
+<tr><td><strong>Copying</strong> (semispace)</td><td>Copy reachable objects from "from-space" to "to-space", then swap roles</td><td>Cost ∝ live data; compacts automatically; fast allocation (bump pointer)</td><td>Only half the heap usable at a time</td></tr>
+<tr><td>Generational</td><td>Collect the young generation often (most objects die young), old rarely</td><td>Short pauses on average</td><td>Needs remembered sets for old → young pointers</td></tr>
+</tbody></table></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="worked">
+<h2>Worked GATE-style problems</h2>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W1</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Which storage-allocation strategy is the minimum needed to support recursive procedures?</p>
+  <ol class="opts"><li>Static allocation</li><li>Stack (dynamic) allocation of activation records</li><li>Heap allocation of all variables</li><li>Register allocation</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Each recursive activation needs its own copy of locals and parameters, created at the call and destroyed at the return in LIFO order: a stack. Static allocation has one copy only. <span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="15">
+  <div class="q-head"><span class="q-num">W2</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>For <code>int fib(int n) { if (n &lt;= 1) return n; return fib(n-1) + fib(n-2); }</code>, how many activations of <code>fib</code> are created by the call <code>fib(5)</code> (including the first)?</p>
+  <details class="solution"><summary>Solution</summary><div><p>C(0) = C(1) = 1, C(n) = 1 + C(n−1) + C(n−2): C(2) = 3, C(3) = 5, C(4) = 9, C(5) = 1 + 9 + 5 = <span class="ans">15</span> (= 2·F(6) − 1 = 2·8 − 1).</p></div></details>
+</div>
+
+<div class="q nat" data-answer="5">
+  <div class="q-head"><span class="q-num">W3</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>For the same function, what is the maximum number of activation records of <code>fib</code> simultaneously on the control stack during <code>fib(5)</code>?</p>
+  <details class="solution"><summary>Solution</summary><div><p>The deepest path in the activation tree is fib(5) → fib(4) → fib(3) → fib(2) → fib(1): <span class="ans">5</span> records (the stack holds the root-to-current path).</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">W4</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>What does the program print under (i) static scoping and (ii) dynamic scoping?</p>
+<pre><code>int x = 10, y = 20;
+void A() { x = x + 1; print(x, y); }
+void B() { int x = 5; y = y * 2; A(); print(x); }
+main() { B(); print(x, y); }</code></pre>
+  <ol class="opts"><li>(i) 11 40 5 11 40 &nbsp; (ii) 11 40 5 11 40</li><li>(i) 6 40 6 10 40 &nbsp; (ii) 11 40 5 11 40</li><li>(i) 11 40 5 11 40 &nbsp; (ii) 6 40 6 10 40</li><li>(i) 11 20 5 11 20 &nbsp; (ii) 6 20 6 10 20</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><code>y</code> is global in both cases (only main's globals declare it), so it becomes 40. Static: A's x = global → 11; B prints its own 5; main prints 11 40.
+  Dynamic: A's x = B's local → 6 (printed twice: by A and by B); global x stays 10. <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">W5</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>Under dynamic scoping, what is printed?</p>
+<pre><code>int a = 1;
+void P() { print(a); }
+void Q() { int a = 2; P(); }
+void R() { int a = 3; Q(); P(); }
+main() { R(); P(); }</code></pre>
+  <ol class="opts"><li>2 3 1</li><li>1 1 1</li><li>2 2 1</li><li>3 3 1</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>First P: stack main–R–Q–P → Q's a = 2. Second P: stack main–R–P → R's a = 3. Third P: main–P → global 1. <span class="ans">A</span>. (Static scoping would print 1 1 1.)</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">W6</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>What is printed under static and under dynamic scoping?</p>
+<pre><code>int n = 0;
+void inc() { n = n + 1; }
+void h() { int n = 10; inc(); print(n); }
+main() { h(); print(n); }</code></pre>
+  <ol class="opts"><li>static 11 1, dynamic 10 1</li><li>static 10 0, dynamic 11 1</li><li>static 11 0, dynamic 10 1</li><li>static 10 1, dynamic 11 0</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Static: inc changes the global (n = 1); h prints its own 10; main prints 1. Dynamic: inc's n is h's local → 11 printed by h; global unchanged → 0. <span class="ans">D</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W7</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p><code>int i = 1; int a[3] = {5, 2, 7};</code> and <code>void swap(int x, int y) { int t = x; x = y; y = t; }</code>. After <code>swap(i, a[i])</code> with <b>call by name</b>, the values of i, a[0], a[1], a[2] are</p>
+  <ol class="opts"><li>2 5 1 7</li><li>2 5 2 1</li><li>1 5 2 7</li><li>1 2 5 7</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>t = i = 1; <code>i = a[i]</code> → i = a[1] = 2; <code>a[i] = t</code> re-evaluates a[i] with i = 2 → a[2] = 1. Result 2 5 2 1. <span class="ans">B</span>. (Reference and value-result give 2 5 1 7.)</p></div></details>
+</div>
+
+<div class="q nat" data-answer="11">
+  <div class="q-head"><span class="q-num">W8</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p><code>int a = 1; void p(int x, int y) { x = x + 1; y = y + 10; }</code>. After <code>p(a, a)</code> using <b>call by value-result</b> (values copied back left to right), what is a?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Copies x = 1, y = 1 → x = 2, y = 11. Copy back x → a = 2, then y → a = 11. <span class="ans">11</span>. (Reference and name: 12; value: 1.)</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">W9</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p><code>int g = 1; void p(int x) { x = 5; print(g); } main() { p(g); print(g); }</code>. Under call by value-result the output is</p>
+  <ol class="opts"><li>1 1</li><li>5 5</li><li>1 5</li><li>5 1</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>During the call x is a separate copy; g is still 1 when printed. At return x = 5 is copied back into g; main prints 5. <span class="ans">C</span>. This is the case where value-result and reference differ (reference prints 5 5).</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">W10</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>Consider</p>
+<pre><code>int x = 2, y = 3;
+void f(int a, int b) { a = a * b; b = a + b; print(x, y); }
+main() { f(x, y); print(x, y); }</code></pre>
+  <p>Which line is correct?</p>
+  <ol class="opts"><li>value: 2 3 2 3; reference: 6 9 6 9; value-result: 2 3 6 9</li><li>value: 2 3 2 3; reference: 6 9 6 9; value-result: 6 9 6 9</li><li>value: 2 3 6 9; reference: 6 9 6 9; value-result: 2 3 2 3</li><li>value: 2 3 2 3; reference: 6 3 6 3; value-result: 2 3 6 3</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Reference: a ≡ x = 6, b ≡ y = 6 + 3 = 9 → prints 6 9 then 6 9. Value-result: locals 6 and 9; globals unchanged during the call (2 3), copied back after (6 9). Value: no effect. <span class="ans">A</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="14">
+  <div class="q-head"><span class="q-num">W11</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>With call by name, <code>int sum(k, lo, hi, e) { s = 0; for (k = lo; k &lt;= hi; k++) s = s + e; return s; }</code>. What does <code>sum(i, 1, 3, i * i)</code> return?</p>
+  <details class="solution"><summary>Solution</summary><div><p>k is i; each use of e evaluates i·i for the current i: 1 + 4 + 9 = <span class="ans">14</span> (Jensen's device).</p></div></details>
+</div>
+
+<div class="q nat" data-answer="12">
+  <div class="q-head"><span class="q-num">W12</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p><code>int a = 1, b = 2; void p(int x) { a = 10; print(x); } main() { p(a + b); }</code>. What is printed under call by name?</p>
+  <details class="solution"><summary>Solution</summary><div><p>x stands for the expression a + b evaluated at each use: after a = 10 it is 10 + 2 = <span class="ans">12</span>. (By value: 3.)</p></div></details>
+</div>
+
+<div class="q nat" data-answer="2">
+  <div class="q-head"><span class="q-num">W13</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>Procedure <code>partition</code> is nested in <code>quicksort</code>, which is nested in <code>sort</code> (depths 3, 2, 1). <code>exchange</code> is also nested directly in <code>sort</code>. When <code>partition</code> calls <code>exchange</code>, how many access links must be followed from partition's AR to set exchange's access link?</p>
+  <details class="solution"><summary>Solution</summary><div><p>n<sub>p</sub> = 3 ≥ n<sub>q</sub> = 2 → follow n<sub>p</sub> − n<sub>q</sub> + 1 = <span class="ans">2</span> links: partition → quicksort → sort. exchange's access link points to sort's AR.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">W14</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Which of the following is normally NOT part of an activation record?</p>
+  <ol class="opts"><li>Return address</li><li>Control link</li><li>Local variables</li><li>Global variables</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Globals live in static storage. <span class="ans">D</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A,B,D">
+  <div class="q-head"><span class="q-num">W15</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>Which statements about static allocation are TRUE?</p>
+  <ol class="opts"><li>It cannot support recursion.</li><li>Sizes of all data objects must be known at compile time.</li><li>It supports dynamically created data structures such as linked lists of unknown length.</li><li>Locals retain their values from one activation to the next.</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>(C) needs a heap. <span class="ans">A, B, D</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="200">
+  <div class="q-head"><span class="q-num">W16</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>Under <b>dynamic</b> scoping, what is printed?</p>
+<pre><code>int x = 1;
+int f(int y) { return x + y; }
+int g() { int x = 100; return f(x); }
+main() { print(g()); }</code></pre>
+  <details class="solution"><summary>Solution</summary><div><p>f is called from g; dynamic x = g's 100; y = 100 → <span class="ans">200</span>. Static scoping gives 1 + 100 = 101.</p></div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="practice">
+<h2>Practice set</h2>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P1</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Storage obtained by <code>malloc</code> is allocated in the</p>
+  <ol class="opts"><li>stack</li><li>static area</li><li>heap</li><li>code area</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P2</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>The control link of an activation record points to</p>
+  <ol class="opts"><li>the activation record of the caller</li><li>the activation record of the lexically enclosing procedure</li><li>the code of the procedure</li><li>the top of the heap</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">A</span>. (B) is the access link.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="9">
+  <div class="q-head"><span class="q-num">P3</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>How many activations does <code>fib(4)</code> create (naive recursion, base cases n ≤ 1)?</p>
+  <details class="solution"><summary>Solution</summary><div><p>C(4) = 1 + C(3) + C(2) = 1 + 5 + 3 = <span class="ans">9</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="5">
+  <div class="q-head"><span class="q-num">P4</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p><code>int fact(int n) { if (n &lt;= 1) return 1; return n * fact(n - 1); }</code>. Maximum number of activation records of fact on the stack during <code>fact(5)</code>?</p>
+  <details class="solution"><summary>Solution</summary><div><p>fact(5) … fact(1): <span class="ans">5</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P5</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p><code>int x = 1; void f() { print(x); } void g() { int x = 2; f(); } main() { g(); }</code> prints, under static scoping,</p>
+  <ol class="opts"><li>1</li><li>2</li><li>0</li><li>an error</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>f's x is the global. <span class="ans">A</span>. (Dynamic: 2.)</p></div></details>
+</div>
+
+<div class="q nat" data-answer="30">
+  <div class="q-head"><span class="q-num">P6</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>In <code>int x = 10; void p() { int x = 20; void q() { print(x); } void r() { int x = 30; q(); } r(); } main() { p(); }</code>, what does q print under dynamic scoping?</p>
+  <details class="solution"><summary>Solution</summary><div><p>q's caller r declares x = 30 → <span class="ans">30</span>. Under static scoping q (defined in p) prints 20.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P7</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p><code>int f(int x) { x = x + 1; return x; } main() { int a = 5; int b = f(a); print(a, b); }</code>. Under call by value it prints</p>
+  <ol class="opts"><li>6 6</li><li>5 6</li><li>5 5</li><li>6 5</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">B</span>. (Reference, value-result, name: 6 6.)</p></div></details>
+</div>
+
+<div class="q nat" data-answer="7">
+  <div class="q-head"><span class="q-num">P8</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p><code>void f(int a, int b) { a = a + 1; b = b + a; } main() { int x = 3; f(x, x); print(x); }</code> with call by value-result (copy back left to right). Output?</p>
+  <details class="solution"><summary>Solution</summary><div><p>a = 4, b = 3 + 4 = 7; copy back a → x = 4, then b → x = 7. <span class="ans">7</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="8">
+  <div class="q-head"><span class="q-num">P9</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>Same program as P8 with call by reference. Output?</p>
+  <details class="solution"><summary>Solution</summary><div><p>a ≡ b ≡ x: x = 4, then x = 4 + 4 = <span class="ans">8</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="20">
+  <div class="q-head"><span class="q-num">P10</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p><code>int i = 0; int a[3] = {10, 20, 30}; void q(int x) { i = i + 1; print(x); x = 99; } main() { q(a[i]); }</code>. What does q print under call by name?</p>
+  <details class="solution"><summary>Solution</summary><div><p>x means a[i]; after i becomes 1 it is a[1] = <span class="ans">20</span>, and <code>x = 99</code> then sets a[1]. (By reference: prints 10 and sets a[0] = 99.)</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P11</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Which garbage-collection technique cannot reclaim a cycle of objects that is unreachable from the roots?</p>
+  <ol class="opts"><li>Mark-and-sweep</li><li>Copying collection</li><li>Reference counting</li><li>Mark-and-compact</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Each object in the cycle keeps a count ≥ 1. <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P12</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p><code>int *f() { int x = 5; return &amp;x; }</code> creates</p>
+  <ol class="opts"><li>a dangling reference</li><li>a memory leak</li><li>a cyclic garbage structure</li><li>no problem</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>x lives in f's AR, which is popped at return. <span class="ans">A</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="7">
+  <div class="q-head"><span class="q-num">P13</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p><code>void qs(int lo, int hi) { if (lo &gt;= hi) return; int m = (lo + hi) / 2; qs(lo, m - 1); qs(m + 1, hi); }</code>. Number of activations for <code>qs(1, 7)</code>?</p>
+  <details class="solution"><summary>Solution</summary><div><p>qs(1,7), qs(1,3), qs(1,1), qs(3,3), qs(5,7), qs(5,5), qs(7,7): <span class="ans">7</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">P14</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p><code>void f(int n) { if (n == 0) return; print(n); f(n - 1); print(n); }</code>. Output of <code>f(3)</code>?</p>
+  <ol class="opts"><li>3 2 1</li><li>1 2 3 3 2 1</li><li>3 2 1 3 2 1</li><li>3 2 1 1 2 3</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Pre-order prints 3 2 1 going down, post-order prints 1 2 3 coming back. <span class="ans">D</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P15</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>In a display-based implementation, <code>d[i]</code> points to</p>
+  <ol class="opts"><li>the AR of the i-th procedure called</li><li>the most recent AR of a procedure at nesting depth i</li><li>the i-th local of the current procedure</li><li>the caller's AR</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A,C">
+  <div class="q-head"><span class="q-num">P16</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>Which are TRUE?</p>
+  <ol class="opts"><li>Without aliasing (and with normal returns), call by reference and call by value-result give the same results.</li><li>Call by name and call by reference always give the same results.</li><li>Call by name evaluates the actual parameter in the caller's environment.</li><li>Call by value can change the caller's scalar variables.</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>(B) false: <code>swap(i, a[i])</code> differs. (D) false. <span class="ans">A, C</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P17</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>In the usual division of the calling sequence, the actual parameters are evaluated by</p>
+  <ol class="opts"><li>the callee</li><li>the loader</li><li>the caller</li><li>the operating system</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P18</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Why does a C compiler not need access links?</p>
+  <ol class="opts"><li>C uses dynamic scoping</li><li>C has no nested function definitions, so non-locals are globals at static addresses</li><li>C has no recursion</li><li>C allocates all variables on the heap</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">B</span>.</p></div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="revision">
+<h2>Traps and quick revision</h2>
+
+<div class="callout trap">
+  <div class="callout-title">Mistakes that cost marks</div>
+  <ul>
+    <li>Resolving a free name by the <em>caller</em> under static scope (that is dynamic scope) — or by the text under dynamic scope.</li>
+    <li>Forgetting that a dynamic-scope assignment changes the caller's local, so the global keeps its old value.</li>
+    <li>Treating value-result like reference: the copy-back happens only at return; with aliasing the last copy wins.</li>
+    <li>Call by name: re-evaluate the actual at <em>every</em> use, including the array index (<code>a[i]</code> with a changed i).</li>
+    <li>Call by reference with an expression actual: the callee gets a temporary, the caller is not changed.</li>
+    <li>Counting activations: include every leaf call (base cases), and the root.</li>
+    <li>Max stack depth = longest root-to-leaf path in the activation tree, not the number of calls.</li>
+    <li>The access link points to the enclosing procedure's AR, not the caller's.</li>
+    <li>Reference counting does not collect cycles.</li>
+  </ul>
+</div>
+
+<div class="quick-rev">
+  <ul>
+    <li>Layout: code | static | heap ↓ … free … ↑ stack.</li>
+    <li>Static allocation: no recursion, no dynamic data, sizes known at compile time (FORTRAN-77).</li>
+    <li>Recursion ⇒ stack of ARs. Dynamic data ⇒ heap.</li>
+    <li>Activation tree: calls = preorder, returns = postorder; control stack = root-to-current path.</li>
+    <li>fib(n) activations = 2F(n+1) − 1: 9 for n = 4, 15 for n = 5; depth n.</li>
+    <li>AR fields: parameters, return value, control link, access link, saved status, locals, temporaries.</li>
+    <li>Caller: evaluates actuals, stores return address and old top_sp. Callee: saves registers, initialises locals.</li>
+    <li>Control link → caller; access link → lexically enclosing procedure's most recent AR.</li>
+    <li>p (depth np) calls q (depth nq ≤ np): follow np − nq + 1 access links.</li>
+    <li>Display d[i] = most recent AR at depth i; one step to any non-local.</li>
+    <li>Static scope: text decides. Dynamic scope: most recent active declaration on the stack.</li>
+    <li>Dynamic scope implementation: deep access (search stack) or shallow access (central table).</li>
+    <li>Value: copy. Reference: address. Value-result: copy in, copy out at return. Name: thunk re-evaluated at each use.</li>
+    <li>swap(i, a[i]) with i = 1, a = {5, 2, 7}: reference/value-result 2 5 1 7; name 2 5 2 1.</li>
+    <li>p(a, a) with x += 1, y += 10, a = 1: value 1, reference/name 12, value-result 11.</li>
+    <li>Jensen's device needs call by name.</li>
+    <li>Dangling reference: pointer to a popped AR or freed heap chunk.</li>
+    <li>Placement: first fit, next fit, best fit, worst fit; coalesce free neighbours.</li>
+    <li>GC: reference counting (no cycles), mark-sweep (pauses), copying (half heap, compacts), generational.</li>
+  </ul>
+</div>
+</section>
+
+</main>
+
+<aside id="toc" aria-label="On this page"></aside>
+</div>
+
+<script src="assets/cd-core.js"></script>
+<script src="assets/cd-parse.js"></script>
+<script src="assets/cd-ir.js"></script>
+<script src="assets/cd-runtime.js"></script>
+</body>
+</html>

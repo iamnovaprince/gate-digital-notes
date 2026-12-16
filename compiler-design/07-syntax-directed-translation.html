@@ -1,0 +1,997 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>07 · Syntax-Directed Translation — GATE CSE Compiler Design</title>
+<script>(function(){try{var t=localStorage.getItem('cd-theme');if(!t)t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.setAttribute('data-theme',t);}catch(e){}})();</script>
+<link rel="stylesheet" href="assets/cd.css">
+</head>
+<body data-page="07">
+<svg class="svg-defs" aria-hidden="true" focusable="false"><defs>
+  <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c1" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c2" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c3" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c4" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c5" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c6" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c6" d="M0,0 L10,5 L0,10 z"/></marker>
+</defs></svg>
+
+<div class="app">
+<nav id="sidebar" aria-label="Chapters"></nav>
+
+<main class="content">
+
+<header class="chapter-hero">
+  <div class="eyebrow">Chapter 07 · Translation</div>
+  <h1>Syntax-Directed Translation</h1>
+  <p class="lede">A parser only says "yes, this is a program". Translation attaches <em>meaning</em> to the grammar: every grammar symbol carries
+  attributes (a value, a type, a piece of code, a pointer to a tree node) and every production carries rules that compute them. Driven by the
+  parse, these rules evaluate expressions, enter types into the symbol table, build syntax trees and emit intermediate code. GATE asks two kinds of
+  questions here: <b>what is computed or printed</b> for a given input (pure simulation — practise until it is mechanical) and <b>classification</b>
+  (synthesized/inherited, S-attributed/L-attributed, evaluation order). Every number on this page was checked with the simulator below.</p>
+  <div class="meta-row">
+    <span class="chip c1"><b>Syllabus</b> Syntax-directed translation</span>
+    <span class="chip c4"><b>GATE weight</b> ≈ 1–2 questions / year</span>
+    <span class="chip c2"><b>Reading</b> ~3 h</span>
+  </div>
+</header>
+
+<div class="radar">
+  <div class="radar-title">🎯 Exam radar: how GATE tests this chapter</div>
+  <ul>
+    <li><span class="r-topic">Evaluate / "what is printed"</span><span class="r-bar" style="--v:90%"></span><span class="r-note">Build the parse tree honouring the grammar's precedence and associativity, then run actions bottom-up or in DFS order.</span></li>
+    <li><span class="r-topic">S- vs L-attributed</span><span class="r-bar" style="--v:70%"></span><span class="r-note">Given semantic rules, decide which class; an inherited attribute that uses a right sibling breaks L-attribution.</span></li>
+    <li><span class="r-topic">Synthesized vs inherited</span><span class="r-bar" style="--v:55%"></span><span class="r-note">Classify each attribute; terminals have only synthesized attributes (lexval).</span></li>
+    <li><span class="r-topic">Dependency graph / order</span><span class="r-bar" style="--v:40%"></span><span class="r-note">Edges, topological order, circularity.</span></li>
+    <li><span class="r-topic">Syntax trees, postfix translation</span><span class="r-bar" style="--v:40%"></span><span class="r-note">mknode/mkleaf counts, infix → postfix/prefix, embedded actions and markers.</span></li>
+  </ul>
+</div>
+
+<!-- ============================================================ -->
+<section id="sdd">
+<h2>Syntax-directed definitions</h2>
+
+<div class="callout def">
+  <div class="callout-title">SDD and SDT</div>
+  <p>A <strong>syntax-directed definition (SDD)</strong> is a context-free grammar together with <strong>attributes</strong> attached to grammar
+  symbols and <strong>semantic rules</strong> attached to productions. It says <em>what</em> to compute, not when.
+  A <strong>syntax-directed translation scheme (SDT)</strong> is a grammar with <strong>semantic actions</strong> — program fragments in braces —
+  embedded at specific places in the right sides. Its position says <em>when</em> the action runs. An SDD without side effects is also called an
+  <strong>attribute grammar</strong>.</p>
+</div>
+
+<div class="grid-2">
+  <div class="card c1"><h4>Synthesized attribute</h4>
+  <p>Attribute of the head A of production A → X₁…Xₙ, computed from attributes of the children X₁…Xₙ and of A itself. Information flows
+  <b>up</b> the tree. Example: <code>E.val = E₁.val + T.val</code>. Terminals have only synthesized attributes, supplied by the lexer
+  (<code>digit.lexval</code>, <code>id.entry</code>).</p></div>
+  <div class="card c4"><h4>Inherited attribute</h4>
+  <p>Attribute of a body symbol Xᵢ, computed from attributes of the parent A and/or the siblings X₁…Xₙ. Information flows <b>down</b> or
+  <b>sideways</b>. Example: in <code>D → T L</code>, <code>L.inh = T.type</code> passes the declared type to the list of names. The start
+  symbol has no inherited attributes (or they are given initial values).</p></div>
+</div>
+
+<h3>The desk calculator (S-attributed)</h3>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Production</th><th>Semantic rule</th></tr></thead>
+<tbody>
+<tr><td><code>L → E n</code></td><td><code>print(E.val)</code></td></tr>
+<tr><td><code>E → E₁ + T</code></td><td><code>E.val = E₁.val + T.val</code></td></tr>
+<tr><td><code>E → T</code></td><td><code>E.val = T.val</code></td></tr>
+<tr><td><code>T → T₁ * F</code></td><td><code>T.val = T₁.val × F.val</code></td></tr>
+<tr><td><code>T → F</code></td><td><code>T.val = F.val</code></td></tr>
+<tr><td><code>F → ( E )</code></td><td><code>F.val = E.val</code></td></tr>
+<tr><td><code>F → digit</code></td><td><code>F.val = digit.lexval</code></td></tr>
+</tbody></table></div>
+<p>(<code>n</code> is the end-marker / newline.) Subscripts only distinguish two occurrences of the same nonterminal; <code>E₁</code> is the
+<code>E</code> on the right side. An <strong>annotated parse tree</strong> shows the attribute values at each node:</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 640 375" role="img" aria-label="Annotated parse tree for 3 * 5 + 4 n">
+  <line class="ln thin" x1="380" y1="37" x2="290" y2="68"/>
+  <line class="ln thin" x1="380" y1="37" x2="560" y2="68"/>
+  <line class="ln thin" x1="290" y1="92" x2="180" y2="123"/>
+  <line class="ln thin" x1="290" y1="92" x2="330" y2="123"/>
+  <line class="ln thin" x1="290" y1="92" x2="470" y2="123"/>
+  <line class="ln thin" x1="180" y1="147" x2="180" y2="178"/>
+  <line class="ln thin" x1="470" y1="147" x2="470" y2="178"/>
+  <line class="ln thin" x1="470" y1="202" x2="470" y2="233"/>
+  <line class="ln thin" x1="180" y1="202" x2="75" y2="233"/>
+  <line class="ln thin" x1="180" y1="202" x2="180" y2="233"/>
+  <line class="ln thin" x1="180" y1="202" x2="290" y2="233"/>
+  <line class="ln thin" x1="75" y1="257" x2="75" y2="288"/>
+  <line class="ln thin" x1="290" y1="257" x2="290" y2="288"/>
+  <line class="ln thin" x1="75" y1="312" x2="75" y2="343"/>
+  <rect class="box c1" x="336" y="13" width="88" height="24" rx="6"/>
+  <text class="txt small mono mid" x="380" y="29">L.val = 19</text>
+  <rect class="box c1" x="246" y="68" width="88" height="24" rx="6"/>
+  <text class="txt small mono mid" x="290" y="84">E.val = 19</text>
+  <text class="txt small mono bold mid" x="560" y="84">n</text>
+  <rect class="box c1" x="136" y="123" width="88" height="24" rx="6"/>
+  <text class="txt small mono mid" x="180" y="139">E.val = 15</text>
+  <text class="txt small mono bold mid" x="330" y="139">+</text>
+  <rect class="box c1" x="430" y="123" width="81" height="24" rx="6"/>
+  <text class="txt small mono mid" x="470" y="139">T.val = 4</text>
+  <rect class="box c1" x="136" y="178" width="88" height="24" rx="6"/>
+  <text class="txt small mono mid" x="180" y="194">T.val = 15</text>
+  <rect class="box c1" x="430" y="178" width="81" height="24" rx="6"/>
+  <text class="txt small mono mid" x="470" y="194">F.val = 4</text>
+  <text class="txt small mono bold mid" x="470" y="249">digit.lexval = 4</text>
+  <rect class="box c1" x="35" y="233" width="81" height="24" rx="6"/>
+  <text class="txt small mono mid" x="75" y="249">T.val = 3</text>
+  <text class="txt small mono bold mid" x="180" y="249">*</text>
+  <rect class="box c1" x="250" y="233" width="81" height="24" rx="6"/>
+  <text class="txt small mono mid" x="290" y="249">F.val = 5</text>
+  <rect class="box c1" x="35" y="288" width="81" height="24" rx="6"/>
+  <text class="txt small mono mid" x="75" y="304">F.val = 3</text>
+  <text class="txt small mono bold mid" x="290" y="304">digit.lexval = 5</text>
+  <text class="txt small mono bold mid" x="75" y="359">digit.lexval = 3</text>
+
+</svg>
+<figcaption><b>Figure 7.1</b> Annotated parse tree for <code>3 * 5 + 4 n</code>. All values are synthesized, so a single bottom-up (postorder) pass
+computes them.</figcaption>
+</figure>
+
+<div class="sdt-sim" data-input="3 * 5 + 4 n">
+L -> E n { print($1) }
+E -> E + T { $$ = $1 + $3 } | T { $$ = $1 }
+T -> T * F { $$ = $1 * $3 } | F { $$ = $1 }
+F -> ( E ) { $$ = $2 } | digit { $$ = $1 }
+</div>
+<p class="w-note">In the simulator <code>$$</code> is the head's attribute and <code>$1…$n</code> are the body symbols (actions are not counted).
+Named attributes such as <code>E1.val</code> also work: <code>E1</code> means the first <code>E</code> on the right side.</p>
+
+<div class="callout trap">
+  <div class="callout-title">Trap: the grammar fixes the evaluation, not the usual arithmetic</div>
+  <p>The value depends on the <em>parse tree</em>, and the parse tree depends on which operator sits lower in the grammar (lower = binds tighter)
+  and on left vs right recursion (left = left-associative). Never compute with the precedence you learnt in school; compute with the tree.</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="inherited">
+<h2>Inherited attributes in action</h2>
+
+<h3>Type declarations: <code>D → T L</code></h3>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Production</th><th>Semantic rules</th></tr></thead>
+<tbody>
+<tr><td><code>D → T L</code></td><td><code>L.inh = T.type</code></td></tr>
+<tr><td><code>T → int</code></td><td><code>T.type = integer</code></td></tr>
+<tr><td><code>T → float</code></td><td><code>T.type = float</code></td></tr>
+<tr><td><code>L → L₁ , id</code></td><td><code>L₁.inh = L.inh</code>; <code>addType(id.entry, L.inh)</code></td></tr>
+<tr><td><code>L → id</code></td><td><code>addType(id.entry, L.inh)</code></td></tr>
+</tbody></table></div>
+<p><code>T.type</code> is synthesized; <code>L.inh</code> is inherited — it is passed from <code>T</code> (a left sibling) to <code>L</code>, and then
+down the chain of <code>L</code>s. <code>addType</code> is a side effect that records the type in the symbol table.</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 730 300" role="img" aria-label="Dependency graph for float id1, id2, id3">
+  <line class="ln thin" x1="360" y1="34" x2="175" y2="80"/>
+  <line class="ln thin" x1="360" y1="34" x2="468" y2="80"/>
+  <line class="ln thin" x1="170" y1="98" x2="170" y2="140"/>
+  <line class="ln thin" x1="470" y1="98" x2="372" y2="140"/>
+  <line class="ln thin" x1="472" y1="98" x2="558" y2="140"/>
+  <line class="ln thin" x1="476" y1="98" x2="636" y2="140"/>
+  <line class="ln thin" x1="370" y1="158" x2="272" y2="200"/>
+  <line class="ln thin" x1="372" y1="158" x2="458" y2="200"/>
+  <line class="ln thin" x1="376" y1="158" x2="536" y2="200"/>
+  <line class="ln thin" x1="270" y1="218" x2="270" y2="262"/>
+  <text class="txt small mono bold mid" x="360" y="30">D</text>
+  <text class="txt small mono bold mid" x="170" y="94">T</text>
+  <text class="txt small mono bold mid" x="170" y="155">float</text>
+  <text class="txt small mono bold mid" x="470" y="94">L</text>
+  <text class="txt small mono bold mid" x="560" y="155">,</text>
+  <text class="txt small mono bold mid" x="638" y="155">id₃</text>
+  <text class="txt small mono bold mid" x="370" y="155">L</text>
+  <text class="txt small mono bold mid" x="460" y="215">,</text>
+  <text class="txt small mono bold mid" x="538" y="215">id₂</text>
+  <text class="txt small mono bold mid" x="270" y="215">L</text>
+  <text class="txt small mono bold mid" x="270" y="280">id₁</text>
+  <rect class="box c2" x="92" y="80" width="62" height="20" rx="5"/><text class="txt tiny mono mid" x="123" y="94">4 type</text>
+  <rect class="box c4" x="392" y="80" width="62" height="20" rx="5"/><text class="txt tiny mono mid" x="423" y="94">5 inh</text>
+  <rect class="box c6" x="486" y="80" width="62" height="20" rx="5"/><text class="txt tiny mono mid" x="517" y="94">6 add</text>
+  <rect class="box c4" x="292" y="140" width="62" height="20" rx="5"/><text class="txt tiny mono mid" x="323" y="154">7 inh</text>
+  <rect class="box c6" x="386" y="140" width="62" height="20" rx="5"/><text class="txt tiny mono mid" x="417" y="154">8 add</text>
+  <rect class="box c4" x="192" y="200" width="62" height="20" rx="5"/><text class="txt tiny mono mid" x="223" y="214">9 inh</text>
+  <rect class="box c6" x="286" y="200" width="62" height="20" rx="5"/><text class="txt tiny mono mid" x="317" y="214">10 add</text>
+  <rect class="box c5" x="656" y="140" width="66" height="20" rx="5"/><text class="txt tiny mono mid" x="689" y="154">3 entry</text>
+  <rect class="box c5" x="556" y="200" width="66" height="20" rx="5"/><text class="txt tiny mono mid" x="589" y="214">2 entry</text>
+  <rect class="box c5" x="290" y="262" width="66" height="20" rx="5"/><text class="txt tiny mono mid" x="323" y="276">1 entry</text>
+  <line class="ln c1" x1="154" y1="90" x2="390" y2="90" marker-end="url(#arr-c1)"/>
+  <line class="ln c1" x1="415" y1="100" x2="333" y2="139" marker-end="url(#arr-c1)"/>
+  <path class="ln c1" d="M440,100 Q470,120 500,101" marker-end="url(#arr-c1)"/>
+  <line class="ln c1" x1="660" y1="140" x2="548" y2="98" marker-end="url(#arr-c1)"/>
+  <line class="ln c1" x1="315" y1="160" x2="233" y2="199" marker-end="url(#arr-c1)"/>
+  <path class="ln c1" d="M340,160 Q370,180 400,161" marker-end="url(#arr-c1)"/>
+  <line class="ln c1" x1="560" y1="200" x2="448" y2="158" marker-end="url(#arr-c1)"/>
+  <path class="ln c1" d="M240,220 Q270,240 300,221" marker-end="url(#arr-c1)"/>
+  <line class="ln c1" x1="335" y1="262" x2="330" y2="221" marker-end="url(#arr-c1)"/>
+</svg>
+<figcaption><b>Figure 7.2</b> Dependency graph for <code>float id₁, id₂, id₃</code> (thin lines: parse tree; coloured arrows: dependencies).
+Nodes 6, 8, 10 are dummy attributes standing for the side effect <code>addType</code>. Edges: 4→5, 5→6, 5→7, 3→6, 7→8, 7→9, 2→8, 9→10, 1→10.</figcaption>
+</figure>
+
+<div class="sdt-sim" data-input="float x , y , z">
+D -> T { L.inh = T.type } L
+T -> int { T.type = 'int' } | float { T.type = 'float' }
+L -> { L1.inh = L.inh } L , id { print(id.name + ':' + L.inh) } | id { print(id.name + ':' + L.inh) }
+</div>
+<p class="w-note">As an SDT the inherited assignments are written <em>before</em> the symbol that receives them. Output: <code>x:float y:float z:float</code>
+— the innermost <code>L</code> (which holds <code>x</code>) finishes first.</p>
+
+<h3>Inherited attributes after removing left recursion</h3>
+<p>Top-down parsers need the left recursion removed: <code>T → T * F | F</code> becomes <code>T → F T′</code>, <code>T′ → * F T′ | ε</code>.
+Now the left operand of <code>*</code> is no longer in the same production as the right operand, so it is passed <em>down</em> as an inherited
+attribute and the result passed back <em>up</em> as a synthesized one:</p>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Production</th><th>Semantic rules</th></tr></thead>
+<tbody>
+<tr><td><code>T → F T′</code></td><td><code>T′.inh = F.val</code>; <code>T.val = T′.syn</code></td></tr>
+<tr><td><code>T′ → * F T′₁</code></td><td><code>T′₁.inh = T′.inh × F.val</code>; <code>T′.syn = T′₁.syn</code></td></tr>
+<tr><td><code>T′ → ε</code></td><td><code>T′.syn = T′.inh</code></td></tr>
+<tr><td><code>F → digit</code></td><td><code>F.val = digit.lexval</code></td></tr>
+</tbody></table></div>
+<div class="sdt-sim" data-input="3 * 5 * 2">
+T -> F { Tp.inh = F.val } Tp { T.val = Tp.syn }
+Tp -> * F { Tp1.inh = Tp.inh * F.val } Tp { Tp.syn = Tp1.syn } | ε { Tp.syn = Tp.inh }
+F -> digit { F.val = digit.lexval }
+</div>
+<p class="w-note"><code>Tp</code> stands for T′. The running product 3, 15, 30 travels down the right spine; 30 comes back up as <code>syn</code>.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="dependency">
+<h2>Dependency graphs and evaluation order</h2>
+
+<div class="callout def">
+  <div class="callout-title">Dependency graph</div>
+  <p>For a given parse tree: one node per attribute instance; an edge <code>X.a → Y.b</code> whenever the rule computing <code>Y.b</code> uses
+  <code>X.a</code>. Side effects get a dummy node. Any <strong>topological sort</strong> of the graph is a valid evaluation order. If the graph has a
+  <strong>cycle</strong>, no order exists: the SDD is <em>circular</em> for that tree. Testing whether an arbitrary SDD can ever produce a cycle is
+  decidable but takes exponential time, so compilers use classes (S-, L-attributed) that are guaranteed acyclic.</p>
+</div>
+
+<ol class="steps">
+  <li>Draw the parse tree for the input.</li>
+  <li>For every node, put its attribute instances next to it.</li>
+  <li>For every rule applied at that node, draw arrows from each used attribute to the defined one.</li>
+  <li>Topologically sort. Synthesized-only graphs point upward, so postorder works; inherited edges point down or sideways.</li>
+</ol>
+
+<div class="callout exam">
+  <div class="callout-title">Counting topological orders (exam pattern)</div>
+  <p>In Figure 7.2 the only ordering constraints are the 9 edges. The entries 1, 2, 3 and the type 4 have no predecessors; 5 needs 4; 7 needs 5; 9
+  needs 7. One valid order is 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 — the numbering itself. Another is 4, 5, 7, 9, 3, 6, 2, 8, 1, 10. Any order
+  that puts 10 before 9 is wrong.</p>
+</div>
+
+<h3>Circular definition example</h3>
+<pre class="gram">A → B      A.s = B.i ;  B.i = A.s + 1</pre>
+<p><code>A.s</code> needs <code>B.i</code> and <code>B.i</code> needs <code>A.s</code>: a cycle in every tree that uses this production.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="s-l-attributed">
+<h2>S-attributed and L-attributed definitions</h2>
+
+<div class="grid-2">
+<div class="callout def">
+  <div class="callout-title">S-attributed</div>
+  <p>Every attribute is <strong>synthesized</strong>. Evaluated in any bottom-up order (postorder of the tree) — exactly the order in which an LR
+  parser reduces, so it can be done <em>during</em> LR parsing with a value stack.</p>
+</div>
+<div class="callout def">
+  <div class="callout-title">L-attributed</div>
+  <p>Each attribute is either synthesized, or inherited such that for a production <code>A → X₁ X₂ … Xₙ</code> the inherited attribute of
+  <code>Xᵢ</code> depends only on (a) inherited attributes of the head <code>A</code>, (b) any attributes of <code>X₁ … Xᵢ₋₁</code> (left
+  siblings), (c) attributes of <code>Xᵢ</code> itself, without cycles. Evaluated in one left-to-right depth-first pass.</p>
+</div>
+</div>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 210" role="img" aria-label="S-attributed within L-attributed within non-circular SDDs">
+  <rect class="box plain" x="10" y="10" width="740" height="190" rx="14"/>
+  <text class="txt bold" x="24" y="32">All SDDs</text>
+  <rect class="box c5" x="40" y="44" width="690" height="146" rx="12" style="fill-opacity:.2"/>
+  <text class="txt bold c5" x="54" y="64">Non-circular SDDs (some topological order exists for every tree)</text>
+  <rect class="box c4" x="70" y="76" width="520" height="104" rx="12" style="fill-opacity:.25"/>
+  <text class="txt bold c4" x="84" y="96">L-attributed: one left-to-right DFS; LL parsers; LR with markers</text>
+  <rect class="box c1" x="100" y="108" width="290" height="62" rx="10" style="fill-opacity:.3"/>
+  <text class="txt bold c1" x="114" y="130">S-attributed</text>
+  <text class="txt tiny" x="114" y="148">synthesized only; postfix SDT;</text>
+  <text class="txt tiny" x="114" y="162">evaluated during LR parsing</text>
+  <text class="txt tiny" x="410" y="130">e.g. D → T L with L.inh = T.type</text>
+  <text class="txt tiny" x="410" y="148">T′ with inh / syn</text>
+  <text class="txt tiny" x="604" y="110">e.g. B.i = C.s</text>
+  <text class="txt tiny" x="604" y="126">in A → B C</text>
+  <text class="txt tiny" x="604" y="142">(right sibling)</text>
+</svg>
+<figcaption><b>Figure 7.3</b> Every S-attributed SDD is L-attributed; every L-attributed SDD is non-circular.</figcaption>
+</figure>
+
+<h3>The classic GATE pattern</h3>
+<pre class="gram">A → L M     L.i = l(A.i) ;  M.i = m(L.s) ;  A.s = f(M.s)
+A → Q R     R.i = r(A.i) ;  Q.i = q(R.s) ;  A.s = f(Q.s)</pre>
+<p>Production 1 is fine: <code>L.i</code> uses the parent's inherited attribute, <code>M.i</code> uses its left sibling L. Production 2 breaks the
+rule: <code>Q.i</code> uses <code>R.s</code>, an attribute of the <em>right</em> sibling. The SDD is <b>not L-attributed</b> (and, having inherited
+attributes, not S-attributed either). It is still non-circular.</p>
+
+<div class="callout trap">
+  <div class="callout-title">Traps</div>
+  <ul>
+    <li>An inherited attribute of Xᵢ may <b>not</b> depend on a <em>synthesized</em> attribute of the head A (A.s may depend on Xᵢ.i → cycle). Only A's inherited attributes are allowed.</li>
+    <li>Synthesized attributes of the head may use anything in the production — the L-restriction is only on inherited attributes.</li>
+    <li>"L" stands for <em>left</em> (information flows left to right), not for LL or LR.</li>
+    <li>A definition with no inherited attributes at all is S-attributed and therefore also L-attributed.</li>
+  </ul>
+</div>
+
+<div class="drill" data-options="S-attributed|L-attributed (not S)|Neither" data-title="Drill: classify the semantic rules">
+  <div class="drill-item" data-a="S-attributed" data-why="Only synthesized attributes.">E → E₁ + T { E.val = E₁.val + T.val }</div>
+  <div class="drill-item" data-a="L-attributed (not S)" data-why="L.inh is inherited from a left sibling.">D → T L { L.inh = T.type }</div>
+  <div class="drill-item" data-a="Neither" data-why="B.i uses C, its right sibling.">A → B C { B.i = C.s ; A.s = B.s }</div>
+  <div class="drill-item" data-a="L-attributed (not S)" data-why="C.i uses left sibling B; B.i uses the parent's inherited attribute.">A → B C { B.i = A.i ; C.i = B.s ; A.s = C.s }</div>
+  <div class="drill-item" data-a="Neither" data-why="An inherited attribute may not use the head's synthesized attribute.">A → B C { C.i = A.s ; A.s = B.s }</div>
+  <div class="drill-item" data-a="L-attributed (not S)" data-why="T′₁.inh uses the parent's inh and the left sibling F.">T′ → * F T′₁ { T′₁.inh = T′.inh × F.val ; T′.syn = T′₁.syn }</div>
+  <div class="drill-item" data-a="Neither" data-why="Q.i depends on R.s (right sibling).">A → Q R { R.i = A.i ; Q.i = R.s ; A.s = Q.s }</div>
+  <div class="drill-item" data-a="S-attributed" data-why="Both attributes are synthesized from children.">N → L₁ . L₂ { N.val = L₁.val + L₂.val / 2^L₂.len }</div>
+  <div class="drill-item" data-a="L-attributed (not S)" data-why="X.i comes from the head's inherited attribute: allowed.">S → X Y { X.i = S.i ; S.s = X.s + Y.s }</div>
+  <div class="drill-item" data-a="Neither" data-why="A.x is inherited (A is in the body) and uses B.y from the right sibling.">S → A B { A.x = B.y }</div>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="sdt">
+<h2>Translation schemes and when actions run</h2>
+
+<p>In an SDT the action <code>{ … }</code> is placed in the body. Conceptually: build the parse tree, add each action as an extra leaf child at its
+position, then walk the tree <strong>left to right, depth-first</strong> and run each action when the walk reaches it. Two important special cases:</p>
+<div class="grid-2">
+  <div class="card c1"><h4>Postfix SDT</h4><p>All actions at the <b>right end</b> of their productions. Each action runs when its production is
+  <b>reduced</b>. Implements any S-attributed SDD on an LR parser: the value of each grammar symbol is kept on a value stack beside the state stack.</p></div>
+  <div class="card c4"><h4>Embedded actions</h4><p><code>B → X { a } Y</code>: the action runs after everything derived from X and before
+  anything from Y. In a recursive-descent / LL parser this is natural; in an LR parser the action is moved into a
+  <strong>marker nonterminal</strong> <code>M → ε { a }</code> and the production becomes <code>B → X M Y</code>.</p></div>
+</div>
+
+<figure class="diagram">
+<svg viewBox="0 0 640 265" role="img" aria-label="Parse tree with semantic actions for 9 - 5 + 2">
+  <line class="ln thin" x1="330" y1="37" x2="170" y2="68"/>
+  <line class="ln thin" x1="330" y1="37" x2="300" y2="68"/>
+  <line class="ln thin" x1="330" y1="37" x2="420" y2="68"/>
+  <line class="ln thin dash" x1="330" y1="37" x2="560" y2="68"/>
+  <line class="ln thin" x1="170" y1="92" x2="80" y2="123"/>
+  <line class="ln thin" x1="170" y1="92" x2="170" y2="123"/>
+  <line class="ln thin" x1="170" y1="92" x2="250" y2="123"/>
+  <line class="ln thin dash" x1="170" y1="92" x2="330" y2="123"/>
+  <line class="ln thin" x1="420" y1="92" x2="430" y2="123"/>
+  <line class="ln thin dash" x1="420" y1="92" x2="520" y2="123"/>
+  <line class="ln thin" x1="80" y1="147" x2="80" y2="178"/>
+  <line class="ln thin" x1="80" y1="202" x2="40" y2="233"/>
+  <line class="ln thin dash" x1="80" y1="202" x2="125" y2="233"/>
+  <line class="ln thin" x1="250" y1="147" x2="220" y2="178"/>
+  <line class="ln thin dash" x1="250" y1="147" x2="305" y2="178"/>
+  <rect class="box c1" x="310" y="13" width="40" height="24" rx="6"/>
+  <text class="txt small mono mid" x="330" y="29">E</text>
+  <rect class="box c1" x="150" y="68" width="40" height="24" rx="6"/>
+  <text class="txt small mono mid" x="170" y="84">E</text>
+  <text class="txt small mono bold mid" x="300" y="84">+</text>
+  <rect class="box c1" x="400" y="68" width="40" height="24" rx="6"/>
+  <text class="txt small mono mid" x="420" y="84">T</text>
+  <rect class="box c3" x="510" y="68" width="100" height="24" rx="12"/>
+  <text class="txt small mono mid c3" x="560" y="84">{print('+')}</text>
+  <rect class="box c1" x="60" y="123" width="40" height="24" rx="6"/>
+  <text class="txt small mono mid" x="80" y="139">E</text>
+  <text class="txt small mono bold mid" x="170" y="139">-</text>
+  <rect class="box c1" x="230" y="123" width="40" height="24" rx="6"/>
+  <text class="txt small mono mid" x="250" y="139">T</text>
+  <rect class="box c3" x="280" y="123" width="100" height="24" rx="12"/>
+  <text class="txt small mono mid c3" x="330" y="139">{print('-')}</text>
+  <text class="txt small mono bold mid" x="430" y="139">2</text>
+  <rect class="box c3" x="477" y="123" width="86" height="24" rx="12"/>
+  <text class="txt small mono mid c3" x="520" y="139">{print(2)}</text>
+  <rect class="box c1" x="60" y="178" width="40" height="24" rx="6"/>
+  <text class="txt small mono mid" x="80" y="194">T</text>
+  <text class="txt small mono bold mid" x="40" y="249">9</text>
+  <rect class="box c3" x="82" y="233" width="86" height="24" rx="12"/>
+  <text class="txt small mono mid c3" x="125" y="249">{print(9)}</text>
+  <text class="txt small mono bold mid" x="220" y="194">5</text>
+  <rect class="box c3" x="262" y="178" width="86" height="24" rx="12"/>
+  <text class="txt small mono mid c3" x="305" y="194">{print(5)}</text>
+
+</svg>
+<figcaption><b>Figure 7.4</b> Parse tree for <code>9 - 5 + 2</code> under the postfix translator, with actions as extra leaves (dashed). A
+left-to-right DFS meets them in the order print 9, print 5, print '−', print 2, print '+': output <code>9 5 - 2 +</code>.</figcaption>
+</figure>
+
+<h3>Postfix SDT on an LR value stack</h3>
+<p>For <code>3 * 5 + 4 n</code> and the desk calculator (LALR parser of the E/T/F grammar), the value stack runs in parallel with the symbol stack.
+On a reduction by <code>T → T₁ * F</code> the top three values are popped and <code>T₁.val × F.val</code> is pushed: <code>val[top−2] = val[top−2] × val[top]</code>.</p>
+<div class="tbl-wrap"><table class="trace">
+<thead><tr><th>Symbols on stack</th><th>Values</th><th>Input</th><th>Action</th></tr></thead>
+<tbody>
+<tr><td class="stk">—</td><td class="stk">—</td><td class="inp">3 * 5 + 4 n $</td><td class="act">shift</td></tr>
+<tr><td class="stk">digit</td><td class="stk">3</td><td class="inp">* 5 + 4 n $</td><td class="act">reduce F → digit</td></tr>
+<tr><td class="stk">F</td><td class="stk">3</td><td class="inp">* 5 + 4 n $</td><td class="act">reduce T → F</td></tr>
+<tr><td class="stk">T</td><td class="stk">3</td><td class="inp">* 5 + 4 n $</td><td class="act">shift, shift</td></tr>
+<tr><td class="stk">T * digit</td><td class="stk">3 _ 5</td><td class="inp">+ 4 n $</td><td class="act">reduce F → digit</td></tr>
+<tr><td class="stk">T * F</td><td class="stk">3 _ 5</td><td class="inp">+ 4 n $</td><td class="act">reduce T → T * F</td></tr>
+<tr><td class="stk">T</td><td class="stk">15</td><td class="inp">+ 4 n $</td><td class="act">reduce E → T</td></tr>
+<tr><td class="stk">E</td><td class="stk">15</td><td class="inp">+ 4 n $</td><td class="act">shift, shift</td></tr>
+<tr><td class="stk">E + digit</td><td class="stk">15 _ 4</td><td class="inp">n $</td><td class="act">reduce F → digit, T → F</td></tr>
+<tr><td class="stk">E + T</td><td class="stk">15 _ 4</td><td class="inp">n $</td><td class="act">reduce E → E + T</td></tr>
+<tr><td class="stk">E</td><td class="stk">19</td><td class="inp">n $</td><td class="act">shift</td></tr>
+<tr><td class="stk">E n</td><td class="stk">19 _</td><td class="inp">$</td><td class="act">reduce L → E n: print 19</td></tr>
+</tbody></table></div>
+<p class="w-note">"_" = a symbol with no value. The full LALR trace has 5 shifts and 10 reductions; this is exactly the order in which a
+postfix SDT runs its actions.</p>
+
+<h3>Marker nonterminals</h3>
+<pre class="gram">S → A { print('a') } B { print('b') }        becomes        S → A M B { print('b') }
+                                                             M → ε { print('a') }</pre>
+<p>When the LR parser reduces <code>M → ε</code> (after A is complete, before B starts) the embedded action runs. Markers can also copy
+inherited attributes: the marker's action reads values that are already on the value stack below it (at known offsets) and places the inherited
+value where the next symbol's rules can find it. This is how L-attributed SDDs are implemented on LR parsers — but adding markers can introduce
+new conflicts.</p>
+<div class="sdt-sim" data-input="x y">
+S -> A { print('a') } B { print('b') }
+A -> x { print('x') }
+B -> y { print('y') }
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="output-sequence">
+<h2>"What is printed?" — the method</h2>
+
+<ol class="steps">
+  <li>Parse the input with the given grammar (build the tree; respect left/right recursion).</li>
+  <li><b>Actions at the end</b> of productions: run in the order of reductions = postorder of the tree (children left to right, then parent).</li>
+  <li><b>Embedded actions</b>: treat each action as a leaf at its position and do a left-to-right DFS.</li>
+  <li>Write the output as you go; do not reorder it.</li>
+</ol>
+
+<h3>Example 1 — nested <code>x</code>s</h3>
+<pre class="gram">S → x x W { print '1' }  |  y { print '2' }
+W → S z { print '3' }</pre>
+<p>Input <code>x x x x y z z</code>. Tree: <code>S → x x W</code>, <code>W → S z</code>, inner <code>S → x x W</code>, <code>W → S z</code>,
+innermost <code>S → y</code>. Reductions bottom-up: S → y (2), W → S z (3), S → x x W (1), W → S z (3), S → x x W (1). Output <b>2 3 1 3 1</b>.</p>
+<div class="sdt-sim" data-input="x x x x y z z">
+S -> x x W { print('1') } | y { print('2') }
+W -> S z { print('3') }
+</div>
+
+<h3>Example 2 — right recursion</h3>
+<pre class="gram">S → A S { print 1 } | A { print 2 }
+A → a { print 3 } | b A { print 4 }</pre>
+<p>Input <code>a b a</code>: S → A S with A → a (3); inner S → A with A → b A, A → a (3), then 4, then S → A (2), then the outer S (1). Output
+<b>3 3 4 2 1</b>.</p>
+<div class="sdt-sim" data-input="a b a">
+S -> A S { print('1') } | A { print('2') }
+A -> a { print('3') } | b A { print('4') }
+</div>
+
+<h3>Example 3 — embedded actions</h3>
+<pre class="gram">S → x { print 'a' } S { print 'b' }  |  y { print 'c' }</pre>
+<p>Input <code>x x y</code>: DFS meets a, (inner) a, c, (inner) b, b. Output <b>a a c b b</b>.</p>
+<div class="sdt-sim" data-input="x x y">
+S -> x { print('a') } S { print('b') } | y { print('c') }
+</div>
+
+<h3>Example 4 — ε-productions also run actions</h3>
+<pre class="gram">S → A B { print 's' }     A → a { print 'a' } | ε { print 'e' }     B → b { print 'b' }</pre>
+<p>Input <code>b</code>: the parser reduces <code>A → ε</code> first (on lookahead b), then <code>B → b</code>, then <code>S</code>. Output <b>e b s</b>.</p>
+<div class="sdt-sim" data-input="b">
+S -> A B { print('s') }
+A -> a { print('a') } | ε { print('e') }
+B -> b { print('b') }
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="translators">
+<h2>Infix to postfix and prefix translators</h2>
+
+<h3>Postfix, left-recursive grammar (postfix SDT)</h3>
+<pre class="gram">E → E + T { print('+') } | E - T { print('-') } | T
+T → num { print(num.val) }</pre>
+<div class="sdt-sim" data-input="9 - 5 + 2">
+E -> E + T { print('+') } | E - T { print('-') } | T
+T -> num { print(num.lexval) }
+</div>
+
+<h3>Postfix, after left-recursion removal (for a predictive parser)</h3>
+<p>Actions travel with their operands: <code>E → E + T { print('+') }</code> becomes <code>R → + T { print('+') } R</code>.</p>
+<div class="sdt-sim" data-input="9 - 5 + 2">
+E -> T R
+R -> + T { print('+') } R | - T { print('-') } R | ε
+T -> num { print(num.lexval) }
+</div>
+<div class="callout remember">
+  <div class="callout-title">Rule for moving actions out of left recursion</div>
+  <p><code>A → A α | β</code> with actions becomes <code>A → β R</code>, <code>R → α R | ε</code>, and each action stays attached to the same
+  symbols (immediately after α). Both translators print <code>9 5 - 2 +</code>.</p>
+</div>
+
+<h3>Prefix</h3>
+<p>Put the action <em>before</em> the operands. In the tree walk it runs before anything below it:</p>
+<div class="sdt-sim" data-input="9 + 5 + 2">
+E -> { print('+') } E + T | T
+T -> num { print(num.lexval) }
+</div>
+<p class="w-note">Output <code>+ + 9 5 2</code>. This SDT has an action at the left end of a left-recursive production, so it cannot be run
+<em>during</em> parsing by either an LL parser (left recursion) or an LR parser (the marker would need to be reduced before the parser knows how
+many <code>+</code>s follow — a conflict). It is evaluated on the finished tree, which is how the simulator runs it.</p>
+
+<h3>Building the postfix string as an attribute</h3>
+<div class="sdt-sim" data-input="9 - 5 + 2">
+E -> E + T { $$ = $1 + $3 + '+' } | E - T { $$ = $1 + $3 + '-' } | T { $$ = $1 }
+T -> num { $$ = '' + num.lexval }
+</div>
+<p class="w-note">Here <code>+</code> inside the braces is string concatenation; <code>E.t = E₁.t ∥ T.t ∥ '+'</code>. Value <code>95-2+</code>.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="syntax-tree">
+<h2>Constructing syntax trees</h2>
+
+<p>A syntax tree (abstract syntax tree) keeps operators as interior nodes and operands as leaves; chain productions and punctuation disappear.
+Two constructors: <code>Node(op, c₁, …, cₖ)</code> (also called <code>mknode</code>) and <code>Leaf(op, val)</code> (<code>mkleaf</code>).</p>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Production</th><th>Semantic rule (S-attributed)</th></tr></thead>
+<tbody>
+<tr><td><code>E → E₁ + T</code></td><td><code>E.node = new Node('+', E₁.node, T.node)</code></td></tr>
+<tr><td><code>E → E₁ - T</code></td><td><code>E.node = new Node('-', E₁.node, T.node)</code></td></tr>
+<tr><td><code>E → T</code></td><td><code>E.node = T.node</code></td></tr>
+<tr><td><code>T → ( E )</code></td><td><code>T.node = E.node</code></td></tr>
+<tr><td><code>T → id</code></td><td><code>T.node = new Leaf(id, id.entry)</code></td></tr>
+<tr><td><code>T → num</code></td><td><code>T.node = new Leaf(num, num.val)</code></td></tr>
+</tbody></table></div>
+
+<figure class="diagram">
+<svg viewBox="0 0 640 300" role="img" aria-label="Syntax tree for a - 4 + c">
+  <rect class="box c1" x="250" y="20" width="120" height="30" rx="4"/>
+  <line class="ln thin" x1="290" y1="20" x2="290" y2="50"/><line class="ln thin" x1="330" y1="20" x2="330" y2="50"/>
+  <text class="txt bold mid" x="270" y="40">+</text><text class="txt small mid" x="310" y="40">•</text><text class="txt small mid" x="350" y="40">•</text>
+  <text class="txt small c1" x="378" y="40">p5</text>
+  <rect class="box c1" x="110" y="100" width="120" height="30" rx="4"/>
+  <line class="ln thin" x1="150" y1="100" x2="150" y2="130"/><line class="ln thin" x1="190" y1="100" x2="190" y2="130"/>
+  <text class="txt bold mid" x="130" y="120">−</text><text class="txt small mid" x="170" y="120">•</text><text class="txt small mid" x="210" y="120">•</text>
+  <text class="txt small c1" x="72" y="120">p3</text>
+  <rect class="box c2" x="420" y="100" width="90" height="30" rx="4"/>
+  <line class="ln thin" x1="460" y1="100" x2="460" y2="130"/>
+  <text class="txt small bold mid" x="440" y="120">id</text><text class="txt small mid" x="485" y="120">•</text>
+  <text class="txt small c2" x="518" y="120">p4</text>
+  <rect class="box c2" x="20" y="180" width="90" height="30" rx="4"/>
+  <line class="ln thin" x1="60" y1="180" x2="60" y2="210"/>
+  <text class="txt small bold mid" x="40" y="200">id</text><text class="txt small mid" x="85" y="200">•</text>
+  <text class="txt small c2" x="20" y="226">p1</text>
+  <rect class="box c2" x="190" y="180" width="90" height="30" rx="4"/>
+  <line class="ln thin" x1="240" y1="180" x2="240" y2="210"/>
+  <text class="txt small bold mid" x="215" y="200">num</text><text class="txt small mid" x="260" y="200">4</text>
+  <text class="txt small c2" x="288" y="200">p2</text>
+  <line class="ln" x1="310" y1="45" x2="185" y2="98" marker-end="url(#arr)"/>
+  <line class="ln" x1="350" y1="45" x2="460" y2="98" marker-end="url(#arr)"/>
+  <line class="ln" x1="170" y1="125" x2="70" y2="178" marker-end="url(#arr)"/>
+  <line class="ln" x1="210" y1="125" x2="230" y2="178" marker-end="url(#arr)"/>
+  <rect class="box c5" x="20" y="250" width="140" height="26" rx="4"/><text class="txt tiny mid" x="90" y="267">symbol-table entry for a</text>
+  <rect class="box c5" x="440" y="180" width="150" height="26" rx="4"/><text class="txt tiny mid" x="515" y="197">symbol-table entry for c</text>
+  <line class="ln dash" x1="85" y1="205" x2="85" y2="248" marker-end="url(#arr)"/>
+  <line class="ln dash" x1="485" y1="125" x2="505" y2="178" marker-end="url(#arr)"/>
+</svg>
+<figcaption><b>Figure 7.5</b> Syntax tree for <code>a - 4 + c</code>, built bottom-up by the rules above.</figcaption>
+</figure>
+<ol class="steps">
+  <li><code>p1 = new Leaf(id, entry-a)</code></li>
+  <li><code>p2 = new Leaf(num, 4)</code></li>
+  <li><code>p3 = new Node('-', p1, p2)</code></li>
+  <li><code>p4 = new Leaf(id, entry-c)</code></li>
+  <li><code>p5 = new Node('+', p3, p4)</code> — 5 nodes in all (3 leaves, 2 interior). The parse tree has many more nodes (every E, T).</li>
+</ol>
+<div class="sdt-sim" data-input="a - 4 + c">
+E -> E + T { $$ = 'node(+,' + $1 + ',' + $3 + ')' } | E - T { $$ = 'node(-,' + $1 + ',' + $3 + ')' } | T { $$ = $1 }
+T -> id { $$ = 'leaf(' + id.name + ')' } | num { $$ = 'leaf(' + num.lexval + ')' }
+</div>
+<p class="w-note">The simulator builds the tree as a string. If the same subexpression is built twice and the constructors first look for an
+existing identical node, the result is a <strong>DAG</strong> (Chapter 9): <code>a + a * (b - c) + (b - c) * d</code> shares <code>a</code> and
+<code>b - c</code>.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="evaluation-examples">
+<h2>More SDD evaluations</h2>
+
+<h3>Value of a binary number with a fraction</h3>
+<pre class="gram">N → L₁ . L₂   N.val = L₁.val + L₂.val / 2^(L₂.len)
+L → L₁ B      L.val = 2 × L₁.val + B.val ;  L.len = L₁.len + 1
+L → B         L.val = B.val ;  L.len = 1
+B → 0 | 1     B.val = 0 | 1</pre>
+<p><code>101.101</code>: L₁.val = 5; L₂.val = 5 with length 3 → 5 + 5/8 = <b>5.625</b>. Both attributes are synthesized (S-attributed).
+A classic variant computes the fraction with an inherited position instead — still evaluable, but L-attributed.</p>
+<div class="sdt-sim" data-input="101.101">
+N -> L . L { N.val = L1.val + L2.val / Math.pow(2, L2.len) }
+L -> L B { L.val = 2 * L1.val + B.val; L.len = L1.len + 1 } | B { L.val = B.val; L.len = 1 }
+B -> 0 { B.val = 0 } | 1 { B.val = 1 }
+</div>
+
+<h3>Counting</h3>
+<p>Number of matched pairs in balanced parentheses:</p>
+<div class="sdt-sim" data-input="( ( ) ) ( )">
+S -> ( S ) S { S.n = S1.n + S2.n + 1 } | ε { S.n = 0 }
+</div>
+<p>Number of 1-bits in a binary string:</p>
+<div class="sdt-sim" data-input="1 0 1 1 0 1">
+N -> N B { N.c = N1.c + B.c } | B { N.c = B.c }
+B -> 0 { B.c = 0 } | 1 { B.c = 1 }
+</div>
+
+<h3>Unusual operators</h3>
+<p>GATE likes to swap the meanings of symbols. Here <code>#</code> multiplies and <code>&amp;</code> adds, and <code>&amp;</code> binds tighter
+(it is lower in the grammar):</p>
+<pre class="gram">E → E₁ # T   { E.val = E₁.val × T.val }   |  T
+T → T₁ &amp; F   { T.val = T₁.val + F.val }   |  F
+F → num      { F.val = num.lexval }</pre>
+<p><code>2 # 3 &amp; 5 # 6 &amp; 4</code> groups as <code>(2 # (3 &amp; 5)) # (6 &amp; 4)</code> = 2 × 8 × 10 = <b>160</b>.</p>
+<div class="sdt-sim" data-input="2 # 3 &amp; 5 # 6 &amp; 4">
+E -> E # T { E.val = E1.val * T.val } | T { E.val = T.val }
+T -> T &amp; F { T.val = T1.val + F.val } | F { T.val = F.val }
+F -> num { F.val = num.lexval }
+</div>
+
+<p>Right recursion changes associativity. With <code>T → F - T₁ { T.val = F.val − T₁.val }</code>, minus becomes right-associative:</p>
+<div class="sdt-sim" data-input="4 - 2 - 4 * 2">
+E -> E * T { E.val = E1.val * T.val } | T { E.val = T.val }
+T -> F - T { T.val = F.val - T1.val } | F { T.val = F.val }
+F -> 2 { F.val = 2 } | 4 { F.val = 4 }
+</div>
+<p class="w-note"><code>-</code> is lower in the grammar, so it binds tighter than <code>*</code>: <code>(4 − (2 − 4)) × 2 = 6 × 2 = 12</code>.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="type-checking">
+<h2>Type checking basics</h2>
+
+<div class="grid-2">
+<div>
+<h3>Type expressions</h3>
+<ul>
+  <li>Basic types: <code>boolean, char, integer, float, void</code>, and <code>type_error</code>.</li>
+  <li>Type names (from <code>typedef</code> / class declarations).</li>
+  <li>Constructors: <code>array(n, T)</code>, <code>pointer(T)</code> (or ↑T), products <code>T₁ × T₂</code>, records <code>record(…)</code>, functions <code>T₁ → T₂</code>.</li>
+  <li>Example: <code>int a[2][3]</code> has type <code>array(2, array(3, integer))</code>; a function taking two chars and returning a pointer to integer: <code>char × char → pointer(integer)</code>.</li>
+</ul>
+</div>
+<div>
+<h3>Type equivalence</h3>
+<p><strong>Structural</strong> equivalence: two types are equal if they are the same basic type or are built by the same constructor from
+structurally equal types. <strong>Name</strong> equivalence: type names are treated as distinct basic types, so two differently named but identical
+records are different. C uses structural equivalence except for <code>struct</code>s, which use name equivalence.</p>
+</div>
+</div>
+
+<h3>Type synthesis with coercion</h3>
+<p>Widening hierarchy: <code>char → short → int → long → float → double</code>. For a binary operator the result type is
+<code>max(E₁.type, E₂.type)</code> in this order, and the narrower operand is converted (<em>coercion</em>, implicit; an explicit conversion is a
+<em>cast</em>).</p>
+<pre class="gram">E → E₁ + E₂   { E.type = max(E₁.type, E₂.type);  a₁ = widen(E₁.addr, E₁.type, E.type);
+                a₂ = widen(E₂.addr, E₂.type, E.type);  E.addr = new Temp();  gen(E.addr '=' a₁ '+' a₂) }
+S → id = E    { if (id.type ≠ E.type and no widening possible) type_error }</pre>
+<div class="sdt-sim" data-input="i + r + i">
+E -> E + T { $$ = ($1 == 'real' || $3 == 'real') ? 'real' : 'int' } | T { $$ = $1 }
+T -> i { $$ = 'int' } | r { $$ = 'real' }
+</div>
+<p class="w-note"><code>i</code> is an integer operand and <code>r</code> a real one; the type of the whole expression is real.</p>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Term</th><th>Meaning</th></tr></thead>
+<tbody>
+<tr><td>Static checking</td><td>Done by the compiler (types, flow of control such as <code>break</code> outside a loop, uniqueness of labels, name-related checks).</td></tr>
+<tr><td>Dynamic checking</td><td>Done at run time (array bounds in Java, down-casts).</td></tr>
+<tr><td>Strongly typed</td><td>The compiler guarantees that accepted programs run without type errors.</td></tr>
+<tr><td>Type synthesis</td><td>Type of an expression from the types of its subexpressions (needs declarations first).</td></tr>
+<tr><td>Type inference</td><td>Type of a construct from how it is used (ML, Haskell; unification).</td></tr>
+<tr><td>Overloading</td><td>One symbol, several meanings chosen by the operand types (<code>+</code> on int and float).</td></tr>
+<tr><td>Polymorphism</td><td>One piece of code works on many types (<code>length : list(α) → integer</code>).</td></tr>
+</tbody></table></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="parser-evaluation">
+<h2>Which SDDs can be evaluated during parsing?</h2>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>SDD class</th><th>LR (bottom-up) parser</th><th>LL (top-down) parser</th></tr></thead>
+<tbody>
+<tr><td>S-attributed</td><td class="yes">yes — postfix SDT, value stack, one action per reduction</td><td class="yes">yes — synthesized values are returned by the recursive procedures</td></tr>
+<tr><td>L-attributed</td><td>yes if the underlying grammar is LL(1) (via marker nonterminals; in general markers can cause conflicts)</td><td class="yes">yes — inherited attributes become procedure parameters, synthesized become return values</td></tr>
+<tr><td>Non-L-attributed</td><td class="no">not during parsing: build the tree, then evaluate in a topological order</td><td class="no">not during parsing</td></tr>
+</tbody></table></div>
+<p>A recursive-descent procedure for <code>T′</code> in the T′ example looks like</p>
+<pre><code>int Tprime(int inh) {                  /* inherited attribute = parameter */
+    if (lookahead == '*') { match('*'); int f = F(); return Tprime(inh * f); }
+    else return inh;                    /* T' → ε : syn = inh */
+}                                        /* synthesized attribute = return value */</code></pre>
+</section>
+
+<!-- ============================================================ -->
+<section id="worked">
+<h2>Worked GATE-style problems</h2>
+
+<div class="q nat" data-answer="19">
+  <div class="q-head"><span class="q-num">W1</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Using the desk-calculator SDD (<code>E → E + T | T</code>, <code>T → T * F | F</code>, <code>F → (E) | digit</code>, <code>L → E n { print(E.val) }</code>), what is printed for <code>3 * 5 + 4 n</code>?</p>
+  <details class="solution"><summary>Solution</summary><div><p>* is lower in the grammar: (3 × 5) + 4 = <span class="ans">19</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="160">
+  <div class="q-head"><span class="q-num">W2</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>With <code>E → E # T { E.val = E₁.val × T.val } | T</code>, <code>T → T &amp; F { T.val = T₁.val + F.val } | F</code>, <code>F → num</code>, evaluate <code>2 # 3 &amp; 5 # 6 &amp; 4</code>.</p>
+  <details class="solution"><summary>Solution</summary><div><p>&amp; is lower → binds tighter, both left-associative: (2 # (3 &amp; 5)) # (6 &amp; 4) = (2 × 8) × 10 = <span class="ans">160</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="12">
+  <div class="q-head"><span class="q-num">W3</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p><code>E → E * T { E.val = E₁.val × T.val } | T</code>; <code>T → F - T { T.val = F.val − T₁.val } | F</code>; <code>F → 2 | 4</code>. Value of <code>4 - 2 - 4 * 2</code>?</p>
+  <details class="solution"><summary>Solution</summary><div><p>− binds tighter and is right-associative: (4 − (2 − 4)) × 2 = 6 × 2 = <span class="ans">12</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W4</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>SDT: <code>S → x x W { print 1 } | y { print 2 }</code>; <code>W → S z { print 3 }</code>. Output for <code>x x x x y z z</code> with a bottom-up parser?</p>
+  <ol class="opts"><li>1 1 2 3 1</li><li>2 3 1 3 1</li><li>2 3 1 1 3</li><li>2 3 3 1 1</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Reductions: S → y (2), W → S z (3), S → x x W (1), W → S z (3), S → x x W (1). <span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">W5</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>Consider <code>A → L M</code> with <code>L.i = l(A.i); M.i = m(L.s); A.s = f(M.s)</code> and <code>A → Q R</code> with <code>R.i = r(A.i); Q.i = q(R.s); A.s = f(Q.s)</code>. The SDD is</p>
+  <ol class="opts"><li>S-attributed</li><li>L-attributed</li><li>neither S- nor L-attributed</li><li>circular</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Q.i uses R.s, a right sibling → not L-attributed; inherited attributes exist → not S-attributed. No cycle. <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="5.625">
+  <div class="q-head"><span class="q-num">W6</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>With the binary-number SDD <code>N → L . L</code> (value = integer part + fraction part / 2^length), what is N.val for <code>101.101</code>?</p>
+  <details class="solution"><summary>Solution</summary><div><p>101₂ = 5; .101₂ = 5/8 = 0.625. N.val = <span class="ans">5.625</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">W7</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p><code>E → E + T { print('+') } | E - T { print('-') } | T</code>, <code>T → num { print(num.val) }</code>. Output for <code>9 - 5 + 2</code>?</p>
+  <ol class="opts"><li>9 5 - 2 +</li><li>9 5 2 + -</li><li>- 9 + 5 2</li><li>9 - 5 + 2</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Left-associative: (9 − 5) + 2, postfix order. <span class="ans">A</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">W8</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p><code>S → A S { print 1 } | A { print 2 }</code>; <code>A → a { print 3 } | b A { print 4 }</code>. Output for <code>a b a</code> using an LR parser?</p>
+  <ol class="opts"><li>3 4 3 2 1</li><li>3 3 4 1 2</li><li>1 2 3 4 3</li><li>3 3 4 2 1</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>A → a (3); then for <code>b a</code>: A → a (3), A → b A (4), S → A (2); finally S → A S (1). <span class="ans">D</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A,C,D">
+  <div class="q-head"><span class="q-num">W9</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>Which statements are TRUE?</p>
+  <ol class="opts"><li>Every S-attributed definition is L-attributed.</li><li>Terminals may have inherited attributes computed from their parents.</li><li>An S-attributed definition can be evaluated during LR parsing.</li><li>An L-attributed definition can be evaluated in a single left-to-right depth-first traversal.</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Terminals have only synthesized attributes supplied by the lexer. <span class="ans">A, C, D</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="9">
+  <div class="q-head"><span class="q-num">W10</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>For the declaration SDD (<code>D → T L</code>, <code>L.inh = T.type</code>, <code>L → L₁ , id</code> with <code>L₁.inh = L.inh; addType(id.entry, L.inh)</code>, <code>L → id</code> with <code>addType</code>), draw the dependency graph for <code>float id₁, id₂, id₃</code> with one dummy node per <code>addType</code>. How many edges does it have?</p>
+  <details class="solution"><summary>Solution</summary><div><p>T.type → L.inh (1); L.inh → L₁.inh twice (2); each of the 3 addType nodes has 2 incoming edges (inh and entry) (6). Total <span class="ans">9</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W11</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p><code>S → x { print 'a' } S { print 'b' } | y { print 'c' }</code>. Output for <code>x x y</code>?</p>
+  <ol class="opts"><li>a b a b c</li><li>a a c b b</li><li>c a a b b</li><li>a a b b c</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>DFS: a (outer, after x), a (inner), c, b (inner), b (outer). <span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="5">
+  <div class="q-head"><span class="q-num">W12</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>How many nodes are created by <code>mknode</code>/<code>mkleaf</code> when the syntax-tree SDD processes <code>a - 4 + c</code>?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Leaves a, 4, c and interior nodes −, +: <span class="ans">5</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="50">
+  <div class="q-head"><span class="q-num">W13</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p><code>E → E + T { E.val = E₁.val × T.val } | E * T { E.val = E₁.val + T.val } | T</code>, <code>T → num</code>. Evaluate <code>2 + 3 * 4 + 5</code>.</p>
+  <details class="solution"><summary>Solution</summary><div><p>Both operators at the same level, left-associative: ((2 + 3) * 4) + 5 with swapped meanings: 2 × 3 = 6; 6 + 4 = 10; 10 × 5 = <span class="ans">50</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">W14</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>In the SDT <code>B → X { a } Y</code> implemented on an LR parser, the action <code>a</code> is executed</p>
+  <ol class="opts"><li>when B is reduced</li><li>before X is shifted</li><li>when the marker M → ε in B → X M Y is reduced, after X is recognised</li><li>when Y is shifted</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">W15</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>In <code>D → T L { L.inh = T.type }</code>, the attributes T.type and L.inh are respectively</p>
+  <ol class="opts"><li>synthesized, inherited</li><li>inherited, synthesized</li><li>both synthesized</li><li>both inherited</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">A</span>.</p></div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="practice">
+<h2>Practice set</h2>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P1</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>The attribute <code>digit.lexval</code> is</p>
+  <ol class="opts"><li>inherited from F</li><li>synthesized, supplied by the lexical analyser</li><li>computed by a semantic rule of F → digit</li><li>both inherited and synthesized</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="13.25">
+  <div class="q-head"><span class="q-num">P2</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Binary-number SDD: N.val for <code>1101.01</code>?</p>
+  <details class="solution"><summary>Solution</summary><div><p>13 + 1/4 = <span class="ans">13.25</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P3</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p><code>S → a S { print 1 } | b S { print 2 } | c { print 3 }</code>. Output for <code>a b a c</code>?</p>
+  <ol class="opts"><li>1 2 1 3</li><li>3 2 1 1</li><li>3 1 2 1</li><li>1 3 2 1</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Innermost first: c (3), then a (1), b (2), a (1). <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="30">
+  <div class="q-head"><span class="q-num">P4</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>Using <code>T → F T′</code>, <code>T′ → * F T′₁</code> with <code>T′₁.inh = T′.inh × F.val</code>, <code>T′ → ε</code> with <code>T′.syn = T′.inh</code>, what is T.val for <code>3 * 5 * 2</code>?</p>
+  <details class="solution"><summary>Solution</summary><div><p>inh: 3 → 15 → 30; syn passes 30 up. <span class="ans">30</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="3">
+  <div class="q-head"><span class="q-num">P5</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p><code>S → ( S₁ ) S₂ { S.n = S₁.n + S₂.n + 1 } | ε { S.n = 0 }</code>. S.n for <code>( ( ) ) ( )</code>?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Counts matched pairs: <span class="ans">3</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">P6</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p><code>E → { print('+') } E + T | T</code>, <code>T → num { print(num.val) }</code>, evaluated by a tree walk. Output for <code>9 + 5 + 2</code>?</p>
+  <ol class="opts"><li>9 5 + 2 +</li><li>+ 9 + 5 2</li><li>9 + 5 + 2</li><li>+ + 9 5 2</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>The outer + action runs first, then the inner one, then 9, 5, 2. <span class="ans">D</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P7</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p><code>S → a A { print 1 } | a { print 2 }</code>; <code>A → S b { print 3 }</code>. Output for <code>a a b</code>?</p>
+  <ol class="opts"><li>2 3 1</li><li>1 3 2</li><li>2 1 3</li><li>3 2 1</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>S → a A, A → S b, inner S → a: reductions S → a (2), A → S b (3), S → a A (1). <span class="ans">A</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="6">
+  <div class="q-head"><span class="q-num">P8</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p><code>E → T - E₁ { E.val = T.val − E₁.val } | T</code>, <code>T → num</code>. Value of <code>9 - 5 - 2</code>?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Right-associative: 9 − (5 − 2) = <span class="ans">6</span>. (Left-recursive E → E − T would give 2.)</p></div></details>
+</div>
+
+<div class="q nat" data-answer="512">
+  <div class="q-head"><span class="q-num">P9</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p><code>E → T ^ E₁ { E.val = T.val ^ E₁.val } | T</code>, <code>T → num</code>. Value of <code>2 ^ 3 ^ 2</code>?</p>
+  <details class="solution"><summary>Solution</summary><div><p>2^(3^2) = 2^9 = <span class="ans">512</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P10</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>A marker nonterminal is</p>
+  <ol class="opts"><li>a nonterminal used to remove ambiguity</li><li>a nonterminal deriving only ε, introduced so that an embedded action runs at a reduction</li><li>the augmented start symbol</li><li>a terminal marking the end of input</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="8">
+  <div class="q-head"><span class="q-num">P11</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p><code>X → X₁ a { X.v = 2 × X₁.v } | b { X.v = 1 }</code>. X.v for <code>b a a a</code>?</p>
+  <details class="solution"><summary>Solution</summary><div><p>1 → 2 → 4 → <span class="ans">8</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P12</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p><code>S → A B { print 's' }</code>, <code>A → a { print 'a' } | ε { print 'e' }</code>, <code>B → b { print 'b' }</code>. Output for input <code>b</code>?</p>
+  <ol class="opts"><li>b s</li><li>b e s</li><li>e b s</li><li>s e b</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>A → ε is reduced first (before b is shifted), then B → b, then S. <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P13</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p><code>E → E * T { print('*') } | T</code>; <code>T → T + F { print('+') } | F</code>; <code>F → num { print(num.val) }</code>. Output for <code>2 * 3 + 4</code>?</p>
+  <ol class="opts"><li>2 3 * 4 +</li><li>2 3 4 + *</li><li>* 2 + 3 4</li><li>2 3 4 * +</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>+ is lower in the grammar, so 2 * (3 + 4): postfix 2 3 4 + *. <span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="16">
+  <div class="q-head"><span class="q-num">P14</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p><code>E → E * T { E.val = E₁.val + T.val } | T</code>; <code>T → T + F { T.val = T₁.val × F.val } | F</code>; <code>F → num</code>. Evaluate <code>3 * 2 + 4 * 1 + 5</code>.</p>
+  <details class="solution"><summary>Solution</summary><div><p>+ binds tighter: 3 * (2 + 4) * (1 + 5). T-values: 2 + 4 → 2 × 4 = 8; 1 + 5 → 5. E: 3 + 8 = 11; 11 + 5 = <span class="ans">16</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P15</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>If the dependency graph of an annotated parse tree contains a cycle, then</p>
+  <ol class="opts"><li>no evaluation order exists for that tree</li><li>evaluation in postorder still works</li><li>the grammar is ambiguous</li><li>the SDD is L-attributed</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">A</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A,B">
+  <div class="q-head"><span class="q-num">P16</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>Which are TRUE about type checking?</p>
+  <ol class="opts"><li>Under name equivalence, two type names with identical structure may be different types.</li><li>Implicit conversion of an int operand to float in <code>i + f</code> is a coercion.</li><li>Array-bounds checking in Java is static checking.</li><li>Type inference requires all variables to be declared with types.</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Bounds checks run at run time; inference works <em>without</em> declarations. <span class="ans">A, B</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="4">
+  <div class="q-head"><span class="q-num">P17</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p><code>N → N₁ B { N.c = N₁.c + B.c } | B { N.c = B.c }</code>, <code>B → 0 { B.c = 0 } | 1 { B.c = 1 }</code>. N.c for <code>101101</code>?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Counts 1s: <span class="ans">4</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">P18</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>An L-attributed SDD on an LL(1) grammar is implemented in a recursive-descent parser by passing</p>
+  <ol class="opts"><li>synthesized attributes as parameters and inherited as return values</li><li>all attributes through global variables only</li><li>nothing: it needs a separate tree pass</li><li>inherited attributes as parameters and synthesized attributes as return values</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">D</span>.</p></div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="revision">
+<h2>Traps and quick revision</h2>
+
+<div class="callout trap">
+  <div class="callout-title">Mistakes that cost marks</div>
+  <ul>
+    <li>Computing with school precedence instead of the grammar's: lower in the grammar = binds tighter.</li>
+    <li>Forgetting associativity: left recursion → left-assoc; right recursion → right-assoc.</li>
+    <li>Printing in the order of the input instead of the order of reductions (postorder).</li>
+    <li>Forgetting that ε-productions are reduced too and run their actions.</li>
+    <li>Allowing an inherited attribute to use a right sibling or the head's synthesized attribute — that is not L-attributed.</li>
+    <li>Giving terminals inherited attributes.</li>
+    <li>Thinking every L-attributed SDD can be done during LR parsing without markers (or that markers never cause conflicts).</li>
+  </ul>
+</div>
+
+<div class="quick-rev">
+  <ul>
+    <li>SDD = grammar + attributes + semantic rules; SDT = grammar with actions embedded at positions.</li>
+    <li>Synthesized: from children (and self); inherited: from parent and siblings.</li>
+    <li>Terminals: synthesized only (lexval from the lexer). Start symbol: no inherited attributes.</li>
+    <li>Annotated parse tree = parse tree with attribute values.</li>
+    <li>Dependency graph: edge from used attribute to defined attribute; topological sort = evaluation order; cycle = circular.</li>
+    <li>S-attributed: only synthesized; postorder; LR value stack.</li>
+    <li>L-attributed: inherited of Xᵢ uses only A's inherited and X₁…Xᵢ₋₁; one left-to-right DFS.</li>
+    <li>S-attributed ⊂ L-attributed ⊂ non-circular.</li>
+    <li>Postfix SDT: actions at the right end, run on reduce.</li>
+    <li>Embedded action: run when the DFS reaches it; on LR via marker M → ε.</li>
+    <li>D → T L: L.inh = T.type passes the type down the list.</li>
+    <li>T → F T′: T′.inh carries the left operand down; T′.syn brings the result up.</li>
+    <li>Postfix translator 9 − 5 + 2 → 9 5 − 2 +; prefix → + − 9 5 2 (action first).</li>
+    <li>Moving actions out of left recursion: A → Aα{a} | β ⇒ A → βR, R → α{a}R | ε.</li>
+    <li>Syntax tree: Node(op, l, r) and Leaf(id/num, val); a − 4 + c needs 5 nodes.</li>
+    <li>DAG = syntax tree with shared common subexpressions.</li>
+    <li>Binary 101.101 = 5.625; 1101.01 = 13.25.</li>
+    <li>Structural vs name equivalence; coercion = implicit widening, cast = explicit.</li>
+    <li>Recursive descent: inherited = parameters, synthesized = return values.</li>
+    <li>Non-L-attributed SDDs: build the tree first, then evaluate.</li>
+  </ul>
+</div>
+</section>
+
+</main>
+
+<aside id="toc" aria-label="On this page"></aside>
+</div>
+
+<script src="assets/cd-core.js"></script>
+<script src="assets/cd-parse.js"></script>
+<script src="assets/cd-ir.js"></script>
+<script src="assets/cd-runtime.js"></script>
+</body>
+</html>

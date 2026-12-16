@@ -1,0 +1,854 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>02 · Lexical Analysis — GATE CSE Compiler Design</title>
+<script>(function(){try{var t=localStorage.getItem('cd-theme');if(!t)t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.setAttribute('data-theme',t);}catch(e){}})();</script>
+<link rel="stylesheet" href="assets/cd.css">
+</head>
+<body data-page="02">
+<svg class="svg-defs" aria-hidden="true" focusable="false"><defs>
+  <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c1" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c2" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c3" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c4" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c5" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c6" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c6" d="M0,0 L10,5 L0,10 z"/></marker>
+</defs></svg>
+
+<div class="app">
+<nav id="sidebar" aria-label="Chapters"></nav>
+
+<main class="content">
+
+<header class="chapter-hero">
+  <div class="eyebrow">Chapter 02 · Front end</div>
+  <h1>Lexical Analysis: Tokens, Patterns, Buffering &amp; Lex</h1>
+  <p class="lede">The lexical analyser (scanner) is the only phase that reads characters. It groups them into lexemes, matches each lexeme
+  against the token patterns, throws away white space and comments, and hands the parser a stream of tokens. GATE tests it in three ways:
+  <em>count the tokens</em> in a C fragment (almost every year somewhere), <em>predict what a Lex specification prints</em> (longest
+  match, then the earliest rule), and <em>classify errors</em> (is this a lexical error?). This chapter covers all three plus the theory
+  behind them: regular expressions and regular definitions, transition diagrams, input buffering with sentinels, and the
+  regex → NFA → DFA → minimal DFA pipeline that every lexer generator runs.</p>
+  <div class="meta-row">
+    <span class="chip c1"><b>Syllabus</b> Lexical analysis</span>
+    <span class="chip c4"><b>GATE weight</b> ≈ 1 question / year (token counting, Lex, errors)</span>
+    <span class="chip c2"><b>Reading</b> ~2 h</span>
+  </div>
+</header>
+
+<div class="radar">
+  <div class="radar-title">🎯 Exam radar: how GATE tests this chapter</div>
+  <ul>
+    <li><span class="r-topic">Count the tokens</span><span class="r-bar" style="--v:90%"></span><span class="r-note">A C statement or small program (printf with a format string, <code>x+++y</code>, comments, string literals). Maximal munch decides every split.</span></li>
+    <li><span class="r-topic">Lex / longest match</span><span class="r-bar" style="--v:55%"></span><span class="r-note">Given rules and an input, what is printed? Longest prefix wins; ties go to the rule listed first.</span></li>
+    <li><span class="r-topic">Lexical errors</span><span class="r-bar" style="--v:50%"></span><span class="r-note">Which of these is detected by the lexer: illegal character, unterminated string / comment, <code>2abc</code>, missing semicolon (no)…</span></li>
+    <li><span class="r-topic">Token vs lexeme vs pattern; role of the lexer</span><span class="r-bar" style="--v:40%"></span><span class="r-note">Definitions, what the lexer does (strip comments, line numbers, symbol table), keyword handling.</span></li>
+    <li><span class="r-topic">Regex → DFA, buffering</span><span class="r-bar" style="--v:25%"></span><span class="r-note">Number of DFA states for a token pattern; sentinels reduce tests per character from two to one.</span></li>
+  </ul>
+</div>
+
+<!-- ============================================================ -->
+<section id="role">
+<h2>Role of the lexical analyser</h2>
+
+<p>The lexer sits between the source text and the parser. It is called by the parser (<code>getNextToken()</code>), reads characters until it has
+recognised one lexeme, and returns a <strong>token</strong>: a pair <code>⟨token-name, attribute-value⟩</code>. The token name is an abstract symbol
+(a terminal of the grammar: <code>id</code>, <code>number</code>, <code>relop</code>, <code>if</code>); the attribute points to extra information
+(for an identifier, its symbol-table entry; for a number, its value; for <code>relop</code>, which operator).</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 210" role="img" aria-label="Interaction of lexer and parser">
+  <rect class="box plain" x="10" y="80" width="120" height="50" rx="8"/><text class="txt mid small bold" x="70" y="102">source</text><text class="txt mid tiny" x="70" y="118">program</text>
+  <rect class="box c6" x="190" y="70" width="160" height="70" rx="10"/><text class="txt mid bold" x="270" y="100">Lexical</text><text class="txt mid bold" x="270" y="120">analyser</text>
+  <rect class="box c1" x="440" y="70" width="140" height="70" rx="10"/><text class="txt mid bold" x="510" y="110">Parser</text>
+  <rect class="box plain" x="640" y="80" width="110" height="50" rx="8"/><text class="txt mid small" x="695" y="102">to semantic</text><text class="txt mid small" x="695" y="118">analysis</text>
+  <rect class="box c2" x="290" y="165" width="200" height="38" rx="8"/><text class="txt mid bold small" x="390" y="189">Symbol table</text>
+  <line class="ln" x1="130" y1="105" x2="188" y2="105" marker-end="url(#arr)"/>
+  <path class="ln c1" d="M352,90 L438,90" marker-end="url(#arr-c1)"/><text class="txt tiny mid c1" x="395" y="82">token</text>
+  <path class="ln c4" d="M438,122 L352,122" marker-end="url(#arr-c4)"/><text class="txt tiny mid c4" x="395" y="138">getNextToken</text>
+  <line class="ln" x1="580" y1="105" x2="638" y2="105" marker-end="url(#arr)"/>
+  <line class="ln dash c2" x1="270" y1="140" x2="330" y2="165"/><line class="ln dash c2" x1="510" y1="140" x2="450" y2="165"/>
+  <text class="txt tiny muted" x="150" y="40">also: strip comments and white space, count newlines (line numbers in messages),</text>
+  <text class="txt tiny muted" x="150" y="54">expand macros in some designs, install identifiers, report lexical errors</text>
+</svg>
+<figcaption><b>Figure 2.1</b> The lexer is a subroutine of the parser; both share the symbol table.</figcaption>
+</figure>
+
+<div class="grid-2">
+  <div class="card c6"><h4>Jobs of the lexer</h4><ul>
+    <li>Read characters, group them into lexemes, produce tokens.</li>
+    <li>Remove white space (blank, tab, newline) and comments.</li>
+    <li>Keep the line number so errors can be reported with positions.</li>
+    <li>Enter identifiers (and constants) into the symbol table.</li>
+    <li>Recognise keywords (reserved words).</li>
+    <li>Report lexical errors and recover (panic mode).</li></ul></div>
+  <div class="card c4"><h4>Why a separate phase</h4><ul>
+    <li><b>Simpler design</b>: the grammar need not mention blanks and comments.</li>
+    <li><b>Efficiency</b>: specialised buffering and a DFA run in O(n).</li>
+    <li><b>Portability</b>: device- and character-set quirks stay in one place.</li>
+    <li>Tokens are described by regular languages, which need no stack; CFGs are needed only for nesting.</li></ul></div>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="tokens">
+<h2>Tokens, lexemes and patterns</h2>
+
+<div class="callout def">
+  <div class="callout-title">Definitions</div>
+  <p>A <strong>token</strong> is a pair of a token name and an optional attribute value; the name is the category (a terminal of the grammar).
+  A <strong>pattern</strong> is the rule (usually a regular expression) describing the set of strings that form a token.
+  A <strong>lexeme</strong> is an actual sequence of characters in the source that matches the pattern of a token.</p>
+</div>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Token</th><th>Informal pattern</th><th>Sample lexemes</th><th>Attribute</th></tr></thead>
+<tbody>
+<tr><td><code>if</code></td><td>characters i, f</td><td><code>if</code></td><td>—</td></tr>
+<tr><td><code>else</code></td><td>characters e, l, s, e</td><td><code>else</code></td><td>—</td></tr>
+<tr><td><code>comparison</code> / <code>relop</code></td><td><code>&lt;</code> or <code>&gt;</code> or <code>&lt;=</code> or <code>&gt;=</code> or <code>==</code> or <code>!=</code></td><td><code>&lt;=</code>, <code>!=</code></td><td>which operator (LT, LE, …)</td></tr>
+<tr><td><code>id</code></td><td>letter followed by letters and digits</td><td><code>pi</code>, <code>score</code>, <code>D2</code></td><td>pointer to symbol-table entry</td></tr>
+<tr><td><code>number</code></td><td>any numeric constant</td><td><code>3.14159</code>, <code>0</code>, <code>6.02e23</code></td><td>value (or table entry)</td></tr>
+<tr><td><code>literal</code></td><td>anything but <code>"</code>, surrounded by <code>"</code></td><td><code>"core dumped"</code></td><td>pointer to the string</td></tr>
+</tbody></table></div>
+
+<p>Example: <code>E = M * C ** 2</code> (Fortran) gives
+<code>⟨id, →E⟩ ⟨assign_op⟩ ⟨id, →M⟩ ⟨mult_op⟩ ⟨id, →C⟩ ⟨exp_op⟩ ⟨number, 2⟩</code> — 7 tokens; <code>**</code> is one token (the exponent operator), not two.</p>
+
+<h3>Token classes in C</h3>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Class</th><th>Examples</th><th>Counted as</th></tr></thead>
+<tbody>
+<tr><td>Keywords</td><td><code>int, return, while, if, struct, sizeof</code></td><td>1 each</td></tr>
+<tr><td>Identifiers</td><td><code>main, printf, x, _tmp1</code> (library names such as <code>printf</code> are ordinary identifiers)</td><td>1 each</td></tr>
+<tr><td>Constants</td><td><code>10, 0x1F, 077, 3.14e-2f, 'a', '\n'</code></td><td>1 each (a character constant is one token)</td></tr>
+<tr><td>String literals</td><td><code>"i = %d\n"</code> — everything between the quotes, escapes and <code>%d</code> included</td><td>1 each</td></tr>
+<tr><td>Operators</td><td><code>+ ++ += -&gt; &lt;&lt;= &amp;&amp; ?: sizeof</code></td><td>1 each (multi-character operators are single tokens)</td></tr>
+<tr><td>Punctuators / special symbols</td><td><code>; , ( ) { } [ ]</code></td><td>1 each</td></tr>
+<tr><td>Not tokens</td><td>blanks, tabs, newlines, comments, preprocessor lines (handled before the compiler proper)</td><td>0</td></tr>
+</tbody></table></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="counting">
+<h2>Counting tokens (the GATE favourite)</h2>
+
+<div class="callout remember">
+  <div class="callout-title">Counting rules (the convention every answer key uses)</div>
+  <ol>
+    <li>White space and comments produce no tokens — but they <em>separate</em> tokens.</li>
+    <li>A string literal is <strong>one</strong> token, whatever is inside (<code>%d</code>, <code>&amp;</code>, commas, <code>/* … */</code>, an escaped <code>\"</code>).</li>
+    <li>A character constant such as <code>'\n'</code> is one token.</li>
+    <li><strong>Maximal munch</strong>: at each point the lexer takes the <em>longest</em> prefix that forms a valid token. <code>x+++y</code> = <code>x ++ + y</code>; <code>&lt;=</code>, <code>-&gt;</code>, <code>&lt;&lt;=</code> are single tokens.</li>
+    <li>Preprocessor directives (<code>#include &lt;stdio.h&gt;</code>) are not counted unless the question says so.</li>
+    <li>Parentheses, braces, commas, semicolons each count. Library calls are identifiers.</li>
+  </ol>
+</div>
+
+<h3>Worked counts</h3>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>#</th><th>Fragment</th><th>Token split</th><th>Count</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>printf("i = %d, &amp;i = %x", i, &amp;i);</code></td><td>printf · ( · "i = %d, &amp;i = %x" · , · i · , · &amp; · i · ) · ;</td><td><b>10</b></td></tr>
+<tr><td>2</td><td><code>x+++y</code></td><td>x · ++ · + · y</td><td><b>4</b></td></tr>
+<tr><td>3</td><td><code>x = y+++++z;</code></td><td>x · = · y · ++ · ++ · + · z · ;</td><td><b>8</b> (then a <em>semantic</em> error: <code>y++</code> is not an lvalue)</td></tr>
+<tr><td>4</td><td><code>a = b--&gt;c;</code></td><td>a · = · b · -- · &gt; · c · ;</td><td><b>7</b></td></tr>
+<tr><td>5</td><td><code>printf("a\"b");</code></td><td>printf · ( · "a\"b" · ) · ;</td><td><b>5</b> (the escaped quote does not end the string)</td></tr>
+<tr><td>6</td><td><code>char c = '\n'; /* comment */ c++;</code></td><td>char · c · = · '\n' · ; · c · ++ · ;</td><td><b>8</b></td></tr>
+<tr><td>7</td><td><code>s = "/* not a comment */";</code></td><td>s · = · "/* not a comment */" · ;</td><td><b>4</b> (a comment inside a string is just string text)</td></tr>
+<tr><td>8</td><td><code>a = b /* c */ / d;</code></td><td>a · = · b · / · d · ;</td><td><b>6</b></td></tr>
+<tr><td>9</td><td><code>struct node *next = head-&gt;link;</code></td><td>struct · node · * · next · = · head · -&gt; · link · ;</td><td><b>9</b></td></tr>
+<tr><td>10</td><td><code>if (x &gt;= 10 &amp;&amp; y != 0) z = x &lt;&lt; 2;</code></td><td>if · ( · x · &gt;= · 10 · &amp;&amp; · y · != · 0 · ) · z · = · x · &lt;&lt; · 2 · ;</td><td><b>16</b></td></tr>
+<tr><td>11</td><td><code>int *p = &amp;x; *p = *p**p;</code></td><td>int · * · p · = · &amp; · x · ; · * · p · = · * · p · * · * · p · ;</td><td><b>16</b></td></tr>
+<tr><td>12</td><td><code>float f = 3.14e-2f;</code></td><td>float · f · = · 3.14e-2f · ;</td><td><b>5</b> (the whole floating constant is one token)</td></tr>
+<tr><td>13</td><td><code>x = 0x1F + 077;</code></td><td>x · = · 0x1F · + · 077 · ;</td><td><b>6</b></td></tr>
+<tr><td>14</td><td><code>for (i = 0; i &lt; 10; i++) sum += a[i];</code></td><td>for · ( · i · = · 0 · ; · i · &lt; · 10 · ; · i · ++ · ) · sum · += · a · [ · i · ] · ;</td><td><b>20</b></td></tr>
+<tr><td>15</td><td><code>int main() { int a = 10, b = 20; printf("sum is :%d", a+b); return 0; }</code></td><td>int main ( ) { int a = 10 , b = 20 ; printf ( "…" , a + b ) ; return 0 ; }</td><td><b>27</b></td></tr>
+<tr><td>16</td><td><code>#include &lt;stdio.h&gt;</code> then <code>int main(){ return 0; }</code></td><td>int main ( ) { return 0 ; }</td><td><b>9</b> (directive not counted)</td></tr>
+</tbody></table></div>
+
+<p>Try any fragment — every count above was produced by this counter:</p>
+<div class="lex-count">printf("i = %d, &amp;i = %x", i, &amp;i);</div>
+<div class="lex-count">int main() {
+  int a = 10, b = 20;   /* two variables */
+  printf("sum is :%d", a+b);
+  return 0;
+}</div>
+
+<p>Maximal munch in action — edit the blanks and watch the split change:</p>
+<div class="lex-count">x = y+++++z;   /* x = y ++ ++ + z ; */
+a = b--&gt;c;     /* a = b -- &gt; c ; */
+int *p = &amp;x; *p = *p**p;</div>
+
+<div class="callout trap">
+  <div class="callout-title">Maximal-munch traps</div>
+  <ul>
+    <li><code>x+++++y</code> lexes as <code>x ++ ++ + y</code>, not <code>x ++ + ++ y</code>. The lexer does not look at whether the parse will succeed; the program is then rejected (<code>x++</code> is not an lvalue — a semantic/constraint error; some books loosely call it a syntax error, but it is <em>never</em> a lexical error). Writing <code>x++ + ++y</code> with blanks fixes it.</li>
+    <li><code>a = b--&gt;c</code> is <code>b -- &gt; c</code> (the famous "goes to operator" <code>while (x --&gt; 0)</code> is really <code>x-- &gt; 0</code>).</li>
+    <li><code>a = b/*p;</code> — <code>/*</code> starts a comment! Write <code>b / *p</code>. The longest match of <code>/*</code> beats <code>/</code>.</li>
+    <li><code>x = y = z</code> has two <code>=</code> tokens; <code>x == y</code> has one <code>==</code> token.</li>
+    <li>In C++ older compilers, <code>vector&lt;vector&lt;int&gt;&gt;</code> lexed <code>&gt;&gt;</code> as one shift token — a famous maximal-munch problem.</li>
+  </ul>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="regex">
+<h2>Specifying tokens: regular expressions and definitions</h2>
+
+<p>Token patterns are <strong>regular languages</strong>, described by regular expressions (union <code>r|s</code>, concatenation <code>rs</code>, Kleene
+star <code>r*</code>, plus extensions <code>r+</code> (one or more), <code>r?</code> (zero or one), character classes <code>[a-z]</code>,
+<code>[^…]</code> complement). A <strong>regular definition</strong> names sub-expressions so later ones can use them (no recursion allowed):</p>
+
+<pre class="gram"><b>letter_</b>  → [A-Za-z_]
+<b>digit</b>    → [0-9]
+<b>id</b>       → letter_ ( letter_ | digit )*
+<b>digits</b>   → digit+
+<b>number</b>   → digits ( . digits )? ( E [+-]? digits )?
+<b>ws</b>       → ( blank | tab | newline )+
+<b>relop</b>    → &lt; | &gt; | &lt;= | &gt;= | = | &lt;&gt;</pre>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Lexeme</th><th>Token name</th><th>Attribute</th></tr></thead>
+<tbody>
+<tr><td>any ws</td><td>— (discarded)</td><td>—</td></tr>
+<tr><td><code>if</code>, <code>then</code>, <code>else</code></td><td><code>if</code>, <code>then</code>, <code>else</code></td><td>—</td></tr>
+<tr><td>any id</td><td><code>id</code></td><td>pointer to table entry</td></tr>
+<tr><td>any number</td><td><code>number</code></td><td>pointer to table entry</td></tr>
+<tr><td><code>&lt;</code> · <code>&lt;=</code> · <code>=</code> · <code>&lt;&gt;</code> · <code>&gt;</code> · <code>&gt;=</code></td><td><code>relop</code></td><td>LT · LE · EQ · NE · GT · GE</td></tr>
+</tbody></table></div>
+<p class="w-note">(This is the Dragon book's toy language, where <code>=</code> is comparison and <code>&lt;&gt;</code> is not-equal.)</p>
+
+<div class="callout tip">
+  <div class="callout-title">Why not regular expressions for everything?</div>
+  <p>Balanced parentheses, nested blocks and matching <code>begin … end</code> are not regular (they need unbounded counting), so the parser (CFG) handles
+  them. Conversely, using the CFG for identifiers would be wasteful: a DFA recognises them in linear time with a constant amount of state.</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="transition-diagrams">
+<h2>Recognising tokens: transition diagrams</h2>
+
+<p>A <strong>transition diagram</strong> is a DFA-like flowchart for one pattern. Edges are labelled with characters (or classes). Accepting states
+perform an action (return a token). A <code>*</code> on an accepting state means <strong>retract</strong> the forward pointer by one character: the
+last character read (the "other") is not part of the lexeme and must be re-read for the next token.</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 330" role="img" aria-label="Transition diagram for relop">
+  <circle class="box c4" cx="60" cy="160" r="22"/><text class="txt mid bold" x="60" y="165">0</text>
+  <text class="txt small bold c4" x="10" y="130">start</text><line class="ln" x1="8" y1="160" x2="36" y2="160" marker-end="url(#arr)"/>
+  <circle class="box c1" cx="230" cy="60" r="22"/><text class="txt mid bold" x="230" y="65">1</text>
+  <circle class="box c1" cx="230" cy="160" r="22"/><circle class="box c2" cx="230" cy="160" r="17"/><text class="txt mid bold" x="230" y="165">5</text>
+  <circle class="box c1" cx="230" cy="260" r="22"/><text class="txt mid bold" x="230" y="265">6</text>
+  <line class="ln" x1="78" y1="146" x2="210" y2="70" marker-end="url(#arr)"/><text class="txt bold" x="130" y="98">&lt;</text>
+  <line class="ln" x1="82" y1="160" x2="206" y2="160" marker-end="url(#arr)"/><text class="txt bold" x="140" y="152">=</text>
+  <line class="ln" x1="78" y1="174" x2="210" y2="250" marker-end="url(#arr)"/><text class="txt bold" x="130" y="230">&gt;</text>
+  <g>
+    <circle class="box c2" cx="420" cy="20" r="18"/><circle class="box c2" cx="420" cy="20" r="14"/><text class="txt mid bold small" x="420" y="25">2</text>
+    <circle class="box c2" cx="420" cy="70" r="18"/><circle class="box c2" cx="420" cy="70" r="14"/><text class="txt mid bold small" x="420" y="75">3</text>
+    <circle class="box c3" cx="420" cy="120" r="18"/><circle class="box c3" cx="420" cy="120" r="14"/><text class="txt mid bold small" x="420" y="125">4*</text>
+    <line class="ln" x1="250" y1="52" x2="400" y2="24" marker-end="url(#arr)"/><text class="txt bold" x="320" y="30">=</text>
+    <line class="ln" x1="252" y1="62" x2="400" y2="70" marker-end="url(#arr)"/><text class="txt bold" x="320" y="62">&gt;</text>
+    <line class="ln" x1="250" y1="72" x2="402" y2="114" marker-end="url(#arr)"/><text class="txt small" x="310" y="108">other</text>
+    <text class="txt mono small" x="448" y="25">return(relop, LE)</text>
+    <text class="txt mono small" x="448" y="75">return(relop, NE)</text>
+    <text class="txt mono small" x="448" y="125">retract; return(relop, LT)</text>
+  </g>
+  <text class="txt mono small" x="260" y="190">return(relop, EQ)</text>
+  <g>
+    <circle class="box c2" cx="420" cy="230" r="18"/><circle class="box c2" cx="420" cy="230" r="14"/><text class="txt mid bold small" x="420" y="235">7</text>
+    <circle class="box c3" cx="420" cy="290" r="18"/><circle class="box c3" cx="420" cy="290" r="14"/><text class="txt mid bold small" x="420" y="295">8*</text>
+    <line class="ln" x1="250" y1="254" x2="400" y2="234" marker-end="url(#arr)"/><text class="txt bold" x="320" y="236">=</text>
+    <line class="ln" x1="250" y1="268" x2="400" y2="288" marker-end="url(#arr)"/><text class="txt small" x="310" y="296">other</text>
+    <text class="txt mono small" x="448" y="235">return(relop, GE)</text>
+    <text class="txt mono small" x="448" y="295">retract; return(relop, GT)</text>
+  </g>
+</svg>
+<figcaption><b>Figure 2.2</b> Transition diagram for <code>relop</code> (Dragon book Fig. 3.13). Double circles accept; <code>*</code> = retract one character.</figcaption>
+</figure>
+
+<div class="grid-2">
+<figure class="diagram" style="margin:0">
+<svg viewBox="0 0 380 170" role="img" aria-label="Transition diagram for identifiers">
+  <circle class="box c4" cx="50" cy="90" r="20"/><text class="txt mid bold" x="50" y="95">9</text>
+  <line class="ln" x1="4" y1="90" x2="28" y2="90" marker-end="url(#arr)"/>
+  <circle class="box c1" cx="180" cy="90" r="20"/><text class="txt mid bold" x="180" y="95">10</text>
+  <circle class="box c3" cx="310" cy="90" r="20"/><circle class="box c3" cx="310" cy="90" r="15"/><text class="txt mid bold small" x="310" y="95">11*</text>
+  <line class="ln" x1="70" y1="90" x2="158" y2="90" marker-end="url(#arr)"/><text class="txt small bold" x="88" y="82">letter</text>
+  <line class="ln" x1="200" y1="90" x2="288" y2="90" marker-end="url(#arr)"/><text class="txt small" x="222" y="82">other</text>
+  <path class="ln" d="M168,72 C150,20 210,20 192,72" marker-end="url(#arr)"/><text class="txt small bold" x="128" y="30">letter or digit</text>
+  <text class="txt mono tiny" x="200" y="140">return(getToken(), installID())</text>
+</svg>
+<figcaption><b>Figure 2.3</b> Identifiers (and keywords).</figcaption>
+</figure>
+<figure class="diagram" style="margin:0">
+<svg viewBox="0 0 380 170" role="img" aria-label="Transition diagram for white space">
+  <circle class="box c4" cx="50" cy="90" r="20"/><text class="txt mid bold" x="50" y="95">22</text>
+  <line class="ln" x1="4" y1="90" x2="28" y2="90" marker-end="url(#arr)"/>
+  <circle class="box c1" cx="180" cy="90" r="20"/><text class="txt mid bold" x="180" y="95">23</text>
+  <circle class="box c3" cx="310" cy="90" r="20"/><circle class="box c3" cx="310" cy="90" r="15"/><text class="txt mid bold small" x="310" y="95">24*</text>
+  <line class="ln" x1="70" y1="90" x2="158" y2="90" marker-end="url(#arr)"/><text class="txt small bold" x="94" y="82">delim</text>
+  <line class="ln" x1="200" y1="90" x2="288" y2="90" marker-end="url(#arr)"/><text class="txt small" x="222" y="82">other</text>
+  <path class="ln" d="M168,72 C150,20 210,20 192,72" marker-end="url(#arr)"/><text class="txt small bold" x="160" y="30">delim</text>
+  <text class="txt tiny" x="200" y="140">no token returned: restart at state 0</text>
+</svg>
+<figcaption><b>Figure 2.4</b> White space: consumed, nothing returned.</figcaption>
+</figure>
+</div>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 230" role="img" aria-label="Transition diagram for unsigned numbers">
+  <circle class="box c4" cx="40" cy="80" r="18"/><text class="txt mid bold small" x="40" y="85">12</text>
+  <line class="ln" x1="2" y1="80" x2="20" y2="80" marker-end="url(#arr)"/>
+  <circle class="box c1" cx="140" cy="80" r="18"/><text class="txt mid bold small" x="140" y="85">13</text>
+  <circle class="box c1" cx="250" cy="80" r="18"/><text class="txt mid bold small" x="250" y="85">14</text>
+  <circle class="box c1" cx="360" cy="80" r="18"/><text class="txt mid bold small" x="360" y="85">15</text>
+  <circle class="box c1" cx="470" cy="80" r="18"/><text class="txt mid bold small" x="470" y="85">16</text>
+  <circle class="box c1" cx="580" cy="30" r="18"/><text class="txt mid bold small" x="580" y="35">17</text>
+  <circle class="box c1" cx="680" cy="80" r="18"/><text class="txt mid bold small" x="680" y="85">18</text>
+  <circle class="box c3" cx="680" cy="180" r="18"/><circle class="box c3" cx="680" cy="180" r="13"/><text class="txt mid bold tiny" x="680" y="184">19*</text>
+  <circle class="box c3" cx="140" cy="180" r="18"/><circle class="box c3" cx="140" cy="180" r="13"/><text class="txt mid bold tiny" x="140" y="184">20*</text>
+  <circle class="box c3" cx="360" cy="180" r="18"/><circle class="box c3" cx="360" cy="180" r="13"/><text class="txt mid bold tiny" x="360" y="184">21*</text>
+  <line class="ln" x1="58" y1="80" x2="120" y2="80" marker-end="url(#arr)"/><text class="txt small" x="70" y="72">digit</text>
+  <line class="ln" x1="158" y1="80" x2="230" y2="80" marker-end="url(#arr)"/><text class="txt small bold" x="190" y="72">.</text>
+  <line class="ln" x1="268" y1="80" x2="340" y2="80" marker-end="url(#arr)"/><text class="txt small" x="282" y="72">digit</text>
+  <line class="ln" x1="378" y1="80" x2="450" y2="80" marker-end="url(#arr)"/><text class="txt small bold" x="410" y="72">E</text>
+  <line class="ln" x1="486" y1="72" x2="562" y2="36" marker-end="url(#arr)"/><text class="txt small bold" x="510" y="44">+ or −</text>
+  <line class="ln" x1="488" y1="80" x2="660" y2="80" marker-end="url(#arr)"/><text class="txt small" x="560" y="92">digit</text>
+  <line class="ln" x1="596" y1="40" x2="664" y2="72" marker-end="url(#arr)"/><text class="txt small" x="636" y="44">digit</text>
+  <line class="ln" x1="680" y1="98" x2="680" y2="160" marker-end="url(#arr)"/><text class="txt small" x="688" y="132">other</text>
+  <line class="ln" x1="140" y1="98" x2="140" y2="160" marker-end="url(#arr)"/><text class="txt small" x="148" y="132">other</text>
+  <line class="ln" x1="360" y1="98" x2="360" y2="160" marker-end="url(#arr)"/><text class="txt small" x="368" y="132">other</text>
+  <path class="ln" d="M150,128 C220,130 400,140 458,96" marker-end="url(#arr)"/><text class="txt small bold" x="240" y="126">E</text>
+  <path class="ln" d="M130,63 C115,20 165,20 150,63" marker-end="url(#arr)"/><text class="txt tiny" x="130" y="16">digit</text>
+  <path class="ln" d="M350,63 C335,20 385,20 370,63" marker-end="url(#arr)"/><text class="txt tiny" x="350" y="16">digit</text>
+  <path class="ln" d="M690,63 C705,20 735,40 698,76" marker-end="url(#arr)"/><text class="txt tiny" x="715" y="30">digit</text>
+  <text class="txt tiny muted" x="20" y="222">20: integer · 21: with fraction · 19: with exponent — each retracts the "other" and returns ⟨number, value⟩</text>
+</svg>
+<figcaption><b>Figure 2.5</b> Unsigned numbers <code>digits (. digits)? (E [+−]? digits)?</code>.</figcaption>
+</figure>
+
+<h3>Keywords versus identifiers</h3>
+<p>Keywords look exactly like identifiers. Two ways to separate them:</p>
+<ol>
+  <li><strong>Install reserved words in the symbol table first</strong> (with their token name). The id diagram calls <code>getToken()</code>: if the
+  lexeme is found as a reserved word, its keyword token is returned; otherwise <code>id</code>. One diagram handles both — the usual method.</li>
+  <li><strong>Separate diagrams per keyword</strong>, prioritised above the id diagram, each checking that the next character is not a letter or digit
+  (so that <code>thenextvalue</code> is an id, not <code>then</code> + <code>extvalue</code>).</li>
+</ol>
+</section>
+
+<!-- ============================================================ -->
+<section id="buffering">
+<h2>Input buffering and sentinels</h2>
+
+<p>Reading the source character-by-character from disk is slow, and the lexer often needs to look one (or more) characters past the end of a lexeme
+before it knows the lexeme is finished (<code>&lt;</code> vs <code>&lt;=</code>, <code>x</code> vs <code>xyz</code>). The standard scheme is a
+<strong>buffer pair</strong>: two halves of N characters each (N = disk block size, e.g. 4096), reloaded alternately with one system read each.</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 170" role="img" aria-label="Buffer pair with sentinels">
+  <g font-family="monospace">
+  <rect class="box c1" x="20" y="50" width="350" height="40" rx="2"/><rect class="box c2" x="380" y="50" width="350" height="40" rx="2"/>
+  </g>
+  <text class="txt mono" x="34" y="76">E  =  M  *  C  *  *  2</text>
+  <rect class="box c5" x="320" y="54" width="44" height="32" rx="4"/><text class="txt mono tiny mid bold" x="342" y="75">eof</text>
+  <text class="txt mono" x="394" y="76">;  x  =  y  …</text>
+  <rect class="box c5" x="680" y="54" width="44" height="32" rx="4"/><text class="txt mono tiny mid bold" x="702" y="75">eof</text>
+  <line class="ln c4" x1="134" y1="130" x2="134" y2="94" marker-end="url(#arr-c4)"/><text class="txt small bold c4" x="90" y="150">lexemeBegin</text>
+  <line class="ln c3" x1="224" y1="130" x2="224" y2="94" marker-end="url(#arr-c3)"/><text class="txt small bold c3" x="200" y="150">forward</text>
+  <text class="txt small" x="20" y="36">first half (N chars)</text><text class="txt small" x="380" y="36">second half (N chars)</text>
+  <text class="txt tiny muted" x="420" y="130">sentinel eof at the end of each half: one test per character</text>
+  <text class="txt tiny muted" x="420" y="146">(is it eof?) instead of two (end of buffer? which character?)</text>
+</svg>
+<figcaption><b>Figure 2.6</b> Two-buffer scheme. The lexeme is the text between <code>lexemeBegin</code> and <code>forward</code>.</figcaption>
+</figure>
+
+<ol class="steps">
+  <li><code>lexemeBegin</code> marks the start of the current lexeme; <code>forward</code> scans ahead until a pattern match is complete.</li>
+  <li>When the lexeme is found, <code>forward</code> is retracted if needed (the <code>*</code> states), the token is returned, and
+  <code>lexemeBegin</code> is set to the character right after the lexeme.</li>
+  <li>When <code>forward</code> runs off the end of a half, the other half is reloaded and <code>forward</code> moves to its start.</li>
+</ol>
+
+<pre><code>switch (*forward++) {            /* lookahead code with sentinels */
+  case eof:
+    if (forward is at end of first buffer)  { reload second buffer; forward = beginning of second buffer; }
+    else if (forward is at end of second buffer) { reload first buffer; forward = beginning of first buffer; }
+    else /* eof within a buffer marks the end of input */ terminate lexical analysis;
+    break;
+  cases for the other characters
+}</code></pre>
+
+<div class="callout exam">
+  <div class="callout-title">Exam facts</div>
+  <ul>
+    <li>Without sentinels each advance of <code>forward</code> needs <strong>two tests</strong>: "end of buffer?" and "which character?". With a sentinel
+    (a character that cannot occur in the source, conventionally <code>eof</code>) at the end of each half, the common case needs <strong>one test</strong>.</li>
+    <li>The scheme fails if a lexeme plus lookahead is longer than N (the other half would be overwritten while the lexeme is still in use).</li>
+    <li>Languages without reserved words / with ignored blanks need long lookahead: in Fortran, <code>DO 5 I = 1.25</code> is an assignment to
+    <code>DO5I</code>, but <code>DO 5 I = 1,25</code> is a loop — the lexer learns this only at the <code>.</code> or <code>,</code>.</li>
+  </ul>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="lex-tool">
+<h2>Lex / Flex: generating a lexer</h2>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 170" role="img" aria-label="Creating a lexical analyser with Lex">
+  <rect class="box c4" x="20" y="20" width="140" height="40" rx="8"/><text class="txt mid small" x="90" y="44">lex.l (spec)</text>
+  <rect class="box c1" x="230" y="20" width="140" height="40" rx="8"/><text class="txt mid small bold" x="300" y="44">Lex compiler</text>
+  <rect class="box c4" x="440" y="20" width="140" height="40" rx="8"/><text class="txt mid small" x="510" y="44">lex.yy.c</text>
+  <rect class="box c1" x="230" y="100" width="140" height="40" rx="8"/><text class="txt mid small bold" x="300" y="124">C compiler</text>
+  <rect class="box c2" x="440" y="100" width="140" height="40" rx="8"/><text class="txt mid small" x="510" y="124">a.out (the lexer)</text>
+  <rect class="box plain" x="620" y="100" width="130" height="40" rx="8"/><text class="txt mid small" x="685" y="124">token sequence</text>
+  <line class="ln" x1="160" y1="40" x2="228" y2="40" marker-end="url(#arr)"/><line class="ln" x1="370" y1="40" x2="438" y2="40" marker-end="url(#arr)"/>
+  <path class="ln" d="M510,60 C510,85 300,70 300,98" marker-end="url(#arr)"/>
+  <line class="ln" x1="370" y1="120" x2="438" y2="120" marker-end="url(#arr)"/>
+  <line class="ln" x1="580" y1="120" x2="618" y2="120" marker-end="url(#arr)"/>
+  <text class="txt tiny muted" x="440" y="160">input stream → a.out → tokens</text>
+</svg>
+<figcaption><b>Figure 2.7</b> Lex turns a specification into C code (<code>lex.yy.c</code>) containing a DFA table and <code>yylex()</code>.</figcaption>
+</figure>
+
+<pre><code>%{
+   /* C declarations, #defines for token codes */
+%}
+   /* regular definitions */
+delim    [ \t\n]
+ws       {delim}+
+letter   [A-Za-z]
+digit    [0-9]
+id       {letter}({letter}|{digit})*
+%%
+   /* translation rules: pattern   { action } */
+{ws}     { /* no action and no return */ }
+if       { return(IF); }
+{id}     { yylval = (int) installID(); return(ID); }
+"&lt;="     { yylval = LE; return(RELOP); }
+%%
+   /* auxiliary functions: installID(), ... */</code></pre>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Item</th><th>Meaning</th></tr></thead>
+<tbody>
+<tr><td>Three parts</td><td>declarations <code>%%</code> translation rules <code>%%</code> auxiliary functions</td></tr>
+<tr><td><code>yylex()</code></td><td>The generated function; the parser calls it; returns the token code</td></tr>
+<tr><td><code>yytext</code>, <code>yyleng</code></td><td>Pointer to the current lexeme, its length</td></tr>
+<tr><td><code>yylval</code></td><td>Global variable holding the attribute value passed to the parser</td></tr>
+<tr><td><code>yywrap()</code></td><td>Called at end of input (return 1 to stop)</td></tr>
+<tr><td>Lookahead operator <code>r1/r2</code></td><td>Match r1 only if followed by r2; r2 is not part of the lexeme</td></tr>
+</tbody></table></div>
+
+<div class="callout remember">
+  <div class="callout-title">Lex conflict resolution (memorise)</div>
+  <ol>
+    <li><strong>Longest match</strong>: always prefer the longest prefix of the remaining input that matches any pattern.</li>
+    <li><strong>First rule wins a tie</strong>: if the longest prefix matches several patterns, the pattern listed <em>first</em> in the specification is chosen.</li>
+  </ol>
+  <p>That is why keyword rules are written <em>before</em> the identifier rule: for <code>if</code> both rules match 2 characters, and the earlier
+  rule wins; for <code>iffy</code> the id rule matches 4 characters, longer than <code>if</code>'s 2, so <code>iffy</code> is an id.</p>
+</div>
+
+<h3>Worked Lex question</h3>
+<p>Rules, in this order: <code>a</code> {print "1"} · <code>abb</code> {print "2"} · <code>a*b+</code> {print "3"}. What is printed for each input?</p>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Input</th><th>Lexemes (longest match, then first rule)</th><th>Output</th></tr></thead>
+<tbody>
+<tr><td><code>aabbb</code></td><td><code>aabbb</code> only matches <code>a*b+</code> (length 5)</td><td><b>3</b></td></tr>
+<tr><td><code>abb</code></td><td><code>abb</code>: rules 2 and 3 both match length 3 → rule 2 (earlier)</td><td><b>2</b></td></tr>
+<tr><td><code>abba</code></td><td><code>abb</code> → 2; then <code>a</code> → only rule 1</td><td><b>21</b></td></tr>
+<tr><td><code>aaba</code></td><td><code>aab</code> (rule 3, length 3) → 3; <code>a</code> → 1</td><td><b>31</b></td></tr>
+<tr><td><code>abab</code></td><td><code>ab</code> (rule 3) → 3; <code>ab</code> → 3</td><td><b>33</b></td></tr>
+<tr><td><code>babba</code></td><td><code>b</code> (rule 3) → 3; <code>abb</code> → 2; <code>a</code> → 1</td><td><b>321</b></td></tr>
+<tr><td><code>aaa</code></td><td>no <code>b</code>: each <code>a</code> separately (rule 1)</td><td><b>111</b></td></tr>
+</tbody></table></div>
+<p class="w-note">Note the subtle point in <code>aaa</code>: the lexer cannot match <code>aaa</code> as one lexeme (<code>a*b+</code> needs a <code>b</code>), so it falls back
+to the longest prefix that <em>does</em> match: <code>a</code>. A real Lex DFA remembers the last accepting position while scanning ahead.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="regex-to-dfa">
+<h2>From regular expression to DFA (what Lex does inside)</h2>
+
+<p>A lexer generator converts each pattern to an NFA (Thompson's construction), joins them with a new start state, converts the combined NFA to a DFA
+(subset construction) and minimises it. Each accepting DFA state is tagged with the earliest-listed pattern among the NFA accepting states it
+contains. Details and more exercises are in the <a href="../theory-of-computation/">Theory of Computation notes</a>; here is the compact version
+for <code>(a|b)*abb</code>.</p>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>DFA state</th><th>NFA states (Thompson NFA, states 0–10)</th><th>on a</th><th>on b</th></tr></thead>
+<tbody>
+<tr><td>→ A</td><td>ε-closure(0) = {0,1,2,4,7}</td><td>B</td><td>C</td></tr>
+<tr><td>B</td><td>{1,2,3,4,6,7,8}</td><td>B</td><td>D</td></tr>
+<tr><td>C</td><td>{1,2,4,5,6,7}</td><td>B</td><td>C</td></tr>
+<tr><td>D</td><td>{1,2,4,5,6,7,9}</td><td>B</td><td>E</td></tr>
+<tr><td>E (accept)</td><td>{1,2,4,5,6,7,10}</td><td>B</td><td>C</td></tr>
+</tbody></table></div>
+
+<figure class="diagram">
+<svg viewBox="0 -12 760 294" role="img" aria-label="DFA for (a|b)*abb">
+  <circle class="box c4" cx="70" cy="130" r="24"/><text class="txt mid bold" x="70" y="135">A</text>
+  <line class="ln" x1="10" y1="130" x2="44" y2="130" marker-end="url(#arr)"/>
+  <circle class="box c1" cx="260" cy="70" r="24"/><text class="txt mid bold" x="260" y="75">B</text>
+  <circle class="box c1" cx="260" cy="210" r="24"/><text class="txt mid bold" x="260" y="215">C</text>
+  <circle class="box c1" cx="450" cy="70" r="24"/><text class="txt mid bold" x="450" y="75">D</text>
+  <circle class="box c2" cx="640" cy="70" r="24"/><circle class="box c2" cx="640" cy="70" r="19"/><text class="txt mid bold" x="640" y="75">E</text>
+  <line class="ln" x1="92" y1="120" x2="236" y2="78" marker-end="url(#arr)"/><text class="txt bold" x="150" y="90">a</text>
+  <line class="ln" x1="92" y1="140" x2="236" y2="202" marker-end="url(#arr)"/><text class="txt bold" x="150" y="190">b</text>
+  <path class="ln" d="M248,48 C230,0 290,0 272,48" marker-end="url(#arr)"/><text class="txt bold" x="256" y="12">a</text>
+  <path class="ln" d="M248,232 C230,280 290,280 272,232" marker-end="url(#arr)"/><text class="txt bold" x="256" y="266">b</text>
+  <line class="ln" x1="252" y1="186" x2="258" y2="96" marker-end="url(#arr)"/><text class="txt bold" x="240" y="146">a</text>
+  <line class="ln" x1="284" y1="70" x2="424" y2="70" marker-end="url(#arr)"/><text class="txt bold" x="350" y="62">b</text>
+  <line class="ln" x1="474" y1="70" x2="614" y2="70" marker-end="url(#arr)"/><text class="txt bold" x="540" y="62">b</text>
+  <path class="ln" d="M440,92 C400,130 320,120 280,86" marker-end="url(#arr)"/><text class="txt bold" x="370" y="128">a</text>
+  <path class="ln" d="M625,90 C560,170 400,170 284,82" marker-end="url(#arr)"/><text class="txt bold" x="520" y="160">a</text>
+  <path class="ln" d="M640,94 C640,230 400,240 284,214" marker-end="url(#arr)"/><text class="txt bold" x="560" y="226">b</text>
+</svg>
+<figcaption><b>Figure 2.8</b> Subset-construction DFA for <code>(a|b)*abb</code> (Dragon book Fig. 3.36). A and C are equivalent: the minimal DFA has <b>4</b> states.</figcaption>
+</figure>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th></th><th>NFA-based lexer</th><th>DFA-based lexer</th></tr></thead>
+<tbody>
+<tr><td>Space (states)</td><td>O(|r|)</td><td>O(2<sup>|r|</sup>) worst case (usually small)</td></tr>
+<tr><td>Time per input string x</td><td>O(|r| × |x|) (simulate state sets)</td><td>O(|x|)</td></tr>
+<tr><td>Used by</td><td>quick one-off matching (grep-like)</td><td>Lex / Flex (built once, run on huge inputs)</td></tr>
+</tbody></table></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="errors">
+<h2>Lexical errors and recovery</h2>
+
+<p>The lexer sees only a tiny window of the program, so it can detect only errors where <em>no token pattern matches</em> a prefix of the remaining
+input. It cannot tell that <code>fi</code> was meant to be <code>if</code> (<code>fi</code> is a perfectly good identifier).</p>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Lexical errors</th><th>Not lexical</th></tr></thead>
+<tbody>
+<tr><td>Illegal character: <code>@</code>, <code>$</code>, <code>`</code> in C source (outside strings / comments)</td><td>Missing semicolon, unbalanced parentheses (syntax)</td></tr>
+<tr><td>Unterminated string literal <code>"abc</code></td><td>Misspelled keyword <code>whlie (x)</code> — an identifier (syntax / semantic later)</td></tr>
+<tr><td>Unterminated comment <code>/* …</code> to end of file</td><td>Undeclared variable, type mismatch (semantic)</td></tr>
+<tr><td>Malformed number <code>2abc</code>, <code>1.2.3</code>, <code>0x</code>, <code>08</code> (invalid octal digit)</td><td><code>x+++++y</code> (lexes fine; the error is semantic: lvalue required)</td></tr>
+<tr><td>Empty character constant <code>''</code>; identifier exceeding a length limit (in languages that have one)</td><td>Division by zero (run time)</td></tr>
+</tbody></table></div>
+
+<p><strong>Recovery.</strong> Panic mode: delete successive characters from the remaining input until a well-formed token can be found. Other
+single-character repairs: delete one character, insert a missing character, replace a character, transpose two adjacent characters. A simple
+heuristic: see whether one such transformation turns the prefix into a valid lexeme.</p>
+
+<div class="drill" data-options="Lexical error|Not a lexical error" data-title="Drill: is this a lexical error (C)?">
+  <div class="drill-item" data-a="Lexical error" data-why="@ is not part of any C token."><code>int a = b @ c;</code></div>
+  <div class="drill-item" data-a="Not a lexical error" data-why="All tokens are valid; the missing ; is a syntax error."><code>int a = 5</code> (followed by <code>int b;</code>)</div>
+  <div class="drill-item" data-a="Lexical error" data-why="A number immediately followed by letters: malformed constant / invalid suffix."><code>int 3d = 4;</code></div>
+  <div class="drill-item" data-a="Not a lexical error" data-why="whlie is a valid identifier; the parser sees id ( id ) and fails later."><code>whlie (x &lt; 5) x++;</code></div>
+  <div class="drill-item" data-a="Lexical error" data-why="The string pattern needs a closing quote on the same line."><code>char *s = "hello;</code></div>
+  <div class="drill-item" data-a="Not a lexical error" data-why="Lexes as x ++ ++ + y; the error (lvalue required) is semantic."><code>z = x+++++y;</code></div>
+  <div class="drill-item" data-a="Lexical error" data-why="The comment never closes before end of file."><code>/* start of a comment ... (end of file)</code></div>
+  <div class="drill-item" data-a="Not a lexical error" data-why="Type checking is semantic."><code>int x = "text";</code></div>
+  <div class="drill-item" data-a="Lexical error" data-why="'' contains no character."><code>char c = '';</code></div>
+  <div class="drill-item" data-a="Not a lexical error" data-why="The lexer happily returns id ( id ); undeclared function is semantic."><code>pritnf("%d", x);</code></div>
+  <div class="drill-item" data-a="Lexical error" data-why="Two decimal points: the number pattern cannot match 1.2.3 (most compilers flag it while scanning)."><code>x = 1.2.3;</code></div>
+  <div class="drill-item" data-a="Not a lexical error" data-why="Unbalanced brace: syntax."><code>int main() { return 0;</code></div>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="worked">
+<h2>Worked GATE-style problems</h2>
+
+<div class="q nat" data-answer="10">
+  <div class="q-head"><span class="q-num">W1</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>How many tokens are there in the C statement <code>printf("i = %d, &amp;i = %x", i, &amp;i);</code>?</p>
+  <details class="solution"><summary>Solution</summary><div><p><code>printf</code> (1) <code>(</code> (2) the whole string literal (3) <code>,</code> (4) <code>i</code> (5) <code>,</code> (6) <code>&amp;</code> (7) <code>i</code> (8) <code>)</code> (9) <code>;</code> (10). The <code>%d</code>, <code>&amp;</code> and commas inside the quotes are part of the single string token. <span class="ans">10</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="27">
+  <div class="q-head"><span class="q-num">W2</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>Count the tokens: <code>int main() { int a = 10, b = 20; printf("sum is :%d", a+b); return 0; }</code></p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>Group by statement: <code>int main ( ) {</code> = 5; <code>int a = 10 , b = 20 ;</code> = 9 (running 14); <code>printf ( "sum is :%d" , a + b ) ;</code> = 9 (23); <code>return 0 ;</code> = 3 (26); <code>}</code> = 1. <span class="ans">27</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="8">
+  <div class="q-head"><span class="q-num">W3</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>How many tokens does the lexer produce for <code>x = y+++++z;</code>?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Maximal munch: <code>y</code>, then <code>++</code> (longest), <code>++</code> again, then <code>+</code>, <code>z</code>. Tokens: x = y ++ ++ + z ; → <span class="ans">8</span>. The compiler then rejects the program (<code>y++</code> is not an lvalue) — but that is not a lexical error.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="7">
+  <div class="q-head"><span class="q-num">W4</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Number of tokens in <code>a = b--&gt;c;</code></p>
+  <details class="solution"><summary>Solution</summary><div><p>a · = · b · <code>--</code> · <code>&gt;</code> · c · ; → <span class="ans">7</span>. <code>--&gt;</code> is not a C operator; the longest valid prefix is <code>--</code>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="22">
+  <div class="q-head"><span class="q-num">W5</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>Count the tokens in <code>int max(int x, int y) { return (x &gt; y) ? x : y; }</code></p>
+  <details class="solution"><summary>Solution</summary><div><p>int max ( int x , int y ) = 9; { = 10; return ( x &gt; y ) = 16; ? x : y ; = 21; } = 22. <span class="ans">22</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="16">
+  <div class="q-head"><span class="q-num">W6</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Count the tokens: <code>int *p = &amp;x; *p = *p**p;</code></p>
+  <details class="solution"><summary>Solution</summary><div><p>First statement: int * p = &amp; x ; (7). Second: * p = * p * * p ; (9) — <code>**</code> is <em>not</em> a C operator, so it is two <code>*</code> tokens. <span class="ans">16</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="6">
+  <div class="q-head"><span class="q-num">W7</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>How many tokens are in <code>a = b /* c */ / d;</code>?</p>
+  <details class="solution"><summary>Solution</summary><div><p>The comment disappears: a = b / d ; → <span class="ans">6</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W8</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>A Lex specification has the rules (in this order) <code>a</code> {print 1}, <code>abb</code> {print 2}, <code>a*b+</code> {print 3}. The output for input <code>abba</code> is</p>
+  <ol class="opts"><li>3 1</li><li>2 1</li><li>1 3 1</li><li>3 3</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Longest prefix: <code>abb</code> (3 chars) matches rule 2 and rule 3; tie → earlier rule 2 → "2". Remaining <code>a</code>: only rule 1 → "1". <span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">W9</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>Rules in order: <code>if</code> {IF}, <code>[a-z]+</code> {ID}, <code>[0-9]+</code> {NUM}, blank {skip}. Input: <code>iffy if1</code>. Output?</p>
+  <ol class="opts"><li>IF ID IF NUM</li><li>IF ID ID</li><li>ID IF NUM</li><li>ID ID</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><code>iffy</code>: rule ID matches 4 characters, longer than <code>if</code> → ID. Blank skipped. <code>if1</code>: <code>[a-z]+</code> matches only <code>if</code> (2 chars), as does rule IF → tie, earlier rule → IF; then <code>1</code> → NUM. <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">W10</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>A Lex file lists <code>[a-z]+ {return ID;}</code> <em>before</em> <code>if {return IF;}</code>. What happens on the input <code>if x</code>?</p>
+  <ol class="opts"><li>IF ID</li><li>Lex reports a conflict and stops</li><li>IF IF</li><li>ID ID — the keyword rule can never match</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Both rules match <code>if</code> with length 2; the earlier rule (ID) wins every time. The <code>if</code> rule is unreachable (Flex warns "rule cannot be matched"). <span class="ans">D</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A,B,D">
+  <div class="q-head"><span class="q-num">W11</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>Which of the following can be detected by the lexical analyser of a C compiler?</p>
+  <ol class="opts"><li><code>int 9x;</code></li><li><code>char *s = "abc;</code> (no closing quote)</li><li><code>int x = 5</code> followed by <code>int y;</code></li><li><code>a = b # c;</code> inside a function body</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>(A) malformed number, (B) unterminated string, (D) <code>#</code> is not a token in the middle of a statement. (C) is a missing semicolon — syntax. <span class="ans">A, B, D</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W12</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>The purpose of placing a sentinel character at the end of each buffer half is to</p>
+  <ol class="opts"><li>mark the end of every lexeme</li><li>combine the "end of buffer" test with the "which character" test, so usually only one test per character is needed</li><li>store the attribute value of a token</li><li>allow lexemes longer than the buffer</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">B</span>. Without sentinels: two tests per advance. Lexemes still cannot exceed the buffer length (D is false).</p></div></details>
+</div>
+
+<div class="q nat" data-answer="4">
+  <div class="q-head"><span class="q-num">W13</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>A token is described by <code>(a|b)*abb</code>. How many states does the minimal DFA that recognises this pattern have (no dead state needed, as the DFA is complete)?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Subset construction gives A, B, C, D, E (table above). A and C have identical transitions (a → B, b → C) and are both non-accepting, so they merge. The states track the longest suffix of the input that is a prefix of <code>abb</code>: ε, a, ab, abb → <span class="ans">4</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">W14</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>In <code>E = M * C ** 2</code> (Fortran, where <code>**</code> is exponentiation), the pair "<code>**</code>, exp_op" is respectively</p>
+  <ol class="opts"><li>token, lexeme</li><li>pattern, token</li><li>lexeme, token</li><li>lexeme, pattern</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>The characters <code>**</code> in the source are the lexeme; exp_op is the token name. <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="9">
+  <div class="q-head"><span class="q-num">W15</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Count the tokens produced by the compiler's lexer for</p>
+<pre><code>#include &lt;stdio.h&gt;
+int main(){ return 0; }</code></pre>
+  <details class="solution"><summary>Solution</summary><div><p>The directive is consumed by the preprocessor. Remaining: int main ( ) { return 0 ; } → <span class="ans">9</span>. (If a question explicitly says "including the preprocessor line", count <code>#</code> <code>include</code> <code>&lt;stdio.h&gt;</code> as stated in the question.)</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">W16</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Which language class is used to specify tokens, and which machine recognises them?</p>
+  <ol class="opts"><li>Regular languages, finite automata</li><li>Context-free languages, pushdown automata</li><li>Context-sensitive languages, LBA</li><li>Recursively enumerable languages, Turing machines</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">A</span>.</p></div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="practice">
+<h2>Practice set</h2>
+
+<div class="q nat" data-answer="20">
+  <div class="q-head"><span class="q-num">P1</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Tokens in <code>for (i = 0; i &lt; 10; i++) sum += a[i];</code></p>
+  <details class="solution"><summary>Solution</summary><div><p>for ( i = 0 ; i &lt; 10 ; i ++ ) = 13; sum += a [ i ] ; = 7 → <span class="ans">20</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="16">
+  <div class="q-head"><span class="q-num">P2</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Tokens in <code>if (x &gt;= 10 &amp;&amp; y != 0) z = x &lt;&lt; 2;</code></p>
+  <details class="solution"><summary>Solution</summary><div><p>if ( x &gt;= 10 &amp;&amp; y != 0 ) = 10; z = x &lt;&lt; 2 ; = 6 → <span class="ans">16</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="4">
+  <div class="q-head"><span class="q-num">P3</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Tokens in <code>s = "/* not a comment */";</code></p>
+  <details class="solution"><summary>Solution</summary><div><p>Inside a string <code>/*</code> is ordinary text: s = "…" ; → <span class="ans">4</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="5">
+  <div class="q-head"><span class="q-num">P4</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Tokens in <code>printf("a\"b");</code></p>
+  <details class="solution"><summary>Solution</summary><div><p>The <code>\"</code> is an escape inside the literal: printf ( "a\"b" ) ; → <span class="ans">5</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="9">
+  <div class="q-head"><span class="q-num">P5</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Tokens in <code>struct node *next = head-&gt;link;</code></p>
+  <details class="solution"><summary>Solution</summary><div><p><code>-&gt;</code> is one token: <span class="ans">9</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="8">
+  <div class="q-head"><span class="q-num">P6</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Tokens in <code>char c = '\n'; /* comment */ c++;</code></p>
+  <details class="solution"><summary>Solution</summary><div><p>char c = '\n' ; c ++ ; → <span class="ans">8</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="18">
+  <div class="q-head"><span class="q-num">P7</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>Tokens in <code>main(){ int i=10; printf("%d",i++); }</code></p>
+  <details class="solution"><summary>Solution</summary><div><p>main ( ) { = 4; int i = 10 ; = 9; printf ( "%d" , i ++ ) ; = 17; } = 18 → <span class="ans">18</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="20">
+  <div class="q-head"><span class="q-num">P8</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Tokens in <code>int a[10]; a[i] = a[i-1] + 1;</code></p>
+  <details class="solution"><summary>Solution</summary><div><p>int a [ 10 ] ; = 6; a [ i ] = a [ i - 1 ] + 1 ; = 14 → <span class="ans">20</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="7">
+  <div class="q-head"><span class="q-num">P9</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Tokens in <code>x = a +++ b;</code></p>
+  <details class="solution"><summary>Solution</summary><div><p>x = a ++ + b ; → <span class="ans">7</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="6">
+  <div class="q-head"><span class="q-num">P10</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Tokens in <code>x = 0x1F + 077;</code></p>
+  <details class="solution"><summary>Solution</summary><div><p>Hex and octal constants are single tokens: <span class="ans">6</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="14">
+  <div class="q-head"><span class="q-num">P11</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Tokens in <code>while(i&lt;=n){i=i*2;}</code></p>
+  <details class="solution"><summary>Solution</summary><div><p>while ( i &lt;= n ) { i = i * 2 ; } → <span class="ans">14</span>. Missing blanks do not change the count.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P12</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>Lex rules in order: <code>(a|b)*c</code> {print A}, <code>(a|b)*</code> {print B}, <code>c+</code> {print C}. Output for <code>abaccb</code>?</p>
+  <ol class="opts"><li>A A B</li><li>A C B</li><li>B C B</li><li>A B C B</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Longest prefix: <code>abac</code> (rule 1, 4 chars) → A. Remaining <code>cb</code>: rule 1 matches <code>c</code> (1 char), rule 3 matches <code>c</code> (1 char) — tie → rule 1 → A. Remaining <code>b</code>: rule 2 → B. <span class="ans">A</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P13</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Same rules as P12; input <code>ccab</code>. Output?</p>
+  <ol class="opts"><li>A A B</li><li>A C B</li><li>C B</li><li>A B</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><code>cc</code> matches rule 3 with length 2 (rule 1 only <code>c</code>) → C; <code>ab</code> → rule 2 → B. <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P14</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>In <code>a = b/*p;</code> (intended: b divided by *p), what does the lexer do?</p>
+  <ol class="opts"><li>Returns b, /, *, p</li><li>Treats <code>/*</code> as the start of a comment</li><li>Reports an illegal character</li><li>Returns b and the operator <code>/*</code></li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Longest match: <code>/*</code> begins a comment. <span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A,C">
+  <div class="q-head"><span class="q-num">P15</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>Which statements are true?</p>
+  <ol class="opts"><li>A lexeme is a sequence of source characters matched by the pattern of a token.</li><li>A token always carries an attribute value.</li><li>Keywords can be handled by pre-loading them into the symbol table as reserved words.</li><li>The lexer needs a stack to recognise identifiers.</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>(B) false — tokens such as <code>;</code> need no attribute; (D) false — a DFA suffices. <span class="ans">A, C</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="2">
+  <div class="q-head"><span class="q-num">P16</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Without sentinels, how many tests does the lexer make for each advance of the forward pointer (in the scheme of two buffer halves)?</p>
+  <details class="solution"><summary>Solution</summary><div><p>One for "end of buffer?" and one to determine the character read: <span class="ans">2</span> (reduced to 1 with sentinels).</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">P17</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>The <code>*</code> attached to an accepting state of a transition diagram means</p>
+  <ol class="opts"><li>the state loops on every character</li><li>the token is a keyword</li><li>the lexeme is discarded</li><li>the forward pointer must be retracted by one position</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">D</span>: the last character read belongs to the next token.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="5">
+  <div class="q-head"><span class="q-num">P18</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Tokens in <code>float f = 3.14e-2f;</code></p>
+  <details class="solution"><summary>Solution</summary><div><p>float f = 3.14e-2f ; → <span class="ans">5</span>. The sign in the exponent is part of the number token.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P19</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Lex rules in order: <code>a</code> {1}, <code>abb</code> {2}, <code>a*b+</code> {3}. Output for <code>babba</code>?</p>
+  <ol class="opts"><li>3 3 1</li><li>3 2 1</li><li>3 1 3 1</li><li>2 2</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><code>b</code> → only rule 3 → 3; <code>abb</code> → tie of rules 2 and 3 → 2; <code>a</code> → 1. <span class="ans">B</span>.</p></div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="revision">
+<h2>Traps and quick revision</h2>
+
+<div class="callout trap">
+  <div class="callout-title">Mistakes that cost marks</div>
+  <ul>
+    <li>Splitting a string literal into pieces at commas, <code>%d</code> or <code>&amp;</code>: it is <strong>one</strong> token.</li>
+    <li>Counting comments, blanks or <code>#include</code> lines as tokens.</li>
+    <li>Forgetting maximal munch: <code>x+++y</code> is <code>x ++ + y</code>; <code>**</code> is two <code>*</code> tokens in C but one in Fortran.</li>
+    <li>Thinking the lexer looks ahead to make the parse succeed: it never backs off a longer match for the parser's sake.</li>
+    <li>In Lex questions, choosing the <em>first</em> rule before checking <em>length</em>: length first, rule order only breaks ties.</li>
+    <li>Calling a misspelled keyword (<code>fi</code>, <code>whlie</code>) a lexical error: it is a valid identifier.</li>
+    <li>Counting a character constant <code>'\n'</code> as two or three tokens.</li>
+    <li>Believing sentinels let lexemes exceed the buffer size.</li>
+  </ul>
+</div>
+
+<div class="quick-rev">
+  <ul>
+    <li>Token = ⟨name, attribute⟩; lexeme = actual characters; pattern = rule (regex) for the token.</li>
+    <li>Lexer: strips comments / white space, counts lines, installs identifiers, recognises keywords, reports lexical errors.</li>
+    <li>Lexer is a subroutine of the parser (<code>getNextToken</code>).</li>
+    <li>Tokens are regular → specified by regular expressions, recognised by DFAs in O(n).</li>
+    <li>String literal = 1 token; char constant = 1 token; comments = 0.</li>
+    <li>Maximal munch: always the longest valid prefix.</li>
+    <li>Lex: longest match first, earliest rule breaks ties; put keywords before <code>{id}</code>.</li>
+    <li>Lex file: declarations %% rules %% auxiliary functions → lex.yy.c with <code>yylex()</code>.</li>
+    <li><code>yytext</code> = lexeme, <code>yyleng</code> = its length, <code>yylval</code> = attribute to the parser.</li>
+    <li>Transition-diagram <code>*</code> = retract one character.</li>
+    <li>Keywords: reserved words pre-installed in the symbol table, looked up by <code>getToken()</code>.</li>
+    <li>Buffer pair of N chars each; lexemeBegin and forward pointers.</li>
+    <li>Sentinel (eof) at the end of each half → one test per character instead of two.</li>
+    <li>Regex → NFA (Thompson) → DFA (subset construction) → minimal DFA.</li>
+    <li>Minimal DFA for (a|b)*abb has 4 states.</li>
+    <li>NFA simulation O(|r|·|x|) time, small space; DFA O(|x|) time, possibly exponential states.</li>
+    <li>Lexical errors: illegal char, unterminated string/comment, malformed number, empty char constant.</li>
+    <li>Not lexical: missing ;, unbalanced (), misspelled keyword, undeclared name, type mismatch.</li>
+    <li>Panic-mode recovery: delete characters until a valid token starts.</li>
+    <li>Single-character repairs: delete, insert, replace, transpose.</li>
+  </ul>
+</div>
+</section>
+
+</main>
+
+
+<aside id="toc" aria-label="On this page"></aside>
+</div>
+
+<script src="assets/cd-core.js"></script>
+<script src="assets/cd-parse.js"></script>
+<script src="assets/cd-ir.js"></script>
+<script src="assets/cd-runtime.js"></script>
+</body>
+</html>

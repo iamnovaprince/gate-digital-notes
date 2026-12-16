@@ -1,0 +1,890 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>04 · Top-down &amp; LL(1) Parsing — GATE CSE Compiler Design</title>
+<script>(function(){try{var t=localStorage.getItem('cd-theme');if(!t)t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.setAttribute('data-theme',t);}catch(e){}})();</script>
+<link rel="stylesheet" href="assets/cd.css">
+</head>
+<body data-page="04">
+<svg class="svg-defs" aria-hidden="true" focusable="false"><defs>
+  <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c1" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c2" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c3" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c4" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c5" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c6" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c6" d="M0,0 L10,5 L0,10 z"/></marker>
+</defs></svg>
+
+<div class="app">
+<nav id="sidebar" aria-label="Chapters"></nav>
+
+<main class="content">
+
+<header class="chapter-hero">
+  <div class="eyebrow">Chapter 04 · Parsing</div>
+  <h1>Top-down Parsing: Recursive Descent &amp; LL(1)</h1>
+  <p class="lede">A top-down parser builds the parse tree from the root downwards, predicting at each step which production to expand. It
+  traces a <strong>leftmost derivation</strong>. This chapter starts with recursive descent (and why backtracking and left recursion hurt), then
+  builds the table-driven <strong>LL(1) predictive parser</strong>: how to fill the table M[A, a] from FIRST and FOLLOW, the exact LL(1)
+  conditions and quick "not LL(1)" tests, full parse traces, counting entries, and panic-mode error recovery with synch sets.</p>
+  <div class="meta-row">
+    <span class="chip c1"><b>Syllabus</b> parsing (top-down)</span>
+    <span class="chip c4"><b>GATE weight</b> ≈ 1 question / year (table entries, LL(1) or not)</span>
+    <span class="chip c2"><b>Reading</b> ~2 h</span>
+  </div>
+</header>
+
+<div class="radar">
+  <div class="radar-title">🎯 Exam radar: how GATE tests this chapter</div>
+  <ul>
+    <li><span class="r-topic">Entries of the LL(1) table</span><span class="r-bar" style="--v:85%"></span><span class="r-note">"The entries M[S, a], M[S, b], M[B, $] are …" — compute FIRST/FOLLOW, place each production, spot double entries.</span></li>
+    <li><span class="r-topic">Is the grammar LL(1)?</span><span class="r-bar" style="--v:80%"></span><span class="r-note">Left recursion, common prefixes, ambiguity, FIRST ∩ FOLLOW clash for ε-alternatives.</span></li>
+    <li><span class="r-topic">Parser-class facts</span><span class="r-bar" style="--v:50%"></span><span class="r-note">LL(1) ⇒ unambiguous; LL(1) ⊂ LR(1); recursive descent loops on left recursion; top-down = leftmost derivation.</span></li>
+    <li><span class="r-topic">Parse traces</span><span class="r-bar" style="--v:35%"></span><span class="r-note">Stack contents after k moves, number of expansions / matches, the production used at a step.</span></li>
+    <li><span class="r-topic">Error recovery</span><span class="r-bar" style="--v:15%"></span><span class="r-note">Synch sets from FOLLOW, panic mode actions.</span></li>
+  </ul>
+</div>
+
+<!-- ============================================================ -->
+<section id="top-down-idea">
+<h2>The top-down idea</h2>
+
+<div class="callout def">
+  <div class="callout-title">Top-down parsing</div>
+  <p>Start with the start symbol as the root. Repeatedly pick the <strong>leftmost nonterminal</strong> of the current sentential form and replace
+  it by the right side of one of its productions, matching terminals against the input from left to right. A successful parse is a
+  <strong>leftmost derivation</strong> of the input; the tree is built in preorder (root first, then children left to right).</p>
+</div>
+
+<p>The only decision is <em>which</em> production to use for the leftmost nonterminal. A <strong>backtracking</strong> parser guesses and undoes
+wrong guesses; a <strong>predictive</strong> parser looks at the next input token (the <em>lookahead</em>) and knows the answer immediately.</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 250" role="img" aria-label="Top-down construction of a parse tree">
+  <g transform="translate(10,10)">
+    <rect class="box plain" x="0" y="0" width="170" height="230" rx="8"/>
+    <text class="txt tiny muted" x="8" y="16">step 1: E ⇒ T E'</text>
+    <circle class="box c4" cx="85" cy="45" r="14"/><text class="txt mid mono bold" x="85" y="50">E</text>
+    <circle class="box c1" cx="55" cy="100" r="14"/><text class="txt mid mono" x="55" y="105">T</text>
+    <circle class="box c1" cx="115" cy="100" r="14"/><text class="txt mid mono" x="115" y="105">E'</text>
+    <line class="ln" x1="78" y1="57" x2="62" y2="87"/><line class="ln" x1="92" y1="57" x2="108" y2="87"/>
+    <text class="txt mono small" x="10" y="215">lookahead: id</text>
+  </g>
+  <g transform="translate(195,10)">
+    <rect class="box plain" x="0" y="0" width="170" height="230" rx="8"/>
+    <text class="txt tiny muted" x="8" y="16">step 2: T ⇒ F T'</text>
+    <circle class="box c4" cx="85" cy="45" r="14"/><text class="txt mid mono bold" x="85" y="50">E</text>
+    <circle class="box c4" cx="55" cy="100" r="14"/><text class="txt mid mono" x="55" y="105">T</text>
+    <circle class="box c1" cx="115" cy="100" r="14"/><text class="txt mid mono" x="115" y="105">E'</text>
+    <circle class="box c1" cx="30" cy="155" r="14"/><text class="txt mid mono" x="30" y="160">F</text>
+    <circle class="box c1" cx="80" cy="155" r="14"/><text class="txt mid mono" x="80" y="160">T'</text>
+    <line class="ln" x1="78" y1="57" x2="62" y2="87"/><line class="ln" x1="92" y1="57" x2="108" y2="87"/>
+    <line class="ln" x1="49" y1="112" x2="36" y2="142"/><line class="ln" x1="61" y1="112" x2="74" y2="142"/>
+    <text class="txt mono small" x="10" y="215">lookahead: id</text>
+  </g>
+  <g transform="translate(380,10)">
+    <rect class="box plain" x="0" y="0" width="170" height="230" rx="8"/>
+    <text class="txt tiny muted" x="8" y="16">step 3: F ⇒ id, match id</text>
+    <circle class="box c4" cx="85" cy="45" r="14"/><text class="txt mid mono bold" x="85" y="50">E</text>
+    <circle class="box c4" cx="55" cy="100" r="14"/><text class="txt mid mono" x="55" y="105">T</text>
+    <circle class="box c1" cx="115" cy="100" r="14"/><text class="txt mid mono" x="115" y="105">E'</text>
+    <circle class="box c4" cx="30" cy="155" r="14"/><text class="txt mid mono" x="30" y="160">F</text>
+    <circle class="box c1" cx="80" cy="155" r="14"/><text class="txt mid mono" x="80" y="160">T'</text>
+    <rect class="box c2" x="14" y="186" width="32" height="20" rx="4"/><text class="txt mid mono small" x="30" y="200">id</text>
+    <line class="ln" x1="78" y1="57" x2="62" y2="87"/><line class="ln" x1="92" y1="57" x2="108" y2="87"/>
+    <line class="ln" x1="49" y1="112" x2="36" y2="142"/><line class="ln" x1="61" y1="112" x2="74" y2="142"/>
+    <line class="ln" x1="30" y1="169" x2="30" y2="186"/>
+    <text class="txt mono small" x="70" y="215">lookahead: +</text>
+  </g>
+  <g transform="translate(565,10)">
+    <rect class="box plain" x="0" y="0" width="185" height="230" rx="8"/>
+    <text class="txt tiny muted" x="8" y="16">the frontier is always a</text>
+    <text class="txt tiny muted" x="8" y="30">left-sentential form:</text>
+    <text class="txt mono small" x="10" y="60">E</text>
+    <text class="txt mono small" x="10" y="80">⇒lm T E'</text>
+    <text class="txt mono small" x="10" y="100">⇒lm F T' E'</text>
+    <text class="txt mono small" x="10" y="120">⇒lm id T' E'</text>
+    <text class="txt mono small" x="10" y="140">⇒lm id E'</text>
+    <text class="txt mono small" x="10" y="160">⇒lm id + T E'</text>
+    <text class="txt mono small" x="10" y="180">⇒lm …</text>
+    <text class="txt tiny c3" x="10" y="215">matched prefix | stack</text>
+  </g>
+</svg>
+<figcaption><b>Figure 4.1</b> Top-down construction for <code>id + id * id</code> with the LL grammar of the expression language: the tree grows in preorder; the frontier traces a leftmost derivation.</figcaption>
+</figure>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th></th><th>Top-down (LL)</th><th>Bottom-up (LR)</th></tr></thead>
+<tbody>
+<tr><td>Tree built</td><td>Root → leaves (preorder)</td><td>Leaves → root (reductions)</td></tr>
+<tr><td>Derivation traced</td><td>Leftmost, forwards</td><td>Rightmost, in reverse</td></tr>
+<tr><td>Decision</td><td>Which production to <em>expand</em> (predict) — after seeing 1 token of it</td><td>When to <em>reduce</em> and by what — after seeing the whole right side + lookahead</td></tr>
+<tr><td>Left recursion</td><td>Not allowed (infinite loop)</td><td>Fine (even preferred)</td></tr>
+<tr><td>Common prefixes</td><td>Must be left-factored</td><td>Fine</td></tr>
+<tr><td>Power</td><td>LL(1) ⊂ LR(1)</td><td>LR(1): all deterministic CFLs</td></tr>
+<tr><td>Hand-written?</td><td>Yes: recursive descent</td><td>Rarely; generated (Yacc)</td></tr>
+</tbody></table></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="recursive-descent">
+<h2>Recursive descent and backtracking</h2>
+
+<p>A <strong>recursive-descent parser</strong> has one procedure per nonterminal. The procedure for A chooses an A-production and, for each
+symbol of its right side, calls the procedure of a nonterminal or matches a terminal against the input. In the general form a wrong choice
+is undone by <strong>backtracking</strong>: reset the input pointer and try the next alternative.</p>
+
+<div class="grid-2">
+<pre><code>// S → c A d      A → a b | a
+void S() {
+  match('c'); A(); match('d');
+}
+bool A() {                 // with backtracking
+  int save = ip;
+  if (in[ip]=='a' &amp;&amp; in[ip+1]=='b')
+       { ip += 2; return true; }   // A → a b
+  ip = save;                         // undo
+  if (in[ip]=='a') { ip++; return true; } // A → a
+  return false;
+}</code></pre>
+<figure class="diagram" style="margin:0">
+<svg viewBox="0 0 360 230" role="img" aria-label="Backtracking on cad">
+  <text class="txt tiny bold" x="10" y="16">(a) try A → a b</text>
+  <circle class="box c4" cx="80" cy="40" r="12"/><text class="txt mid mono small" x="80" y="44">S</text>
+  <text class="txt mid mono small" x="40" y="88">c</text><circle class="box c1" cx="80" cy="84" r="12"/><text class="txt mid mono small" x="80" y="88">A</text><text class="txt mid mono small" x="120" y="88">d</text>
+  <line class="ln" x1="72" y1="50" x2="44" y2="76"/><line class="ln" x1="80" y1="52" x2="80" y2="72"/><line class="ln" x1="88" y1="50" x2="116" y2="76"/>
+  <text class="txt mid mono small" x="62" y="134">a</text><text class="txt mid mono small c5" x="98" y="134">b</text>
+  <line class="ln" x1="76" y1="96" x2="64" y2="122"/><line class="ln" x1="84" y1="96" x2="96" y2="122"/>
+  <text class="txt tiny c5" x="20" y="160">b ≠ d (input c a d): fail,</text>
+  <text class="txt tiny c5" x="20" y="174">reset ip to 'a'</text>
+  <text class="txt tiny bold" x="200" y="16">(b) try A → a</text>
+  <circle class="box c4" cx="270" cy="40" r="12"/><text class="txt mid mono small" x="270" y="44">S</text>
+  <text class="txt mid mono small" x="230" y="88">c</text><circle class="box c1" cx="270" cy="84" r="12"/><text class="txt mid mono small" x="270" y="88">A</text><text class="txt mid mono small c2" x="310" y="88">d</text>
+  <line class="ln" x1="262" y1="50" x2="234" y2="76"/><line class="ln" x1="270" y1="52" x2="270" y2="72"/><line class="ln" x1="278" y1="50" x2="306" y2="76"/>
+  <text class="txt mid mono small c2" x="270" y="134">a</text>
+  <line class="ln" x1="270" y1="96" x2="270" y2="122"/>
+  <text class="txt tiny c2" x="215" y="160">a matches, then d matches:</text>
+  <text class="txt tiny c2" x="215" y="174">accept "cad"</text>
+  <line class="ln dash" x1="180" y1="10" x2="180" y2="220"/>
+</svg>
+</figure>
+</div>
+
+<p>Backtracking can take exponential time, undoing semantic actions is messy, and the error position is hard to report. Real top-down parsers
+are <strong>predictive</strong>: the grammar is arranged (left-factored, no left recursion) so that one lookahead token picks the production.</p>
+
+<h3>Why left recursion kills a top-down parser</h3>
+<div class="grid-2">
+<pre><code>// E → E + T | T     (left-recursive)
+void E() {
+  E();          // first symbol of E + T
+  match('+');   // never reached
+  T();
+}</code></pre>
+<div>
+<p>With <code>E → E + T</code>, <code>E()</code> calls <code>E()</code> again without consuming any input: infinite recursion (stack overflow).
+The same happens with indirect left recursion (A ⇒⁺ Aα). Remove it first (Chapter 3):</p>
+<pre class="gram">E  → T E'
+E' → + T E' | ε</pre>
+<p>Right recursion is harmless: each call first consumes a token.</p>
+</div>
+</div>
+
+<h3>A predictive recursive-descent parser</h3>
+<p>For the LL grammar of expressions, each procedure looks at <code>look</code> (the current token) and chooses by the FIRST/FOLLOW sets — exactly
+the row of the LL(1) table for that nonterminal:</p>
+<pre><code>void E()  { T(); Eprime(); }
+void Eprime() {
+  if (look == '+') { match('+'); T(); Eprime(); }   // E' → + T E'   (FIRST = {+})
+  else if (look == ')' || look == '$') ;            // E' → ε        (FOLLOW(E') = {), $})
+  else error();
+}
+void T()  { F(); Tprime(); }
+void Tprime() {
+  if (look == '*') { match('*'); F(); Tprime(); }   // T' → * F T'
+  else if (look == '+' || look == ')' || look == '$') ;  // T' → ε  (FOLLOW(T') = {+, ), $})
+  else error();
+}
+void F() {
+  if (look == '(') { match('('); E(); match(')'); }
+  else if (look == ID) match(ID);
+  else error();
+}
+void match(int t) { if (look == t) look = nextToken(); else error(); }</code></pre>
+<div class="callout tip">
+  <div class="callout-title">Tail recursion → loop</div>
+  <p><code>Eprime</code> calls itself as its last action, so it can be written as <code>while (look == '+') { match('+'); T(); }</code> — which is the
+  EBNF form <code>E → T { + T }</code>. Hand-written parsers use this to get left associativity back.</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="ll1-meaning">
+<h2>LL(1): definition and conditions</h2>
+
+<div class="callout def">
+  <div class="callout-title">LL(1)</div>
+  <p><b>L</b>: scan the input from <b>L</b>eft to right · <b>L</b>: produce a <b>L</b>eftmost derivation · <b>1</b>: one token of lookahead.
+  A grammar is LL(1) if its predictive parsing table has <strong>at most one production in every cell</strong>.</p>
+</div>
+
+<div class="callout thm">
+  <div class="callout-title">LL(1) conditions (for every pair of alternatives A → α | β)</div>
+  <ol>
+    <li><b>FIRST(α) ∩ FIRST(β) = ∅</b> — no terminal begins strings of both. (Covers common prefixes and left recursion.)</li>
+    <li><b>At most one</b> of α, β can derive ε.</li>
+    <li>If β ⇒* ε then <b>FIRST(α) ∩ FOLLOW(A) = ∅</b> (and vice versa). Otherwise on a token in that intersection the parser cannot decide
+    between expanding α and letting A vanish.</li>
+  </ol>
+</div>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Quick test</th><th>Verdict</th><th>Example</th></tr></thead>
+<tbody>
+<tr><td>Grammar is <b>left-recursive</b> (directly or indirectly)</td><td class="no">not LL(1)</td><td><code>E → E + T | T</code>: FIRST(E + T) = FIRST(T)</td></tr>
+<tr><td>Two alternatives share a <b>common prefix</b> (not left-factored)</td><td class="no">not LL(1)</td><td><code>S → a S b | a b</code></td></tr>
+<tr><td>Grammar is <b>ambiguous</b></td><td class="no">not LL(k) for any k</td><td><code>E → E + E | id</code>, dangling else</td></tr>
+<tr><td>An ε-alternative and FIRST(other) ∩ FOLLOW(A) ≠ ∅</td><td class="no">not LL(1)</td><td><code>S → A b, A → b | ε</code></td></tr>
+<tr><td>Every nonterminal has one production</td><td class="yes">LL(1)</td><td>trivially</td></tr>
+<tr><td>Alternatives start with distinct terminals, no ε</td><td class="yes">LL(1)</td><td><code>S → a S | b</code></td></tr>
+</tbody></table></div>
+
+<div class="callout trap">
+  <div class="callout-title">Trap: removing left recursion is not enough</div>
+  <p>Removing left recursion and left factoring are <em>necessary</em> cleanup, not a guarantee. The dangling-else grammar, after left factoring,
+  is still not LL(1) (it is ambiguous). Always check the table.</p>
+</div>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 210" role="img" aria-label="Where LL(1) grammars sit">
+  <rect class="box c6" x="20" y="10" width="720" height="190" rx="14" style="fill-opacity:.15"/><text class="txt bold c6" x="34" y="32">Context-free grammars</text>
+  <rect class="box c2" x="60" y="44" width="640" height="146" rx="12" style="fill-opacity:.2"/><text class="txt bold c2" x="74" y="64">Unambiguous grammars</text>
+  <rect class="box c1" x="100" y="76" width="560" height="104" rx="10" style="fill-opacity:.2"/><text class="txt bold c1" x="114" y="96">LR(1) grammars</text>
+  <rect class="box c4" x="140" y="108" width="240" height="62" rx="10" style="fill-opacity:.35"/><text class="txt bold c4" x="154" y="130">LL(1) grammars</text>
+  <text class="txt tiny" x="154" y="148">no left recursion, left-factored,</text><text class="txt tiny" x="154" y="162">FIRST/FOLLOW disjoint</text>
+  <text class="txt small" x="400" y="130">ambiguous ⇒ in no LL(k) / LR(k) class</text>
+  <text class="txt small" x="400" y="150">left-recursive grammars can be LR(1)</text>
+  <text class="txt small" x="400" y="170">but never LL(1)</text>
+</svg>
+<figcaption><b>Figure 4.2</b> LL(1) grammars are unambiguous and form a proper subset of LR(1) grammars.</figcaption>
+</figure>
+</section>
+
+<!-- ============================================================ -->
+<section id="table-construction">
+<h2>Building the predictive parsing table</h2>
+
+<div class="callout def">
+  <div class="callout-title">Algorithm (Dragon book 4.31)</div>
+  <p>For each production A → α:</p>
+  <ol>
+    <li>For each terminal a in FIRST(α), add A → α to M[A, a].</li>
+    <li>If ε ∈ FIRST(α), add A → α to M[A, b] for each terminal b in FOLLOW(A). If ε ∈ FIRST(α) and $ ∈ FOLLOW(A), add A → α to M[A, $].</li>
+  </ol>
+  <p>Every empty cell is an <strong>error</strong> entry. A cell with two or more productions is a <strong>conflict</strong> (multiply-defined entry):
+  the grammar is not LL(1).</p>
+</div>
+
+<h3>Worked table 1 — the expression grammar</h3>
+<pre class="gram"><b>1</b>  E  → T E'        <b>2</b>  E' → + T E'      <b>3</b>  E' → ε
+<b>4</b>  T  → F T'        <b>5</b>  T' → * F T'      <b>6</b>  T' → ε
+<b>7</b>  F  → ( E )       <b>8</b>  F  → id</pre>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Nonterminal</th><th>FIRST</th><th>FOLLOW</th></tr></thead>
+<tbody>
+<tr><td>E</td><td class="mono">{ (, id }</td><td class="mono">{ ), $ }</td></tr>
+<tr><td>E'</td><td class="mono">{ +, ε }</td><td class="mono">{ ), $ }</td></tr>
+<tr><td>T</td><td class="mono">{ (, id }</td><td class="mono">{ +, ), $ }</td></tr>
+<tr><td>T'</td><td class="mono">{ *, ε }</td><td class="mono">{ +, ), $ }</td></tr>
+<tr><td>F</td><td class="mono">{ (, id }</td><td class="mono">{ +, *, ), $ }</td></tr>
+</tbody></table></div>
+
+<ol class="steps">
+  <li><code>E → T E'</code>: FIRST(T E') = FIRST(T) = {(, id} → M[E, (], M[E, id].</li>
+  <li><code>E' → + T E'</code>: FIRST = {+} → M[E', +].</li>
+  <li><code>E' → ε</code>: FOLLOW(E') = {), $} → M[E', )], M[E', $].</li>
+  <li><code>T → F T'</code>: {(, id}. <code>T' → * F T'</code>: {*}. <code>T' → ε</code>: FOLLOW(T') = {+, ), $}.</li>
+  <li><code>F → ( E )</code>: {(}. <code>F → id</code>: {id}.</li>
+</ol>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>M</th><th>id</th><th>+</th><th>*</th><th>(</th><th>)</th><th>$</th></tr></thead>
+<tbody>
+<tr><td><b>E</b></td><td>E → T E'</td><td></td><td></td><td>E → T E'</td><td></td><td></td></tr>
+<tr><td><b>E'</b></td><td></td><td>E' → + T E'</td><td></td><td></td><td>E' → ε</td><td>E' → ε</td></tr>
+<tr><td><b>T</b></td><td>T → F T'</td><td></td><td></td><td>T → F T'</td><td></td><td></td></tr>
+<tr><td><b>T'</b></td><td></td><td>T' → ε</td><td>T' → * F T'</td><td></td><td>T' → ε</td><td>T' → ε</td></tr>
+<tr><td><b>F</b></td><td>F → id</td><td></td><td></td><td>F → ( E )</td><td></td><td></td></tr>
+</tbody></table></div>
+<p>13 of the 5 × 6 = 30 cells are filled, 17 are blank (error), none has two entries → the grammar is LL(1).</p>
+
+<div class="ll1-calc" data-input="id + id * id">
+E -> T E'
+E' -> + T E' | ε
+T -> F T'
+T' -> * F T' | ε
+F -> ( E ) | id
+</div>
+
+<h3>Worked table 2 — ε in the middle</h3>
+<pre class="gram"><b>1</b>  S → A B      <b>2</b>  A → a A      <b>3</b>  A → ε      <b>4</b>  B → b B      <b>5</b>  B → c</pre>
+<p>FIRST(A) = {a, ε}, FIRST(B) = {b, c}, so FIRST(S) = FIRST(A B) = {a} ∪ FIRST(B) = {a, b, c}. FOLLOW(A) = FIRST(B) = {b, c};
+FOLLOW(S) = FOLLOW(B) = {$}.</p>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>M</th><th>a</th><th>b</th><th>c</th><th>$</th></tr></thead>
+<tbody>
+<tr><td><b>S</b></td><td>S → A B</td><td>S → A B</td><td>S → A B</td><td></td></tr>
+<tr><td><b>A</b></td><td>A → a A</td><td>A → ε</td><td>A → ε</td><td></td></tr>
+<tr><td><b>B</b></td><td></td><td>B → b B</td><td>B → c</td><td></td></tr>
+</tbody></table></div>
+<p>LL(1), 8 filled entries. Notice <code>S → A B</code> sits under <code>b</code> and <code>c</code> too, because A can vanish.</p>
+
+<h3>Worked table 3 — a conflict: the dangling else</h3>
+<pre class="gram"><b>1</b>  S  → i E t S S'      <b>2</b>  S → a
+<b>3</b>  S' → e S             <b>4</b>  S' → ε
+<b>5</b>  E  → b</pre>
+<p>FIRST(S') = {e, ε}; FOLLOW(S') = FOLLOW(S) = {e, $} (S is followed by S', which starts with e, and S' can be at the end).
+Production 4 (S' → ε) goes under FOLLOW(S') = {e, $}; production 3 also goes under e. So <b>M[S', e] = { S' → e S, S' → ε }</b>: not LL(1).
+The grammar is ambiguous; practical parsers resolve the cell by choosing <code>S' → e S</code>, which attaches each <code>else</code> to the nearest
+<code>then</code>.</p>
+
+<div class="ll1-calc" data-input="i b t a e a">
+S -> i E t S S' | a
+S' -> e S | ε
+E -> b
+</div>
+
+<h3>Worked table 4 — lists with parentheses</h3>
+<p><code>S → ( L ) | a</code>, <code>L → L , S | S</code> is left-recursive. After removing left recursion:</p>
+<pre class="gram"><b>1</b>  S → ( L )     <b>2</b>  S → a     <b>3</b>  L → S L'     <b>4</b>  L' → , S L'     <b>5</b>  L' → ε</pre>
+<p>FOLLOW(L) = {)}, FOLLOW(L') = FOLLOW(L) = {)}, FOLLOW(S) = {',', ), $}. Table: M[S, (] = 1, M[S, a] = 2, M[L, (] = M[L, a] = 3,
+M[L', ,] = 4, M[L', )] = 5. Six entries, LL(1).</p>
+
+<div class="ll1-calc" data-input="( a , ( a ) )">
+S -> ( L ) | a
+L -> S L'
+L' -> , S L' | ε
+</div>
+
+<h3>Worked table 5 — FIRST ∩ FOLLOW conflict</h3>
+<pre class="gram"><b>1</b>  S → a S b S     <b>2</b>  S → b S a S     <b>3</b>  S → ε</pre>
+<p>FIRST(S) = {a, b, ε}, FOLLOW(S) = {a, b, $} (S is followed by b in production 1 and by a in production 2). Production 3 goes into
+M[S, a], M[S, b], M[S, $]. So M[S, a] = {1, 3} and M[S, b] = {2, 3}: two conflicts. The grammar (equal numbers of a's and b's) is ambiguous.</p>
+
+<div class="ll1-calc">
+S -> a S b S | b S a S | ε
+</div>
+
+<div class="callout exam">
+  <div class="callout-title">Exam recipe for "the entries M[X, t] are …"</div>
+  <ol>
+    <li>Compute FIRST of every right side and FOLLOW of every nonterminal (Chapter 3).</li>
+    <li>Only for the asked cells: list productions A → α with t ∈ FIRST(α), plus ε-capable ones if t ∈ FOLLOW(A).</li>
+    <li>A cell can hold 0, 1 or several productions — options often include "S → ε only" vs "both".</li>
+  </ol>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="ll1-parsing">
+<h2>The table-driven predictive parser</h2>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 250" role="img" aria-label="Model of a table-driven predictive parser">
+  <g>
+    <rect class="box plain" x="160" y="14" width="420" height="34" rx="4"/>
+    <text class="txt mono" x="175" y="37">a    +    b    $</text>
+    <text class="txt tiny muted" x="590" y="36">Input buffer</text>
+    <line class="ln c3" x1="180" y1="52" x2="180" y2="88" marker-start="url(#arr-c3)"/>
+    <text class="txt tiny c3" x="188" y="74">lookahead ip</text>
+    <rect class="box c4" x="260" y="90" width="210" height="64" rx="10"/>
+    <text class="txt mid bold" x="365" y="118">Predictive parsing</text><text class="txt mid bold" x="365" y="138">program</text>
+    <rect class="box c1" x="60" y="80" width="80" height="150" rx="4"/>
+    <text class="txt mid mono" x="100" y="104">X</text><line class="ln thin" x1="60" y1="112" x2="140" y2="112"/>
+    <text class="txt mid mono" x="100" y="136">Y</text><line class="ln thin" x1="60" y1="144" x2="140" y2="144"/>
+    <text class="txt mid mono" x="100" y="168">Z</text><line class="ln thin" x1="60" y1="176" x2="140" y2="176"/>
+    <text class="txt mid mono" x="100" y="216">$</text>
+    <text class="txt tiny c1" x="20" y="74">Stack (top X)</text>
+    <line class="ln" x1="140" y1="104" x2="258" y2="118" marker-end="url(#arr)"/>
+    <rect class="box c2" x="290" y="182" width="150" height="50" rx="8"/><text class="txt mid bold" x="365" y="206">Parsing table M</text><text class="txt mid tiny" x="365" y="222">M[X, a]</text>
+    <line class="ln" x1="365" y1="154" x2="365" y2="180" marker-end="url(#arr)"/>
+    <rect class="box c6" x="540" y="100" width="190" height="44" rx="8"/><text class="txt mid small bold" x="635" y="120">Output: productions used</text><text class="txt mid tiny" x="635" y="135">= a leftmost derivation</text>
+    <line class="ln" x1="470" y1="122" x2="538" y2="122" marker-end="url(#arr)"/>
+  </g>
+</svg>
+<figcaption><b>Figure 4.3</b> A table-driven LL(1) parser: an explicit stack replaces the recursion of recursive descent.</figcaption>
+</figure>
+
+<pre><code>push $ ; push S                    // stack top on the left in traces: "S $"
+let a = first input token
+loop:
+  X = top of stack
+  if X == $ and a == $        : accept
+  else if X is a terminal     : if X == a then pop, a = next token   // "match a"
+                                else error
+  else if M[X, a] = X → Y1…Yk : pop X; push Yk … Y1 (Y1 on top); output X → Y1…Yk
+  else                        : error   (blank entry)</code></pre>
+
+<h3>Full trace: <code>id + id * id</code></h3>
+<p>Convention used in these notes: <b>stack top on the left</b>, so the stack column reads like the unmatched part of the left-sentential form.</p>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>#</th><th>Matched</th><th>Stack</th><th>Input</th><th>Action</th></tr></thead>
+<tbody>
+<tr><td>1</td><td></td><td class="mono">E $</td><td class="mono">id + id * id $</td><td>E → T E'</td></tr>
+<tr><td>2</td><td></td><td class="mono">T E' $</td><td class="mono">id + id * id $</td><td>T → F T'</td></tr>
+<tr><td>3</td><td></td><td class="mono">F T' E' $</td><td class="mono">id + id * id $</td><td>F → id</td></tr>
+<tr><td>4</td><td></td><td class="mono">id T' E' $</td><td class="mono">id + id * id $</td><td>match id</td></tr>
+<tr><td>5</td><td class="mono">id</td><td class="mono">T' E' $</td><td class="mono">+ id * id $</td><td>T' → ε</td></tr>
+<tr><td>6</td><td class="mono">id</td><td class="mono">E' $</td><td class="mono">+ id * id $</td><td>E' → + T E'</td></tr>
+<tr><td>7</td><td class="mono">id</td><td class="mono">+ T E' $</td><td class="mono">+ id * id $</td><td>match +</td></tr>
+<tr><td>8</td><td class="mono">id +</td><td class="mono">T E' $</td><td class="mono">id * id $</td><td>T → F T'</td></tr>
+<tr><td>9</td><td class="mono">id +</td><td class="mono">F T' E' $</td><td class="mono">id * id $</td><td>F → id</td></tr>
+<tr><td>10</td><td class="mono">id +</td><td class="mono">id T' E' $</td><td class="mono">id * id $</td><td>match id</td></tr>
+<tr><td>11</td><td class="mono">id + id</td><td class="mono">T' E' $</td><td class="mono">* id $</td><td>T' → * F T'</td></tr>
+<tr><td>12</td><td class="mono">id + id</td><td class="mono">* F T' E' $</td><td class="mono">* id $</td><td>match *</td></tr>
+<tr><td>13</td><td class="mono">id + id *</td><td class="mono">F T' E' $</td><td class="mono">id $</td><td>F → id</td></tr>
+<tr><td>14</td><td class="mono">id + id *</td><td class="mono">id T' E' $</td><td class="mono">id $</td><td>match id</td></tr>
+<tr><td>15</td><td class="mono">id + id * id</td><td class="mono">T' E' $</td><td class="mono">$</td><td>T' → ε</td></tr>
+<tr><td>16</td><td class="mono">id + id * id</td><td class="mono">E' $</td><td class="mono">$</td><td>E' → ε</td></tr>
+<tr><td>17</td><td class="mono">id + id * id</td><td class="mono">$</td><td class="mono">$</td><td>accept</td></tr>
+</tbody></table></div>
+
+<div class="formula">
+  <div class="f-name">Counting moves</div>
+  <div class="f-expr">#match moves = #tokens &nbsp;·&nbsp; #expansions = #productions in the leftmost derivation &nbsp;·&nbsp; rows = matches + expansions + 1 (accept)</div>
+  <div class="f-where">Above: 5 matches + 11 expansions + 1 = 17 rows. Matched ⋅ Stack (without $) is always the current left-sentential form, e.g. row 9: <code>id + F T' E'</code>.</div>
+</div>
+
+<div class="callout trap">
+  <div class="callout-title">Trap: push order</div>
+  <p>For X → Y1 Y2 … Yk the right side is pushed <em>in reverse</em>, so Y1 ends up on top. With the top shown on the left the stack simply reads
+  "Y1 Y2 … Yk rest". If a question prints the stack with the top on the <em>right</em> (e.g. "$ E' T'"), read it backwards.</p>
+</div>
+
+<h3>Another trace: declarations</h3>
+<pre class="gram">D → T L      T → int | float      L → id L'      L' → , id L' | ε</pre>
+<div class="ll1-calc" data-input="int id , id">
+D -> T L
+T -> int | float
+L -> id L'
+L' -> , id L' | ε
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="counting">
+<h2>Counting table entries</h2>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Quantity</th><th>How to count</th><th>Expression grammar</th></tr></thead>
+<tbody>
+<tr><td>Table size</td><td>#nonterminals × (#terminals + 1 for $)</td><td>5 × 6 = 30</td></tr>
+<tr><td>Non-blank cells</td><td>Σ over productions of |FIRST(α) − ε| (+ |FOLLOW(A)| when α ⇒* ε), merged per cell</td><td>2+1+2 (E, E') … = 13</td></tr>
+<tr><td>Blank (error) cells</td><td>size − non-blank</td><td>17</td></tr>
+<tr><td>Multiply-defined cells</td><td>cells with ≥ 2 productions; LL(1) ⇔ 0</td><td>0</td></tr>
+<tr><td>Entries of a production A → α</td><td>|FIRST(α) − {ε}| + (|FOLLOW(A)| if ε ∈ FIRST(α))</td><td>T' → ε: 3 cells</td></tr>
+</tbody></table></div>
+<p>A production can appear in many cells; a cell can contain many productions (only in non-LL(1) grammars). Questions sometimes count "entries"
+as productions written in the table: then a conflict cell counts twice — read the question.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="error-recovery">
+<h2>Error recovery in predictive parsing</h2>
+
+<p>An error is detected when (1) the terminal on top of the stack does not match the lookahead, or (2) M[A, a] is blank. Two strategies:</p>
+
+<h3>Panic mode with synchronising sets</h3>
+<p>Mark some blank cells as <b>synch</b>. A common choice: put every terminal of <b>FOLLOW(A)</b> into the synch set of A (also FIRST(A), and
+keywords that begin statements).</p>
+<ul>
+  <li>Blank M[A, a]: <b>skip</b> the input token a.</li>
+  <li>M[A, a] = synch: <b>pop A</b> (assume A has been matched) and continue — unless A is the start symbol / the only thing left, then skip the token.</li>
+  <li>Terminal on top ≠ lookahead: <b>pop the terminal</b> (pretend it was inserted).</li>
+</ul>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>M</th><th>id</th><th>+</th><th>*</th><th>(</th><th>)</th><th>$</th></tr></thead>
+<tbody>
+<tr><td><b>E</b></td><td>E → T E'</td><td></td><td></td><td>E → T E'</td><td class="no">synch</td><td class="no">synch</td></tr>
+<tr><td><b>E'</b></td><td></td><td>E' → + T E'</td><td></td><td></td><td>E' → ε</td><td>E' → ε</td></tr>
+<tr><td><b>T</b></td><td>T → F T'</td><td class="no">synch</td><td></td><td>T → F T'</td><td class="no">synch</td><td class="no">synch</td></tr>
+<tr><td><b>T'</b></td><td></td><td>T' → ε</td><td>T' → * F T'</td><td></td><td>T' → ε</td><td>T' → ε</td></tr>
+<tr><td><b>F</b></td><td>F → id</td><td class="no">synch</td><td class="no">synch</td><td>F → ( E )</td><td class="no">synch</td><td class="no">synch</td></tr>
+</tbody></table></div>
+<p>9 synch entries (E: 2, T: 3, F: 4; E' and T' have no blank cell in their FOLLOW columns).</p>
+
+<h3>Trace on the erroneous input <code>) id * + id</code></h3>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Stack</th><th>Input</th><th>Remark</th></tr></thead>
+<tbody>
+<tr><td class="mono">E $</td><td class="mono">) id * + id $</td><td>error: M[E, )] = synch but E is the start symbol → skip <code>)</code></td></tr>
+<tr><td class="mono">E $</td><td class="mono">id * + id $</td><td>E → T E'</td></tr>
+<tr><td class="mono">T E' $</td><td class="mono">id * + id $</td><td>T → F T'</td></tr>
+<tr><td class="mono">F T' E' $</td><td class="mono">id * + id $</td><td>F → id</td></tr>
+<tr><td class="mono">id T' E' $</td><td class="mono">id * + id $</td><td>match id</td></tr>
+<tr><td class="mono">T' E' $</td><td class="mono">* + id $</td><td>T' → * F T'</td></tr>
+<tr><td class="mono">* F T' E' $</td><td class="mono">* + id $</td><td>match *</td></tr>
+<tr><td class="mono">F T' E' $</td><td class="mono">+ id $</td><td>error: M[F, +] = synch → pop F</td></tr>
+<tr><td class="mono">T' E' $</td><td class="mono">+ id $</td><td>T' → ε</td></tr>
+<tr><td class="mono">E' $</td><td class="mono">+ id $</td><td>E' → + T E'</td></tr>
+<tr><td class="mono">+ T E' $</td><td class="mono">+ id $</td><td>match +</td></tr>
+<tr><td class="mono">T E' $</td><td class="mono">id $</td><td>T → F T', F → id, match id, T' → ε, E' → ε</td></tr>
+<tr><td class="mono">$</td><td class="mono">$</td><td>end — two errors reported, parsing completed</td></tr>
+</tbody></table></div>
+
+<h3>Phrase-level recovery</h3>
+<p>Fill blank cells with pointers to error routines that may change, insert or delete input symbols and print a specific message (e.g. "missing
+operand"). They must make sure the parser cannot loop forever (each routine should consume input or pop the stack eventually).</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="llk-and-power">
+<h2>LL(k), LL(1) languages and limits</h2>
+<ul>
+  <li><b>LL(k)</b>: the table is indexed by the next k tokens. LL(1) ⊂ LL(2) ⊂ … (strictly, for grammars <em>and</em> for languages).
+  <code>S → a S b | a b</code> is LL(2) (look at "aa" vs "ab") but not LL(1); left factoring makes it LL(1).</li>
+  <li>An <b>LL(1) language</b> is one that has some LL(1) grammar. Some deterministic CFLs have no LL(k) grammar at all, e.g.
+  {aⁿbⁿ : n ≥ 1} ∪ {aⁿcⁿ : n ≥ 1} (the parser would have to decide b-or-c before seeing it). LR parsers handle it.</li>
+  <li>Every LL(1) grammar is <b>unambiguous</b> and <b>not left-recursive</b>; every LL(1) grammar is also LR(1), but not necessarily SLR(1) —
+  <code>S → A a A b | B b B a</code>, <code>A → ε</code>, <code>B → ε</code> is LL(1) and not SLR(1) (Chapter 5); some LL(1) grammars are not even LALR(1).</li>
+  <li>LL(1) parsing is O(n) time and space for an input of n tokens (each token is matched once; expansions without consumption are bounded
+  because there is no left recursion).</li>
+</ul>
+
+<div class="gx-calc" data-op="leftrec">
+B -> B or T | T
+T -> T and F | F
+F -> not F | ( B ) | true | false
+</div>
+
+<div class="drill" data-options="LL(1)|Not LL(1)" data-title="Drill: is the grammar LL(1)?">
+  <div class="drill-item" data-a="LL(1)" data-why="Alternatives start with different terminals a and b."><code>S → a S | b</code></div>
+  <div class="drill-item" data-a="Not LL(1)" data-why="Common prefix a: FIRST(a S b) ∩ FIRST(a b) = {a}. Left factoring fixes it."><code>S → a S b | a b</code></div>
+  <div class="drill-item" data-a="Not LL(1)" data-why="FIRST(A a) = {b} = FIRST(b)."><code>S → A a | b, A → b</code></div>
+  <div class="drill-item" data-a="LL(1)" data-why="A → ε goes under FOLLOW(A) = {$}; A → b under b: no clash."><code>S → a A, A → b | ε</code></div>
+  <div class="drill-item" data-a="Not LL(1)" data-why="A → ε under FOLLOW(A) = {b}, and A → b under b: M[A, b] has two entries."><code>S → A b, A → b | ε</code></div>
+  <div class="drill-item" data-a="LL(1)" data-why="FIRST((S)S) = {(}, FOLLOW(S) = {), $}: disjoint."><code>S → ( S ) S | ε</code></div>
+  <div class="drill-item" data-a="LL(1)" data-why="B → ε under FOLLOW(B) = {c}; B → b B under b."><code>S → a B c, B → b B | ε</code></div>
+  <div class="drill-item" data-a="LL(1)" data-why="FIRST(aSb) = {a}, FOLLOW(S) = {b, $}."><code>S → a S b | ε</code></div>
+  <div class="drill-item" data-a="Not LL(1)" data-why="Left-recursive: FIRST(S a) ⊇ FIRST(b)."><code>S → S a | b</code></div>
+  <div class="drill-item" data-a="Not LL(1)" data-why="FOLLOW(A) = FIRST(B) = {a, b} contains a, which is also FIRST(A → a)."><code>S → A B, A → a | ε, B → a | b</code></div>
+  <div class="drill-item" data-a="Not LL(1)" data-why="Ambiguous (dangling else): M[S', e] holds both S' → e S and S' → ε."><code>S → i E t S S' | a, S' → e S | ε, E → b</code></div>
+  <div class="drill-item" data-a="LL(1)" data-why="S → ε under FOLLOW(S) = {b, c, $}, S → a S A under a; A's alternatives start with b and c."><code>S → a S A | ε, A → b S | c</code></div>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="worked">
+<h2>Worked GATE-style problems</h2>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W1</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>For the grammar <code>E → T E'</code>, <code>E' → + T E' | ε</code>, <code>T → F T'</code>, <code>T' → * F T' | ε</code>, <code>F → ( E ) | id</code>,
+  the entries M[E', )] and M[T', $] of the LL(1) table are</p>
+  <ol class="opts"><li>E' → + T E' and T' → * F T'</li><li>E' → ε and T' → ε</li><li>blank and T' → ε</li><li>E' → ε and blank</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>FOLLOW(E') = {), $} and FOLLOW(T') = {+, ), $}; ε-productions go under FOLLOW. So M[E', )] = E' → ε and M[T', $] = T' → ε. <span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="13">
+  <div class="q-head"><span class="q-num">W2</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>How many cells of the LL(1) table for the grammar in W1 are non-blank?</p>
+  <details class="solution"><summary>Solution</summary><div><p>E: 2 (id, (); E': 3 (+, ), $); T: 2; T': 4 (+, *, ), $); F: 2 → <span class="ans">13</span> (of 30).</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">W3</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>PYQ pattern. Grammar: <code>S → a A b B | b A a B | ε</code>, <code>A → S</code>, <code>B → S</code>. Let E1 = M[S, a], E2 = M[S, b], E3 = M[B, $]. Then</p>
+  <ol class="opts">
+    <li>E1 = {S → aAbB, S → ε}, E2 = {S → bAaB, S → ε}, E3 = {B → S}</li>
+    <li>E1 = {S → aAbB, S → ε}, E2 = {S → bAaB, S → ε}, E3 = {S → ε}</li>
+    <li>E1 = {S → aAbB}, E2 = {S → bAaB}, E3 = {B → S}</li>
+    <li>E1 = {S → aAbB}, E2 = {S → bAaB}, E3 = {S → ε}</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>FIRST(S) = {a, b, ε}. FOLLOW(S): S is the start ($); A → S gives FOLLOW(A) ⊆ FOLLOW(S), B → S gives FOLLOW(B) ⊆ FOLLOW(S); in S → a A b B,
+    FOLLOW(A) ∋ b and FOLLOW(B) ⊇ FOLLOW(S); in S → b A a B, FOLLOW(A) ∋ a. So FOLLOW(A) = {a, b}, FOLLOW(S) = FOLLOW(B) = {a, b, $}.</p>
+    <p>S → ε goes under {a, b, $}, so M[S, a] = {aAbB, ε}, M[S, b] = {bAaB, ε}. B → S: FIRST(S) = {a, b, ε} and ε ∈ FIRST, so it also goes under
+    FOLLOW(B) ∋ $ → M[B, $] = {B → S}. <span class="ans">A</span>. (Not LL(1): two conflicts.)</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">W4</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Which grammar is LL(1)?</p>
+  <ol class="opts"><li><code>S → a S b | a b</code></li><li><code>S → A b, A → b | ε</code></li><li><code>S → ( S ) S | ε</code></li><li><code>S → S a | b</code></li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>(A) common prefix; (B) FIRST(b) ∩ FOLLOW(A) = {b}; (D) left-recursive. (C): FIRST((S)S) = {(} and FOLLOW(S) = {), $} are disjoint. <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A,B,C">
+  <div class="q-head"><span class="q-num">W5</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>A grammar is certainly <b>not</b> LL(1) if it</p>
+  <ol class="opts"><li>is left-recursive</li><li>is ambiguous</li><li>has two alternatives of one nonterminal starting with the same terminal</li><li>has an ε-production</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>ε-productions are allowed (the expression grammar has two). <span class="ans">A, B, C</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="11">
+  <div class="q-head"><span class="q-num">W6</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>The LL(1) parser of W1 parses <code>id + id * id</code>. How many times does it expand a nonterminal (use a table entry)?</p>
+  <details class="solution"><summary>Solution</summary><div><p>From the trace: E → TE', T → FT', F → id, T' → ε, E' → +TE', T → FT', F → id, T' → *FT', F → id, T' → ε, E' → ε = <span class="ans">11</span>
+  — the number of steps of the leftmost derivation. Plus 5 matches and the accept: 17 moves.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">W7</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>In the W6 parse, after the parser has matched <code>id +</code> (and before it matches the second <code>id</code>), the stack (top on the left) can be</p>
+  <ol class="opts"><li><code>E' $</code></li><li><code>+ T E' $</code></li><li><code>T' E' $</code></li><li><code>T E' $</code></li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Right after "match +" the stack is <code>T E' $</code> (row 8). <span class="ans">D</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="6">
+  <div class="q-head"><span class="q-num">W8</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>For <code>S → a S A | ε</code>, <code>A → b S | c</code>, how many cells of the LL(1) table are non-blank?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>FIRST(S) = {a, ε}, FIRST(A) = {b, c}. FOLLOW(S) = {$} ∪ FIRST(A) ∪ FOLLOW(A); FOLLOW(A) = FOLLOW(S) (A ends S → aSA) → FOLLOW(S) = FOLLOW(A) = {b, c, $}.</p>
+    <p>S row: a → S → aSA; b, c, $ → S → ε (4). A row: b → A → bS, c → A → c (2). Total <span class="ans">6</span>, no conflicts → LL(1).</p></div></details>
+</div>
+
+<div class="ll1-calc" data-input="a a c b">
+S -> a S A | ε
+A -> b S | c
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">W9</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>For <code>S → A B</code>, <code>A → a | ε</code>, <code>B → a | b</code>, which cell of the LL(1) table is multiply defined?</p>
+  <ol class="opts"><li>M[S, a]</li><li>M[B, a]</li><li>M[A, a]</li><li>M[A, b]</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>FOLLOW(A) = FIRST(B) = {a, b}. A → ε goes under a and b; A → a goes under a. So M[A, a] = {A → a, A → ε}. <span class="ans">C</span>.
+  (Input "a": is it A = a, B missing, or A = ε, B = a? One token of lookahead cannot tell.)</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W10</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>The Boolean grammar <code>B → B or T | T</code>, <code>T → T and F | F</code>, <code>F → not F | ( B ) | true | false</code> is not LL(1). After eliminating left recursion it is</p>
+  <ol class="opts"><li>still not LL(1) because of a FIRST/FIRST clash in F</li><li>LL(1)</li><li>not LL(1) because B' → ε conflicts with B' → or T B'</li><li>ambiguous</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>B → T B', B' → or T B' | ε, T → F T', T' → and F T' | ε, F unchanged. FOLLOW(B') = {), $} does not contain <code>or</code>;
+  FOLLOW(T') = {or, ), $} does not contain <code>and</code>; F's four alternatives start with distinct terminals. <span class="ans">B</span> (check with the transformer above).</p></div></details>
+</div>
+
+<div class="q nat" data-answer="1">
+  <div class="q-head"><span class="q-num">W11</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>A backtracking recursive-descent parser for <code>S → c A d</code>, <code>A → a b | a</code> (alternatives tried in the order written) parses <code>cad</code>. How many times does it backtrack?</p>
+  <details class="solution"><summary>Solution</summary><div><p>A tries <code>a b</code>: matches a, then b ≠ d → reset (1 backtrack). A tries <code>a</code>: success; S matches d. <span class="ans">1</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A,B,D">
+  <div class="q-head"><span class="q-num">W12</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>Which statements are TRUE?</p>
+  <ol class="opts"><li>Every LL(1) grammar is unambiguous.</li><li>An LL(1) parser produces a leftmost derivation of the input.</li><li>Every unambiguous grammar without left recursion is LL(1).</li><li>Every LL(1) grammar is LR(1).</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>(C) is false: <code>S → a S b | a b</code> is unambiguous and not left-recursive but not LL(1). <span class="ans">A, B, D</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="9">
+  <div class="q-head"><span class="q-num">W13</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>Panic-mode recovery is added to the table of W1 by putting "synch" in every blank cell M[A, a] with a ∈ FOLLOW(A). How many synch entries are created?</p>
+  <details class="solution"><summary>Solution</summary><div><p>E: FOLLOW = {), $}, both blank → 2. E': {), $} already filled → 0. T: {+, ), $} blank → 3. T': filled → 0. F: {+, *, ), $} → 4. Total <span class="ans">9</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">W14</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>The size of the LL(1) table for a grammar with 4 nonterminals and 6 terminals is</p>
+  <ol class="opts"><li>4 × 6</li><li>6 × 6</li><li>4 × 7</li><li>10 × 7</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Rows = nonterminals, columns = terminals + $: 4 × 7. <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">W15</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>For the dangling-else grammar <code>S → i E t S S' | a</code>, <code>S' → e S | ε</code>, <code>E → b</code>, FOLLOW(S') and M[S', e] are</p>
+  <ol class="opts"><li>{$}; S' → e S</li><li>{e, $}; S' → ε</li><li>{e}; both productions</li><li>{e, $}; both S' → e S and S' → ε</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>S' follows S in S → iEtSS', so FOLLOW(S) ⊇ FIRST(S') − ε = {e}; FOLLOW(S') = FOLLOW(S) = {e, $}. Both productions fall in [S', e]. <span class="ans">D</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="10">
+  <div class="q-head"><span class="q-num">W16</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>Grammar <code>S → F R</code>, <code>R → * S | ε</code>, <code>F → id</code>. How many moves (expansions + matches + the final accept) does the LL(1) parser make on <code>id * id</code>?</p>
+  <details class="solution"><summary>Solution</summary><div>
+    <p>S → FR, F → id, match id, R → *S, match *, S → FR, F → id, match id, R → ε, accept: 6 expansions + 3 matches + 1 = <span class="ans">10</span>.
+    (M[S, id] = S → F R, M[R, *] = R → * S, M[R, $] = R → ε.)</p></div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="practice">
+<h2>Practice set</h2>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P1</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>A top-down parser generates</p>
+  <ol class="opts"><li>a rightmost derivation</li><li>a leftmost derivation</li><li>a rightmost derivation in reverse</li><li>a leftmost derivation in reverse</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P2</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Recursive-descent parsing goes into an infinite loop on grammars that are</p>
+  <ol class="opts"><li>right-recursive</li><li>left-factored</li><li>left-recursive</li><li>ε-free</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P3</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>In LL(1), the second "L" stands for</p>
+  <ol class="opts"><li>leftmost derivation</li><li>left-to-right scan</li><li>left recursion</li><li>lookahead</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>First L: left-to-right scan; second L: leftmost derivation. <span class="ans">A</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="8">
+  <div class="q-head"><span class="q-num">P4</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>How many non-blank cells does the LL(1) table of <code>S → A B</code>, <code>A → a A | ε</code>, <code>B → b B | c</code> have?</p>
+  <details class="solution"><summary>Solution</summary><div><p>S: a, b, c (3); A: a, b, c (3); B: b, c (2) → <span class="ans">8</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">P5</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>In P4, M[A, c] is</p>
+  <ol class="opts"><li>A → a A</li><li>blank</li><li>both A-productions</li><li>A → ε</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>c ∈ FOLLOW(A) = FIRST(B) = {b, c}. <span class="ans">D</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P6</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p><code>S → a B c</code>, <code>B → b B | ε</code>. The entry M[B, c] is</p>
+  <ol class="opts"><li>B → b B</li><li>B → ε</li><li>blank</li><li>both</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>FOLLOW(B) = {c}. <span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P7</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Which transformation makes <code>S → a S b | a b</code> LL(1)?</p>
+  <ol class="opts"><li>Removing left recursion</li><li>Adding an end marker</li><li>Left factoring: <code>S → a S', S' → S b | b</code></li><li>None; the language is not LL(1)</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>After factoring, FIRST(S b) = {a} and FIRST(b) = {b} are disjoint. <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P8</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>An LL(1) parser reaches stack top A with lookahead a and M[A, a] is blank. This means</p>
+  <ol class="opts"><li>a syntax error has been detected</li><li>A should be popped</li><li>the parser must backtrack</li><li>the input is accepted</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">A</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B,C">
+  <div class="q-head"><span class="q-num">P9</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>For alternatives A → α | β with β ⇒* ε, the grammar is LL(1) only if</p>
+  <ol class="opts"><li>FIRST(α) ⊆ FOLLOW(A)</li><li>FIRST(α) ∩ FOLLOW(A) = ∅</li><li>α does not derive ε</li><li>FOLLOW(A) = ∅</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">B, C</span> (plus FIRST(α) ∩ FIRST(β) = ∅).</p></div></details>
+</div>
+
+<div class="q nat" data-answer="17">
+  <div class="q-head"><span class="q-num">P10</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>How many blank cells are in the LL(1) table of the expression grammar of W1?</p>
+  <details class="solution"><summary>Solution</summary><div><p>30 − 13 = <span class="ans">17</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">P11</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>For X → Y1 Y2 Y3 the predictive parser, after popping X, pushes</p>
+  <ol class="opts"><li>Y1 then Y2 then Y3 (Y3 on top)</li><li>only Y1</li><li>Y2 Y3, then matches Y1</li><li>Y3 then Y2 then Y1 (Y1 on top)</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">D</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P12</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p><code>S → a A | b</code>, <code>A → S c | ε</code>. FOLLOW(A) and M[A, c] are</p>
+  <ol class="opts"><li>{$}; blank</li><li>{c}; A → S c</li><li>{c, $}; A → ε</li><li>{$}; A → ε</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>FOLLOW(S) = {$} ∪ {c} (from A → S c); FOLLOW(A) = FOLLOW(S) = {c, $}. FIRST(S c) = {a, b}, so c gets only A → ε. <span class="ans">C</span>. (LL(1).)</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P13</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Panic-mode recovery in a predictive parser usually takes the synchronising set of A from</p>
+  <ol class="opts"><li>FIRST(start symbol)</li><li>FOLLOW(A)</li><li>the set of all keywords only</li><li>the nullable nonterminals</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">B</span> (often extended with FIRST(A) and statement keywords).</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P14</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>The language {aⁿbⁿ} ∪ {aⁿcⁿ} (n ≥ 1) is</p>
+  <ol class="opts"><li>deterministic context-free but has no LL(k) grammar</li><li>not context-free</li><li>LL(1)</li><li>inherently ambiguous</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>A DPDA handles it (push a's, then decide on b or c), so it is LR(1); a top-down parser must commit before seeing b or c, with unbounded a's in between. <span class="ans">A</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="5">
+  <div class="q-head"><span class="q-num">P15</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>How many match moves does an LL(1) parser make on the input <code>( a , a )</code>?</p>
+  <details class="solution"><summary>Solution</summary><div><p>One per token: (, a, ',', a, ) → <span class="ans">5</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P16</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Which is NOT a valid reason to prefer predictive parsing over backtracking recursive descent?</p>
+  <ol class="opts"><li>Linear time</li><li>It accepts every unambiguous grammar</li><li>No need to undo semantic actions</li><li>Better error localisation</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Predictive parsers need LL(1) grammars, a proper subset. <span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A,D">
+  <div class="q-head"><span class="q-num">P17</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>Which of these grammars are LL(1)?</p>
+  <ol class="opts"><li><code>S → a S b | ε</code></li><li><code>S → S S | a</code></li><li><code>S → a | a b</code></li><li><code>D → T L, T → int | float, L → id L', L' → , id L' | ε</code></li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>(B) left-recursive and ambiguous; (C) common prefix. <span class="ans">A, D</span>.</p></div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="revision">
+<h2>Traps and quick revision</h2>
+
+<div class="callout trap">
+  <div class="callout-title">Mistakes that cost marks</div>
+  <ul>
+    <li>Putting an ε-production under FIRST instead of FOLLOW of its left side.</li>
+    <li>Forgetting the $ column: ε-productions of nonterminals that can end the input go under $.</li>
+    <li>Using FOLLOW of the wrong symbol: for A → α with α ⇒* ε it is FOLLOW(<b>A</b>), the left side.</li>
+    <li>For A → B C with B nullable, FIRST(B C) includes FIRST(C) — forgetting it leaves cells blank.</li>
+    <li>Assuming left-factoring / removing left recursion makes a grammar LL(1) — check the table (dangling else).</li>
+    <li>Reading a stack printed top-on-the-right as if it were top-on-the-left.</li>
+    <li>"Unambiguous ⇒ LL(1)" is false; "LL(1) ⇒ unambiguous" is true.</li>
+    <li>Counting a production's cells: it can occupy several cells; a conflict cell holds several productions.</li>
+  </ul>
+</div>
+
+<div class="quick-rev">
+  <ul>
+    <li>Top-down = root first, preorder, leftmost derivation, predicts expansions.</li>
+    <li>Recursive descent: one procedure per nonterminal; backtracking version may be exponential.</li>
+    <li>Left recursion ⇒ infinite recursion in top-down parsers; remove it (A → βA', A' → αA' | ε).</li>
+    <li>Common prefixes ⇒ left factor.</li>
+    <li>LL(1): Left-to-right, Leftmost derivation, 1 lookahead.</li>
+    <li>Table rule 1: A → α into M[A, a] for a ∈ FIRST(α).</li>
+    <li>Table rule 2: if ε ∈ FIRST(α), A → α into M[A, b] for b ∈ FOLLOW(A) (including $).</li>
+    <li>LL(1) ⇔ no cell with two productions.</li>
+    <li>Conditions: FIRST(α) ∩ FIRST(β) = ∅; at most one nullable; nullable β ⇒ FIRST(α) ∩ FOLLOW(A) = ∅.</li>
+    <li>Left-recursive, ambiguous or not left-factored ⇒ not LL(1).</li>
+    <li>Table size: #NT × (#T + 1).</li>
+    <li>Parser: push $ S; expand by M[top, a]; match terminals; accept on $ $.</li>
+    <li>Push right side in reverse (first symbol on top).</li>
+    <li>Moves = matches (= tokens) + expansions (= derivation steps) + accept.</li>
+    <li>Matched input ⋅ stack = current left-sentential form.</li>
+    <li>Errors: terminal mismatch or blank cell.</li>
+    <li>Panic mode: synch = FOLLOW(A); blank → skip token; synch → pop A.</li>
+    <li>Dangling else: conflict at M[S', e]; resolve with S' → e S (nearest if).</li>
+    <li>LL(1) ⊂ LR(1); LL(1) grammars are unambiguous; LL(1) need not be SLR/LALR.</li>
+    <li>LL(k) grows strictly with k; some DCFLs are not LL(k) for any k.</li>
+    <li>Tail-recursive E' → + T E' becomes a while loop (EBNF E → T {+ T}).</li>
+  </ul>
+</div>
+</section>
+
+</main>
+
+<aside id="toc" aria-label="On this page"></aside>
+</div>
+
+<script src="assets/cd-core.js"></script>
+<script src="assets/cd-parse.js"></script>
+<script src="assets/cd-ir.js"></script>
+<script src="assets/cd-runtime.js"></script>
+</body>
+</html>

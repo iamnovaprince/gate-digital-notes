@@ -1,0 +1,1136 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>03 · Grammars, Ambiguity, FIRST &amp; FOLLOW — GATE CSE Compiler Design</title>
+<script>(function(){try{var t=localStorage.getItem('cd-theme');if(!t)t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.setAttribute('data-theme',t);}catch(e){}})();</script>
+<link rel="stylesheet" href="assets/cd.css">
+</head>
+<body data-page="03">
+<svg class="svg-defs" aria-hidden="true" focusable="false"><defs>
+  <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c1" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c2" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c3" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c4" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c5" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c6" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c6" d="M0,0 L10,5 L0,10 z"/></marker>
+</defs></svg>
+
+<div class="app">
+<nav id="sidebar" aria-label="Chapters"></nav>
+
+<main class="content">
+
+<header class="chapter-hero">
+  <div class="eyebrow">Chapter 03 · Syntax analysis foundations</div>
+  <h1>Grammars, Ambiguity, FIRST &amp; FOLLOW</h1>
+  <p class="lede">Every parsing question in GATE is built on the material in this chapter. Before you can build an LL(1) table or an SLR table you
+  must be able to read a context-free grammar, derive strings leftmost and rightmost, decide whether the grammar is ambiguous, rewrite it
+  (remove left recursion, left-factor, encode precedence) and compute <strong>FIRST</strong> and <strong>FOLLOW</strong> sets quickly and
+  without the classic slips. GATE also asks its own favourite twist: evaluate an expression under a grammar where the "usual" precedence is
+  turned upside down. All of it is here, with every set and value checked by the engine.</p>
+  <div class="meta-row">
+    <span class="chip c1"><b>Syllabus</b> Parsing (grammars, FIRST/FOLLOW)</span>
+    <span class="chip c4"><b>GATE weight</b> ≈ 1 question / year directly, and inside every parsing question</span>
+    <span class="chip c2"><b>Reading</b> ~2.5 h</span>
+  </div>
+</header>
+
+<div class="radar">
+  <div class="radar-title">🎯 Exam radar: how GATE tests this chapter</div>
+  <ul>
+    <li><span class="r-topic">FIRST / FOLLOW sets</span><span class="r-bar" style="--v:85%"></span><span class="r-note">"FOLLOW(A) is…", "which of these is in FIRST(S)", grammars full of ε-productions. Also the first step of every LL(1)/SLR question.</span></li>
+    <li><span class="r-topic">Unusual precedence evaluation</span><span class="r-bar" style="--v:55%"></span><span class="r-note">A grammar with made-up operators (<code>#</code>, <code>&amp;</code>, <code>↑</code>); evaluate an expression. Read precedence from levels and associativity from the recursion side.</span></li>
+    <li><span class="r-topic">Ambiguity</span><span class="r-bar" style="--v:50%"></span><span class="r-note">Which grammar is ambiguous; how many parse trees for a string; dangling else; facts (undecidable, ambiguous ⇒ not LL/LR).</span></li>
+    <li><span class="r-topic">Left recursion / left factoring</span><span class="r-bar" style="--v:45%"></span><span class="r-note">Pick the correct transformed grammar, including indirect left recursion.</span></li>
+    <li><span class="r-topic">Derivations and parse trees</span><span class="r-bar" style="--v:30%"></span><span class="r-note">Leftmost vs rightmost, number of steps, sentential forms, bottom-up = reverse rightmost.</span></li>
+  </ul>
+</div>
+
+<!-- ============================================================ -->
+<section id="cfg">
+<h2>Context-free grammars and notation</h2>
+
+<div class="callout def">
+  <div class="callout-title">Definition</div>
+  <p>A context-free grammar is G = (V, T, P, S): V a finite set of <strong>nonterminals</strong> (variables), T a finite set of
+  <strong>terminals</strong> (the tokens from the lexer), P a finite set of <strong>productions</strong> A → α with A ∈ V and
+  α ∈ (V ∪ T)*, and S ∈ V the <strong>start symbol</strong>. "Context-free" = the left side is a single nonterminal, so A can be
+  rewritten wherever it appears, whatever surrounds it.</p>
+</div>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Convention (Dragon book, used in GATE)</th><th>Examples</th></tr></thead>
+<tbody>
+<tr><td>Terminals: lowercase early letters, operators, punctuation, digits, boldface names</td><td><code>a, b, c, +, (, id, num, if</code></td></tr>
+<tr><td>Nonterminals: uppercase early letters, S (start), italic names</td><td><code>A, B, C, S, expr, stmt</code></td></tr>
+<tr><td>Grammar symbols (either kind): uppercase late letters</td><td><code>X, Y, Z</code></td></tr>
+<tr><td>Strings of terminals only: lowercase late letters</td><td><code>u, v, w, x, y, z</code></td></tr>
+<tr><td>Strings of grammar symbols: Greek letters</td><td><code>α, β, γ</code> (possibly ε)</td></tr>
+<tr><td>Alternatives: <code>A → α₁ | α₂ | … | αₖ</code> (each αᵢ is an <em>alternative</em> for A)</td><td><code>E → E + T | T</code></td></tr>
+<tr><td>Start symbol: left side of the first production unless stated</td><td></td></tr>
+<tr><td><code>$</code>: end-of-input marker (not part of the grammar)</td><td></td></tr>
+</tbody></table></div>
+
+<p>In this site's widgets a grammar is typed one nonterminal per line, symbols separated by blanks: <code>E -> E + T | T</code>; <code>ε</code> or
+<code>eps</code> is the empty string.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="derivations">
+<h2>Derivations, sentential forms and parse trees</h2>
+
+<p>A <strong>derivation step</strong> <code>αAβ ⇒ αγβ</code> replaces one nonterminal A by the right side γ of one of its productions.
+<code>⇒*</code> means zero or more steps, <code>⇒⁺</code> one or more. If S ⇒* α, then α is a <strong>sentential form</strong>; a sentential
+form with no nonterminals is a <strong>sentence</strong>. L(G) = { w ∈ T* | S ⇒⁺ w }.</p>
+
+<ul>
+  <li><strong>Leftmost derivation</strong> (⇒<sub>lm</sub>): always replace the leftmost nonterminal. Its sentential forms are <em>left-sentential forms</em>. Top-down (LL) parsers build it.</li>
+  <li><strong>Rightmost derivation</strong> (⇒<sub>rm</sub>, canonical): always replace the rightmost nonterminal. Bottom-up (LR) parsers build it <em>in reverse</em>.</li>
+</ul>
+
+<div class="grid-2">
+<div class="card c1"><h4>Rightmost, grammar E → E + T | T, T → T * F | F, F → ( E ) | id</h4>
+<pre class="gram">E ⇒ E + T
+  ⇒ E + T * F
+  ⇒ E + T * id
+  ⇒ E + F * id
+  ⇒ E + id * id
+  ⇒ T + id * id
+  ⇒ F + id * id
+  ⇒ id + id * id          (8 steps)</pre></div>
+<div class="card c4"><h4>Leftmost, LL grammar E → T E', E' → + T E' | ε, …</h4>
+<pre class="gram">E ⇒ T E'           ⇒ F T' E'
+  ⇒ id T' E'       ⇒ id E'
+  ⇒ id + T E'      ⇒ id + F T' E'
+  ⇒ id + id T' E'  ⇒ id + id * F T' E'
+  ⇒ id + id * id T' E'
+  ⇒ id + id * id E'
+  ⇒ id + id * id    (11 steps)</pre></div>
+</div>
+
+<figure class="diagram">
+<svg viewBox="0 0 722 326" role="img" aria-label="Parse trees for id + id * id">
+<text class="txt small bold c2" x="14" y="20">E → E+T | T,  T → T*F | F,  F → id : the only tree</text>
+<line class="ln thin" x1="143.333" y1="60" x2="90" y2="82"/>
+<line class="ln thin" x1="143.333" y1="60" x2="130" y2="82"/>
+<line class="ln thin" x1="143.333" y1="60" x2="210" y2="82"/>
+<line class="ln thin" x1="90" y1="110" x2="90" y2="132"/>
+<line class="ln thin" x1="90" y1="160" x2="90" y2="182"/>
+<line class="ln thin" x1="90" y1="210" x2="90" y2="232"/>
+<text class="txt mid mono bold c4" x="90" y="251">id</text>
+<circle class="box c1" cx="90" cy="196" r="14"/><text class="txt mid small bold" x="90" y="200">F</text>
+<circle class="box c1" cx="90" cy="146" r="14"/><text class="txt mid small bold" x="90" y="150">T</text>
+<circle class="box c1" cx="90" cy="96" r="14"/><text class="txt mid small bold" x="90" y="100">E</text>
+<text class="txt mid mono bold c4" x="130" y="101">+</text>
+<line class="ln thin" x1="210" y1="110" x2="170" y2="132"/>
+<line class="ln thin" x1="210" y1="110" x2="210" y2="132"/>
+<line class="ln thin" x1="210" y1="110" x2="250" y2="132"/>
+<line class="ln thin" x1="170" y1="160" x2="170" y2="182"/>
+<line class="ln thin" x1="170" y1="210" x2="170" y2="232"/>
+<text class="txt mid mono bold c4" x="170" y="251">id</text>
+<circle class="box c1" cx="170" cy="196" r="14"/><text class="txt mid small bold" x="170" y="200">F</text>
+<circle class="box c1" cx="170" cy="146" r="14"/><text class="txt mid small bold" x="170" y="150">T</text>
+<text class="txt mid mono bold c4" x="210" y="151">*</text>
+<line class="ln thin" x1="250" y1="160" x2="250" y2="182"/>
+<text class="txt mid mono bold c4" x="250" y="201">id</text>
+<circle class="box c1" cx="250" cy="146" r="14"/><text class="txt mid small bold" x="250" y="150">F</text>
+<circle class="box c1" cx="210" cy="96" r="14"/><text class="txt mid small bold" x="210" y="100">T</text>
+<circle class="box c1" cx="143.333" cy="46" r="14"/><text class="txt mid small bold" x="143.333" y="50">E</text>
+<text class="txt small bold c2" x="384" y="20">E → T E', E' → + T E' | ε, T → F T', T' → * F T' | ε</text>
+<line class="ln thin" x1="503.067" y1="60" x2="426.4" y2="82"/>
+<line class="ln thin" x1="503.067" y1="60" x2="579.733" y2="82"/>
+<line class="ln thin" x1="426.4" y1="110" x2="406.4" y2="132"/>
+<line class="ln thin" x1="426.4" y1="110" x2="446.4" y2="132"/>
+<line class="ln thin" x1="406.4" y1="160" x2="406.4" y2="182"/>
+<text class="txt mid mono bold c4" x="406.4" y="201">id</text>
+<circle class="box c1" cx="406.4" cy="146" r="14"/><text class="txt mid small bold" x="406.4" y="150">F</text>
+<line class="ln thin" x1="446.4" y1="160" x2="446.4" y2="182"/>
+<text class="txt mid muted" x="446.4" y="201">ε</text>
+<circle class="box c1" cx="446.4" cy="146" r="14"/><text class="txt mid small bold" x="446.4" y="150">T'</text>
+<circle class="box c1" cx="426.4" cy="96" r="14"/><text class="txt mid small bold" x="426.4" y="100">T</text>
+<line class="ln thin" x1="579.733" y1="110" x2="486.4" y2="132"/>
+<line class="ln thin" x1="579.733" y1="110" x2="566.4" y2="132"/>
+<line class="ln thin" x1="579.733" y1="110" x2="686.4" y2="132"/>
+<text class="txt mid mono bold c4" x="486.4" y="151">+</text>
+<line class="ln thin" x1="566.4" y1="160" x2="526.4" y2="182"/>
+<line class="ln thin" x1="566.4" y1="160" x2="606.4" y2="182"/>
+<line class="ln thin" x1="526.4" y1="210" x2="526.4" y2="232"/>
+<text class="txt mid mono bold c4" x="526.4" y="251">id</text>
+<circle class="box c1" cx="526.4" cy="196" r="14"/><text class="txt mid small bold" x="526.4" y="200">F</text>
+<line class="ln thin" x1="606.4" y1="210" x2="566.4" y2="232"/>
+<line class="ln thin" x1="606.4" y1="210" x2="606.4" y2="232"/>
+<line class="ln thin" x1="606.4" y1="210" x2="646.4" y2="232"/>
+<text class="txt mid mono bold c4" x="566.4" y="251">*</text>
+<line class="ln thin" x1="606.4" y1="260" x2="606.4" y2="282"/>
+<text class="txt mid mono bold c4" x="606.4" y="301">id</text>
+<circle class="box c1" cx="606.4" cy="246" r="14"/><text class="txt mid small bold" x="606.4" y="250">F</text>
+<line class="ln thin" x1="646.4" y1="260" x2="646.4" y2="282"/>
+<text class="txt mid muted" x="646.4" y="301">ε</text>
+<circle class="box c1" cx="646.4" cy="246" r="14"/><text class="txt mid small bold" x="646.4" y="250">T'</text>
+<circle class="box c1" cx="606.4" cy="196" r="14"/><text class="txt mid small bold" x="606.4" y="200">T'</text>
+<circle class="box c1" cx="566.4" cy="146" r="14"/><text class="txt mid small bold" x="566.4" y="150">T</text>
+<line class="ln thin" x1="686.4" y1="160" x2="686.4" y2="182"/>
+<text class="txt mid muted" x="686.4" y="201">ε</text>
+<circle class="box c1" cx="686.4" cy="146" r="14"/><text class="txt mid small bold" x="686.4" y="150">E'</text>
+<circle class="box c1" cx="579.733" cy="96" r="14"/><text class="txt mid small bold" x="579.733" y="100">E'</text>
+<circle class="box c1" cx="503.067" cy="46" r="14"/><text class="txt mid small bold" x="503.067" y="50">E</text>
+</svg>
+<figcaption><b>Figure 3.1</b> Parse trees for <code>id + id * id</code> in the two grammars. Number of derivation steps = number of interior nodes (8 and 11).</figcaption>
+</figure>
+
+<div class="callout remember">
+  <div class="callout-title">Trees and derivations</div>
+  <ul>
+    <li>A parse tree shows <em>which</em> productions were used, not the order. Its leaves read left to right form the <strong>yield</strong>.</li>
+    <li>Every parse tree corresponds to exactly <strong>one leftmost</strong> and exactly <strong>one rightmost</strong> derivation (and possibly many mixed ones).</li>
+    <li>So: number of parse trees = number of leftmost derivations = number of rightmost derivations of the string.</li>
+    <li>Number of derivation steps = number of interior nodes of the tree (each step expands one node).</li>
+  </ul>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="ambiguity">
+<h2>Ambiguity</h2>
+
+<div class="callout def">
+  <div class="callout-title">Definition</div>
+  <p>A grammar is <strong>ambiguous</strong> if some sentence has two or more parse trees (equivalently, two leftmost or two rightmost
+  derivations). Ambiguity is a property of the <em>grammar</em>; a language is <strong>inherently ambiguous</strong> if <em>every</em> grammar
+  for it is ambiguous, e.g. { aⁱbʲcᵏ | i = j or j = k } (strings aⁿbⁿcⁿ always get two trees).</p>
+</div>
+
+<h3>1. The expression grammar E → E + E | E * E | id</h3>
+<figure class="diagram">
+<svg viewBox="0 0 582 226" role="img" aria-label="Two parse trees for id + id * id">
+<text class="txt small bold c2" x="14" y="20">Tree 1: + at the root  →  id + (id * id)</text>
+<line class="ln thin" x1="111.333" y1="60" x2="58" y2="82"/>
+<line class="ln thin" x1="111.333" y1="60" x2="98" y2="82"/>
+<line class="ln thin" x1="111.333" y1="60" x2="178" y2="82"/>
+<line class="ln thin" x1="58" y1="110" x2="58" y2="132"/>
+<text class="txt mid mono bold c4" x="58" y="151">id</text>
+<circle class="box c1" cx="58" cy="96" r="14"/><text class="txt mid small bold" x="58" y="100">E</text>
+<text class="txt mid mono bold c4" x="98" y="101">+</text>
+<line class="ln thin" x1="178" y1="110" x2="138" y2="132"/>
+<line class="ln thin" x1="178" y1="110" x2="178" y2="132"/>
+<line class="ln thin" x1="178" y1="110" x2="218" y2="132"/>
+<line class="ln thin" x1="138" y1="160" x2="138" y2="182"/>
+<text class="txt mid mono bold c4" x="138" y="201">id</text>
+<circle class="box c1" cx="138" cy="146" r="14"/><text class="txt mid small bold" x="138" y="150">E</text>
+<text class="txt mid mono bold c4" x="178" y="151">*</text>
+<line class="ln thin" x1="218" y1="160" x2="218" y2="182"/>
+<text class="txt mid mono bold c4" x="218" y="201">id</text>
+<circle class="box c1" cx="218" cy="146" r="14"/><text class="txt mid small bold" x="218" y="150">E</text>
+<circle class="box c1" cx="178" cy="96" r="14"/><text class="txt mid small bold" x="178" y="100">E</text>
+<circle class="box c1" cx="111.333" cy="46" r="14"/><text class="txt mid small bold" x="111.333" y="50">E</text>
+<text class="txt small bold c2" x="320" y="20">Tree 2: * at the root  →  (id + id) * id</text>
+<line class="ln thin" x1="470.667" y1="60" x2="404" y2="82"/>
+<line class="ln thin" x1="470.667" y1="60" x2="484" y2="82"/>
+<line class="ln thin" x1="470.667" y1="60" x2="524" y2="82"/>
+<line class="ln thin" x1="404" y1="110" x2="364" y2="132"/>
+<line class="ln thin" x1="404" y1="110" x2="404" y2="132"/>
+<line class="ln thin" x1="404" y1="110" x2="444" y2="132"/>
+<line class="ln thin" x1="364" y1="160" x2="364" y2="182"/>
+<text class="txt mid mono bold c4" x="364" y="201">id</text>
+<circle class="box c1" cx="364" cy="146" r="14"/><text class="txt mid small bold" x="364" y="150">E</text>
+<text class="txt mid mono bold c4" x="404" y="151">+</text>
+<line class="ln thin" x1="444" y1="160" x2="444" y2="182"/>
+<text class="txt mid mono bold c4" x="444" y="201">id</text>
+<circle class="box c1" cx="444" cy="146" r="14"/><text class="txt mid small bold" x="444" y="150">E</text>
+<circle class="box c1" cx="404" cy="96" r="14"/><text class="txt mid small bold" x="404" y="100">E</text>
+<text class="txt mid mono bold c4" x="484" y="101">*</text>
+<line class="ln thin" x1="524" y1="110" x2="524" y2="132"/>
+<text class="txt mid mono bold c4" x="524" y="151">id</text>
+<circle class="box c1" cx="524" cy="96" r="14"/><text class="txt mid small bold" x="524" y="100">E</text>
+<circle class="box c1" cx="470.667" cy="46" r="14"/><text class="txt mid small bold" x="470.667" y="50">E</text>
+</svg>
+<figcaption><b>Figure 3.2</b> Two parse trees for <code>id + id * id</code>: precedence is not fixed by the grammar.</figcaption>
+</figure>
+<div class="ambig-calc" data-input="id + id * id">
+E -> E + E | E * E | id
+</div>
+
+<h3>2. The dangling else</h3>
+<pre class="gram">S → i E t S | i E t S e S | a          (i = if, t = then, e = else)
+E → b</pre>
+<figure class="diagram">
+<svg viewBox="0 0 790 226" role="img" aria-label="Dangling else">
+<text class="txt small bold c2" x="14" y="20">Tree 1: else matches the inner if</text>
+<line class="ln thin" x1="115" y1="60" x2="30" y2="82"/>
+<line class="ln thin" x1="115" y1="60" x2="70" y2="82"/>
+<line class="ln thin" x1="115" y1="60" x2="110" y2="82"/>
+<line class="ln thin" x1="115" y1="60" x2="250" y2="82"/>
+<text class="txt mid mono bold c4" x="30" y="101">i</text>
+<line class="ln thin" x1="70" y1="110" x2="70" y2="132"/>
+<text class="txt mid mono bold c4" x="70" y="151">b</text>
+<circle class="box c1" cx="70" cy="96" r="14"/><text class="txt mid small bold" x="70" y="100">E</text>
+<text class="txt mid mono bold c4" x="110" y="101">t</text>
+<line class="ln thin" x1="250" y1="110" x2="150" y2="132"/>
+<line class="ln thin" x1="250" y1="110" x2="190" y2="132"/>
+<line class="ln thin" x1="250" y1="110" x2="230" y2="132"/>
+<line class="ln thin" x1="250" y1="110" x2="270" y2="132"/>
+<line class="ln thin" x1="250" y1="110" x2="310" y2="132"/>
+<line class="ln thin" x1="250" y1="110" x2="350" y2="132"/>
+<text class="txt mid mono bold c4" x="150" y="151">i</text>
+<line class="ln thin" x1="190" y1="160" x2="190" y2="182"/>
+<text class="txt mid mono bold c4" x="190" y="201">b</text>
+<circle class="box c1" cx="190" cy="146" r="14"/><text class="txt mid small bold" x="190" y="150">E</text>
+<text class="txt mid mono bold c4" x="230" y="151">t</text>
+<line class="ln thin" x1="270" y1="160" x2="270" y2="182"/>
+<text class="txt mid mono bold c4" x="270" y="201">a</text>
+<circle class="box c1" cx="270" cy="146" r="14"/><text class="txt mid small bold" x="270" y="150">S</text>
+<text class="txt mid mono bold c4" x="310" y="151">e</text>
+<line class="ln thin" x1="350" y1="160" x2="350" y2="182"/>
+<text class="txt mid mono bold c4" x="350" y="201">a</text>
+<circle class="box c1" cx="350" cy="146" r="14"/><text class="txt mid small bold" x="350" y="150">S</text>
+<circle class="box c1" cx="250" cy="96" r="14"/><text class="txt mid small bold" x="250" y="100">S</text>
+<circle class="box c1" cx="115" cy="46" r="14"/><text class="txt mid small bold" x="115" y="50">S</text>
+<text class="txt small bold c2" x="424" y="20">Tree 2: else matches the outer if</text>
+<line class="ln thin" x1="590" y1="60" x2="440" y2="82"/>
+<line class="ln thin" x1="590" y1="60" x2="480" y2="82"/>
+<line class="ln thin" x1="590" y1="60" x2="520" y2="82"/>
+<line class="ln thin" x1="590" y1="60" x2="620" y2="82"/>
+<line class="ln thin" x1="590" y1="60" x2="720" y2="82"/>
+<line class="ln thin" x1="590" y1="60" x2="760" y2="82"/>
+<text class="txt mid mono bold c4" x="440" y="101">i</text>
+<line class="ln thin" x1="480" y1="110" x2="480" y2="132"/>
+<text class="txt mid mono bold c4" x="480" y="151">b</text>
+<circle class="box c1" cx="480" cy="96" r="14"/><text class="txt mid small bold" x="480" y="100">E</text>
+<text class="txt mid mono bold c4" x="520" y="101">t</text>
+<line class="ln thin" x1="620" y1="110" x2="560" y2="132"/>
+<line class="ln thin" x1="620" y1="110" x2="600" y2="132"/>
+<line class="ln thin" x1="620" y1="110" x2="640" y2="132"/>
+<line class="ln thin" x1="620" y1="110" x2="680" y2="132"/>
+<text class="txt mid mono bold c4" x="560" y="151">i</text>
+<line class="ln thin" x1="600" y1="160" x2="600" y2="182"/>
+<text class="txt mid mono bold c4" x="600" y="201">b</text>
+<circle class="box c1" cx="600" cy="146" r="14"/><text class="txt mid small bold" x="600" y="150">E</text>
+<text class="txt mid mono bold c4" x="640" y="151">t</text>
+<line class="ln thin" x1="680" y1="160" x2="680" y2="182"/>
+<text class="txt mid mono bold c4" x="680" y="201">a</text>
+<circle class="box c1" cx="680" cy="146" r="14"/><text class="txt mid small bold" x="680" y="150">S</text>
+<circle class="box c1" cx="620" cy="96" r="14"/><text class="txt mid small bold" x="620" y="100">S</text>
+<text class="txt mid mono bold c4" x="720" y="101">e</text>
+<line class="ln thin" x1="760" y1="110" x2="760" y2="132"/>
+<text class="txt mid mono bold c4" x="760" y="151">a</text>
+<circle class="box c1" cx="760" cy="96" r="14"/><text class="txt mid small bold" x="760" y="100">S</text>
+<circle class="box c1" cx="590" cy="46" r="14"/><text class="txt mid small bold" x="590" y="50">S</text>
+</svg>
+<figcaption><b>Figure 3.3</b> <code>if b then if b then a else a</code> has two trees. Languages choose Tree 1: <em>else matches the nearest unmatched then</em>.</figcaption>
+</figure>
+<div class="ambig-calc" data-input="i b t i b t a e a">
+S -> i E t S | i E t S e S | a
+E -> b
+</div>
+<p>Unambiguous rewrite (matched / open statements): <code>stmt → matched | open</code>, <code>matched → i E t matched e matched | a</code>,
+<code>open → i E t stmt | i E t matched e open</code>. In practice parsers keep the ambiguous grammar and resolve the LL(1) conflict
+M[S', e] or the LR shift/reduce conflict in favour of <strong>shift</strong> (attach else to the nearest if).</p>
+
+<h3>3. S → aS | Sa | a</h3>
+<figure class="diagram">
+<svg viewBox="0 0 313 176" role="img" aria-label="Two trees for aa">
+<text class="txt small bold c2" x="14" y="20">Tree 1: S ⇒ aS ⇒ aa</text>
+<line class="ln thin" x1="70.8" y1="60" x2="50.8" y2="82"/>
+<line class="ln thin" x1="70.8" y1="60" x2="90.8" y2="82"/>
+<text class="txt mid mono bold c4" x="50.8" y="101">a</text>
+<line class="ln thin" x1="90.8" y1="110" x2="90.8" y2="132"/>
+<text class="txt mid mono bold c4" x="90.8" y="151">a</text>
+<circle class="box c1" cx="90.8" cy="96" r="14"/><text class="txt mid small bold" x="90.8" y="100">S</text>
+<circle class="box c1" cx="70.8" cy="46" r="14"/><text class="txt mid small bold" x="70.8" y="50">S</text>
+<text class="txt small bold c2" x="185.6" y="20">Tree 2: S ⇒ Sa ⇒ aa</text>
+<line class="ln thin" x1="242.4" y1="60" x2="222.4" y2="82"/>
+<line class="ln thin" x1="242.4" y1="60" x2="262.4" y2="82"/>
+<line class="ln thin" x1="222.4" y1="110" x2="222.4" y2="132"/>
+<text class="txt mid mono bold c4" x="222.4" y="151">a</text>
+<circle class="box c1" cx="222.4" cy="96" r="14"/><text class="txt mid small bold" x="222.4" y="100">S</text>
+<text class="txt mid mono bold c4" x="262.4" y="101">a</text>
+<circle class="box c1" cx="242.4" cy="46" r="14"/><text class="txt mid small bold" x="242.4" y="50">S</text>
+</svg>
+<figcaption><b>Figure 3.4</b> <code>aa</code> already has two trees; a string of n a's has 2ⁿ⁻¹ trees.</figcaption>
+</figure>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Grammar</th><th>Ambiguous?</th><th>Witness / reason</th></tr></thead>
+<tbody>
+<tr><td><code>E → E + E | E * E | id</code></td><td>Yes</td><td><code>id + id * id</code>: 2 trees</td></tr>
+<tr><td><code>E → E - E | id</code></td><td>Yes</td><td><code>id - id - id</code>: 2 trees (associativity)</td></tr>
+<tr><td><code>S → SS | a</code></td><td>Yes</td><td><code>aaa</code>: 2 trees</td></tr>
+<tr><td><code>S → aS | Sa | a</code></td><td>Yes</td><td><code>aa</code>: 2 trees</td></tr>
+<tr><td><code>S → aSbS | bSaS | ε</code></td><td>Yes</td><td><code>abab</code>: 2 trees</td></tr>
+<tr><td><code>S → aSb | aS | ε</code></td><td>Yes</td><td><code>aab</code>: 2 trees (which a pairs with b)</td></tr>
+<tr><td><code>S → aSbS | ε</code> (balanced brackets)</td><td>No</td><td>the first a's matching b is forced</td></tr>
+<tr><td><code>S → aSb | ab</code></td><td>No</td><td>each string aⁿbⁿ has one derivation</td></tr>
+<tr><td><code>E → E + T | T</code>, <code>T → T * F | F</code>, <code>F → ( E ) | id</code></td><td>No</td><td>precedence and associativity encoded</td></tr>
+</tbody></table></div>
+
+<div class="callout exam">
+  <div class="callout-title">Facts GATE tests</div>
+  <ul>
+    <li>Deciding whether an arbitrary CFG is ambiguous is <strong>undecidable</strong> (reduction from Post's Correspondence Problem).</li>
+    <li>An ambiguous grammar is <strong>not LL(k)</strong> and <strong>not LR(k)</strong> for any k — every deterministic parser table gets a conflict.</li>
+    <li>Yacc can still use an ambiguous grammar if precedence/associativity declarations resolve the conflicts (S/R → shift by default).</li>
+    <li>Removing left recursion or left factoring does <strong>not</strong> remove ambiguity.</li>
+    <li>An unambiguous grammar may still fail to be LL(1) or LR(1) (e.g. it needs more lookahead).</li>
+  </ul>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="precedence">
+<h2>Precedence and associativity from the grammar</h2>
+
+<p>The standard way to remove expression ambiguity: one nonterminal per precedence <strong>level</strong>. Operators introduced at a
+<em>lower</em> level of the grammar (closer to the start symbol) bind <em>more loosely</em>; operators deeper down (closer to the operands)
+bind <em>more tightly</em>.</p>
+
+<pre class="gram">E → E + T | T          level 1: + (lowest precedence, left associative)
+T → T * F | F          level 2: * (higher, left associative)
+F → ( E ) | id         level 3: operands and parentheses</pre>
+
+<div class="grid-2">
+<div class="card c1"><h4>Associativity rule</h4>
+<ul>
+  <li><strong>Left recursive</strong> <code>E → E op T</code> ⇒ op is <strong>left associative</strong>: <code>a op b op c = (a op b) op c</code>.</li>
+  <li><strong>Right recursive</strong> <code>E → T op E</code> ⇒ op is <strong>right associative</strong>: <code>a op b op c = a op (b op c)</code>.</li>
+  <li>Exponentiation is written <code>F → P ^ F | P</code> (right associative).</li>
+</ul></div>
+<div class="card c4"><h4>Precedence rule</h4>
+<ul>
+  <li>An operator in the production of the start symbol E has the <strong>lowest</strong> precedence.</li>
+  <li>The further from the start symbol, the <strong>higher</strong> the precedence.</li>
+  <li>Operators in the same production line have equal precedence.</li>
+</ul></div>
+</div>
+
+<figure class="diagram">
+<svg viewBox="0 0 575 276" role="img" aria-label="Associativity from recursion">
+<text class="txt small bold c2" x="14" y="20">E → E − T (left recursive): (9 − 5) − 2</text>
+<line class="ln thin" x1="161.467" y1="60" x2="94.8" y2="82"/>
+<line class="ln thin" x1="161.467" y1="60" x2="174.8" y2="82"/>
+<line class="ln thin" x1="161.467" y1="60" x2="214.8" y2="82"/>
+<line class="ln thin" x1="94.8" y1="110" x2="54.8" y2="132"/>
+<line class="ln thin" x1="94.8" y1="110" x2="94.8" y2="132"/>
+<line class="ln thin" x1="94.8" y1="110" x2="134.8" y2="132"/>
+<line class="ln thin" x1="54.8" y1="160" x2="54.8" y2="182"/>
+<line class="ln thin" x1="54.8" y1="210" x2="54.8" y2="232"/>
+<text class="txt mid mono bold c4" x="54.8" y="251">9</text>
+<circle class="box c1" cx="54.8" cy="196" r="14"/><text class="txt mid small bold" x="54.8" y="200">T</text>
+<circle class="box c1" cx="54.8" cy="146" r="14"/><text class="txt mid small bold" x="54.8" y="150">E</text>
+<text class="txt mid mono bold c4" x="94.8" y="151">-</text>
+<line class="ln thin" x1="134.8" y1="160" x2="134.8" y2="182"/>
+<text class="txt mid mono bold c4" x="134.8" y="201">5</text>
+<circle class="box c1" cx="134.8" cy="146" r="14"/><text class="txt mid small bold" x="134.8" y="150">T</text>
+<circle class="box c1" cx="94.8" cy="96" r="14"/><text class="txt mid small bold" x="94.8" y="100">E</text>
+<text class="txt mid mono bold c4" x="174.8" y="101">-</text>
+<line class="ln thin" x1="214.8" y1="110" x2="214.8" y2="132"/>
+<text class="txt mid mono bold c4" x="214.8" y="151">2</text>
+<circle class="box c1" cx="214.8" cy="96" r="14"/><text class="txt mid small bold" x="214.8" y="100">T</text>
+<circle class="box c1" cx="161.467" cy="46" r="14"/><text class="txt mid small bold" x="161.467" y="50">E</text>
+<text class="txt small bold c2" x="313.6" y="20">E → T − E (right recursive): 9 − (5 − 2)</text>
+<line class="ln thin" x1="410.933" y1="60" x2="357.6" y2="82"/>
+<line class="ln thin" x1="410.933" y1="60" x2="397.6" y2="82"/>
+<line class="ln thin" x1="410.933" y1="60" x2="477.6" y2="82"/>
+<line class="ln thin" x1="357.6" y1="110" x2="357.6" y2="132"/>
+<text class="txt mid mono bold c4" x="357.6" y="151">9</text>
+<circle class="box c1" cx="357.6" cy="96" r="14"/><text class="txt mid small bold" x="357.6" y="100">T</text>
+<text class="txt mid mono bold c4" x="397.6" y="101">-</text>
+<line class="ln thin" x1="477.6" y1="110" x2="437.6" y2="132"/>
+<line class="ln thin" x1="477.6" y1="110" x2="477.6" y2="132"/>
+<line class="ln thin" x1="477.6" y1="110" x2="517.6" y2="132"/>
+<line class="ln thin" x1="437.6" y1="160" x2="437.6" y2="182"/>
+<text class="txt mid mono bold c4" x="437.6" y="201">5</text>
+<circle class="box c1" cx="437.6" cy="146" r="14"/><text class="txt mid small bold" x="437.6" y="150">T</text>
+<text class="txt mid mono bold c4" x="477.6" y="151">-</text>
+<line class="ln thin" x1="517.6" y1="160" x2="517.6" y2="182"/>
+<line class="ln thin" x1="517.6" y1="210" x2="517.6" y2="232"/>
+<text class="txt mid mono bold c4" x="517.6" y="251">2</text>
+<circle class="box c1" cx="517.6" cy="196" r="14"/><text class="txt mid small bold" x="517.6" y="200">T</text>
+<circle class="box c1" cx="517.6" cy="146" r="14"/><text class="txt mid small bold" x="517.6" y="150">E</text>
+<circle class="box c1" cx="477.6" cy="96" r="14"/><text class="txt mid small bold" x="477.6" y="100">E</text>
+<circle class="box c1" cx="410.933" cy="46" r="14"/><text class="txt mid small bold" x="410.933" y="50">E</text>
+</svg>
+<figcaption><b>Figure 3.5</b> Left recursion groups to the left (9 − 5 − 2 = 2), right recursion groups to the right (9 − 5 − 2 = 6).</figcaption>
+</figure>
+
+<h3>Unusual precedence: the GATE pattern</h3>
+<p>The examiner invents operators, or deliberately swaps the usual roles, and asks for the value. Do not use school arithmetic: read the levels
+and recursion side, parenthesise, then evaluate.</p>
+
+<pre class="gram">E → E # T { E.val = E₁.val × T.val } | T
+T → T &amp; F { T.val = T₁.val + F.val } | F
+F → num</pre>
+<p><code>#</code> is at the top level (lower precedence, left associative) and means ×; <code>&amp;</code> is one level down (higher precedence, left
+associative) and means +. So <code>2 # 3 &amp; 5 # 6 &amp; 4</code> = <code>(2 × (3 + 5)) × (6 + 4)</code> = <code>16 × 10</code> = <strong>160</strong>.</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 282 276" role="img" aria-label="Unusual precedence tree">
+<text class="txt small bold c2" x="14" y="20">E → E # T | T,  T → T &amp; F | F:  2 # 3 &amp; 5</text>
+<line class="ln thin" x1="114.533" y1="60" x2="61.2" y2="82"/>
+<line class="ln thin" x1="114.533" y1="60" x2="101.2" y2="82"/>
+<line class="ln thin" x1="114.533" y1="60" x2="181.2" y2="82"/>
+<line class="ln thin" x1="61.2" y1="110" x2="61.2" y2="132"/>
+<line class="ln thin" x1="61.2" y1="160" x2="61.2" y2="182"/>
+<line class="ln thin" x1="61.2" y1="210" x2="61.2" y2="232"/>
+<text class="txt mid mono bold c4" x="61.2" y="251">2</text>
+<circle class="box c1" cx="61.2" cy="196" r="14"/><text class="txt mid small bold" x="61.2" y="200">F</text>
+<circle class="box c1" cx="61.2" cy="146" r="14"/><text class="txt mid small bold" x="61.2" y="150">T</text>
+<circle class="box c1" cx="61.2" cy="96" r="14"/><text class="txt mid small bold" x="61.2" y="100">E</text>
+<text class="txt mid mono bold c4" x="101.2" y="101">#</text>
+<line class="ln thin" x1="181.2" y1="110" x2="141.2" y2="132"/>
+<line class="ln thin" x1="181.2" y1="110" x2="181.2" y2="132"/>
+<line class="ln thin" x1="181.2" y1="110" x2="221.2" y2="132"/>
+<line class="ln thin" x1="141.2" y1="160" x2="141.2" y2="182"/>
+<line class="ln thin" x1="141.2" y1="210" x2="141.2" y2="232"/>
+<text class="txt mid mono bold c4" x="141.2" y="251">3</text>
+<circle class="box c1" cx="141.2" cy="196" r="14"/><text class="txt mid small bold" x="141.2" y="200">F</text>
+<circle class="box c1" cx="141.2" cy="146" r="14"/><text class="txt mid small bold" x="141.2" y="150">T</text>
+<text class="txt mid mono bold c4" x="181.2" y="151">&amp;</text>
+<line class="ln thin" x1="221.2" y1="160" x2="221.2" y2="182"/>
+<text class="txt mid mono bold c4" x="221.2" y="201">5</text>
+<circle class="box c1" cx="221.2" cy="146" r="14"/><text class="txt mid small bold" x="221.2" y="150">F</text>
+<circle class="box c1" cx="181.2" cy="96" r="14"/><text class="txt mid small bold" x="181.2" y="100">T</text>
+<circle class="box c1" cx="114.533" cy="46" r="14"/><text class="txt mid small bold" x="114.533" y="50">E</text>
+</svg>
+<figcaption><b>Figure 3.6</b> <code>&amp;</code> is deeper in the tree than <code>#</code>, so it is evaluated first.</figcaption>
+</figure>
+
+<div class="sdt-sim" data-input="2 # 3 &amp; 5 # 6 &amp; 4">
+E -> E # T { E.val = E1.val * T.val } | T { E.val = T.val }
+T -> T &amp; F { T.val = T1.val + F.val } | F { T.val = F.val }
+F -> num { F.val = num.lexval }
+</div>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Grammar</th><th>Reading</th><th>Expression</th><th>Value</th></tr></thead>
+<tbody>
+<tr><td><code>E → T * E | T</code>, <code>T → F - T | F</code></td><td>* lowest, right assoc; − higher, right assoc</td><td><code>10 - 4 - 2 * 3</code> = (10 − (4 − 2)) × 3</td><td><b>24</b></td></tr>
+<tr><td>same</td><td></td><td><code>8 * 5 - 2 - 1</code> = 8 × (5 − (2 − 1))</td><td><b>32</b></td></tr>
+<tr><td><code>E → E - T | T</code>, <code>T → T / F | F</code></td><td>usual: / higher, both left</td><td><code>16 / 4 / 2 - 3 - 1</code> = ((16/4)/2) − 3 − 1</td><td><b>−2</b></td></tr>
+<tr><td><code>E → E + T | T</code>, <code>T → F ^ T | F</code></td><td>^ higher, right assoc</td><td><code>2 ^ 3 ^ 2 + 1</code> = 2<sup>9</sup> + 1</td><td><b>513</b></td></tr>
+<tr><td><code>E → E * T | T</code>, <code>T → T + F | F</code></td><td>+ binds tighter than *</td><td><code>2 + 3 * 4 + 5</code> = (2 + 3) × (4 + 5)</td><td><b>45</b></td></tr>
+<tr><td>same</td><td></td><td><code>3 * 2 + 4 * 1 + 1</code> = 3 × (2 + 4) × (1 + 1)</td><td><b>36</b></td></tr>
+<tr><td><code>E → T - E | T</code></td><td>− right assoc</td><td><code>9 - 5 - 2</code> = 9 − (5 − 2)</td><td><b>6</b></td></tr>
+</tbody></table></div>
+
+<div class="sdt-sim" data-input="10 - 4 - 2 * 3">
+E -> T * E { E.val = T.val * E1.val } | T { E.val = T.val }
+T -> F - T { T.val = F.val - T1.val } | F { T.val = F.val }
+F -> num { F.val = num.lexval }
+</div>
+
+<div class="callout trap">
+  <div class="callout-title">Trap</div>
+  <p>The symbol's usual meaning is irrelevant; only its <em>position</em> in the grammar and the semantic action count. In
+  <code>E → E * T | T, T → T + F | F</code> the "+" is computed first even though everyone's instinct says otherwise.</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="counting">
+<h2>Counting parse trees</h2>
+
+<p>For the fully ambiguous binary grammars the counts are <strong>Catalan numbers</strong>
+C<sub>n</sub> = (2n)! / ((n+1)! n!): 1, 1, 2, 5, 14, 42, … A string with n binary operators (n + 1 operands) has C<sub>n</sub> trees in
+<code>E → E + E | E * E | id</code>, because each tree is a full binary bracketing of the operands; the operator symbols do not matter.</p>
+
+<div class="formula">
+  <div class="f-name">Catalan count</div>
+  <div class="f-expr">#trees(n operators) = C<sub>n</sub> = <sup>1</sup>⁄<sub>n+1</sub> · <sup>2n</sup>C<sub>n</sub></div>
+  <div class="f-where">For S → SS | a with k a's: C<sub>k−1</sub>. For S → aS | Sa | a with k a's: 2<sup>k−1</sup> (each a except the last chooses "left" or "right").</div>
+</div>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Grammar</th><th>String</th><th>Trees</th></tr></thead>
+<tbody>
+<tr><td rowspan="4"><code>E → E + E | E * E | id</code></td><td><code>id + id * id</code></td><td>2</td></tr>
+<tr><td><code>id + id + id + id</code></td><td>5</td></tr>
+<tr><td><code>id * id + id * id</code></td><td>5</td></tr>
+<tr><td><code>id + id * id + id</code></td><td>5</td></tr>
+<tr><td><code>E → E + E | E * E | ( E ) | id</code></td><td><code>( id + id ) * id</code></td><td>1 (parentheses fix the grouping)</td></tr>
+<tr><td rowspan="3"><code>S → SS | a</code></td><td><code>aaa</code></td><td>2</td></tr>
+<tr><td><code>aaaa</code></td><td>5</td></tr>
+<tr><td><code>aaaaa</code></td><td>14</td></tr>
+<tr><td rowspan="3"><code>S → aS | Sa | a</code></td><td><code>aa</code></td><td>2</td></tr>
+<tr><td><code>aaa</code></td><td>4</td></tr>
+<tr><td><code>aaaa</code></td><td>8</td></tr>
+<tr><td><code>S → aSbS | bSaS | ε</code></td><td><code>abab</code></td><td>2 (<code>ab</code> alone: 1)</td></tr>
+<tr><td><code>S → aSb | aS | ε</code></td><td><code>aab</code></td><td>2</td></tr>
+</tbody></table></div>
+
+<div class="ambig-calc" data-input="a a a a">
+S -> S S | a
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="left-recursion">
+<h2>Eliminating left recursion</h2>
+
+<p>A grammar is <strong>left recursive</strong> if some A ⇒⁺ Aα. Top-down parsers loop forever on it (to expand A they first expand A …),
+so it must be removed before building a recursive-descent or LL(1) parser. LR parsers are happy with left recursion (it even keeps the
+stack short).</p>
+
+<div class="formula">
+  <div class="f-name">Immediate left recursion</div>
+  <div class="f-expr">A → Aα₁ | … | Aαₘ | β₁ | … | βₙ   ⟹   A → β₁A' | … | βₙA',   A' → α₁A' | … | αₘA' | ε</div>
+  <div class="f-where">βⱼ do not start with A. Both grammars generate β(α)*; the new one is right recursive, so the associativity of the parse tree changes (fix it in the semantic actions).</div>
+</div>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 150" role="img" aria-label="Left recursion versus right recursion">
+  <rect class="box c3" x="10" y="20" width="330" height="110" rx="10"/>
+  <text class="txt bold" x="26" y="44">A → A α | β</text>
+  <text class="txt small" x="26" y="68">A ⇒ Aα ⇒ Aαα ⇒ … ⇒ βαα…α</text>
+  <text class="txt small c3" x="26" y="92">top-down: expand A → A α → A α α …</text>
+  <text class="txt small c3" x="26" y="112">never consumes input: infinite loop</text>
+  <line class="ln thick" x1="350" y1="75" x2="410" y2="75" marker-end="url(#arr)"/>
+  <rect class="box c2" x="420" y="20" width="330" height="110" rx="10"/>
+  <text class="txt bold" x="436" y="44">A → β A'    A' → α A' | ε</text>
+  <text class="txt small" x="436" y="68">same language β α*</text>
+  <text class="txt small c2" x="436" y="92">each step of A' first matches α's</text>
+  <text class="txt small c2" x="436" y="112">first terminal: input is consumed</text>
+</svg>
+<figcaption><b>Figure 3.7</b> Same language, different recursion direction.</figcaption>
+</figure>
+
+<h3>Indirect left recursion: the ordering algorithm</h3>
+<ol class="steps">
+  <li>Order the nonterminals A₁, A₂, …, Aₙ. (The grammar must have no cycles A ⇒⁺ A and no ε-productions for the guarantee; in practice it also works on the GATE examples with ε.)</li>
+  <li>For i = 1 … n: for j = 1 … i − 1: replace every production Aᵢ → Aⱼγ by Aᵢ → δ₁γ | … | δₖγ, where Aⱼ → δ₁ | … | δₖ are the <em>current</em> Aⱼ-productions.</li>
+  <li>Then eliminate the immediate left recursion among the Aᵢ-productions.</li>
+</ol>
+
+<div class="grid-2">
+<div class="card c1"><h4>Worked 1 (Dragon example)</h4>
+<pre class="gram">S → A a | b
+A → A c | S d | ε</pre>
+<p>Order S, A. S has no immediate left recursion. Substitute S into A → S d:
+<code>A → A c | A a d | b d | ε</code>. Now remove immediate recursion (α = c, ad; β = bd, ε):</p>
+<pre class="gram">S  → A a | b
+A  → b d A' | A'
+A' → c A' | a d A' | ε</pre></div>
+<div class="card c4"><h4>Worked 2</h4>
+<pre class="gram">A → B a | c
+B → A b | d</pre>
+<p>Order A, B. Substitute A into B → A b: <code>B → B a b | c b | d</code>. Remove immediate recursion:</p>
+<pre class="gram">A  → B a | c
+B  → c b B' | d B'
+B' → a b B' | ε</pre></div>
+<div class="card c2"><h4>Worked 3: expression grammar</h4>
+<pre class="gram">E → E + T | T         E  → T E'
+T → T * F | F    ⟹   E' → + T E' | ε
+F → ( E ) | id        T  → F T'
+                      T' → * F T' | ε
+                      F  → ( E ) | id</pre></div>
+<div class="card c5"><h4>Worked 4, 5, 6</h4>
+<pre class="gram">A → A a | A b | c | d  ⟹  A → c A' | d A'
+                           A' → a A' | b A' | ε
+
+L → L , S | S          ⟹  L → S L'
+                           L' → , S L' | ε
+
+S → S 0 S 1 S | 0 1    ⟹  S → 0 1 S'
+                           S' → 0 S 1 S S' | ε
+
+S → S S | a            ⟹  S → a S'
+                           S' → S S' | ε</pre></div>
+</div>
+
+<div class="gx-calc" data-op="leftrec">
+S -> A a | b
+A -> A c | S d | ε
+</div>
+
+<div class="callout trap">
+  <div class="callout-title">Traps</div>
+  <ul>
+    <li>Forgetting the <code>| ε</code> on A' — without it A' can never stop.</li>
+    <li>Writing <code>A' → A' α</code> (still left recursive) instead of <code>A' → α A'</code>.</li>
+    <li>Missing indirect recursion: <code>S → Aa</code>, <code>A → Sd</code> gives S ⇒ Aa ⇒ Sda — left recursive although no production starts with its own left side.</li>
+    <li>When β = ε, <code>A → εA'</code> is just <code>A → A'</code>.</li>
+  </ul>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="left-factoring">
+<h2>Left factoring</h2>
+
+<p>When two alternatives of A begin with the same prefix α, a predictive parser cannot choose between them with one token of lookahead.
+Factor out the longest common prefix and defer the decision:</p>
+
+<div class="formula">
+  <div class="f-name">Left factoring</div>
+  <div class="f-expr">A → αβ₁ | αβ₂ | … | αβₙ | γ   ⟹   A → αA' | γ,   A' → β₁ | β₂ | … | βₙ</div>
+  <div class="f-where">α = longest prefix common to two or more alternatives; repeat until no two alternatives share a prefix.</div>
+</div>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Original</th><th>Left-factored</th></tr></thead>
+<tbody>
+<tr><td><code>S → i E t S | i E t S e S | a</code><br><code>E → b</code></td><td><code>S → i E t S S' | a</code><br><code>S' → e S | ε</code><br><code>E → b</code></td></tr>
+<tr><td><code>A → a A B | a B c | a A c</code></td><td><code>A → a A'</code><br><code>A' → A A'' | B c</code><br><code>A'' → B | c</code></td></tr>
+<tr><td><code>S → a S S b S | a S a S b | a b b | b</code></td><td><code>S → a S' | b</code><br><code>S' → S S'' | b b</code><br><code>S'' → S b S | a S b</code></td></tr>
+<tr><td><code>S → a | a b | a b c | a b c d</code></td><td><code>S → a S'</code>, <code>S' → ε | b S''</code>, <code>S'' → ε | c S'''</code>, <code>S''' → ε | d</code> (3 new nonterminals)</td></tr>
+</tbody></table></div>
+
+<div class="gx-calc" data-op="factor">
+A -> a A B | a B c | a A c
+</div>
+
+<div class="callout note">
+  <div class="callout-title">Left factoring does not guarantee LL(1)</div>
+  <p>The dangling-else grammar is left-factored above, but it is still not LL(1): M[S', e] holds both <code>S' → e S</code> and
+  <code>S' → ε</code> because e ∈ FOLLOW(S'). Ambiguity survives every rewriting of this kind.</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="cleanup">
+<h2>ε-productions, useless symbols and cycles</h2>
+<div class="grid-3">
+  <div class="card c1"><h4>ε-productions</h4><p>A → ε. A is <strong>nullable</strong> if A ⇒* ε. They are allowed in LL and LR grammars (and are why FOLLOW is needed), but forbidden in operator grammars. Any CFG can be converted to one without ε-productions except possibly S → ε.</p></div>
+  <div class="card c4"><h4>Useless symbols</h4><p>X is <strong>useful</strong> if S ⇒* αXβ ⇒* w. Remove first the <em>non-generating</em> symbols (derive no terminal string), then the <em>unreachable</em> ones. The order matters.</p></div>
+  <div class="card c2"><h4>Cycles and unit productions</h4><p>A <strong>cycle</strong> is A ⇒⁺ A (e.g. A → B, B → A). A grammar with a cycle is ambiguous if A is useful (infinitely many trees). Unit productions A → B can be removed.</p></div>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="first-follow">
+<h2>FIRST and FOLLOW</h2>
+
+<div class="callout def">
+  <div class="callout-title">Definitions</div>
+  <p><strong>FIRST(α)</strong> = set of terminals that begin strings derived from α; if α ⇒* ε then ε ∈ FIRST(α).</p>
+  <p><strong>FOLLOW(A)</strong> = set of terminals that can appear immediately to the right of A in some sentential form; $ ∈ FOLLOW(A) if A can be the
+  rightmost symbol of a sentential form. In particular <strong>$ ∈ FOLLOW(S)</strong>. FOLLOW never contains ε.</p>
+</div>
+
+<div class="grid-2">
+<div class="card c1"><h4>Computing FIRST(X)</h4>
+<ol>
+  <li>X terminal: FIRST(X) = {X}.</li>
+  <li>X → ε: add ε.</li>
+  <li>X → Y₁Y₂…Yₖ: add FIRST(Y₁) − {ε}; if Y₁ is nullable add FIRST(Y₂) − {ε}; … ; if all Yᵢ are nullable add ε.</li>
+  <li>Repeat until nothing changes.</li>
+</ol>
+<p><b>FIRST of a string</b> X₁…Xₙ: the same rule 3 on the string.</p></div>
+<div class="card c4"><h4>Computing FOLLOW(A)</h4>
+<ol>
+  <li>Put $ in FOLLOW(S).</li>
+  <li>For each A → αBβ: add FIRST(β) − {ε} to FOLLOW(B).</li>
+  <li>For each A → αB, or A → αBβ with β ⇒* ε: add FOLLOW(A) to FOLLOW(B).</li>
+  <li>Repeat until nothing changes. (Look at every <em>occurrence</em> of B on a right side.)</li>
+</ol></div>
+</div>
+
+<h3>Grammar 1: a chain of nullable symbols</h3>
+<pre class="gram">S → A B C D E
+A → a | ε      B → b | ε      C → c
+D → d | ε      E → e | ε</pre>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>NT</th><th>Nullable</th><th>FIRST</th><th>FOLLOW</th><th>Why (FOLLOW)</th></tr></thead>
+<tbody>
+<tr><td>S</td><td>no</td><td>{ a, b, c }</td><td>{ $ }</td><td>start symbol</td></tr>
+<tr><td>A</td><td>yes</td><td>{ a, ε }</td><td>{ b, c }</td><td>FIRST(BCDE): B nullable, C not</td></tr>
+<tr><td>B</td><td>yes</td><td>{ b, ε }</td><td>{ c }</td><td>FIRST(CDE) = { c }</td></tr>
+<tr><td>C</td><td>no</td><td>{ c }</td><td>{ d, e, $ }</td><td>FIRST(DE) − ε = { d, e }; DE nullable ⇒ + FOLLOW(S)</td></tr>
+<tr><td>D</td><td>yes</td><td>{ d, ε }</td><td>{ e, $ }</td><td>FIRST(E) − ε, E nullable ⇒ + FOLLOW(S)</td></tr>
+<tr><td>E</td><td>yes</td><td>{ e, ε }</td><td>{ $ }</td><td>last symbol ⇒ FOLLOW(S)</td></tr>
+</tbody></table></div>
+<p>FIRST of strings: FIRST(ABC) = { a, b, c } (C is not nullable, so no ε); FIRST(DE) = { d, e, ε }. FIRST(S) has no ε because C is not nullable.</p>
+<div class="ff-calc">
+S -> A B C D E
+A -> a | ε
+B -> b | ε
+C -> c
+D -> d | ε
+E -> e | ε
+</div>
+
+<h3>Grammar 2</h3>
+<pre class="gram">S → a B D h     B → c C       C → b C | ε
+D → E F         E → g | ε     F → f | ε</pre>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>NT</th><th>FIRST</th><th>FOLLOW</th></tr></thead>
+<tbody>
+<tr><td>S</td><td>{ a }</td><td>{ $ }</td></tr>
+<tr><td>B</td><td>{ c }</td><td>{ g, f, h } — FIRST(D h) with D nullable</td></tr>
+<tr><td>C</td><td>{ b, ε }</td><td>{ g, f, h } — = FOLLOW(B) (C is last in B → cC)</td></tr>
+<tr><td>D</td><td>{ g, f, ε }</td><td>{ h }</td></tr>
+<tr><td>E</td><td>{ g, ε }</td><td>{ f, h } — FIRST(F) − ε, F nullable ⇒ + FOLLOW(D)</td></tr>
+<tr><td>F</td><td>{ f, ε }</td><td>{ h }</td></tr>
+</tbody></table></div>
+
+<h3>Grammar 3: ε everywhere</h3>
+<pre class="gram">S → A C B | C b B | B a
+A → d a | B C
+B → g | ε
+C → h | ε</pre>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>NT</th><th>FIRST</th><th>FOLLOW</th></tr></thead>
+<tbody>
+<tr><td>S</td><td>{ d, g, h, b, a, ε }</td><td>{ $ }</td></tr>
+<tr><td>A</td><td>{ d, g, h, ε }</td><td>{ h, g, $ }</td></tr>
+<tr><td>B</td><td>{ g, ε }</td><td>{ $, a, h, g }</td></tr>
+<tr><td>C</td><td>{ h, ε }</td><td>{ g, $, b, h }</td></tr>
+</tbody></table></div>
+<p>FOLLOW(B) step by step: S → ACB (B last) ⇒ FOLLOW(S) = {$}; S → CbB ⇒ {$}; S → Ba ⇒ {a}; A → BC ⇒ FIRST(C) − ε = {h} and,
+C nullable, FOLLOW(A) = {h, g, $}. Union { a, g, h, $ }. Note FIRST(S) contains ε: all three of A, C, B are nullable.</p>
+<div class="ff-calc">
+S -> A C B | C b B | B a
+A -> d a | B C
+B -> g | ε
+C -> h | ε
+</div>
+
+<h3>Grammar 4: the LL expression grammar</h3>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>NT</th><th>Production</th><th>FIRST</th><th>FOLLOW</th></tr></thead>
+<tbody>
+<tr><td>E</td><td>E → T E'</td><td>{ (, id }</td><td>{ ), $ }</td></tr>
+<tr><td>E'</td><td>E' → + T E' | ε</td><td>{ +, ε }</td><td>{ ), $ }</td></tr>
+<tr><td>T</td><td>T → F T'</td><td>{ (, id }</td><td>{ +, ), $ }</td></tr>
+<tr><td>T'</td><td>T' → * F T' | ε</td><td>{ *, ε }</td><td>{ +, ), $ }</td></tr>
+<tr><td>F</td><td>F → ( E ) | id</td><td>{ (, id }</td><td>{ *, +, ), $ }</td></tr>
+</tbody></table></div>
+<p>For the left-recursive version (E → E + T | T, …): FIRST = { (, id } for all three; FOLLOW(E) = { +, ), $ }, FOLLOW(T) = FOLLOW(F) = { +, *, ), $ }.</p>
+
+<h3>Grammars 5–10 (answers only; check them in the calculator)</h3>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Grammar</th><th>FIRST</th><th>FOLLOW</th></tr></thead>
+<tbody>
+<tr><td><code>S → A a A b | B b B a</code>, <code>A → ε</code>, <code>B → ε</code></td><td>S { a, b }; A { ε }; B { ε }</td><td>S { $ }; A { a, b }; B { a, b }</td></tr>
+<tr><td><code>S → ( L ) | a</code>, <code>L → L , S | S</code></td><td>S, L { (, a }</td><td>S { $, ,, ) }; L { ), , }</td></tr>
+<tr><td><code>S → i E t S S' | a</code>, <code>S' → e S | ε</code>, <code>E → b</code></td><td>S { i, a }; S' { e, ε }; E { b }</td><td>S { e, $ }; S' { e, $ }; E { t }</td></tr>
+<tr><td><code>S → A a | b</code>, <code>A → A c | S d | ε</code></td><td>S { a, b, c }; A { a, b, c, ε }</td><td>S { d, $ }; A { a, c }</td></tr>
+<tr><td><code>P → D S</code>, <code>D → int id ; D | ε</code>, <code>S → id = E ; S | ε</code>, <code>E → id | num</code></td><td>P { int, id, ε }; D { int, ε }; S { id, ε }; E { id, num }</td><td>P { $ }; D { id, $ }; S { $ }; E { ; }</td></tr>
+<tr><td><code>S → a A B b</code>, <code>A → c | ε</code>, <code>B → d | ε</code></td><td>S { a }; A { c, ε }; B { d, ε }</td><td>A { d, b }; B { b }</td></tr>
+<tr><td><code>X → Y Z</code>, <code>Y → m | ε</code>, <code>Z → n | ε</code></td><td>X { m, n, ε }</td><td>Y { n, $ }; Z { $ }</td></tr>
+<tr><td><code>S → a S b S | b S a S | ε</code></td><td>S { a, b, ε }</td><td>S { a, b, $ }</td></tr>
+</tbody></table></div>
+
+<div class="ff-calc">
+S -> A a | b
+A -> A c | S d | ε
+</div>
+
+<div class="callout trap">
+  <div class="callout-title">FIRST/FOLLOW traps</div>
+  <ul>
+    <li>Writing ε in a FOLLOW set. FOLLOW contains terminals and $ only.</li>
+    <li>Forgetting $ in FOLLOW(S) — and in every FOLLOW that inherits from FOLLOW(S) through a "last symbol" or nullable tail.</li>
+    <li>Stopping at the first symbol after B: if that symbol is nullable, keep going (and eventually add FOLLOW of the left side).</li>
+    <li>Looking at only one occurrence of B — check <em>every</em> right side where B appears, including <code>A → B B</code> (the first B gets FIRST of the second).</li>
+    <li>Adding ε to FIRST(X₁X₂) when only X₁ is nullable: ε is added only if <em>all</em> symbols are nullable.</li>
+    <li>FOLLOW(A) for A → …B: FOLLOW(A) ⊆ FOLLOW(B), not the other way round.</li>
+  </ul>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="worked">
+<h2>Worked GATE-style problems</h2>
+
+<div class="q nat" data-answer="3">
+  <div class="q-head"><span class="q-num">W1</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>For the grammar S → ABCDE, A → a | ε, B → b | ε, C → c, D → d | ε, E → e | ε, the number of elements in FOLLOW(C) is ____.</p>
+  <details class="solution"><summary>Solution</summary><div><p>After C comes DE. FIRST(D) − ε = {d}; D nullable ⇒ FIRST(E) − ε = {e}; E nullable ⇒ add FOLLOW(S) = {$}. FOLLOW(C) = { d, e, $ } → <span class="ans">3</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W2</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>Grammar: S → ACB | CbB | Ba; A → da | BC; B → g | ε; C → h | ε. FOLLOW(A) is</p>
+  <ol class="opts"><li>{ h, g }</li><li>{ h, g, $ }</li><li>{ a, h, g, $ }</li><li>{ b, g, h, $ }</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>A occurs only in S → ACB. FIRST(CB) − ε = { h, g }; C and B both nullable ⇒ add FOLLOW(S) = { $ }. <span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">W3</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>Same grammar as W2. FIRST(S) is</p>
+  <ol class="opts"><li>{ d, g, h }</li><li>{ a, b, d, g, h }</li><li>{ d, g, h, ε }</li><li>{ a, b, d, g, h, ε }</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>FIRST(ACB) = FIRST(A) ∪ FIRST(C) ∪ FIRST(B) ∪ {ε} (all nullable) = { d, g, h, ε }. FIRST(CbB) = { h, b }. FIRST(Ba) = { g, a }. Union: <span class="ans">D</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">W4</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Grammar: S → aBDh, B → cC, C → bC | ε, D → EF, E → g | ε, F → f | ε. FOLLOW(B) is</p>
+  <ol class="opts"><li>{ h }</li><li>{ g, f }</li><li>{ g, f, h }</li><li>{ c, g, f, h }</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>B is followed by Dh. FIRST(D) − ε = { g, f }; D nullable ⇒ add h. <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">W5</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>Left-factored dangling else: S → iEtSS' | a, S' → eS | ε, E → b. FOLLOW(S') and the consequence for the LL(1) table are</p>
+  <ol class="opts"><li>{ e, $ }; M[S', e] has two entries</li><li>{ $ }; the grammar is LL(1)</li><li>{ e }; M[S', $] has two entries</li><li>{ e, $, t }; M[S', t] has two entries</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>FOLLOW(S') = FOLLOW(S) (S' is last in S → iEtSS'); FOLLOW(S) gets $ and, from S → iEtSS' with S followed by S', FIRST(S') − ε = {e}. So {e, $}. Since S' → ε goes into M[S', e] and S' → eS also does, a conflict. <span class="ans">A</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="5">
+  <div class="q-head"><span class="q-num">W6</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Number of parse trees of <code>id + id + id + id</code> in E → E + E | E * E | id.</p>
+  <details class="solution"><summary>Solution</summary><div><p>3 operators ⇒ Catalan C₃ = 5 bracketings: ((a+b)+c)+d, (a+(b+c))+d, (a+b)+(c+d), a+((b+c)+d), a+(b+(c+d)). <span class="ans">5</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="5">
+  <div class="q-head"><span class="q-num">W7</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>How many distinct leftmost derivations does <code>aaaa</code> have in S → SS | a?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Leftmost derivations ↔ parse trees; 4 leaves ⇒ C₃ = <span class="ans">5</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="160">
+  <div class="q-head"><span class="q-num">W8</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>E → E # T {E.val = E₁.val × T.val} | T; T → T &amp; F {T.val = T₁.val + F.val} | F; F → num. Value of <code>2 # 3 &amp; 5 # 6 &amp; 4</code>?</p>
+  <details class="solution"><summary>Solution</summary><div><p>&amp; (+) binds tighter, both left associative: (2 × (3 + 5)) × (6 + 4) = 16 × 10 = <span class="ans">160</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="24">
+  <div class="q-head"><span class="q-num">W9</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>E → T * E | T; T → F − T | F; F → num, with the usual meanings of * and −. Value of <code>10 - 4 - 2 * 3</code>?</p>
+  <details class="solution"><summary>Solution</summary><div><p>− is deeper ⇒ higher precedence; both rules are right recursive ⇒ right associative. (10 − (4 − 2)) × 3 = 8 × 3 = <span class="ans">24</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="513">
+  <div class="q-head"><span class="q-num">W10</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>E → E + T | T; T → F ^ T | F; F → num (^ is exponentiation). Value of <code>2 ^ 3 ^ 2 + 1</code>?</p>
+  <details class="solution"><summary>Solution</summary><div><p>^ is right associative and binds tighter: 2^(3^2) + 1 = 512 + 1 = <span class="ans">513</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">W11</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Eliminating left recursion from A → Aa | Ab | c | d gives</p>
+  <ol class="opts"><li>A → cA | dA | a | b</li><li>A → aA' | bA'; A' → cA' | dA' | ε</li><li>A → cA' | dA'; A' → aA' | bA' | ε</li><li>A → cA' | dA'; A' → A'a | A'b | ε</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>β's (c, d) start A; α's (a, b) go into the right-recursive A'. (D) is still left recursive. <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W12</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>Removing all left recursion from S → Aa | b, A → Ac | Sd | ε (order S, A) gives the A-productions</p>
+  <ol class="opts"><li>A → SdA'; A' → cA' | ε</li><li>A → bdA' | A'; A' → cA' | adA' | ε</li><li>A → bdA'; A' → cA' | adA'</li><li>A → bd | A'; A' → c | ad | ε</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Substitute S: A → Ac | Aad | bd | ε. Immediate removal with α ∈ {c, ad}, β ∈ {bd, ε}: <span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">W13</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Left factoring S → iEtS | iEtSeS | a gives</p>
+  <ol class="opts"><li>S → iEtSS' | a; S' → eS | ε</li><li>S → iEtS' | a; S' → S | SeS</li><li>S → iS' | a; S' → EtS | EtSeS</li><li>S → iEtSeS' | a; S' → ε</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>The longest common prefix is iEtS. (B) and (C) factor a shorter prefix and still leave a common prefix inside S'. <span class="ans">A</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A,C">
+  <div class="q-head"><span class="q-num">W14</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>Which statements are true?</p>
+  <ol class="opts"><li>It is undecidable whether an arbitrary CFG is ambiguous.</li><li>If a grammar is ambiguous, its language is inherently ambiguous.</li><li>No ambiguous grammar is LL(1).</li><li>Eliminating left recursion from an ambiguous grammar yields an unambiguous grammar.</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>(B) false: E → E+E | E*E | id is ambiguous but its language has the unambiguous E/T/F grammar. (D) false: the transformation preserves ambiguity. <span class="ans">A, C</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A,C,D">
+  <div class="q-head"><span class="q-num">W15</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>Which are always true for a CFG with start symbol S?</p>
+  <ol class="opts"><li>ε may belong to FIRST(X) for a nonterminal X.</li><li>ε may belong to FOLLOW(X).</li><li>$ ∈ FOLLOW(S).</li><li>If A → αB is a production, FOLLOW(A) ⊆ FOLLOW(B).</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>FOLLOW never contains ε. <span class="ans">A, C, D</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="8">
+  <div class="q-head"><span class="q-num">W16</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>In the grammar E → E + T | T, T → T * F | F, F → ( E ) | id, how many steps does the rightmost derivation of <code>id + id * id</code> take?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Steps = interior nodes of the (unique) parse tree: E, E, T, F, T, T, F, F = 8 (see the derivation in the section above). An SLR parser performs exactly these 8 reductions in reverse order. <span class="ans">8</span>.</p></div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="practice">
+<h2>Practice set</h2>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P1</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>S → ABCDE, A → a | ε, B → b | ε, C → c, D → d | ε, E → e | ε. FIRST(S) =</p>
+  <ol class="opts"><li>{ a, b, c, ε }</li><li>{ a, b, c }</li><li>{ a, b }</li><li>{ a, b, c, d, e }</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>A, B nullable, C is not: { a, b, c }, no ε. <span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">P2</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Same grammar: FOLLOW(D) =</p>
+  <ol class="opts"><li>{ e }</li><li>{ $ }</li><li>{ e, ε }</li><li>{ e, $ }</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">D</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="3">
+  <div class="q-head"><span class="q-num">P3</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>S → aBDh, B → cC, C → bC | ε, D → EF, E → g | ε, F → f | ε. |FOLLOW(C)| = ?</p>
+  <details class="solution"><summary>Solution</summary><div><p>FOLLOW(C) = FOLLOW(B) = { g, f, h } → <span class="ans">3</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P4</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Same grammar as P3: FOLLOW(E) =</p>
+  <ol class="opts"><li>{ f }</li><li>{ h }</li><li>{ f, h }</li><li>{ f, h, $ }</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>E is followed by F (nullable) in D → EF, then FOLLOW(D) = { h }. <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P5</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>S → AaAb | BbBa, A → ε, B → ε. FOLLOW(A) =</p>
+  <ol class="opts"><li>{ a, b }</li><li>{ a }</li><li>{ b, $ }</li><li>{ ε }</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>First A followed by a, second by b. <span class="ans">A</span>. (This grammar is LL(1): FIRST(AaAb) = {a}, FIRST(BbBa) = {b}.)</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P6</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>S → (L) | a, L → L,S | S. FOLLOW(L) =</p>
+  <ol class="opts"><li>{ ), $ }</li><li>{ ), , }</li><li>{ ,, $ }</li><li>{ (, a }</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>L is followed by ) in S → (L) and by , in L → L,S. $ is not in FOLLOW(L). <span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="3">
+  <div class="q-head"><span class="q-num">P7</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Same grammar: number of symbols in FOLLOW(S) (count $ as a symbol).</p>
+  <details class="solution"><summary>Solution</summary><div><p>$ (start), and FOLLOW(L) ⊆ FOLLOW(S) via L → S and L → L,S: { $, ), , } → <span class="ans">3</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="5">
+  <div class="q-head"><span class="q-num">P8</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Number of parse trees of <code>id * id + id * id</code> in E → E + E | E * E | id.</p>
+  <details class="solution"><summary>Solution</summary><div><p>3 operators: C₃ = <span class="ans">5</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="14">
+  <div class="q-head"><span class="q-num">P9</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Number of parse trees of <code>aaaaa</code> in S → SS | a.</p>
+  <details class="solution"><summary>Solution</summary><div><p>5 leaves ⇒ C₄ = <span class="ans">14</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="4">
+  <div class="q-head"><span class="q-num">P10</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Number of parse trees of <code>aaa</code> in S → aS | Sa | a.</p>
+  <details class="solution"><summary>Solution</summary><div><p>2<sup>3−1</sup> = <span class="ans">4</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="-2">
+  <div class="q-head"><span class="q-num">P11</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>E → E − T | T; T → T / F | F; F → num (integer values, exact division here). Value of <code>16 / 4 / 2 - 3 - 1</code>?</p>
+  <details class="solution"><summary>Solution</summary><div><p>((16 / 4) / 2) − 3 − 1 = 2 − 3 − 1 = <span class="ans">−2</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="45">
+  <div class="q-head"><span class="q-num">P12</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>E → E * T | T; T → T + F | F; F → num (usual meanings). Value of <code>2 + 3 * 4 + 5</code>?</p>
+  <details class="solution"><summary>Solution</summary><div><p>+ is deeper ⇒ higher precedence: (2 + 3) × (4 + 5) = <span class="ans">45</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="6">
+  <div class="q-head"><span class="q-num">P13</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>E → T − E | T; T → num. Value of <code>9 - 5 - 2</code>?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Right recursive ⇒ right associative: 9 − (5 − 2) = <span class="ans">6</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">P14</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Removing left recursion from L → L , S | S gives</p>
+  <ol class="opts"><li>L → , S L | S</li><li>L → S , L | S</li><li>L → S L'; L' → L' , S | ε</li><li>L → S L'; L' → , S L' | ε</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>α = ", S", β = S. <span class="ans">D</span>. (B) is also non-left-recursive and generates the same language, but it is not the result of the standard transformation and is not left-factored.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P15</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>Fully left factoring A → aAB | aBc | aAc gives</p>
+  <ol class="opts"><li>A → aA'; A' → AB | Bc | Ac</li><li>A → aAA' | aBc; A' → B | c</li><li>A → aA'; A' → AA'' | Bc; A'' → B | c</li><li>A → aA'' ; A'' → A B | B c</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Factor a; then AB and Ac still share A — factor again. <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="3">
+  <div class="q-head"><span class="q-num">P16</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>How many new nonterminals does full left factoring of S → a | ab | abc | abcd introduce?</p>
+  <details class="solution"><summary>Solution</summary><div><p>S → aS', S' → ε | bS'', S'' → ε | cS''', S''' → ε | d: <span class="ans">3</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P17</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Which grammar is ambiguous?</p>
+  <ol class="opts"><li>S → aSb | ab</li><li>S → aS | Sa | a</li><li>E → E + T | T, T → id</li><li>S → aSbS | ε</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>(B): aa has two trees. The others give exactly one tree per string (checked with the counter on aabb, id+id+id, aabbab). <span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P18</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>P → D S; D → int id ; D | ε; S → id = E ; S | ε; E → id | num. FOLLOW(D) =</p>
+  <ol class="opts"><li>{ id, $ }</li><li>{ id }</li><li>{ $ }</li><li>{ int, id, $ }</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>D is followed by S in P → DS: FIRST(S) − ε = { id }; S nullable ⇒ add FOLLOW(P) = { $ }. <span class="ans">A</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P19</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>X → YZ, Y → m | ε, Z → n | ε. FIRST(X) and FOLLOW(Y) are</p>
+  <ol class="opts"><li>{ m }, { n }</li><li>{ m, n }, { n, $ }</li><li>{ m, n, ε }, { n, $ }</li><li>{ m, n, ε }, { n, ε }</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P20</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>S → Aa | b, A → Ac | Sd | ε. FIRST(S) and FOLLOW(A) are</p>
+  <ol class="opts"><li>{ a, b }, { a }</li><li>{ a, b, c }, { a, c }</li><li>{ a, b, c, ε }, { a, c, d }</li><li>{ b }, { c, d }</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>A nullable ⇒ FIRST(Aa) includes a; A ⇒ Ac ⇒ c… gives c. FOLLOW(A) from Aa and Ac: { a, c }. <span class="ans">B</span>.</p></div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="revision">
+<h2>Traps and quick revision</h2>
+
+<div class="callout trap">
+  <div class="callout-title">Mistakes that cost marks</div>
+  <ul>
+    <li>ε in FOLLOW; missing $ in FOLLOW(S) or in sets inherited from it.</li>
+    <li>Stopping at a nullable symbol when computing FIRST of a string or FOLLOW.</li>
+    <li>Evaluating "unusual precedence" expressions with school precedence instead of the grammar's.</li>
+    <li>Thinking left recursion removal or left factoring makes a grammar unambiguous or LL(1).</li>
+    <li>Forgetting the ε alternative of the new A' nonterminal.</li>
+    <li>Counting derivations instead of parse trees: mixed-order derivations of one tree are not different trees.</li>
+    <li>Calling a grammar unambiguous after trying one string; one string with two trees is enough to prove ambiguity, but no finite test proves unambiguity.</li>
+  </ul>
+</div>
+
+<div class="quick-rev">
+  <ul>
+    <li>CFG = (V, T, P, S); left side of each production is one nonterminal.</li>
+    <li>Leftmost derivation ↔ top-down (LL); rightmost in reverse ↔ bottom-up (LR).</li>
+    <li>One parse tree = one leftmost = one rightmost derivation.</li>
+    <li>Derivation steps = interior nodes of the tree.</li>
+    <li>Ambiguous: some string has ≥ 2 parse trees. Ambiguity of CFGs is undecidable.</li>
+    <li>Inherently ambiguous language: every grammar is ambiguous, e.g. { aⁱbʲcᵏ | i = j or j = k }.</li>
+    <li>Ambiguous ⇒ not LL(k), not LR(k).</li>
+    <li>Dangling else: match else with the nearest if (resolve S/R by shift).</li>
+    <li>Precedence: deeper level = binds tighter; start-symbol level = lowest.</li>
+    <li>Left recursion ⇒ left associative; right recursion ⇒ right associative.</li>
+    <li>#trees in E → E+E | E*E | id with n operators = Catalan Cₙ (1, 2, 5, 14, 42).</li>
+    <li>S → aS | Sa | a: 2ⁿ⁻¹ trees for aⁿ.</li>
+    <li>A → Aα | β ⟹ A → βA', A' → αA' | ε.</li>
+    <li>Indirect left recursion: order nonterminals, substitute earlier ones, then remove immediate recursion.</li>
+    <li>Left factoring: A → αβ₁ | αβ₂ ⟹ A → αA', A' → β₁ | β₂.</li>
+    <li>Top-down parsers need no left recursion and (for LL(1)) left-factored grammars.</li>
+    <li>FIRST(α) may contain ε; FOLLOW(A) never does.</li>
+    <li>$ ∈ FOLLOW(S) always.</li>
+    <li>A → αBβ: FIRST(β) − ε ⊆ FOLLOW(B); if β ⇒* ε, FOLLOW(A) ⊆ FOLLOW(B).</li>
+    <li>ε ∈ FIRST(X₁…Xₙ) only if every Xᵢ is nullable.</li>
+    <li>Useless symbols: remove non-generating first, then unreachable.</li>
+    <li>A cycle A ⇒⁺ A in a useful part of the grammar makes it ambiguous.</li>
+  </ul>
+</div>
+</section>
+
+</main>
+
+
+<aside id="toc" aria-label="On this page"></aside>
+</div>
+
+<script src="assets/cd-core.js"></script>
+<script src="assets/cd-parse.js"></script>
+<script src="assets/cd-ir.js"></script>
+<script src="assets/cd-runtime.js"></script>
+</body>
+</html>

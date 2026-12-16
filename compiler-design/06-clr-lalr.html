@@ -1,0 +1,868 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>06 · CLR(1), LALR(1) &amp; Parser Classes — GATE CSE Compiler Design</title>
+<script>(function(){try{var t=localStorage.getItem('cd-theme');if(!t)t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.setAttribute('data-theme',t);}catch(e){}})();</script>
+<link rel="stylesheet" href="assets/cd.css">
+</head>
+<body data-page="06">
+<svg class="svg-defs" aria-hidden="true" focusable="false"><defs>
+  <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c1" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c2" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c3" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c4" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c5" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c6" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c6" d="M0,0 L10,5 L0,10 z"/></marker>
+</defs></svg>
+
+<div class="app">
+<nav id="sidebar" aria-label="Chapters"></nav>
+
+<main class="content">
+
+<header class="chapter-hero">
+  <div class="eyebrow">Chapter 06 · Parsing</div>
+  <h1>CLR(1), LALR(1) and the Parser Hierarchy</h1>
+  <p class="lede">SLR(1) reduces on the whole FOLLOW set of a nonterminal, which is often too coarse. Canonical LR(1) (CLR) carries an exact
+  lookahead inside every item, so a reduction is made only on the symbols that can really follow in <em>that</em> context. CLR is the most
+  powerful of the LR(1) family but produces many states; LALR(1) merges CLR states with the same core and gets back to the number of LR(0)
+  states while keeping almost all of CLR's power. This chapter builds both on the Dragon-book grammar <code>S → CC, C → cC | d</code>, shows
+  exactly when merging creates a conflict, places every parser class in one hierarchy, and covers Yacc's conflict-resolution rules — the
+  sources of most 2-mark parsing questions in GATE.</p>
+  <div class="meta-row">
+    <span class="chip c1"><b>Syllabus</b> Parsing (bottom-up, LR(1) family)</span>
+    <span class="chip c4"><b>GATE weight</b> ≈ 1–2 questions / year with Chapters 4–5</span>
+    <span class="chip c2"><b>Reading</b> ~2.5 h</span>
+  </div>
+</header>
+
+<div class="radar">
+  <div class="radar-title">🎯 Exam radar: how GATE tests this chapter</div>
+  <ul>
+    <li><span class="r-topic">Class hierarchy facts (MSQ)</span><span class="r-bar" style="--v:85%"></span><span class="r-note">LL(1) ⊂ LR(1); LR(0) ⊂ SLR ⊂ LALR ⊂ CLR; states SLR = LALR ≤ CLR; ambiguous ⇒ no LR(k); merging adds only R/R conflicts.</span></li>
+    <li><span class="r-topic">Classify a grammar</span><span class="r-bar" style="--v:75%"></span><span class="r-note">Is it LALR(1) but not SLR(1)? CLR but not LALR? LL(1) but not LALR? Find the conflicting state.</span></li>
+    <li><span class="r-topic">Counting states / items</span><span class="r-bar" style="--v:55%"></span><span class="r-note">Number of CLR vs LALR states; items with lookaheads in a state; which states merge.</span></li>
+    <li><span class="r-topic">LR(1) closure &amp; lookaheads</span><span class="r-bar" style="--v:45%"></span><span class="r-note">Lookahead of a closure item = FIRST(βa); fill in the lookahead of an item in a given state.</span></li>
+    <li><span class="r-topic">Yacc / ambiguous grammars</span><span class="r-bar" style="--v:35%"></span><span class="r-note">S/R → shift, R/R → earlier production; %left / %right decide the precedence conflicts.</span></li>
+  </ul>
+</div>
+
+<!-- ============================================================ -->
+<section id="why-lr1">
+<h2>Why SLR is not enough</h2>
+
+<p>In an SLR(1) table, a state containing the complete item <code>A → α·</code> reduces on <em>every</em> terminal in FOLLOW(A). But FOLLOW(A) is
+the union of what can follow A in <em>all</em> right-sentential forms; in a particular state only part of it can actually follow. The classic
+witness (Dragon book Ex. 4.48):</p>
+
+<pre class="gram"><b>1</b>  S → L = R      <b>2</b>  S → R
+<b>3</b>  L → * R        <b>4</b>  L → id
+<b>5</b>  R → L</pre>
+
+<p>FOLLOW(R) = { =, $ } because of <code>S ⇒ L = R ⇒ *R = R</code>. In the LR(0) state reached on <code>L</code> from I0:</p>
+<pre class="gram">I2:  S → L · = R        (shift on =)
+     R → L ·            (SLR reduces on FOLLOW(R) = { =, $ })</pre>
+<p>On <code>=</code> the SLR table has both <code>s6</code> and <code>r5</code>: a shift/reduce conflict. Yet no right-sentential form begins
+<code>R = …</code>, so in I2 reducing on <code>=</code> is never right. The fix is to remember, per item, which terminals may follow
+<em>in this context</em>: that is the LR(1) lookahead. With it, I2 holds <code>[R → L·, $]</code> and the conflict disappears.</p>
+
+<div class="callout def">
+  <div class="callout-title">LR(1) item</div>
+  <p>An <strong>LR(1) item</strong> is a pair <code>[A → α·β, a]</code>: an LR(0) item (the <strong>core</strong>) and a <strong>lookahead</strong>
+  terminal <code>a</code> (or <code>$</code>). The lookahead has no effect when β ≠ ε; for a complete item <code>[A → α·, a]</code> it says
+  "reduce by A → α only if the next input symbol is a". Items with the same core are written together: <code>[C → ·cC, c/d]</code> stands for
+  two items.</p>
+</div>
+
+<div class="callout tip">
+  <div class="callout-title">Lookahead ⊆ FOLLOW</div>
+  <p>For every LR(1) item <code>[A → α·, a]</code> in any state, a ∈ FOLLOW(A). So the set of reduce entries of a CLR state is always a subset of
+  SLR's: CLR can only remove conflicts, never add them.</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="closure-goto">
+<h2>LR(1) closure and goto</h2>
+
+<div class="formula">
+  <div class="f-name">CLOSURE(I) for LR(1) items</div>
+  <div class="f-expr">for each [A → α·Bβ, a] ∈ I, each production B → γ, and each b ∈ FIRST(βa): add [B → ·γ, b]</div>
+  <div class="f-where">FIRST(βa) = FIRST(β) if β cannot derive ε; if β ⇒* ε it also contains a. Repeat until nothing new is added.
+  GOTO(I, X) = CLOSURE({ [A → αX·β, a] : [A → α·Xβ, a] ∈ I }) — the lookahead travels unchanged when the dot moves.</div>
+</div>
+
+<h3>Worked: I0 for <code>S → CC, C → cC | d</code></h3>
+<pre class="gram"><b>0</b>  S' → S      <b>1</b>  S → C C      <b>2</b>  C → c C      <b>3</b>  C → d</pre>
+<ol class="steps">
+  <li>Start: <code>[S' → ·S, $]</code>.</li>
+  <li>Dot before S, β = ε, a = $ → FIRST($) = {$}: add <code>[S → ·CC, $]</code>.</li>
+  <li>Dot before the first C, β = C, a = $ → FIRST(C $) = FIRST(C) = { c, d }: add <code>[C → ·cC, c]</code>, <code>[C → ·cC, d]</code>,
+  <code>[C → ·d, c]</code>, <code>[C → ·d, d]</code>.</li>
+  <li>The new items have a terminal after the dot: nothing more. I0 has <b>6</b> LR(1) items (4 lines when lookaheads are grouped).</li>
+</ol>
+<pre class="gram">I0:  S' → ·S, $
+     S  → ·C C, $
+     C  → ·c C, c/d
+     C  → ·d, c/d</pre>
+
+<p>Now GOTO(I0, C): move the dot over C in <code>[S → ·CC, $]</code> → <code>[S → C·C, $]</code>. The second C has β = ε and a = $, so its closure
+items get lookahead <b>$</b> only:</p>
+<pre class="gram">I2:  S → C · C, $
+     C → · c C, $
+     C → · d, $</pre>
+<p>Compare with GOTO(I0, c) = I3, where the lookaheads are c/d. I3 and I6 have the <em>same core</em> but different lookaheads — this is why CLR
+has more states than LR(0).</p>
+
+<div class="callout trap">
+  <div class="callout-title">Trap: the lookahead of a closure item</div>
+  <p>It is FIRST(βa), where β is what follows B <em>in the item</em> and a is the item's own lookahead — not FOLLOW(B). Only when β ⇒* ε does the
+  parent's lookahead a pass down. In <code>[S → ·CC, $]</code> the first C gets FIRST(C$) = {c, d}; in <code>[S → C·C, $]</code> the second C
+  gets {$}.</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="clr-automaton">
+<h2>The canonical LR(1) collection for S → CC</h2>
+
+<figure class="diagram">
+<svg viewBox="0 0 810 480" role="img" aria-label="Canonical LR(1) automaton for S → CC, C → cC | d">
+  <!-- I0 -->
+  <rect class="box c4" x="10" y="180" width="160" height="84" rx="8"/>
+  <text class="txt small bold c4" x="18" y="196">I0</text>
+  <text class="txt mono tiny" x="18" y="212">S' → ·S, $</text><text class="txt mono tiny" x="18" y="227">S → ·CC, $</text>
+  <text class="txt mono tiny" x="18" y="242">C → ·cC, c/d</text><text class="txt mono tiny" x="18" y="257">C → ·d, c/d</text>
+  <!-- I1 -->
+  <rect class="box c2" x="250" y="12" width="130" height="40" rx="8"/>
+  <text class="txt small bold c2" x="258" y="28">I1 accept</text><text class="txt mono tiny" x="258" y="44">S' → S·, $</text>
+  <!-- I2 -->
+  <rect class="box c1" x="250" y="80" width="150" height="68" rx="8"/>
+  <text class="txt small bold c1" x="258" y="96">I2</text>
+  <text class="txt mono tiny" x="258" y="111">S → C·C, $</text><text class="txt mono tiny" x="258" y="126">C → ·cC, $</text><text class="txt mono tiny" x="258" y="141">C → ·d, $</text>
+  <!-- I3 -->
+  <rect class="box c3" x="250" y="270" width="160" height="68" rx="8"/>
+  <text class="txt small bold c3" x="258" y="286">I3</text>
+  <text class="txt mono tiny" x="258" y="301">C → c·C, c/d</text><text class="txt mono tiny" x="258" y="316">C → ·cC, c/d</text><text class="txt mono tiny" x="258" y="331">C → ·d, c/d</text>
+  <!-- I4 -->
+  <rect class="box c6" x="250" y="410" width="140" height="40" rx="8"/>
+  <text class="txt small bold c6" x="258" y="426">I4</text><text class="txt mono tiny" x="258" y="442">C → d·, c/d</text>
+  <!-- I5 -->
+  <rect class="box c2" x="490" y="12" width="140" height="40" rx="8"/>
+  <text class="txt small bold" x="498" y="28">I5</text><text class="txt mono tiny" x="498" y="44">S → CC·, $</text>
+  <!-- I6 -->
+  <rect class="box c3" x="490" y="90" width="150" height="68" rx="8"/>
+  <text class="txt small bold c3" x="498" y="106">I6</text>
+  <text class="txt mono tiny" x="498" y="121">C → c·C, $</text><text class="txt mono tiny" x="498" y="136">C → ·cC, $</text><text class="txt mono tiny" x="498" y="151">C → ·d, $</text>
+  <!-- I7 -->
+  <rect class="box c6" x="490" y="200" width="130" height="40" rx="8"/>
+  <text class="txt small bold c6" x="498" y="216">I7</text><text class="txt mono tiny" x="498" y="232">C → d·, $</text>
+  <!-- I8 -->
+  <rect class="box c4" x="490" y="290" width="140" height="40" rx="8"/>
+  <text class="txt small bold c4" x="498" y="306">I8</text><text class="txt mono tiny" x="498" y="322">C → cC·, c/d</text>
+  <!-- I9 -->
+  <rect class="box c4" x="680" y="100" width="120" height="40" rx="8"/>
+  <text class="txt small bold c4" x="688" y="116">I9</text><text class="txt mono tiny" x="688" y="132">C → cC·, $</text>
+  <!-- edges from I0 -->
+  <line class="ln" x1="170" y1="190" x2="248" y2="36" marker-end="url(#arr)"/><text class="txt small bold" x="196" y="110">S</text>
+  <line class="ln" x1="170" y1="205" x2="248" y2="120" marker-end="url(#arr)"/><text class="txt small bold" x="210" y="160">C</text>
+  <line class="ln" x1="170" y1="240" x2="248" y2="295" marker-end="url(#arr)"/><text class="txt small bold" x="206" y="282">c</text>
+  <line class="ln" x1="170" y1="258" x2="248" y2="425" marker-end="url(#arr)"/><text class="txt small bold" x="196" y="352">d</text>
+  <!-- from I2 -->
+  <line class="ln" x1="400" y1="95" x2="488" y2="36" marker-end="url(#arr)"/><text class="txt small bold" x="438" y="58">C</text>
+  <line class="ln" x1="400" y1="118" x2="488" y2="122" marker-end="url(#arr)"/><text class="txt small bold" x="440" y="112">c</text>
+  <line class="ln" x1="400" y1="140" x2="488" y2="212" marker-end="url(#arr)"/><text class="txt small bold" x="440" y="186">d</text>
+  <!-- from I3 -->
+  <line class="ln" x1="410" y1="305" x2="488" y2="308" marker-end="url(#arr)"/><text class="txt small bold" x="444" y="298">C</text>
+  <line class="ln" x1="320" y1="338" x2="320" y2="408" marker-end="url(#arr)"/><text class="txt small bold" x="326" y="378">d</text>
+  <path class="ln" d="M410,282 C460,250 450,230 400,272" marker-end="url(#arr)"/><text class="txt small bold" x="452" y="248">c</text>
+  <!-- from I6 -->
+  <line class="ln" x1="640" y1="122" x2="678" y2="120" marker-end="url(#arr)"/><text class="txt small bold" x="652" y="112">C</text>
+  <line class="ln" x1="560" y1="158" x2="560" y2="198" marker-end="url(#arr)"/><text class="txt small bold" x="566" y="182">d</text>
+  <path class="ln" d="M640,140 C690,180 650,190 625,160" marker-end="url(#arr)"/><text class="txt small bold" x="676" y="186">c</text>
+  <text class="txt tiny muted" x="10" y="470">Same colour = same core: {I3, I6} c·C · {I4, I7} d· · {I8, I9} cC·. LALR merges each pair → I36, I47, I89.</text>
+</svg>
+<figcaption><b>Figure 6.1</b> Canonical LR(1) collection for <code>S → CC, C → cC | d</code> (Dragon book Fig. 4.41): 10 states. The engine numbers them the same way.</figcaption>
+</figure>
+
+<p>The two "halves" of the automaton recognise the first C (lookaheads c/d: another C must follow) and the second C (lookahead $: the input must end).
+The LR(0) automaton of the same grammar has only 7 states, because it cannot tell the halves apart.</p>
+
+<h3>The CLR(1) parsing table</h3>
+<p>Construction: for <code>[A → α·aβ, b]</code> with GOTO = Ij: ACTION[i, a] = sj. For <code>[A → α·, a]</code>, A ≠ S': ACTION[i, a] = reduce
+A → α (only on the item's lookahead). For <code>[S' → S·, $]</code>: ACTION[i, $] = acc. GOTO entries as in LR(0).</p>
+
+<div class="grid-2">
+<div class="tbl-wrap"><table class="ptab">
+<thead><tr><th rowspan="2">State</th><th class="grp" colspan="3">ACTION</th><th class="grp" colspan="2">GOTO</th></tr><tr><th>c</th><th>d</th><th>$</th><th>S</th><th>C</th></tr></thead>
+<tbody>
+<tr><td class="st">0</td><td><span class="sh">s3</span></td><td><span class="sh">s4</span></td><td></td><td>1</td><td>2</td></tr>
+<tr><td class="st">1</td><td></td><td></td><td><span class="ac">acc</span></td><td></td><td></td></tr>
+<tr><td class="st">2</td><td><span class="sh">s6</span></td><td><span class="sh">s7</span></td><td></td><td></td><td>5</td></tr>
+<tr><td class="st">3</td><td><span class="sh">s3</span></td><td><span class="sh">s4</span></td><td></td><td></td><td>8</td></tr>
+<tr><td class="st">4</td><td><span class="rd">r3</span></td><td><span class="rd">r3</span></td><td></td><td></td><td></td></tr>
+<tr><td class="st">5</td><td></td><td></td><td><span class="rd">r1</span></td><td></td><td></td></tr>
+<tr><td class="st">6</td><td><span class="sh">s6</span></td><td><span class="sh">s7</span></td><td></td><td></td><td>9</td></tr>
+<tr><td class="st">7</td><td></td><td></td><td><span class="rd">r3</span></td><td></td><td></td></tr>
+<tr><td class="st">8</td><td><span class="rd">r2</span></td><td><span class="rd">r2</span></td><td></td><td></td><td></td></tr>
+<tr><td class="st">9</td><td></td><td></td><td><span class="rd">r2</span></td><td></td><td></td></tr>
+</tbody></table></div>
+<div class="tbl-wrap"><table class="ptab">
+<thead><tr><th rowspan="2">LALR state</th><th class="grp" colspan="3">ACTION</th><th class="grp" colspan="2">GOTO</th></tr><tr><th>c</th><th>d</th><th>$</th><th>S</th><th>C</th></tr></thead>
+<tbody>
+<tr><td class="st">0</td><td><span class="sh">s36</span></td><td><span class="sh">s47</span></td><td></td><td>1</td><td>2</td></tr>
+<tr><td class="st">1</td><td></td><td></td><td><span class="ac">acc</span></td><td></td><td></td></tr>
+<tr><td class="st">2</td><td><span class="sh">s36</span></td><td><span class="sh">s47</span></td><td></td><td></td><td>5</td></tr>
+<tr><td class="st">36</td><td><span class="sh">s36</span></td><td><span class="sh">s47</span></td><td></td><td></td><td>89</td></tr>
+<tr><td class="st">47</td><td><span class="rd">r3</span></td><td><span class="rd">r3</span></td><td><span class="rd">r3</span></td><td></td><td></td></tr>
+<tr><td class="st">5</td><td></td><td></td><td><span class="rd">r1</span></td><td></td><td></td></tr>
+<tr><td class="st">89</td><td><span class="rd">r2</span></td><td><span class="rd">r2</span></td><td><span class="rd">r2</span></td><td></td><td></td></tr>
+</tbody></table></div>
+</div>
+<p class="w-note">Left: CLR(1), 10 states. Right: LALR(1), 7 states, using the Dragon-book names. The engine numbers the LALR states 0–6 in
+discovery order: its I3 = I36, I4 = I47, I5 = I5, I6 = I89.</p>
+
+<div class="lr-calc" data-kind="clr" data-input="c c d d">
+S -> C C
+C -> c C | d
+</div>
+<p>Switch the method to LALR(1) in the widget: the item-set cards show which CLR states each LALR state was merged from.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="lalr">
+<h2>LALR(1): merging states with equal cores</h2>
+
+<div class="callout def">
+  <div class="callout-title">Core and LALR(1)</div>
+  <p>The <strong>core</strong> of an LR(1) state is the set of LR(0) items obtained by dropping all lookaheads. <strong>LALR(1)</strong>
+  ("look-ahead LR") replaces every group of CLR states that share a core by one state whose items are the union (lookaheads unioned).
+  GOTO is well defined after merging, because the cores of GOTO(I, X) depend only on the core of I.</p>
+</div>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 170" role="img" aria-label="Merging I4 and I7">
+  <rect class="box c6" x="20" y="20" width="160" height="44" rx="8"/><text class="txt small bold" x="30" y="38">I4</text><text class="txt mono small" x="30" y="56">C → d·, c/d</text>
+  <rect class="box c6" x="20" y="100" width="160" height="44" rx="8"/><text class="txt small bold" x="30" y="118">I7</text><text class="txt mono small" x="30" y="136">C → d·, $</text>
+  <line class="ln" x1="180" y1="42" x2="300" y2="78" marker-end="url(#arr)"/><line class="ln" x1="180" y1="122" x2="300" y2="90" marker-end="url(#arr)"/>
+  <rect class="box c2" x="305" y="58" width="190" height="48" rx="8"/><text class="txt small bold" x="315" y="77">I47 (LALR)</text><text class="txt mono small" x="315" y="96">C → d·, c/d/$</text>
+  <text class="txt small" x="520" y="60">same core: C → d·</text>
+  <text class="txt small" x="520" y="80">lookaheads unioned</text>
+  <text class="txt small c3" x="520" y="104">reduce on c, d and $</text>
+</svg>
+<figcaption><b>Figure 6.2</b> Merging two CLR states with the same core into one LALR state.</figcaption>
+</figure>
+
+<h3>How many LALR states?</h3>
+<p>The cores of the CLR states are exactly the LR(0) states, so</p>
+<div class="formula">
+  <div class="f-name">State counts</div>
+  <div class="f-expr">#LR(0) = #SLR(1) = #LALR(1) ≤ #CLR(1)</div>
+  <div class="f-where">For <code>S → CC</code>: 7 = 7 = 7 &lt; 10. For the expression grammar <code>E → E+T | T, T → T*F | F, F → (E) | id</code>: 12 = 12 = 12 &lt; 22.
+  For <code>S → L = R</code>: 10, 10, 10, 14. CLR can be exponentially larger in the worst case; for real languages it is several times larger.</div>
+</div>
+
+<h3>Two ways to build an LALR table</h3>
+<ol class="steps">
+  <li><b>Merge</b>: build the canonical LR(1) collection, merge states with equal cores, build the table from the merged states. Simple, used in exams; expensive in space.</li>
+  <li><b>Propagate</b>: build only LR(0) kernels and compute lookaheads directly — <em>spontaneous</em> lookaheads (generated inside a closure) and
+  <em>propagated</em> ones (passed from a kernel item to the kernel items of its GOTO), iterated to a fixed point. This is what Yacc/Bison do.</li>
+</ol>
+
+<h3>Merging never creates a shift/reduce conflict</h3>
+<div class="callout thm">
+  <div class="callout-title">Proof sketch</div>
+  <p>Suppose the merged state has an S/R conflict on <code>a</code>: it contains <code>[A → α·, a]</code> (reduce) and some <code>[B → β·aγ, b]</code>
+  (shift). The reduce item came from one particular CLR state J of the group. All states in the group have the same core, so J also contains an item
+  with core <code>B → β·aγ</code> (with some lookahead). A shift on <code>a</code> does not depend on the lookahead, so J itself already had shift on a
+  and reduce on a — an S/R conflict in CLR. Hence: <b>if the grammar is CLR(1), LALR merging can introduce only reduce/reduce conflicts.</b></p>
+</div>
+
+<h3>When merging does create a conflict</h3>
+<pre class="gram"><b>1</b> S → a A d   <b>2</b> S → b B d   <b>3</b> S → a B e   <b>4</b> S → b A e
+<b>5</b> A → c       <b>6</b> B → c</pre>
+<p>After <code>ac</code> the CLR state is <code>{[A → c·, d], [B → c·, e]}</code>; after <code>bc</code> it is <code>{[B → c·, d], [A → c·, e]}</code>.
+Each is conflict-free (different lookaheads). Their cores are equal, so LALR merges them into</p>
+<pre class="gram">I69:  A → c·, d/e
+      B → c·, d/e        ⇒ on d: r5 / r6,  on e: r5 / r6   (two R/R conflict cells)</pre>
+<p>The grammar is CLR(1) (14 states, no conflicts) but not LALR(1) (13 states, 2 R/R cells). It is not SLR either (FOLLOW(A) = FOLLOW(B) = {d, e}).</p>
+
+<div class="lr-calc" data-kind="all" data-input="a c d">
+S -> a A d | b B d | a B e | b A e
+A -> c
+B -> c
+</div>
+
+<div class="callout trap">
+  <div class="callout-title">Trap: "LALR has fewer states, so it may detect errors…"</div>
+  <ul>
+    <li>LALR never shifts an erroneous symbol: errors are still caught before the bad token is consumed.</li>
+    <li>But LALR (and SLR) may perform a few extra <em>reductions</em> before announcing the error; CLR announces it immediately.</li>
+    <li>On correct input, CLR and LALR perform exactly the same sequence of shifts and reductions.</li>
+  </ul>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="error-detection">
+<h2>Error-detection timing: CLR vs LALR vs SLR</h2>
+
+<p>Parse the erroneous input <code>c d</code> (the grammar needs two Cs) with each table:</p>
+<div class="grid-2">
+<div class="tbl-wrap"><table class="trace">
+<thead><tr><th>CLR stack</th><th>Input</th><th>Action</th></tr></thead>
+<tbody>
+<tr><td class="stk">0</td><td class="inp">c d $</td><td class="act">shift 3</td></tr>
+<tr><td class="stk">0 c 3</td><td class="inp">d $</td><td class="act">shift 4</td></tr>
+<tr class="err"><td class="stk">0 c 3 d 4</td><td class="inp">$</td><td class="act">error: ACTION[4, $] blank</td></tr>
+</tbody></table></div>
+<div class="tbl-wrap"><table class="trace">
+<thead><tr><th>LALR stack</th><th>Input</th><th>Action</th></tr></thead>
+<tbody>
+<tr><td class="stk">0</td><td class="inp">c d $</td><td class="act">shift 36</td></tr>
+<tr><td class="stk">0 c 36</td><td class="inp">d $</td><td class="act">shift 47</td></tr>
+<tr><td class="stk">0 c 36 d 47</td><td class="inp">$</td><td class="act">reduce C → d</td></tr>
+<tr><td class="stk">0 c 36 C 89</td><td class="inp">$</td><td class="act">reduce C → c C</td></tr>
+<tr class="err"><td class="stk">0 C 2</td><td class="inp">$</td><td class="act">error: ACTION[2, $] blank</td></tr>
+</tbody></table></div>
+</div>
+<p>CLR's I4 knows that after this <code>d</code> another C is required (lookaheads c/d only). The merged I47 also reduces on $, so LALR makes
+<b>2 extra reductions</b> before reaching state 2, which has no action on $. SLR behaves like LALR here. In both cases the error is found before any
+erroneous token is shifted — every LR parser has the <strong>valid-prefix property</strong>.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="hierarchy">
+<h2>The grammar-class hierarchy</h2>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 420" role="img" aria-label="Hierarchy of grammar classes">
+  <rect class="box plain" x="10" y="10" width="740" height="400" rx="16"/>
+  <text class="txt bold" x="24" y="32">All context-free grammars</text>
+  <rect class="box c5" x="520" y="50" width="215" height="345" rx="14" style="fill-opacity:.35"/>
+  <text class="txt bold c5" x="534" y="72">Ambiguous grammars</text>
+  <text class="txt tiny" x="534" y="92">not LL(k), not LR(k) for any k</text>
+  <text class="txt tiny" x="534" y="108">(every LR method has conflicts;</text>
+  <text class="txt tiny" x="534" y="124">Yacc can still use them with</text>
+  <text class="txt tiny" x="534" y="140">precedence declarations)</text>
+  <text class="txt tiny mono" x="534" y="170">E → E+E | E*E | id</text>
+  <text class="txt tiny mono" x="534" y="186">dangling else</text>
+  <rect class="box plain" x="24" y="50" width="480" height="345" rx="14"/>
+  <text class="txt bold" x="38" y="72">Unambiguous grammars</text>
+  <rect class="box c1" x="38" y="84" width="452" height="300" rx="14" style="fill-opacity:.25"/>
+  <text class="txt bold c1" x="52" y="104">LR(1) = CLR(1)</text>
+  <text class="txt tiny mono" x="190" y="104">aAd | bBd | aBe | bAe  (CLR only)</text>
+  <rect class="box c4" x="52" y="114" width="328" height="260" rx="12" style="fill-opacity:.25"/>
+  <text class="txt bold c4" x="66" y="134">LALR(1)</text>
+  <text class="txt tiny mono" x="150" y="134">S → L = R | R …  (LALR, not SLR)</text>
+  <rect class="box c3" x="66" y="144" width="234" height="220" rx="12" style="fill-opacity:.25"/>
+  <text class="txt bold c3" x="80" y="164">SLR(1)</text>
+  <text class="txt tiny mono" x="140" y="164">E → E+T | T … (E/T/F)</text>
+  <rect class="box c2" x="80" y="174" width="160" height="180" rx="12" style="fill-opacity:.3"/>
+  <text class="txt bold c2" x="94" y="196">LR(0)</text>
+  <text class="txt tiny mono" x="88" y="222">S → S a | b</text>
+  <text class="txt tiny" x="88" y="236">(LR(0), not LL(1))</text>
+  <ellipse class="box c6" cx="330" cy="270" rx="150" ry="95" style="fill-opacity:.2;stroke-dasharray:6 4"/>
+  <text class="txt bold c6" x="392" y="214">LL(1)</text>
+  <text class="txt tiny mono" x="186" y="300">S → CC</text>
+  <text class="txt tiny" x="186" y="313">(both)</text>
+  <text class="txt tiny mono" x="306" y="262">AaAb|BbBa</text>
+  <text class="txt tiny" x="306" y="276">A,B → ε</text>
+  <text class="txt tiny" x="388" y="262">Beatty's</text>
+  <text class="txt tiny" x="388" y="276">grammar</text>
+  <text class="txt tiny muted" x="40" y="400">Dashed ellipse = LL(1): inside LR(1), but it cuts across LR(0), SLR(1) and LALR(1).</text>
+</svg>
+<figcaption><b>Figure 6.3</b> Grammar classes. LR(0) ⊂ SLR(1) ⊂ LALR(1) ⊂ LR(1); LL(1) ⊂ LR(1) but LL(1) cuts across LR(0), SLR(1) and LALR(1).
+Ambiguous grammars are in none of these classes.</figcaption>
+</figure>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Statement</th><th>True?</th><th>Witness / reason</th></tr></thead>
+<tbody>
+<tr><td>Every LR(0) grammar is SLR(1)</td><td class="yes">yes</td><td>SLR reduces on FOLLOW ⊆ all terminals: fewer reduce entries.</td></tr>
+<tr><td>Every SLR(1) grammar is LALR(1)</td><td class="yes">yes</td><td>LALR lookaheads ⊆ FOLLOW.</td></tr>
+<tr><td>Every LALR(1) grammar is CLR(1)</td><td class="yes">yes</td><td>CLR lookaheads ⊆ LALR lookaheads (merging only unions).</td></tr>
+<tr><td>Every LL(1) grammar is LR(1)</td><td class="yes">yes</td><td>An LR(1) parser postpones the decision until it has seen the whole right side plus one symbol.</td></tr>
+<tr><td>Every LL(1) grammar is LALR(1)</td><td class="no">no</td><td>Beatty's grammar (below) is LL(1) but has R/R conflicts in LALR.</td></tr>
+<tr><td>Every LL(1) grammar is SLR(1)</td><td class="no">no</td><td><code>S → AaAb | BbBa, A → ε, B → ε</code>.</td></tr>
+<tr><td>Every LR(0) grammar is LL(1)</td><td class="no">no</td><td>Left-recursive LR(0) grammars, e.g. <code>S → Sa | b</code>.</td></tr>
+<tr><td>An ambiguous grammar can be LR(1)</td><td class="no">no</td><td>Two rightmost derivations ⇒ some state has two actions.</td></tr>
+<tr><td>A left-recursive grammar can be LALR(1)</td><td class="yes">yes</td><td>The expression grammar; LR parsers like left recursion.</td></tr>
+<tr><td>#states LALR = #states SLR</td><td class="yes">yes</td><td>Both equal #LR(0) states.</td></tr>
+<tr><td>LALR merging can create S/R conflicts</td><td class="no">no</td><td>Only R/R (proof above), if the grammar was CLR(1).</td></tr>
+</tbody></table></div>
+
+<h3>Languages vs grammars</h3>
+<p>The classes above are classes of <em>grammars</em>. As classes of <em>languages</em>: LR(1) = LALR(1) = SLR(1) languages = the deterministic CFLs
+(every DCFL has an SLR(1) grammar); LR(0) languages = DCFLs with the prefix property (no string is a proper prefix of another — appending an
+end-marker $ makes any DCFL one); LL(1) languages are a proper subset of the DCFLs. GATE questions are almost always about grammars.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="classify">
+<h2>Classifying grammars</h2>
+
+<p>All results below were computed with the engine (try them in the widget). "Cells" counts conflicting table cells.</p>
+<div class="tbl-wrap"><table class="ptab">
+<thead><tr><th>Grammar</th><th>LL(1)</th><th>LR(0)</th><th>SLR(1)</th><th>LALR(1)</th><th>CLR(1)</th><th>states LR(0)/LALR · CLR</th></tr></thead>
+<tbody>
+<tr><td style="text-align:left"><code>S → aS | b</code></td><td>✓</td><td>✓</td><td>✓</td><td>✓</td><td>✓</td><td>5 · 5</td></tr>
+<tr><td style="text-align:left"><code>S → CC, C → cC | d</code></td><td>✓</td><td>✓</td><td>✓</td><td>✓</td><td>✓</td><td>7 · 10</td></tr>
+<tr><td style="text-align:left"><code>S → aS | a</code></td><td>✗</td><td>✗ (1 S/R)</td><td>✓</td><td>✓</td><td>✓</td><td>4 · 4</td></tr>
+<tr><td style="text-align:left"><code>S → Aa | b, A → b</code></td><td>✗</td><td>✗ (R/R)</td><td>✓</td><td>✓</td><td>✓</td><td>5 · 5</td></tr>
+<tr><td style="text-align:left">expression grammar E/T/F</td><td>✗</td><td>✗ (2 S/R)</td><td>✓</td><td>✓</td><td>✓</td><td>12 · 22</td></tr>
+<tr><td style="text-align:left"><code>S → aSb | ε</code></td><td>✓</td><td>✗ (2 S/R)</td><td>✓</td><td>✓</td><td>✓</td><td>5 · 8</td></tr>
+<tr><td style="text-align:left"><code>S → L=R | R, L → *R | id, R → L</code></td><td>✗</td><td>✗</td><td>✗ (1 S/R)</td><td>✓</td><td>✓</td><td>10 · 14</td></tr>
+<tr><td style="text-align:left"><code>S → Aa | bAc | dc | bda, A → d</code></td><td>✗</td><td>✗</td><td>✗ (2 S/R)</td><td>✓</td><td>✓</td><td>11 · 11</td></tr>
+<tr><td style="text-align:left"><code>S → AaAb | BbBa, A → ε, B → ε</code></td><td>✓</td><td>✗</td><td>✗ (2 R/R)</td><td>✓</td><td>✓</td><td>10 · 10</td></tr>
+<tr><td style="text-align:left"><code>S → aAd | bBd | aBe | bAe, A → c, B → c</code></td><td>✗</td><td>✗</td><td>✗ (2 R/R)</td><td>✗ (2 R/R)</td><td>✓</td><td>13 · 14</td></tr>
+<tr><td style="text-align:left">Beatty: <code>S → aA | bB, A → Ca | Db, B → Cb | Da, C → E, D → E, E → ε</code></td><td>✓</td><td>✗</td><td>✗</td><td>✗ (2 R/R)</td><td>✓</td><td>15 · 16</td></tr>
+<tr><td style="text-align:left"><code>E → E+E | E*E | (E) | id</code> (ambiguous)</td><td>✗</td><td>✗</td><td>✗ (4 S/R)</td><td>✗ (4 S/R)</td><td>✗</td><td>10 · 18</td></tr>
+<tr><td style="text-align:left">dangling else <code>S → iEtS | iEtSeS | a</code></td><td>✗</td><td>✗</td><td>✗ (1 S/R)</td><td>✗</td><td>✗</td><td>10 · 17</td></tr>
+</tbody></table></div>
+
+<h3>Why <code>S → AaAb | BbBa</code> is LL(1) and LALR(1) but not SLR(1)</h3>
+<p>I0 = <code>{S' → ·S, S → ·AaAb, S → ·BbBa, A → ·, B → ·}</code>. SLR reduces <code>A → ε</code> on FOLLOW(A) = {a, b} and <code>B → ε</code> on
+FOLLOW(B) = {a, b}: R/R on both a and b. With LR(1) lookaheads, I0 holds <code>[A → ·, a]</code> and <code>[B → ·, b]</code>: no conflict. LL(1):
+FIRST(AaAb) = {a}, FIRST(BbBa) = {b}: disjoint.</p>
+
+<h3>Why the <code>S → Aa | bAc | dc | bda</code> grammar is LALR(1) but not SLR(1)</h3>
+<p>After <code>d</code> from I0 the state is <code>{S → d·c, A → d·}</code>; FOLLOW(A) = {a, c} contains c → S/R in SLR. The LR(1) lookahead of
+<code>A → d·</code> there is only <code>a</code> (A followed by a in <code>S → Aa</code>), so CLR/LALR have no conflict. Similarly after <code>bd</code>:
+<code>{S → bd·a, A → d·}</code> with SLR reducing on a — the LR(1) lookahead is c.</p>
+
+<div class="lr-calc" data-kind="all" data-input="b d c">
+S -> A a | b A c | d c | b d a
+A -> d
+</div>
+
+<h3>Beatty's grammar: LL(1) but not LALR(1)</h3>
+<pre class="gram">S → a A | b B      A → C a | D b      B → C b | D a      C → E      D → E      E → ε</pre>
+<p>LL(1): every pair of alternatives starts with different terminals once ε-chains are followed (A: FIRST(Ca) = {a}, FIRST(Db) = {b}). In LR(1), after
+<code>a</code> we have <code>[C → E·, a]</code> and <code>[D → E·, b]</code>; after <code>b</code> we have <code>[C → E·, b]</code> and <code>[D → E·, a]</code>.
+Same core, so LALR merges them into <code>{C → E·, a/b; D → E·, a/b}</code>: R/R on a and b.</p>
+<div class="lr-calc" data-kind="all" data-input="a a">
+S -> a A | b B
+A -> C a | D b
+B -> C b | D a
+C -> E
+D -> E
+E -> ε
+</div>
+
+<div class="drill" data-options="LR(0)|SLR(1) not LR(0)|LALR(1) not SLR(1)|CLR(1) not LALR(1)|not LR(1)" data-title="Drill: the weakest LR method that works">
+  <div class="drill-item" data-a="LR(0)" data-why="No state mixes a complete item with anything else.">S → a S | b</div>
+  <div class="drill-item" data-a="SLR(1) not LR(0)" data-why="State {S → a·S, S → a·, …}: LR(0) S/R; SLR reduces only on FOLLOW(S) = {$}.">S → a S | a</div>
+  <div class="drill-item" data-a="SLR(1) not LR(0)" data-why="I2 = {E → T·, T → T·*F}: LR(0) S/R on *; * ∉ FOLLOW(E).">E → E + T | T, T → T * F | F, F → ( E ) | id</div>
+  <div class="drill-item" data-a="LALR(1) not SLR(1)" data-why="I2 = {S → L·=R, R → L·}: = ∈ FOLLOW(R) but the LR(1) lookahead of R → L· there is $ only.">S → L = R | R, L → * R | id, R → L</div>
+  <div class="drill-item" data-a="CLR(1) not LALR(1)" data-why="Merging {A → c·, d; B → c·, e} with {B → c·, d; A → c·, e} gives R/R conflicts.">S → aAd | bBd | aBe | bAe, A → c, B → c</div>
+  <div class="drill-item" data-a="not LR(1)" data-why="Ambiguous: id+id*id has two parse trees.">E → E + E | E * E | id</div>
+  <div class="drill-item" data-a="LALR(1) not SLR(1)" data-why="SLR reduces A → ε and B → ε on {a, b}: R/R. LR(1) lookaheads are a and b separately.">S → AaAb | BbBa, A → ε, B → ε</div>
+  <div class="drill-item" data-a="not LR(1)" data-why="Dangling else is ambiguous.">S → iEtS | iEtSeS | a, E → b</div>
+  <div class="drill-item" data-a="SLR(1) not LR(0)" data-why="LR(0) has reduce-reduce between S → b· and A → b· after b; FOLLOW(S) = {$}, FOLLOW(A) = {a}.">S → A a | b, A → b</div>
+  <div class="drill-item" data-a="LR(0)" data-why="No state has a complete item together with another item.">S → C C, C → c C | d</div>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="parser-table">
+<h2>Comparing the parsers</h2>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Parser</th><th>Derivation</th><th>Reduce / predict decision uses</th><th>States / table size</th><th>Power</th><th>Used by</th></tr></thead>
+<tbody>
+<tr><td>Recursive descent / LL(1)</td><td>leftmost, top-down</td><td>FIRST / FOLLOW, 1 token, before seeing the right side</td><td>|N| × |T| table</td><td>weakest of the deterministic ones (no left recursion, no common prefixes)</td><td>hand-written compilers, ANTLR (LL(*))</td></tr>
+<tr><td>Operator precedence</td><td>rightmost reversed</td><td>precedence relations between terminals</td><td>|T| × |T|</td><td>operator grammars only</td><td>expression parsing</td></tr>
+<tr><td>LR(0)</td><td>rightmost reversed</td><td>no lookahead</td><td>#LR(0) states</td><td>smallest LR class</td><td>theory</td></tr>
+<tr><td>SLR(1)</td><td>rightmost reversed</td><td>FOLLOW(A)</td><td>same as LR(0)</td><td>⊃ LR(0)</td><td>simple generators</td></tr>
+<tr><td>LALR(1)</td><td>rightmost reversed</td><td>merged LR(1) lookaheads</td><td>same as LR(0)</td><td>⊃ SLR; most programming languages</td><td>Yacc, Bison</td></tr>
+<tr><td>CLR(1)</td><td>rightmost reversed</td><td>exact LR(1) lookaheads</td><td>largest (often several × LR(0))</td><td>all LR(1) grammars</td><td>rarely used directly (size)</td></tr>
+</tbody></table></div>
+
+<div class="callout remember">
+  <div class="callout-title">One-line summary</div>
+  <p>Power: LR(0) &lt; SLR(1) &lt; LALR(1) &lt; CLR(1). Size: LR(0) = SLR(1) = LALR(1) ≤ CLR(1). Error detection: CLR immediately; SLR/LALR possibly after
+  extra reductions; none shifts a wrong token.</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="yacc">
+<h2>Yacc and ambiguous grammars</h2>
+
+<p>A Yacc specification has three parts separated by <code>%%</code>:</p>
+<pre><code>%{  #include &lt;ctype.h&gt;  %}          /* declarations: C code, %token, %left, %right, %nonassoc */
+%token DIGIT
+%left '+' '-'                           /* lowest precedence first */
+%left '*' '/'
+%right UMINUS                           /* highest */
+%%
+lines : lines expr '\n'   { printf("%d\n", $2); }
+      | /* empty */ ;
+expr  : expr '+' expr     { $$ = $1 + $3; }
+      | expr '-' expr     { $$ = $1 - $3; }
+      | expr '*' expr     { $$ = $1 * $3; }
+      | expr '/' expr     { $$ = $1 / $3; }
+      | '(' expr ')'      { $$ = $2; }
+      | '-' expr %prec UMINUS { $$ = -$2; }
+      | DIGIT ;
+%%
+yylex() { … }                            /* supporting C routines */</code></pre>
+<p>Yacc builds an LALR(1) table. The semantic value of the left side is <code>$$</code>, of the i-th grammar symbol <code>$i</code>; actions run on
+reduction (postfix SDT, Chapter 7). <code>yylex()</code> (often from Lex) supplies tokens and sets <code>yylval</code>.</p>
+
+<h3>Default conflict resolution</h3>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Conflict</th><th>Default (no declarations)</th><th>With precedence declarations</th></tr></thead>
+<tbody>
+<tr><td>Shift/reduce</td><td><strong>Shift</strong> (this solves dangling else the usual way: <code>else</code> binds to the nearest <code>if</code>)</td>
+<td>Compare the precedence of the <em>production</em> (= precedence of its rightmost terminal, or the <code>%prec</code> token) with that of the
+lookahead token. Higher production → reduce; higher token → shift; equal → associativity: <code>%left</code> reduce, <code>%right</code> shift,
+<code>%nonassoc</code> error.</td></tr>
+<tr><td>Reduce/reduce</td><td>Reduce by the production <strong>listed first</strong></td><td>Same (precedences do not apply)</td></tr>
+</tbody></table></div>
+<figure class="diagram">
+<svg viewBox="0 0 760 250" role="img" aria-label="How Yacc resolves a shift/reduce conflict">
+  <rect class="box c1" x="10" y="95" width="150" height="56" rx="8"/>
+  <text class="txt small bold mid" x="85" y="118">S/R conflict on</text><text class="txt small mid" x="85" y="136">token a, rule A → α</text>
+  <line class="ln" x1="160" y1="123" x2="208" y2="123" marker-end="url(#arr)"/>
+  <rect class="box c4" x="210" y="88" width="190" height="70" rx="8"/>
+  <text class="txt small bold mid" x="305" y="112">Both a and the rule</text><text class="txt small bold mid" x="305" y="130">have a precedence?</text>
+  <text class="txt tiny mid muted" x="305" y="148">rule prec = its last terminal / %prec</text>
+  <line class="ln" x1="305" y1="158" x2="305" y2="200" marker-end="url(#arr)"/><text class="txt tiny" x="312" y="184">no</text>
+  <rect class="box c5" x="225" y="202" width="160" height="36" rx="8"/><text class="txt small bold mid" x="305" y="225">shift (default)</text>
+  <line class="ln" x1="400" y1="123" x2="448" y2="123" marker-end="url(#arr)"/><text class="txt tiny" x="414" y="115">yes</text>
+  <rect class="box c3" x="450" y="98" width="110" height="50" rx="8"/><text class="txt small bold mid" x="505" y="120">compare</text><text class="txt small mid" x="505" y="138">prec(rule) vs prec(a)</text>
+  <line class="ln" x1="560" y1="108" x2="608" y2="40" marker-end="url(#arr)"/><text class="txt tiny" x="560" y="70">rule higher</text>
+  <line class="ln" x1="560" y1="123" x2="608" y2="123" marker-end="url(#arr)"/><text class="txt tiny" x="570" y="116">a higher</text>
+  <line class="ln" x1="560" y1="140" x2="608" y2="200" marker-end="url(#arr)"/><text class="txt tiny" x="560" y="186">equal</text>
+  <rect class="box c2" x="610" y="20" width="140" height="36" rx="8"/><text class="txt small bold mid" x="680" y="43">reduce</text>
+  <rect class="box c1" x="610" y="105" width="140" height="36" rx="8"/><text class="txt small bold mid" x="680" y="128">shift</text>
+  <rect class="box c6" x="610" y="170" width="140" height="70" rx="8"/>
+  <text class="txt tiny mid" x="680" y="190">%left → reduce</text><text class="txt tiny mid" x="680" y="206">%right → shift</text><text class="txt tiny mid" x="680" y="222">%nonassoc → error</text>
+</svg>
+<figcaption><b>Figure 6.4</b> Yacc's decision for a shift/reduce conflict. A reduce/reduce conflict always goes to the production listed first.</figcaption>
+</figure>
+<p>Yacc reports the number of conflicts it resolved by default (<code>yacc -v</code> writes the states to <code>y.output</code>).</p>
+
+<h3>Worked: <code>E → E + E | E * E | ( E ) | id</code></h3>
+<p>The SLR/LALR automaton has 10 states and 4 S/R cells, all in two states:</p>
+<pre class="gram">I7: E → E + E ·        I8: E → E * E ·
+    E → E · + E            E → E · + E
+    E → E · * E            E → E · * E</pre>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>State, lookahead</th><th>Conflict</th><th>Decision with <code>%left '+'</code> then <code>%left '*'</code></th><th>Effect</th></tr></thead>
+<tbody>
+<tr><td>I7 on <code>+</code></td><td>reduce E+E / shift +</td><td>equal precedence, left-assoc → <b>reduce</b></td><td>a+b+c = (a+b)+c</td></tr>
+<tr><td>I7 on <code>*</code></td><td>reduce E+E / shift *</td><td>* higher → <b>shift</b></td><td>a+b*c = a+(b*c)</td></tr>
+<tr><td>I8 on <code>+</code></td><td>reduce E*E / shift +</td><td>production (*) higher → <b>reduce</b></td><td>a*b+c = (a*b)+c</td></tr>
+<tr><td>I8 on <code>*</code></td><td>reduce E*E / shift *</td><td>equal, left-assoc → <b>reduce</b></td><td>a*b*c = (a*b)*c</td></tr>
+</tbody></table></div>
+<p>With no declarations Yacc would shift in all four cells, making both operators right-associative with equal precedence: <code>a*b+c</code> would be
+parsed as <code>a*(b+c)</code>. Using an ambiguous grammar plus declarations gives a smaller table (10 states instead of 12) and fewer unit reductions.</p>
+
+<div class="lr-calc" data-kind="slr" data-input="id + id * id">
+E -> E + E | E * E | ( E ) | id
+</div>
+<p class="w-note">The widget's trace uses the first action of a conflicting cell; Yacc would use the rules in the table above.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="worked">
+<h2>Worked GATE-style problems</h2>
+
+<div class="q nat" data-answer="10">
+  <div class="q-head"><span class="q-num">W1</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>How many states does the canonical LR(1) collection of <code>S → CC, C → cC | d</code> have (including the accept state)?</p>
+  <details class="solution"><summary>Solution</summary><div><p>I0 (start), I1 (S'→S·), I2 (S→C·C, $), I3 (C→c·C, c/d), I4 (C→d·, c/d), I5 (S→CC·), I6 (C→c·C, $), I7 (C→d·, $),
+  I8 (C→cC·, c/d), I9 (C→cC·, $) = <span class="ans">10</span>. The three pairs I3/I6, I4/I7, I8/I9 differ only in lookahead.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="7">
+  <div class="q-head"><span class="q-num">W2</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>How many states does the LALR(1) parser for the same grammar have?</p>
+  <details class="solution"><summary>Solution</summary><div><p>10 − 3 merged pairs = <span class="ans">7</span> = number of LR(0) states.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="6">
+  <div class="q-head"><span class="q-num">W3</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>For the same grammar, how many LR(1) items are in I0 = CLOSURE({[S' → ·S, $]}) if each (core, lookahead) pair counts as one item?</p>
+  <details class="solution"><summary>Solution</summary><div><p>[S'→·S, $], [S→·CC, $], then FIRST(C$) = {c, d} gives [C→·cC, c], [C→·cC, d], [C→·d, c], [C→·d, d]: <span class="ans">6</span>
+  (4 lines when lookaheads are grouped).</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W4</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>Consider <code>S → aAd | bBd | aBe | bAe, A → c, B → c</code>. Which is TRUE?</p>
+  <ol class="opts"><li>It is LALR(1) but not CLR(1)</li><li>It is CLR(1) but not LALR(1)</li><li>It is SLR(1)</li><li>It is ambiguous</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>CLR states after <code>ac</code> and <code>bc</code> are {A→c·, d; B→c·, e} and {B→c·, d; A→c·, e}: no conflicts. Same core → LALR merges them →
+  R/R on d and e. SLR fails too (FOLLOW(A) = FOLLOW(B) = {d, e}). Each string has one derivation, so it is unambiguous. <span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">W5</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>If a grammar is CLR(1), merging states with common cores to form the LALR(1) table may introduce</p>
+  <ol class="opts"><li>reduce/reduce conflicts only</li><li>shift/reduce conflicts only</li><li>both kinds</li><li>no conflicts ever</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>A shift entry depends only on the core, which all merged states share; an S/R in the merged state implies an S/R already in one of the CLR states.
+  <span class="ans">A</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">W6</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p><code>S → L = R | R, L → * R | id, R → L</code> is</p>
+  <ol class="opts"><li>LR(0)</li><li>SLR(1) but not LALR(1)</li><li>LALR(1) but not SLR(1)</li><li>not LR(1)</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>LR(0) state I2 = {S → L·=R, R → L·}. SLR: = ∈ FOLLOW(R) → S/R on =. LR(1): I2 = {[S → L·=R, $], [R → L·, $]} — reduce only on $.
+  No merge creates a conflict, so LALR works. <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="4">
+  <div class="q-head"><span class="q-num">W7</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>For the grammar of W6, how many more states does the CLR(1) collection have than the LALR(1) collection?</p>
+  <details class="solution"><summary>Solution</summary><div><p>CLR: 14; LALR = LR(0): 10. The four extra CLR states are the $-only copies of {L → *·R}, {L → id·}, {L → *R·}, {R → L·} reached after
+  <code>L =</code>. 14 − 10 = <span class="ans">4</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A,B,D">
+  <div class="q-head"><span class="q-num">W8</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>Which statements are TRUE?</p>
+  <ol class="opts"><li>Every LL(1) grammar is LR(1).</li><li>Every SLR(1) grammar is LALR(1).</li><li>Every LL(1) grammar is LALR(1).</li><li>The SLR(1) and LALR(1) tables of a grammar have the same number of states.</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>(C) is false: Beatty's grammar is LL(1) but has R/R conflicts in LALR(1). <span class="ans">A, B, D</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="2">
+  <div class="q-head"><span class="q-num">W9</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>The LALR(1) parser for <code>S → CC, C → cC | d</code> is given the erroneous input <code>c d $</code>. How many reductions does it perform before it detects the error?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Shift c, shift d, then in I47 on $ reduce C → d, in I89 on $ reduce C → cC, reach state 2 which has no $ entry: error. <span class="ans">2</span> reductions.
+  The CLR parser reports the error in I4 with 0 reductions.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">W10</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>A state of an LR(1) automaton contains <code>[A → α·Bβ, a]</code>, and B → γ is a production. The closure adds <code>[B → ·γ, b]</code> for every b in</p>
+  <ol class="opts"><li>FOLLOW(B)</li><li>FIRST(B)</li><li>FOLLOW(A)</li><li>FIRST(βa)</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">D</span>. FOLLOW(B) is what SLR would use — too coarse.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">W11</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>Yacc is given <code>E → E + E | E * E | id</code> with <code>%left '+'</code> followed by <code>%left '*'</code>. In the state containing
+  <code>E → E + E·</code> and <code>E → E·* E</code>, on lookahead <code>*</code> Yacc will</p>
+  <ol class="opts"><li>reduce, because + is left-associative</li><li>report an error</li><li>shift, because * has higher precedence than the production E → E + E</li><li>reduce by the earlier production</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Later <code>%left</code> lines have higher precedence. Production precedence = that of '+'; token '*' is higher → shift. <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="4">
+  <div class="q-head"><span class="q-num">W12</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>How many shift/reduce conflict cells are in the SLR(1) table of <code>E → E + E | E * E | ( E ) | id</code>?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Only I7 (E → E+E·) and I8 (E → E*E·) have complete items next to shift items. FOLLOW(E) = {+, *, ), $} so each reduces on + and *,
+  where it can also shift: 2 states × 2 terminals = <span class="ans">4</span>. (Reductions on ) and $ are conflict-free.)</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W13</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p><code>S → AaAb | BbBa, A → ε, B → ε</code> is</p>
+  <ol class="opts"><li>SLR(1) but not LL(1)</li><li>LL(1) and LALR(1) but not SLR(1)</li><li>LR(0)</li><li>neither LL(1) nor LR(1)</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>LL(1): FIRST(AaAb) = {a}, FIRST(BbBa) = {b}. SLR: in I0, A → · and B → · both reduce on FOLLOW = {a, b}: R/R. LR(1): [A → ·, a] and [B → ·, b] — no conflict.
+  <span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A,C">
+  <div class="q-head"><span class="q-num">W14</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>Which statements about LR parsers on <em>erroneous</em> input are TRUE?</p>
+  <ol class="opts"><li>A canonical LR(1) parser detects the error without making any extra reduction.</li><li>An LALR(1) parser may shift the erroneous token before detecting the error.</li><li>An SLR(1) parser may make extra reductions before detecting the error.</li><li>LALR(1) parsers detect errors earlier than CLR(1) parsers.</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>No LR parser shifts an erroneous token (valid-prefix property), so (B) is false; (D) is the reverse of the truth. <span class="ans">A, C</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">W15</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>By default, Yacc resolves a reduce/reduce conflict by</p>
+  <ol class="opts"><li>shifting</li><li>reporting a fatal error</li><li>reducing by the longer production</li><li>reducing by the production that appears first in the specification</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">D</span>. Shift/reduce conflicts are resolved in favour of shift.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="10">
+  <div class="q-head"><span class="q-num">W16</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>The expression grammar <code>E → E + T | T, T → T * F | F, F → ( E ) | id</code> has 12 LR(0) states and 22 canonical LR(1) states.
+  How many CLR(1) states disappear when the LALR(1) automaton is formed?</p>
+  <details class="solution"><summary>Solution</summary><div><p>LALR has as many states as LR(0): 12. So 22 − 12 = <span class="ans">10</span> states disappear.
+  The extra CLR states are the copies used inside parentheses, whose lookaheads contain <code>)</code> instead of <code>$</code>.</p></div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="practice">
+<h2>Practice set</h2>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P1</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>The core of an LR(1) item <code>[A → α·β, a]</code> is</p>
+  <ol class="opts"><li>a</li><li>FIRST(β)</li><li>the LR(0) item A → α·β</li><li>FOLLOW(A)</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P2</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Which parser generator does Yacc correspond to?</p>
+  <ol class="opts"><li>SLR(1)</li><li>LALR(1)</li><li>CLR(1)</li><li>LL(1)</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">P3</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Let n₁, n₂, n₃ be the numbers of states in the SLR(1), LALR(1) and CLR(1) parsers of a grammar. Then</p>
+  <ol class="opts"><li>n₁ &lt; n₂ &lt; n₃</li><li>n₁ = n₂ = n₃</li><li>n₁ ≥ n₂ ≥ n₃</li><li>n₁ = n₂ ≤ n₃</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">D</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P4</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>An ambiguous grammar is</p>
+  <ol class="opts"><li>not LR(k) for any k</li><li>always LALR(1) but not CLR(1)</li><li>LR(1) if it has no ε-productions</li><li>LL(1) if it is left-factored</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">A</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P5</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>In CLR state I2 = GOTO(I0, C) of <code>S → CC, C → cC | d</code>, the lookahead of the item <code>C → ·d</code> is</p>
+  <ol class="opts"><li>c/d</li><li>c/d/$</li><li>$</li><li>d</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>It comes from [S → C·C, $]: β = ε, lookahead $. <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P6</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Two CLR(1) states can be merged into one LALR(1) state when they have</p>
+  <ol class="opts"><li>the same lookaheads</li><li>the same set of LR(0) items (core)</li><li>the same number of items</li><li>the same GOTO on every terminal</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="3">
+  <div class="q-head"><span class="q-num">P7</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>A grammar has 15 canonical LR(1) states and 12 LALR(1) states. Assuming each merge combines exactly two states, how many merges took place?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Each pairwise merge removes one state: 15 − 12 = <span class="ans">3</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A,D">
+  <div class="q-head"><span class="q-num">P8</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>Which are TRUE?</p>
+  <ol class="opts"><li>Every LR(0) grammar is SLR(1).</li><li>Every LALR(1) grammar is SLR(1).</li><li>Every LR(1) grammar is LL(1).</li><li>Every LALR(1) grammar is LR(1).</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>(B) false: <code>S → L = R</code>. (C) false: any left-recursive LR(1) grammar. <span class="ans">A, D</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P9</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Yacc resolves the dangling-else shift/reduce conflict (no declarations) by shifting <code>else</code>. The effect is that</p>
+  <ol class="opts"><li>else matches the outermost if</li><li>the parse fails</li><li>else matches the nearest unmatched if</li><li>else is ignored</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P10</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p><code>S → Aa | bAc | dc | bda, A → d</code> is</p>
+  <ol class="opts"><li>SLR(1)</li><li>LALR(1) but not SLR(1)</li><li>CLR(1) but not LALR(1)</li><li>ambiguous</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>After d: {S → d·c, A → d·}; FOLLOW(A) = {a, c} → SLR S/R on c, but the LR(1) lookahead of A → d· there is a. Similarly after bd. 11 states, no conflicts in LALR. <span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">P11</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>With <code>%right '^'</code>, in a state containing <code>E → E ^ E·</code> and <code>E → E·^ E</code>, on lookahead <code>^</code> Yacc</p>
+  <ol class="opts"><li>reduces</li><li>reports a conflict and stops</li><li>reduces by the earlier production</li><li>shifts</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Equal precedence, right-associative → shift, so a^b^c = a^(b^c). <span class="ans">D</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="14">
+  <div class="q-head"><span class="q-num">P12</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>How many states does the CLR(1) collection of <code>S → aAd | bBd | aBe | bAe, A → c, B → c</code> have?</p>
+  <details class="solution"><summary>Solution</summary><div><p>I0, I1 (S'→S·), after a, after b (2), four "X ·" states (aA·, aB·, bB·, bA·), two "c·" states, four complete S-states: 1+1+2+4+2+4 = <span class="ans">14</span>.
+  LALR merges the two c· states → 13.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P13</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>On a <em>correct</em> input, the sequences of shifts and reductions made by the CLR(1) and LALR(1) parsers of an LALR(1) grammar are</p>
+  <ol class="opts"><li>identical</li><li>different: LALR makes more reductions</li><li>different: CLR makes more shifts</li><li>incomparable</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Both perform the rightmost derivation in reverse: <span class="ans">A</span>. Only the state names differ.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P14</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>In LALR(1) construction by lookahead propagation, a lookahead generated inside a closure (independent of the kernel item's lookahead) is called</p>
+  <ol class="opts"><li>propagated</li><li>spontaneous</li><li>inherited</li><li>synthesized</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P15</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>Beatty's grammar <code>S → aA | bB, A → Ca | Db, B → Cb | Da, C → E, D → E, E → ε</code> is</p>
+  <ol class="opts"><li>not LL(1)</li><li>LALR(1)</li><li>LL(1) and CLR(1) but not LALR(1)</li><li>ambiguous</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>After a: {[C→E·, a], [D→E·, b]}; after b: {[C→E·, b], [D→E·, a]}; merged → R/R. <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="0">
+  <div class="q-head"><span class="q-num">P16</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>How many conflict cells does the LR(0) table of <code>S → CC, C → cC | d</code> have?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Every complete item sits alone in its state: <span class="ans">0</span>. The grammar is LR(0).</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A,B">
+  <div class="q-head"><span class="q-num">P17</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>Why do compiler writers use LALR(1) rather than CLR(1)?</p>
+  <ol class="opts"><li>Its tables are much smaller (same number of states as SLR).</li><li>It handles almost all programming-language constructs that CLR handles.</li><li>It detects errors earlier.</li><li>It accepts ambiguous grammars without conflicts.</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">A, B</span>.</p></div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="revision">
+<h2>Traps and quick revision</h2>
+
+<div class="callout trap">
+  <div class="callout-title">Mistakes that cost marks</div>
+  <ul>
+    <li>Using FOLLOW(B) for the lookahead of a closure item: it is FIRST(βa).</li>
+    <li>Forgetting that the lookahead only matters for complete items.</li>
+    <li>Saying LALR has fewer states than SLR — they have the <em>same</em> number.</li>
+    <li>Saying merging may introduce S/R conflicts: only R/R (for a CLR(1) grammar).</li>
+    <li>Assuming LL(1) ⊂ LALR(1) or LL(1) ⊂ SLR(1): both false. Only LL(1) ⊂ LR(1).</li>
+    <li>Counting LR(1) items: "C → ·cC, c/d" is two items.</li>
+    <li>Believing LALR may shift a wrong token: it only makes extra reductions.</li>
+    <li>Yacc precedence: later declaration = higher precedence; production precedence comes from its rightmost terminal.</li>
+  </ul>
+</div>
+
+<div class="quick-rev">
+  <ul>
+    <li>LR(1) item = [A → α·β, a]; core = A → α·β.</li>
+    <li>Closure: [A → α·Bβ, a] adds [B → ·γ, b] for b ∈ FIRST(βa).</li>
+    <li>GOTO carries lookaheads unchanged.</li>
+    <li>CLR reduce [A → α·, a] only on a; accept [S' → S·, $] on $.</li>
+    <li>Lookahead ⊆ FOLLOW, so CLR never has more conflicts than SLR.</li>
+    <li>LALR = merge CLR states with equal cores; lookaheads unioned.</li>
+    <li>#LR(0) = #SLR = #LALR ≤ #CLR. S → CC: 7 vs 10. Expression grammar: 12 vs 22. L = R: 10 vs 14.</li>
+    <li>Merging creates only R/R conflicts: aAd|bBd|aBe|bAe is CLR not LALR.</li>
+    <li>L = R grammar: LALR not SLR.</li>
+    <li>AaAb | BbBa with ε: LL(1), LALR, not SLR.</li>
+    <li>Beatty's grammar: LL(1), CLR, not LALR.</li>
+    <li>LR(0) ⊂ SLR ⊂ LALR ⊂ CLR; LL(1) ⊂ CLR; ambiguous ⇒ in none.</li>
+    <li>CLR detects errors immediately; SLR/LALR may do extra reductions; none shifts a bad token.</li>
+    <li>LALR built by merging or by lookahead propagation (spontaneous + propagated).</li>
+    <li>Yacc: S/R → shift; R/R → first production; %left reduce, %right shift, %nonassoc error.</li>
+    <li>Later %left/%right lines bind tighter; %prec sets a production's precedence.</li>
+    <li>Ambiguous E+E/E*E grammar: 4 S/R cells, fixed by declarations → 10-state table.</li>
+    <li>Languages: SLR = LALR = LR(1) languages = DCFLs.</li>
+  </ul>
+</div>
+</section>
+
+</main>
+
+<aside id="toc" aria-label="On this page"></aside>
+</div>
+
+<script src="assets/cd-core.js"></script>
+<script src="assets/cd-parse.js"></script>
+<script src="assets/cd-ir.js"></script>
+<script src="assets/cd-runtime.js"></script>
+</body>
+</html>

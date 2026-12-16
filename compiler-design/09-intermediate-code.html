@@ -1,0 +1,1047 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>09 · Intermediate Code Generation — GATE CSE Compiler Design</title>
+<script>(function(){try{var t=localStorage.getItem('cd-theme');if(!t)t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.setAttribute('data-theme',t);}catch(e){}})();</script>
+<link rel="stylesheet" href="assets/cd.css">
+</head>
+<body data-page="09">
+<svg class="svg-defs" aria-hidden="true" focusable="false"><defs>
+  <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c1" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c2" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c3" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c4" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c5" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c6" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c6" d="M0,0 L10,5 L0,10 z"/></marker>
+</defs></svg>
+
+<div class="app">
+<nav id="sidebar" aria-label="Chapters"></nav>
+
+<main class="content">
+
+<header class="chapter-hero">
+  <div class="eyebrow">Chapter 09 · Translation</div>
+  <h1>Intermediate Code Generation</h1>
+  <p class="lede">The front end translates the source program into an <strong>intermediate representation</strong> (IR) from which the back end
+  generates target code. GATE asks you to <em>produce</em> IR by hand: draw the syntax tree and the DAG of an expression and count nodes, write
+  three-address code with the fewest temporaries, encode it as quadruples, triples or indirect triples, count variables in SSA form, compute array
+  addresses, and translate boolean expressions and control flow with labels or backpatching. This chapter covers every one of these, with a
+  generator you can run on your own statements.</p>
+  <div class="meta-row">
+    <span class="chip c1"><b>Syllabus</b> Intermediate code generation</span>
+    <span class="chip c4"><b>GATE weight</b> ≈ 1 question / year (TAC / SSA / DAG counts, quads vs triples)</span>
+    <span class="chip c2"><b>Reading</b> ~3 h</span>
+  </div>
+</header>
+
+<div class="radar">
+  <div class="radar-title">🎯 Exam radar: how GATE tests this chapter</div>
+  <ul>
+    <li><span class="r-topic">Temporaries / SSA counts</span><span class="r-bar" style="--v:80%"></span><span class="r-note">"Minimum number of temporaries in TAC", "number of variables in SSA form" (2015, 2016 style NAT).</span></li>
+    <li><span class="r-topic">DAG vs syntax tree</span><span class="r-bar" style="--v:65%"></span><span class="r-note">Nodes / edges in the DAG of an expression; which common subexpressions are shared.</span></li>
+    <li><span class="r-topic">Quads, triples, indirect triples</span><span class="r-bar" style="--v:50%"></span><span class="r-note">Which representation allows reordering; space; writing triples for a statement.</span></li>
+    <li><span class="r-topic">Array addressing</span><span class="r-bar" style="--v:45%"></span><span class="r-note">Row-major / column-major address of A[i][j]; TAC for <code>x = a[i][j]</code>.</span></li>
+    <li><span class="r-topic">Control flow &amp; backpatching</span><span class="r-bar" style="--v:40%"></span><span class="r-note">Short-circuit code for <code>&amp;&amp;</code> / <code>||</code>, truelist / falselist after backpatching, layouts of if / while.</span></li>
+    <li><span class="r-topic">Why an IR at all</span><span class="r-bar" style="--v:30%"></span><span class="r-note">Retargeting, machine-independent optimisation (1-mark concept MCQ).</span></li>
+  </ul>
+</div>
+
+<!-- ============================================================ -->
+<section id="why-ir">
+<h2>Why an intermediate representation?</h2>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 210" role="img" aria-label="Front ends and back ends sharing an IR">
+  <rect class="box c1" x="20" y="20" width="150" height="40" rx="5"/><text class="txt mid" x="95" y="45">C front end</text>
+  <rect class="box c1" x="20" y="85" width="150" height="40" rx="5"/><text class="txt mid" x="95" y="110">Java front end</text>
+  <rect class="box c1" x="20" y="150" width="150" height="40" rx="5"/><text class="txt mid" x="95" y="175">Rust front end</text>
+  <rect class="box c4" x="270" y="60" width="220" height="90" rx="8"/><text class="txt mid bold" x="380" y="95">Intermediate code</text><text class="txt mid small" x="380" y="118">+ machine-independent</text><text class="txt mid small" x="380" y="134">optimiser (shared)</text>
+  <rect class="box c2" x="590" y="20" width="150" height="40" rx="5"/><text class="txt mid" x="665" y="45">x86 back end</text>
+  <rect class="box c2" x="590" y="85" width="150" height="40" rx="5"/><text class="txt mid" x="665" y="110">ARM back end</text>
+  <rect class="box c2" x="590" y="150" width="150" height="40" rx="5"/><text class="txt mid" x="665" y="175">RISC-V back end</text>
+  <line class="ln" x1="170" y1="40" x2="268" y2="90" marker-end="url(#arr)"/><line class="ln" x1="170" y1="105" x2="268" y2="105" marker-end="url(#arr)"/><line class="ln" x1="170" y1="170" x2="268" y2="120" marker-end="url(#arr)"/>
+  <line class="ln" x1="490" y1="90" x2="588" y2="40" marker-end="url(#arr)"/><line class="ln" x1="490" y1="105" x2="588" y2="105" marker-end="url(#arr)"/><line class="ln" x1="490" y1="120" x2="588" y2="170" marker-end="url(#arr)"/>
+  <text class="txt small muted" x="380" y="190" text-anchor="middle">m languages × n machines: m + n components instead of m × n compilers</text>
+</svg>
+<figcaption><b>Figure 9.1</b> An IR decouples front ends from back ends.</figcaption>
+</figure>
+
+<ul>
+  <li><b>Retargeting</b>: a new machine needs only a new back end; a new language only a new front end.</li>
+  <li><b>Machine-independent optimisation</b> is written once, on the IR, and reused by every compiler that uses it.</li>
+  <li>IR is simpler than source (no nesting of expressions, explicit temporaries and jumps) and closer to, but independent of, the target machine.</li>
+</ul>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Level</th><th>Forms</th><th>Good for</th></tr></thead>
+<tbody>
+<tr><td>High-level (graphical)</td><td>Syntax tree (AST), DAG</td><td>Source-level tasks: static checking, common subexpressions</td></tr>
+<tr><td>Linear</td><td>Postfix (Polish) notation, three-address code, stack-machine code (Java bytecode)</td><td>Optimisation, code generation</td></tr>
+<tr><td>Special form</td><td>Static single assignment (SSA) form</td><td>Data-flow analyses, constant propagation, register allocation (LLVM, GCC)</td></tr>
+<tr><td>Low-level</td><td>Register transfer language, machine-like IR</td><td>Machine-dependent tasks: register allocation, instruction selection</td></tr>
+</tbody></table></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="tree-dag">
+<h2>Syntax trees, DAGs and postfix</h2>
+
+<p>A <strong>syntax tree</strong> has one interior node per operator occurrence and one leaf per operand occurrence. A <strong>directed acyclic
+graph (DAG)</strong> is a syntax tree in which identical subexpressions are <em>shared</em>: a node for a common subexpression has more than one
+parent. The DAG thus identifies common subexpressions, and code generated from it computes each of them once.</p>
+
+<div class="callout def">
+  <div class="callout-title">Value-number method (building a DAG)</div>
+  <p>Store nodes in a table; each node is a record ⟨op, left, right⟩ (or ⟨id, entry⟩ for a leaf). Before creating a node, look up the signature
+  ⟨op, l, r⟩ (using a hash table keyed on the signature). If it exists, return its <em>value number</em> (index) instead of creating a new node.
+  Leaves are shared the same way: one leaf per distinct identifier or constant.</p>
+</div>
+
+<h3>The textbook example: <code>a + a * (b − c) + (b − c) * d</code></h3>
+<figure class="diagram">
+<svg viewBox="0 0 760 290" role="img" aria-label="Syntax tree and DAG for a + a*(b-c) + (b-c)*d">
+  <text class="txt bold c1" x="40" y="20">Syntax tree: 13 nodes</text>
+  <g>
+    <line class="ln" x1="177" y1="53" x2="123" y2="87"/>
+    <line class="ln" x1="204" y1="51" x2="286" y2="89"/>
+    <line class="ln" x1="99" y1="106" x2="71" y2="134"/>
+    <line class="ln" x1="119" y1="107" x2="141" y2="133"/>
+    <line class="ln" x1="141" y1="157" x2="119" y2="183"/>
+    <line class="ln" x1="158" y1="158" x2="172" y2="182"/>
+    <line class="ln" x1="173" y1="208" x2="162" y2="232"/>
+    <line class="ln" x1="187" y1="208" x2="198" y2="232"/>
+    <line class="ln" x1="292" y1="108" x2="278" y2="132"/>
+    <line class="ln" x1="309" y1="107" x2="331" y2="133"/>
+    <line class="ln" x1="264" y1="159" x2="256" y2="181"/>
+    <line class="ln" x1="277" y1="158" x2="288" y2="182"/>
+    <circle class="box c1" cx="190" cy="45" r="15"/><text class="txt mid mono" x="190" y="50">+</text>
+    <circle class="box c1" cx="110" cy="95" r="15"/><text class="txt mid mono" x="110" y="100">+</text>
+    <circle class="box c1" cx="300" cy="95" r="15"/><text class="txt mid mono" x="300" y="100">*</text>
+    <circle class="box plain" cx="60" cy="145" r="15"/><text class="txt mid mono" x="60" y="150">a</text>
+    <circle class="box c1" cx="150" cy="145" r="15"/><text class="txt mid mono" x="150" y="150">*</text>
+    <circle class="box plain" cx="110" cy="195" r="15"/><text class="txt mid mono" x="110" y="200">a</text>
+    <circle class="box c1" cx="180" cy="195" r="15"/><text class="txt mid mono" x="180" y="200">−</text>
+    <circle class="box plain" cx="155" cy="245" r="15"/><text class="txt mid mono" x="155" y="250">b</text>
+    <circle class="box plain" cx="205" cy="245" r="15"/><text class="txt mid mono" x="205" y="250">c</text>
+    <circle class="box c1" cx="270" cy="145" r="15"/><text class="txt mid mono" x="270" y="150">−</text>
+    <circle class="box plain" cx="340" cy="145" r="15"/><text class="txt mid mono" x="340" y="150">d</text>
+    <circle class="box plain" cx="250" cy="195" r="15"/><text class="txt mid mono" x="250" y="200">b</text>
+    <circle class="box plain" cx="295" cy="195" r="15"/><text class="txt mid mono" x="295" y="200">c</text>
+  </g>
+  <text class="txt tiny muted" x="40" y="282">every occurrence of a, b, c and of b − c gets its own node</text>
+
+  <text class="txt bold c4" x="450" y="20">DAG: 9 nodes, 10 edges</text>
+  <g>
+    <circle class="box c4" cx="600" cy="45" r="15"/><text class="txt mid mono" x="600" y="50">+</text>
+    <circle class="box c4" cx="530" cy="95" r="15"/><text class="txt mid mono" x="530" y="100">+</text>
+    <circle class="box c4" cx="680" cy="110" r="15"/><text class="txt mid mono" x="680" y="115">*</text>
+    <circle class="box c4" cx="580" cy="150" r="15"/><text class="txt mid mono" x="580" y="155">*</text>
+    <circle class="box plain" cx="480" cy="200" r="14"/><text class="txt mid mono" x="480" y="205">a</text>
+    <circle class="box c4" cx="640" cy="200" r="15"/><text class="txt mid mono" x="640" y="205">−</text>
+    <circle class="box plain" cx="720" cy="200" r="14"/><text class="txt mid mono" x="720" y="205">d</text>
+    <circle class="box plain" cx="600" cy="255" r="14"/><text class="txt mid mono" x="600" y="260">b</text>
+    <circle class="box plain" cx="680" cy="255" r="14"/><text class="txt mid mono" x="680" y="260">c</text>
+    <line class="ln" x1="590" y1="56" x2="540" y2="84"/><line class="ln" x1="610" y1="56" x2="672" y2="97"/>
+    <line class="ln" x1="522" y1="108" x2="486" y2="187"/><line class="ln" x1="540" y1="107" x2="572" y2="138"/>
+    <line class="ln" x1="570" y1="161" x2="490" y2="191"/><line class="ln" x1="590" y1="161" x2="632" y2="189"/>
+    <line class="ln" x1="672" y1="123" x2="646" y2="187"/><line class="ln" x1="688" y1="123" x2="714" y2="187"/>
+    <line class="ln" x1="634" y1="213" x2="606" y2="242"/><line class="ln" x1="646" y1="213" x2="676" y2="242"/>
+  </g>
+  <text class="txt tiny c4" x="450" y="282">leaf a shared by + and *; node b − c shared by both *</text>
+</svg>
+<figcaption><b>Figure 9.2</b> Syntax tree vs DAG (Dragon book Fig. 6.3). Counting: tree = 6 operators + 7 leaf occurrences = 13; DAG = 5 operators (+, +, *, *, −) + 4 distinct leaves (a, b, c, d) = 9.</figcaption>
+</figure>
+
+<div class="callout tip">
+  <div class="callout-title">Counting nodes quickly</div>
+  <ul>
+    <li><b>Tree</b>: number of operator occurrences + number of operand occurrences.</li>
+    <li><b>DAG</b>: number of <em>distinct</em> leaves + number of <em>distinct</em> operator subexpressions (same operator applied to the same shared children).</li>
+    <li>Commutativity is <em>not</em> applied unless the question says so: <code>a+b</code> and <code>b+a</code> are different nodes by the basic method.</li>
+    <li>Edges: every binary node has 2 out-edges, every unary node 1. In a DAG for <code>t * t</code> (same child twice) both edges are usually counted.</li>
+    <li>The generator below draws the whole <em>assignment</em>, so its counts include the <code>=</code> node and the leaf for the left side: subtract 2 for the expression alone.</li>
+  </ul>
+</div>
+
+<h3>Postfix (reverse Polish) notation</h3>
+<p>Postfix lists the operands before their operator: it is the post-order traversal of the syntax tree and needs no parentheses. It is ideal for a
+stack machine: push operands, and an operator pops its operands and pushes the result. <code>(a + b) * c</code> → <code>a b + c *</code>;
+<code>a + b * c</code> → <code>a b c * +</code>; <code>a = b * -c + b * -c</code> → <code>a b c minus * b c minus * + =</code> (unary minus written
+<code>minus</code> to distinguish it from binary −).</p>
+
+<p>Change the expression below and compare the tree and the DAG, then look at the postfix and the three-address code:</p>
+<div class="tac-gen" data-show="tree dag postfix tac">
+x = a + a * (b - c) + (b - c) * d;
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="tac">
+<h2>Three-address code</h2>
+
+<p><strong>Three-address code</strong> (TAC) is a linearised syntax tree or DAG in which every instruction has <em>at most one operator on the right
+side</em> and at most three addresses (two operands and a result). An address is a name, a constant, or a compiler-generated <strong>temporary</strong>.
+A source expression <code>x + y * z</code> becomes <code>t1 = y * z; t2 = x + t1</code>.</p>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Form</th><th>Example</th><th>Meaning</th></tr></thead>
+<tbody>
+<tr><td>Binary assignment</td><td><code>x = y op z</code></td><td>Arithmetic or logical binary operator</td></tr>
+<tr><td>Unary assignment</td><td><code>x = op y</code></td><td>Unary minus (<code>minus</code>), logical not, conversion (<code>inttofloat</code>)</td></tr>
+<tr><td>Copy</td><td><code>x = y</code></td><td>Copy instruction</td></tr>
+<tr><td>Unconditional jump</td><td><code>goto L</code></td><td>Next instruction is the one labelled L</td></tr>
+<tr><td>Conditional jump</td><td><code>if x goto L</code>, <code>ifFalse x goto L</code></td><td>Jump if x is true / false; otherwise fall through</td></tr>
+<tr><td>Relational jump</td><td><code>if x relop y goto L</code></td><td>relop ∈ {&lt;, ≤, =, ≠, &gt;, ≥}</td></tr>
+<tr><td>Procedure call</td><td><code>param x1</code> … <code>param xn</code>; <code>call p, n</code>; <code>y = call p, n</code>; <code>return y</code></td><td>n = number of actual parameters</td></tr>
+<tr><td>Indexed copy</td><td><code>x = y[i]</code>, <code>x[i] = y</code></td><td>i is a byte offset, not an element index</td></tr>
+<tr><td>Address and pointer</td><td><code>x = &amp;y</code>, <code>x = *y</code>, <code>*x = y</code></td><td>l-value of y; contents of location y; store through x</td></tr>
+</tbody></table></div>
+
+<h3>Generating TAC for expressions</h3>
+<p>The syntax-directed definition gives every expression node an attribute <code>E.addr</code> (the name holding its value) and
+<code>E.code</code>. For <code>E → E1 + E2</code>: <code>E.addr = new Temp(); E.code = E1.code || E2.code || gen(E.addr '=' E1.addr '+' E2.addr)</code>.
+An identifier needs no code (<code>E.addr = id</code>). Temporaries are thus created in post-order, one per operator node.</p>
+
+<div class="formula">
+  <div class="f-name">Number of temporaries</div>
+  <div class="f-expr">fresh temporaries (one per operator, SSA style) = number of operator nodes evaluated &nbsp;·&nbsp; from the DAG = number of distinct operator nodes</div>
+  <div class="f-where">With temporaries <em>reused</em> as soon as their value is dead, the minimum equals the maximum number of temporaries live at the same time (often 2–3). Read the question: "fresh / SSA" vs "minimum".</div>
+</div>
+
+<div class="tac-gen" data-show="tac quad triple">
+x = a + b * c - d / e;
+</div>
+
+<ol class="steps">
+  <li>Fresh temporaries: <code>t1 = b * c; t2 = a + t1; t3 = d / e; t4 = t2 - t3; x = t4</code> — 4 temporaries, 5 instructions.</li>
+  <li>Reusing dead temporaries: <code>t1 = b * c; t1 = a + t1; t2 = d / e; t1 = t1 - t2; x = t1</code> — 2 temporaries. One is impossible: while
+  <code>d / e</code> is being formed, the value of <code>a + b * c</code> must be kept.</li>
+  <li>If the target <code>x</code> itself may hold partial results (<code>x = b * c; x = a + x; t1 = d / e; x = x - t1</code>), only 1 temporary is needed. GATE
+  questions normally state which convention applies.</li>
+</ol>
+
+<div class="callout trap">
+  <div class="callout-title">Trap: "SSA" temporaries</div>
+  <p>When the question says the TAC must be in SSA form (each temporary assigned once), no reuse is allowed: the count equals the number of operators.
+  For <code>q + r/3 + s − t*5 + u*v/w</code> that is 8 (the operators /, +, +, *, −, *, /, +). Common subexpressions computed once reduce the count
+  only if the question allows it.</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="quads-triples">
+<h2>Quadruples, triples and indirect triples</h2>
+
+<p>TAC is stored in a data structure. Take the running example <code>a = b * -c + b * -c</code>:</p>
+<pre><code>t1 = minus c
+t2 = b * t1
+t3 = minus c
+t4 = b * t3
+t5 = t2 + t4
+a  = t5</code></pre>
+
+<div class="grid-2">
+<div>
+<h4>Quadruples (op, arg1, arg2, result)</h4>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th></th><th>op</th><th>arg1</th><th>arg2</th><th>result</th></tr></thead>
+<tbody>
+<tr><td>0</td><td>minus</td><td>c</td><td></td><td>t1</td></tr>
+<tr><td>1</td><td>*</td><td>b</td><td>t1</td><td>t2</td></tr>
+<tr><td>2</td><td>minus</td><td>c</td><td></td><td>t3</td></tr>
+<tr><td>3</td><td>*</td><td>b</td><td>t3</td><td>t4</td></tr>
+<tr><td>4</td><td>+</td><td>t2</td><td>t4</td><td>t5</td></tr>
+<tr><td>5</td><td>=</td><td>t5</td><td></td><td>a</td></tr>
+</tbody></table></div>
+</div>
+<div>
+<h4>Triples (op, arg1, arg2)</h4>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th></th><th>op</th><th>arg1</th><th>arg2</th></tr></thead>
+<tbody>
+<tr><td>(0)</td><td>minus</td><td>c</td><td></td></tr>
+<tr><td>(1)</td><td>*</td><td>b</td><td>(0)</td></tr>
+<tr><td>(2)</td><td>minus</td><td>c</td><td></td></tr>
+<tr><td>(3)</td><td>*</td><td>b</td><td>(2)</td></tr>
+<tr><td>(4)</td><td>+</td><td>(1)</td><td>(3)</td></tr>
+<tr><td>(5)</td><td>=</td><td>a</td><td>(4)</td></tr>
+</tbody></table></div>
+</div>
+</div>
+
+<div class="grid-2">
+<div>
+<h4>Indirect triples</h4>
+<p>A separate list of pointers to triples gives the execution order. An optimiser reorders the <em>pointer list</em>; the triples themselves (and the
+references (i) between them) do not move.</p>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>instruction</th><th>→ triple</th></tr></thead>
+<tbody>
+<tr><td>35</td><td>(0)</td></tr><tr><td>36</td><td>(1)</td></tr><tr><td>37</td><td>(2)</td></tr><tr><td>38</td><td>(3)</td></tr><tr><td>39</td><td>(4)</td></tr><tr><td>40</td><td>(5)</td></tr>
+</tbody></table></div>
+</div>
+<div>
+<h4>Indexed assignments need two triples</h4>
+<p><code>x[i] = y</code> → <code>(0) []= x i</code>; <code>(1) = (0) y</code>.<br><code>x = y[i]</code> → <code>(0) =[] y i</code>; <code>(1) = x (0)</code>.</p>
+<p>A quadruple fits each in one row: <code>([]=, y, i, x)</code> and <code>(=[], y, i, x)</code>.</p>
+</div>
+</div>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th></th><th>Quadruples</th><th>Triples</th><th>Indirect triples</th></tr></thead>
+<tbody>
+<tr><td>Fields</td><td>4 (op, arg1, arg2, result)</td><td>3 (result = position)</td><td>3 + a pointer list</td></tr>
+<tr><td>Temporaries in the symbol table</td><td>Yes (each tᵢ is a name)</td><td>No (a result is referred to by its position)</td><td>No</td></tr>
+<tr><td>Space</td><td>Most</td><td><b>Least</b></td><td>Between (pointer list extra; triples can be shared)</td></tr>
+<tr><td>Moving an instruction (code motion)</td><td><b>Easy</b>: references are by name</td><td><b>Hard</b>: every (i) that refers to a moved triple must change</td><td><b>Easy</b>: permute the pointer list only</td></tr>
+<tr><td>Best for</td><td>Optimising compilers</td><td>Compact storage</td><td>Optimising compilers that want triple-sized storage</td></tr>
+</tbody></table></div>
+
+<p>Run the generator on the running example and switch between the views:</p>
+<div class="tac-gen" data-show="tree dag postfix tac quad triple indirect">
+a = b * -c + b * -c;
+</div>
+<p>From the DAG the two copies of <code>b * minus c</code> collapse into one: <code>t1 = minus c; t2 = b * t1; t3 = t2 + t2; a = t3</code>.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="ssa">
+<h2>Static single-assignment (SSA) form</h2>
+
+<div class="callout def">
+  <div class="callout-title">SSA</div>
+  <p>A program is in <strong>SSA form</strong> if every variable is assigned <em>exactly once</em> in the program text. Each assignment to <code>x</code>
+  creates a new version <code>x1, x2, …</code>; each use refers to the version that reaches it. Where control paths merge and different versions reach,
+  a <strong>φ-function</strong> selects the version from the path actually taken.</p>
+</div>
+
+<div class="grid-2">
+<div class="card c1"><h4>Straight-line code</h4>
+<pre><code>p = a + b         p1 = a + b
+q = p - c    ⇒    q1 = p1 - c
+p = q * d         p2 = q1 * d
+p = e - p         p3 = e - p2
+q = p + q         q2 = p3 + q1</code></pre>
+</div>
+<div class="card c4"><h4>With a join: φ</h4>
+<pre><code>if (flag) x = -1;        if (flag) x1 = -1;
+else x = 1;         ⇒    else x2 = 1;
+y = x * a;               x3 = φ(x1, x2);
+                         y1 = x3 * a;</code></pre>
+</div>
+</div>
+
+<p>SSA makes every use point to exactly one definition (use-def chains are explicit), which simplifies constant propagation, dead-code elimination
+and register allocation.</p>
+
+<h3>Counting variables in SSA form (GATE pattern)</h3>
+<p>Typical question: "the minimum number of total variables required to convert the code to SSA form". Count one variable per <em>assignment</em>
+(each gets a new version) plus every original variable that is <em>used before being assigned</em> (it keeps its original name as the incoming value).</p>
+
+<div class="dag-block" data-live="x y">
+x = u - t
+y = x * v
+x = y + w
+y = t - z
+y = x * y
+</div>
+
+<ol class="steps">
+  <li>Assignments: x1 = u − t; y1 = x1 * v; x2 = y1 + w; y2 = t − z; y3 = x2 * y2 → 5 new versions.</li>
+  <li>Variables used but never (or not yet) assigned: u, t, v, w, z → 5.</li>
+  <li>Total = 5 + 5 = <b>10</b>.</li>
+</ol>
+
+<div class="callout trap">
+  <div class="callout-title">Trap: an original that is later assigned</div>
+  <p>In <code>a = b + c; b = a − d; c = b + c; d = a − d</code> the variables b, c, d are each used before being assigned: the original values
+  b, c, d count (3), plus the 4 new versions a1, b1, c1, d1 → 7. Do not count both "b" and "b0" for the same incoming value.</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="types">
+<h2>Types, declarations and conversions</h2>
+
+<p>While translating, the compiler uses each name's <strong>type</strong> (from the symbol table) to compute storage and to check and convert
+operands. For declarations, a running <code>offset</code> assigns relative addresses: <code>int x; float y;</code> with int = 4 and float = 8 bytes gives
+x offset 0, y offset 4, and the next free offset 12. An array type <code>int[2][3]</code> is <code>array(2, array(3, integer))</code> with width
+2 × 3 × 4 = 24.</p>
+
+<div class="callout def">
+  <div class="callout-title">Type checking and coercion</div>
+  <p><strong>Type checking</strong> verifies that operand types match an operator's expectation, by <em>synthesis</em> (type of an expression from
+  its subexpressions) or <em>inference</em> (from how a name is used). <strong>Coercion</strong> is an implicit conversion inserted by the compiler;
+  <strong>casting</strong> is explicit. <strong>Widening</strong> conversions preserve information (int → long → float → double); narrowing ones may
+  lose it and usually need a cast.</p>
+</div>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 160" role="img" aria-label="Widening hierarchy">
+  <rect class="box c1" x="40" y="60" width="90" height="36" rx="6"/><text class="txt mid mono" x="85" y="83">char</text>
+  <rect class="box c1" x="40" y="110" width="90" height="36" rx="6"/><text class="txt mid mono" x="85" y="133">byte</text>
+  <rect class="box c1" x="170" y="85" width="90" height="36" rx="6"/><text class="txt mid mono" x="215" y="108">short</text>
+  <rect class="box c4" x="300" y="60" width="90" height="36" rx="6"/><text class="txt mid mono" x="345" y="83">int</text>
+  <rect class="box c4" x="430" y="60" width="90" height="36" rx="6"/><text class="txt mid mono" x="475" y="83">long</text>
+  <rect class="box c2" x="560" y="60" width="90" height="36" rx="6"/><text class="txt mid mono" x="605" y="83">float</text>
+  <rect class="box c2" x="560" y="10" width="90" height="36" rx="6"/><text class="txt mid mono" x="605" y="33">double</text>
+  <line class="ln" x1="130" y1="128" x2="168" y2="108" marker-end="url(#arr)"/>
+  <line class="ln" x1="130" y1="78" x2="298" y2="78" marker-end="url(#arr)"/>
+  <line class="ln" x1="260" y1="100" x2="298" y2="86" marker-end="url(#arr)"/>
+  <line class="ln" x1="390" y1="78" x2="428" y2="78" marker-end="url(#arr)"/>
+  <line class="ln" x1="520" y1="78" x2="558" y2="78" marker-end="url(#arr)"/>
+  <line class="ln" x1="605" y1="60" x2="605" y2="48" marker-end="url(#arr)"/>
+  <text class="txt small muted" x="40" y="30">widening: any path upward/rightward is allowed implicitly</text>
+</svg>
+<figcaption><b>Figure 9.3</b> Widening hierarchy for primitive types (Java-style; Dragon book Fig. 6.25a).</figcaption>
+</figure>
+
+<div class="formula">
+  <div class="f-name">Translating E → E1 + E2 with coercion</div>
+  <div class="f-expr">E.type = max(E1.type, E2.type); a1 = widen(E1.addr, E1.type, E.type); a2 = widen(E2.addr, E2.type, E.type); E.addr = new Temp(); gen(E.addr = a1 + a2)</div>
+  <div class="f-where">widen(a, t, w) returns a unchanged if t = w, else emits <code>temp = (w) a</code> such as <code>t1 = inttofloat i</code> and returns temp. max = the higher type in the hierarchy.</div>
+</div>
+<p>Example: <code>x = 2 * 3.14 + i</code> with i an int: <code>t1 = inttofloat 2</code> (or the constant is converted at compile time); <code>t2 = t1 * 3.14</code>;
+<code>t3 = inttofloat i</code>; <code>t4 = t2 + t3</code>; <code>x = t4</code>.</p>
+
+<p><b>Type equivalence</b>: two type expressions are <em>structurally</em> equivalent if they are the same basic type or are built by the same
+constructor from structurally equivalent types; <em>name</em> equivalence additionally requires the same type name. Overloaded operators
+(<code>+</code> for int and float) are resolved from the operand types.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="arrays">
+<h2>Array references</h2>
+
+<p>Array elements are stored in consecutive locations. For an element of width w the compiler turns the index expression into a byte offset.</p>
+
+<div class="formula">
+  <div class="f-name">One-dimensional A[low .. high]</div>
+  <div class="f-expr">addr(A[i]) = base + (i − low) × w = i × w + (base − low × w)</div>
+  <div class="f-where">base − low × w is a constant computed at compile time, so only i × w is computed at run time. With low = 0 (C): base + i × w.</div>
+</div>
+
+<div class="formula">
+  <div class="f-name">Two-dimensional A[l1 .. h1][l2 .. h2], n1 = h1 − l1 + 1, n2 = h2 − l2 + 1</div>
+  <div class="f-expr">row-major: base + ((i − l1) × n2 + (j − l2)) × w &nbsp;·&nbsp; column-major: base + ((j − l2) × n1 + (i − l1)) × w</div>
+  <div class="f-where">Row-major (C, Pascal): rows stored one after another, the last index varies fastest. Column-major (Fortran): columns stored one after another, the first index varies fastest.</div>
+</div>
+
+<div class="formula">
+  <div class="f-name">k dimensions, row-major, lower bounds 0</div>
+  <div class="f-expr">addr = base + ((…((i1 × n2 + i2) × n3 + i3) …) × nk + ik) × w</div>
+  <div class="f-where">3-D A[n1][n2][n3]: base + (i × n2 × n3 + j × n3 + k) × w. Column-major reverses the roles: base + (k × n1 × n2 + j × n1 + i) × w.</div>
+</div>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 200" role="img" aria-label="Row-major and column-major layouts of a 2 by 3 array">
+  <text class="txt bold" x="20" y="20">A[2][3] (0-based)</text>
+  <g>
+    <rect class="box c1" x="20" y="35" width="50" height="30"/><text class="txt mid mono small" x="45" y="55">0,0</text>
+    <rect class="box c1" x="70" y="35" width="50" height="30"/><text class="txt mid mono small" x="95" y="55">0,1</text>
+    <rect class="box c1" x="120" y="35" width="50" height="30"/><text class="txt mid mono small" x="145" y="55">0,2</text>
+    <rect class="box c4" x="20" y="65" width="50" height="30"/><text class="txt mid mono small" x="45" y="85">1,0</text>
+    <rect class="box c4" x="70" y="65" width="50" height="30"/><text class="txt mid mono small" x="95" y="85">1,1</text>
+    <rect class="box c4" x="120" y="65" width="50" height="30"/><text class="txt mid mono small" x="145" y="85">1,2</text>
+  </g>
+  <text class="txt bold" x="230" y="55">Row-major</text>
+  <g>
+    <rect class="box c1" x="340" y="35" width="60" height="30"/><text class="txt mid mono small" x="370" y="55">0,0</text>
+    <rect class="box c1" x="400" y="35" width="60" height="30"/><text class="txt mid mono small" x="430" y="55">0,1</text>
+    <rect class="box c1" x="460" y="35" width="60" height="30"/><text class="txt mid mono small" x="490" y="55">0,2</text>
+    <rect class="box c4" x="520" y="35" width="60" height="30"/><text class="txt mid mono small" x="550" y="55">1,0</text>
+    <rect class="box c4" x="580" y="35" width="60" height="30"/><text class="txt mid mono small" x="610" y="55">1,1</text>
+    <rect class="box c4" x="640" y="35" width="60" height="30"/><text class="txt mid mono small" x="670" y="55">1,2</text>
+  </g>
+  <text class="txt bold" x="230" y="135">Column-major</text>
+  <g>
+    <rect class="box c1" x="340" y="115" width="60" height="30"/><text class="txt mid mono small" x="370" y="135">0,0</text>
+    <rect class="box c4" x="400" y="115" width="60" height="30"/><text class="txt mid mono small" x="430" y="135">1,0</text>
+    <rect class="box c1" x="460" y="115" width="60" height="30"/><text class="txt mid mono small" x="490" y="135">0,1</text>
+    <rect class="box c4" x="520" y="115" width="60" height="30"/><text class="txt mid mono small" x="550" y="135">1,1</text>
+    <rect class="box c1" x="580" y="115" width="60" height="30"/><text class="txt mid mono small" x="610" y="135">0,2</text>
+    <rect class="box c4" x="640" y="115" width="60" height="30"/><text class="txt mid mono small" x="670" y="135">1,2</text>
+  </g>
+  <text class="txt small muted" x="340" y="90">offset of [i][j] = (i × 3 + j) × w</text>
+  <text class="txt small muted" x="340" y="170">offset of [i][j] = (j × 2 + i) × w</text>
+</svg>
+<figcaption><b>Figure 9.4</b> Same array, two layouts.</figcaption>
+</figure>
+
+<h3>Worked address calculations</h3>
+<ul>
+  <li><b>A[1..10][1..15]</b>, w = 4, base 1000. n1 = 10, n2 = 15. A[5][7] row-major: ((5−1)·15 + (7−1))·4 = 66·4 = 264 → <b>1264</b>.
+  Column-major: ((7−1)·10 + (5−1))·4 = 64·4 = 256 → <b>1256</b>.</li>
+  <li><b>A[−2..2][1..6]</b>, w = 4, base 2000, row-major. n2 = 6. A[1][4]: ((1+2)·6 + (4−1))·4 = 21·4 = 84 → <b>2084</b>.</li>
+  <li><b>A[0..4][0..5][0..6]</b>, w = 2, base 500. A[2][3][4] row-major: (2·6·7 + 3·7 + 4)·2 = 109·2 = 218 → <b>718</b>; column-major:
+  (4·5·6 + 3·5 + 2)·2 = 137·2 = 274 → <b>774</b>.</li>
+</ul>
+
+<h3>TAC for array references</h3>
+<p>Translation scheme (Dragon book): <code>L → id [E]</code>: <code>L.addr = new Temp(); gen(L.addr = E.addr * L.type.width)</code>;
+<code>L → L1 [E]</code>: <code>t = new Temp(); L.addr = new Temp(); gen(t = E.addr * L.type.width); gen(L.addr = L1.addr + t)</code>; then
+<code>E → L</code>: <code>gen(E.addr = L.array.base [ L.addr ])</code>. For <code>int a[10][20]</code> (row width 20 × 4 = 80):</p>
+<div class="tac-gen" data-show="tac quad triple" data-arrays="a 10 20" data-width="4">
+x = a[i][j];
+</div>
+<pre><code>t1 = i * 80      // row offset: i × (20 × 4)
+t2 = j * 4       // column offset
+t3 = t1 + t2
+t4 = a[t3]
+x  = t4</code></pre>
+<p>Storing into an element uses <code>x[i] = y</code>: <code>a[i] = b + c</code> with <code>int a[10]</code> → <code>t1 = i * 4; t2 = b + c; a[t1] = t2</code>.
+Try matrix multiplication's inner statement:</p>
+<div class="tac-gen" data-show="tac" data-arrays="a 10 10; b 10 10; c 10 10" data-width="8">
+c[i][j] = c[i][j] + a[i][k] * b[k][j];
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="boolean">
+<h2>Boolean expressions</h2>
+
+<p>Boolean expressions are used for two purposes: to compute a <em>value</em> (<code>x = a &lt; b</code>) and to <em>alter the flow of control</em>
+(<code>if (a &lt; b) …</code>). Two translations follow.</p>
+
+<div class="grid-2">
+<div class="card c1"><h4>Numerical representation</h4>
+<p>Encode true = 1, false = 0 and evaluate like arithmetic: <code>x = a &lt; b || c &lt; d</code> →</p>
+<pre><code>t1 = a &lt; b
+t2 = c &lt; d
+t3 = t1 || t2
+x  = t3</code></pre>
+<p>A relational test can also be turned into a value with jumps: <code>100: if a &lt; b goto 103; 101: t = 0; 102: goto 104; 103: t = 1; 104: …</code></p>
+</div>
+<div class="card c4"><h4>Jumping (short-circuit) code</h4>
+<p><code>&amp;&amp;</code>, <code>||</code>, <code>!</code> do not appear in the code; the <em>position</em> reached represents the value. In <code>B1 || B2</code>, if B1
+is true the whole thing is true without evaluating B2; in <code>B1 &amp;&amp; B2</code>, if B1 is false the whole thing is false.</p>
+<p>Required by C, Java (<code>&amp;&amp;</code>, <code>||</code> are short-circuit by definition): <code>p != NULL &amp;&amp; p-&gt;x &gt; 0</code> is safe.</p>
+</div>
+</div>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Production</th><th>Inherited labels (B.true, B.false)</th><th>Code</th></tr></thead>
+<tbody>
+<tr><td>B → B1 || B2</td><td>B1.true = B.true; B1.false = newlabel(); B2.true = B.true; B2.false = B.false</td><td>B1.code ‖ label(B1.false) ‖ B2.code</td></tr>
+<tr><td>B → B1 &amp;&amp; B2</td><td>B1.true = newlabel(); B1.false = B.false; B2.true = B.true; B2.false = B.false</td><td>B1.code ‖ label(B1.true) ‖ B2.code</td></tr>
+<tr><td>B → ! B1</td><td>B1.true = B.false; B1.false = B.true</td><td>B1.code</td></tr>
+<tr><td>B → E1 rel E2</td><td>—</td><td>E1.code ‖ E2.code ‖ gen(if E1.addr rel E2.addr goto B.true) ‖ gen(goto B.false)</td></tr>
+<tr><td>B → true / false</td><td>—</td><td>gen(goto B.true) / gen(goto B.false)</td></tr>
+</tbody></table></div>
+
+<p>The generator applies the "fall-through" improvement (Dragon §6.6.5): when the true exit is the next instruction it emits <code>ifFalse … goto
+B.false</code> instead of an <code>if</code> plus a <code>goto</code>.</p>
+<div class="tac-gen" data-show="tac">
+if (a &lt; b || c &lt; d &amp;&amp; e &lt; f) x = 1;
+</div>
+<pre><code>    if a &lt; b goto L2           // first operand of || true → body
+    ifFalse c &lt; d goto L1      // &amp;&amp;: one false operand → skip the body
+    ifFalse e &lt; f goto L1
+L2: x = 1
+L1:</code></pre>
+<p>Precedence: <code>&amp;&amp;</code> binds tighter than <code>||</code>, so the condition is <code>a &lt; b || (c &lt; d &amp;&amp; e &lt; f)</code>.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="control-flow">
+<h2>Control-flow statements</h2>
+
+<p>Each statement S gets an inherited label <code>S.next</code> (where control goes after S); each condition B gets <code>B.true</code> and
+<code>B.false</code>.</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 300" role="img" aria-label="Code layouts for if, if-else and while">
+  <text class="txt bold c1" x="20" y="20">if (B) S1</text>
+  <rect class="box c1" x="20" y="35" width="190" height="40" rx="4"/><text class="txt mid small" x="115" y="53">B.code</text><text class="txt mid tiny" x="115" y="68">jumps to B.true / B.false</text>
+  <rect class="box c4" x="20" y="95" width="190" height="40" rx="4"/><text class="txt mid small" x="115" y="120">S1.code</text>
+  <text class="txt small mono" x="20" y="90">B.true:</text>
+  <text class="txt small mono" x="20" y="155">B.false = S.next:</text>
+  <path class="ln c1" d="M210,60 C240,60 240,150 212,150" marker-end="url(#arr-c1)"/>
+
+  <text class="txt bold c1" x="270" y="20">if (B) S1 else S2</text>
+  <rect class="box c1" x="270" y="35" width="190" height="40" rx="4"/><text class="txt mid small" x="365" y="60">B.code</text>
+  <text class="txt small mono" x="270" y="90">B.true:</text>
+  <rect class="box c4" x="270" y="95" width="190" height="36" rx="4"/><text class="txt mid small" x="365" y="118">S1.code</text>
+  <rect class="box plain" x="270" y="131" width="190" height="26" rx="4"/><text class="txt mid small mono" x="365" y="149">goto S.next</text>
+  <text class="txt small mono" x="270" y="172">B.false:</text>
+  <rect class="box c2" x="270" y="177" width="190" height="36" rx="4"/><text class="txt mid small" x="365" y="200">S2.code</text>
+  <text class="txt small mono" x="270" y="232">S.next:</text>
+  <path class="ln c1" d="M460,60 C495,60 495,170 462,170" marker-end="url(#arr-c1)"/>
+  <path class="ln c3" d="M460,144 C520,144 520,228 462,228" marker-end="url(#arr-c3)"/>
+
+  <text class="txt bold c1" x="540" y="20">while (B) S1</text>
+  <text class="txt small mono" x="540" y="40">begin:</text>
+  <rect class="box c1" x="540" y="45" width="190" height="40" rx="4"/><text class="txt mid small" x="635" y="70">B.code</text>
+  <text class="txt small mono" x="540" y="100">B.true:</text>
+  <rect class="box c4" x="540" y="105" width="190" height="36" rx="4"/><text class="txt mid small" x="635" y="128">S1.code</text>
+  <rect class="box plain" x="540" y="141" width="190" height="26" rx="4"/><text class="txt mid small mono" x="635" y="159">goto begin</text>
+  <text class="txt small mono" x="540" y="186">B.false = S.next:</text>
+  <path class="ln c3" d="M540,154 C505,154 505,40 538,40" marker-end="url(#arr-c3)"/>
+  <path class="ln c1" d="M730,70 C760,70 760,182 732,182" marker-end="url(#arr-c1)"/>
+  <text class="txt tiny muted" x="20" y="285">do S1 while (B): begin: S1.code; B.code with B.true = begin, B.false = S.next — the body runs at least once and only one test per iteration.</text>
+</svg>
+<figcaption><b>Figure 9.5</b> Code layouts (Dragon book Fig. 6.35).</figcaption>
+</figure>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Statement</th><th>Semantic rules</th></tr></thead>
+<tbody>
+<tr><td>S → if (B) S1</td><td>B.true = newlabel(); B.false = S1.next = S.next; S.code = B.code ‖ label(B.true) ‖ S1.code</td></tr>
+<tr><td>S → if (B) S1 else S2</td><td>B.true = newlabel(); B.false = newlabel(); S1.next = S2.next = S.next; S.code = B.code ‖ label(B.true) ‖ S1.code ‖ gen(goto S.next) ‖ label(B.false) ‖ S2.code</td></tr>
+<tr><td>S → while (B) S1</td><td>begin = newlabel(); B.true = newlabel(); B.false = S.next; S1.next = begin; S.code = label(begin) ‖ B.code ‖ label(B.true) ‖ S1.code ‖ gen(goto begin)</td></tr>
+<tr><td>S → do S1 while (B)</td><td>begin = newlabel(); B.true = begin; B.false = S.next; S.code = label(begin) ‖ S1.code ‖ B.code</td></tr>
+<tr><td>S → S1 S2</td><td>S1.next = newlabel(); S2.next = S.next; S.code = S1.code ‖ label(S1.next) ‖ S2.code</td></tr>
+</tbody></table></div>
+
+<p>Nested statements compose: Dragon's example <code>while (a &lt; b) if (c &lt; d) x = y + z; else x = y − z;</code></p>
+<div class="tac-gen" data-show="tac">
+while (a &lt; b) { if (c &lt; d) x = y + z; else x = y - z; }
+</div>
+<pre><code>L1: ifFalse a &lt; b goto L2
+    ifFalse c &lt; d goto L3
+    t1 = y + z
+    x = t1
+    goto L4
+L3: t2 = y - z
+    x = t2
+L4: goto L1
+L2:</code></pre>
+
+<h3>do-while and for</h3>
+<div class="tac-gen" data-show="tac" data-arrays="a 100" data-width="4">
+do { i = i + 1; } while (a[i] &lt; v);
+</div>
+<p>A <code>for (init; B; step) S</code> is translated as <code>init; while (B) { S; step; }</code>. For <code>for (i = 0; i &lt; n; i++) s = s + a[i];</code> (int a):</p>
+<pre><code>    i = 0
+L1: ifFalse i &lt; n goto L2
+    t1 = i * 4
+    t2 = a[t1]
+    t3 = s + t2
+    s = t3
+    t4 = i + 1
+    i = t4
+    goto L1
+L2:</code></pre>
+
+<h3>switch statements</h3>
+<p><code>switch (E) { case V1: S1 … case Vn−1: Sn−1 default: Sn }</code> is translated by evaluating E once into t, then testing:</p>
+<div class="grid-2">
+<pre><code>    code to evaluate E into t
+    goto test
+L1: code for S1
+    goto next
+L2: code for S2
+    goto next
+    …
+Ln: code for Sn
+    goto next
+test: if t = V1 goto L1
+      if t = V2 goto L2
+      …
+      goto Ln
+next:</code></pre>
+<div>
+<p>Putting the tests at the end lets a code generator recognise the sequence and emit a jump table or the special <code>case t V1 L1</code> quadruples.</p>
+<ul>
+  <li>Few cases: a sequence of conditional jumps (linear).</li>
+  <li>Many cases in a dense range: a <b>jump table</b> indexed by t − Vmin (constant time).</li>
+  <li>Many sparse cases: a hash table or a binary search over the values.</li>
+</ul>
+</div>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="backpatching">
+<h2>Backpatching</h2>
+
+<p>The label scheme above needs inherited attributes (B.true, S.next) — not available in one bottom-up pass. <strong>Backpatching</strong> emits jumps
+with their targets left blank, keeps <em>lists</em> of such incomplete jumps as synthesised attributes, and fills the targets in when they become
+known. This allows one-pass code generation during LR parsing.</p>
+
+<div class="grid-2">
+<div class="card c1"><h4>Three list functions</h4>
+<ul>
+  <li><code>makelist(i)</code>: new list containing only instruction i.</li>
+  <li><code>merge(p1, p2)</code>: concatenation of the lists p1 and p2.</li>
+  <li><code>backpatch(p, i)</code>: insert i as the target of every jump on list p.</li>
+</ul>
+<p>Attributes: <code>B.truelist</code>, <code>B.falselist</code> (jumps to fill with the true / false targets), <code>S.nextlist</code> (jumps to the code after S).
+Marker <code>M → ε { M.instr = nextinstr }</code> records an instruction number; <code>N → ε</code> emits a <code>goto _</code> and puts it on N.nextlist.</p>
+</div>
+<div class="card c4"><h4>Boolean rules</h4>
+<pre><code>B → B1 || M B2  { backpatch(B1.falselist, M.instr);
+                  B.truelist  = merge(B1.truelist, B2.truelist);
+                  B.falselist = B2.falselist; }
+B → B1 &amp;&amp; M B2  { backpatch(B1.truelist, M.instr);
+                  B.truelist  = B2.truelist;
+                  B.falselist = merge(B1.falselist, B2.falselist); }
+B → ! B1        { swap truelist and falselist }
+B → E1 rel E2   { B.truelist  = makelist(nextinstr);
+                  B.falselist = makelist(nextinstr + 1);
+                  emit('if' E1 rel E2 'goto _');
+                  emit('goto _'); }</code></pre>
+</div>
+</div>
+
+<h3>Worked example: <code>a &lt; b || c &lt; d &amp;&amp; e &lt; f</code>, first instruction 100</h3>
+<ol class="steps">
+  <li><code>a &lt; b</code>: emit 100 <code>if a &lt; b goto _</code>, 101 <code>goto _</code>. truelist {100}, falselist {101}.</li>
+  <li>The marker before <code>c &lt; d &amp;&amp; …</code> records M.instr = 102.</li>
+  <li><code>c &lt; d</code>: 102 <code>if c &lt; d goto _</code>, 103 <code>goto _</code>. Marker records 104. <code>e &lt; f</code>: 104 <code>if e &lt; f goto _</code>, 105 <code>goto _</code>.</li>
+  <li>Reduce <code>&amp;&amp;</code>: backpatch({102}, 104). truelist {104}, falselist {103, 105}.</li>
+  <li>Reduce <code>||</code>: backpatch({101}, 102). truelist = {100} ∪ {104} = {100, 104}; falselist = {103, 105}.</li>
+</ol>
+<pre><code>100: if a &lt; b goto _      ← true exit
+101: goto 102
+102: if c &lt; d goto 104
+103: goto _               ← false exit
+104: if e &lt; f goto _      ← true exit
+105: goto _               ← false exit</code></pre>
+<p>The four blanks are filled later by the enclosing statement: for <code>if (B) S1</code>, the truelist gets the first instruction of S1 and the
+falselist joins S.nextlist.</p>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Statement</th><th>Backpatching actions</th></tr></thead>
+<tbody>
+<tr><td>S → if (B) M S1</td><td>backpatch(B.truelist, M.instr); S.nextlist = merge(B.falselist, S1.nextlist)</td></tr>
+<tr><td>S → if (B) M1 S1 N else M2 S2</td><td>backpatch(B.truelist, M1.instr); backpatch(B.falselist, M2.instr); S.nextlist = merge(S1.nextlist, N.nextlist, S2.nextlist)</td></tr>
+<tr><td>S → while M1 (B) M2 S1</td><td>backpatch(S1.nextlist, M1.instr); backpatch(B.truelist, M2.instr); S.nextlist = B.falselist; emit(goto M1.instr)</td></tr>
+<tr><td>S → { L }</td><td>S.nextlist = L.nextlist</td></tr>
+<tr><td>L → L1 M S</td><td>backpatch(L1.nextlist, M.instr); L.nextlist = S.nextlist</td></tr>
+</tbody></table></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="calls">
+<h2>Procedure calls and declarations in TAC</h2>
+<p>A call evaluates its arguments into addresses, emits one <code>param</code> per argument, then <code>call p, n</code>. For <code>n = f(a[i])</code>
+with int a:</p>
+<pre><code>t1 = i * 4
+t2 = a[t1]
+param t2
+t3 = call f, 1
+n  = t3</code></pre>
+<p>For nested calls <code>p(x, q(y))</code> the inner call is evaluated first: <code>param y; t1 = call q, 1; param x; param t1; call p, 2</code>.
+(Some schemes evaluate all arguments first and then emit all <code>param</code>s, which keeps params of different calls from interleaving.)
+The procedure body ends with <code>return</code> or <code>return x</code>; the run-time calling sequence (Chapter 08) implements these instructions.</p>
+<div class="callout note">
+  <div class="callout-title">Try it in the generator</div>
+  <p>The generator handles assignments, arrays, <code>if</code>/<code>else</code>, <code>while</code>, <code>do-while</code>, <code>for</code>,
+  <code>x++</code>, <code>x += e</code>, boolean operators and calls. It evaluates every argument of a call first, then emits the
+  <code>param</code>s, then the <code>call</code>. Edit the loop below and compare it with the layouts above.</p>
+</div>
+<div class="tac-gen" data-show="tac quad triple">
+for (i = 0; i &lt; n; i++) s = s + f(a[i], i);
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="worked">
+<h2>Worked GATE-style problems</h2>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">W1</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>One of the purposes of using intermediate code in compilers is to</p>
+  <ol class="opts"><li>make parsing and semantic analysis simpler</li><li>improve error recovery and error reporting</li><li>increase the chances of reusing the machine-independent code optimiser in other compilers</li><li>improve the register allocation</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>An IR decouples front and back ends; the optimiser that works on the IR is shared across languages and targets. <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="10">
+  <div class="q-head"><span class="q-num">W2</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>The minimum number of total variables required to convert the following code to static single assignment form is ____.</p>
+<pre><code>x = u - t;
+y = x * v;
+x = y + w;
+y = t - z;
+y = x * y;</code></pre>
+  <details class="solution"><summary>Solution</summary><div><p>New versions: x1, y1, x2, y2, y3 (5). Original inputs used: u, t, v, w, z (5). Total <span class="ans">10</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="8">
+  <div class="q-head"><span class="q-num">W3</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>The least number of temporary variables required to create three-address code in static single assignment form for the expression
+  <code>q + r/3 + s − t*5 + u*v/w</code> is ____.</p>
+  <details class="solution"><summary>Solution</summary><div><p>SSA forbids reusing a temporary, and there is no common subexpression, so one temporary per operator: t1 = r/3; t2 = q + t1; t3 = t2 + s; t4 = t*5; t5 = t3 − t4; t6 = u*v; t7 = t6/w; t8 = t5 + t7 → <span class="ans">8</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="9">
+  <div class="q-head"><span class="q-num">W4</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>How many nodes does the DAG for the expression <code>a + a * (b − c) + (b − c) * d</code> have?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Leaves a, b, c, d (4) + nodes −, * (a, −), * (−, d), + (a, *), + (+, *) (5) = <span class="ans">9</span>. (The syntax tree has 13.)</p></div></details>
+</div>
+
+<div class="q nat" data-answer="6">
+  <div class="q-head"><span class="q-num">W5</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Number of nodes in the DAG of <code>(a + b) * (a + b) + c</code>?</p>
+  <details class="solution"><summary>Solution</summary><div><p>a, b, + (shared), * (both operands the same +), c, + → <span class="ans">6</span> (syntax tree: 9).</p></div></details>
+</div>
+
+<div class="q nat" data-answer="5">
+  <div class="q-head"><span class="q-num">W6</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Number of nodes in the DAG of <code>a * b + a * b + a * b</code> (+ is left-associative)?</p>
+  <details class="solution"><summary>Solution</summary><div><p>a, b, * (one shared node), + (*, *), + (+, *) → <span class="ans">5</span>. The two + nodes differ (different left children).</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W7</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>In which intermediate representation can instructions be moved during optimisation by changing only a list of pointers, while keeping the compact
+  three-field records?</p>
+  <ol class="opts"><li>Quadruples</li><li>Indirect triples</li><li>Triples</li><li>Postfix notation</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">B</span>. Triples refer to results by position, so moving one breaks references; quadruples are easy to move but use four fields.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">W8</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>For <code>a = b * -c + b * -c</code>, which is the triple representation of the instruction that adds the two products?</p>
+  <ol class="opts"><li>(4) + (1) (3)</li><li>(4) + t2 t4</li><li>(4) + b (3)</li><li>(5) + (1) (3)</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>(0) minus c; (1) * b (0); (2) minus c; (3) * b (2); (4) + (1) (3); (5) = a (4). <span class="ans">A</span>. Option B is the quadruple style (named temporaries).</p></div></details>
+</div>
+
+<div class="q nat" data-answer="1264">
+  <div class="q-head"><span class="q-num">W9</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>A two-dimensional array A[1..10][1..15] of 4-byte integers is stored in row-major order starting at address 1000. The address of A[5][7] is ____.</p>
+  <details class="solution"><summary>Solution</summary><div><p>1000 + ((5 − 1) × 15 + (7 − 1)) × 4 = 1000 + 66 × 4 = <span class="ans">1264</span>. (Column-major: 1000 + (6 × 10 + 4) × 4 = 1256.)</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">W10</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>For <code>int a[10][20]</code> (4-byte int, row-major, 0-based), which TAC computes <code>x = a[i][j]</code>?</p>
+  <ol class="opts"><li>t1 = i * 20; t2 = t1 + j; x = a[t2]</li><li>t1 = i * 40; t2 = j * 4; t3 = t1 + t2; x = a[t3]</li><li>t1 = j * 80; t2 = i * 4; t3 = t1 + t2; x = a[t3]</li><li>t1 = i * 80; t2 = j * 4; t3 = t1 + t2; x = a[t3]</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Row width = 20 × 4 = 80 bytes; the TAC index is a byte offset. <span class="ans">D</span>. (A computes an element index, not a byte offset; C is column-major.)</p></div></details>
+</div>
+
+<div class="q nat" data-answer="2">
+  <div class="q-head"><span class="q-num">W11</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>What is the minimum number of temporaries needed in three-address code for <code>x = a + b * c − d / e</code>, if temporaries may be reused but
+  the result may be stored in <code>x</code> only by the final copy?</p>
+  <details class="solution"><summary>Solution</summary><div><p>t1 = b*c; t1 = a + t1; t2 = d/e; t1 = t1 − t2; x = t1. While computing d/e the value of a + b*c is live, so 2 are needed: <span class="ans">2</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W12</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>Backpatching <code>a &lt; b || c &lt; d &amp;&amp; e &lt; f</code> starting at instruction 100 (each relational test emits <code>if … goto _</code> followed by
+  <code>goto _</code>). After the whole expression is reduced, the truelist and falselist are</p>
+  <ol class="opts"><li>{100, 102}, {103, 105}</li><li>{100, 104}, {103, 105}</li><li>{104}, {101, 103, 105}</li><li>{100, 104}, {101, 105}</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>101 is backpatched to 102 by <code>||</code>, 102 to 104 by <code>&amp;&amp;</code>. Remaining true exits 100, 104; false exits 103, 105. <span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">W13</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>The postfix form of <code>a = b * -c + b * -c</code> (unary minus written <code>minus</code>) is</p>
+  <ol class="opts"><li>a b c * minus b c * minus + =</li><li>= a + * b minus c * b minus c</li><li>a b c minus * b c minus * + =</li><li>a b minus c * b minus c * + =</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Post-order of the syntax tree. <span class="ans">C</span>. (B is prefix.)</p></div></details>
+</div>
+
+<div class="q nat" data-answer="7">
+  <div class="q-head"><span class="q-num">W14</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>Minimum total number of variables in SSA form for</p>
+<pre><code>a = b + c;
+b = a - d;
+c = b + c;
+d = a - d;</code></pre>
+  <details class="solution"><summary>Solution</summary><div><p>Inputs used before assignment: b, c, d (3). New versions a1, b1, c1, d1 (4). Total <span class="ans">7</span>: a1 = b + c; b1 = a1 − d; c1 = b1 + c; d1 = a1 − d.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A,C,D">
+  <div class="q-head"><span class="q-num">W15</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>Which are TRUE?</p>
+  <ol class="opts"><li>In SSA form each variable is defined exactly once in the program text.</li><li>A φ-function is a machine instruction executed at run time to choose a value.</li><li>Quadruples need temporaries to be entered in the symbol table, triples do not.</li><li>A DAG for an expression identifies its common subexpressions.</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>φ is a notational device placed at join points; it is removed (by copies on the incoming edges) before code generation. <span class="ans">A, C, D</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="718">
+  <div class="q-head"><span class="q-num">W16</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>A[0..4][0..5][0..6] has 2-byte elements stored in row-major order starting at 500. Address of A[2][3][4]?</p>
+  <details class="solution"><summary>Solution</summary><div><p>(2 × 6 × 7 + 3 × 7 + 4) × 2 = (84 + 21 + 4) × 2 = 218 → <span class="ans">718</span>. (Column-major: (4 × 30 + 3 × 5 + 2) × 2 = 274 → 774.)</p></div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="practice">
+<h2>Practice set</h2>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P1</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Three-address code instructions have at most</p>
+  <ol class="opts"><li>three operators on the right-hand side</li><li>one operator on the right-hand side</li><li>three operands on the right-hand side</li><li>two assignments</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="11">
+  <div class="q-head"><span class="q-num">P2</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Number of nodes in the syntax tree (not DAG) of <code>a * b + a * b + a * b</code>?</p>
+  <details class="solution"><summary>Solution</summary><div><p>5 operators + 6 operand leaves = <span class="ans">11</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="10">
+  <div class="q-head"><span class="q-num">P3</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Number of edges in the DAG of <code>a + a * (b − c) + (b − c) * d</code>?</p>
+  <details class="solution"><summary>Solution</summary><div><p>5 binary operator nodes × 2 out-edges = <span class="ans">10</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">P4</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Which representation uses the least space for the same code?</p>
+  <ol class="opts"><li>Quadruples</li><li>Indirect triples</li><li>Syntax tree</li><li>Triples</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">D</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P5</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Postfix of <code>(a + b) * (c − d)</code>?</p>
+  <ol class="opts"><li>a b + c d − *</li><li>a b c d + − *</li><li>* + a b − c d</li><li>a + b c − d *</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">A</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="5">
+  <div class="q-head"><span class="q-num">P6</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>With a fresh temporary for every operator (no reuse, no CSE), how many temporaries does <code>x = (a − b) * (c + d) / (a − b)</code> need?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Operators −, +, *, −, / → <span class="ans">5</span>. With CSE (from the DAG) only 4: the second a − b reuses t1.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="1256">
+  <div class="q-head"><span class="q-num">P7</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>A[1..10][1..15], 4-byte elements, <b>column-major</b>, base 1000. Address of A[5][7]?</p>
+  <details class="solution"><summary>Solution</summary><div><p>1000 + ((7−1) × 10 + (5−1)) × 4 = 1000 + 64 × 4 = <span class="ans">1256</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="2084">
+  <div class="q-head"><span class="q-num">P8</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>A[−2..2][1..6], 4-byte elements, row-major, base 2000. Address of A[1][4]?</p>
+  <details class="solution"><summary>Solution</summary><div><p>((1 − (−2)) × 6 + (4 − 1)) × 4 = 21 × 4 = 84 → <span class="ans">2084</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P9</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>In short-circuit code for <code>B1 &amp;&amp; B2</code>, B1.false is set to</p>
+  <ol class="opts"><li>B.true</li><li>a new label before B2</li><li>B.false</li><li>S.next always</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>If B1 is false the whole conjunction is false. <span class="ans">C</span>. (B1.true is the new label before B2.)</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P10</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Backpatching is mainly used to</p>
+  <ol class="opts"><li>remove dead code</li><li>generate jump code in one pass when jump targets are not yet known</li><li>allocate registers</li><li>convert code to SSA form</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P11</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>For <code>B → B1 || M B2</code> the backpatching action is</p>
+  <ol class="opts"><li>backpatch(B1.falselist, M.instr); B.truelist = merge(B1.truelist, B2.truelist); B.falselist = B2.falselist</li><li>backpatch(B1.truelist, M.instr); B.truelist = B2.truelist; B.falselist = merge(B1.falselist, B2.falselist)</li><li>backpatch(B2.falselist, M.instr)</li><li>B.truelist = B1.falselist</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">A</span>. (B is the rule for &amp;&amp;.)</p></div></details>
+</div>
+
+<div class="q nat" data-answer="9">
+  <div class="q-head"><span class="q-num">P12</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>Minimum total number of variables in SSA form for <code>p = a − b; q = p * c; p = u * v; q = p + q;</code>?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Inputs a, b, c, u, v (5) + versions p1, q1, p2, q2 (4) = <span class="ans">9</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">P13</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Where are φ-functions placed in SSA form?</p>
+  <ol class="opts"><li>At every assignment</li><li>At the start of every basic block</li><li>Before every procedure call</li><li>At join points where different definitions of a variable meet</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">D</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P14</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p><code>x = i + f</code> with i int and f float. Which TAC is produced by a type-checking translator?</p>
+  <ol class="opts"><li>t1 = i + f; x = t1</li><li>t1 = inttofloat i; t2 = t1 + f; x = t2</li><li>t1 = floattoint f; t2 = i + t1; x = t2</li><li>x = i; x = x + f</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>The result type is max(int, float) = float; i is widened. <span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="2">
+  <div class="q-head"><span class="q-num">P15</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>How many triples are needed for the single statement <code>x[i] = y</code>?</p>
+  <details class="solution"><summary>Solution</summary><div><p>(0) []= x i; (1) = (0) y → <span class="ans">2</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="9">
+  <div class="q-head"><span class="q-num">P16</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>Using the translation <code>init; L1: ifFalse B goto L2; body; step; goto L1; L2:</code> and fresh temporaries, how many TAC instructions (not counting labels) does
+  <code>for (i = 0; i &lt; n; i++) s = s + a[i];</code> produce for an int array a (4 bytes)? (<code>i++</code> becomes <code>t = i + 1; i = t</code>.)</p>
+  <details class="solution"><summary>Solution</summary><div><p>i = 0; ifFalse i &lt; n goto L2; t1 = i*4; t2 = a[t1]; t3 = s + t2; s = t3; t4 = i + 1; i = t4; goto L1 → <span class="ans">9</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P17</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Translating <code>n = f(a, b)</code> produces, in order,</p>
+  <ol class="opts"><li>call f, 2; param a; param b; n = t1</li><li>param f; call a, b</li><li>param a; param b; t1 = call f, 2; n = t1</li><li>t1 = f(a, b); n = t1</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A,B">
+  <div class="q-head"><span class="q-num">P18</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>Which are TRUE about the translation of <code>if (a &lt; b &amp;&amp; c &gt; d) x = y; else x = z;</code> into jumping code?</p>
+  <ol class="opts"><li><code>c &gt; d</code> is not evaluated when <code>a &lt; b</code> is false.</li><li>The code contains an unconditional jump around the else-part.</li><li>The <code>&amp;&amp;</code> operator appears in the generated code.</li><li>Both relational tests are always evaluated.</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><code>ifFalse a &lt; b goto L1; ifFalse c &gt; d goto L1; x = y; goto L2; L1: x = z; L2:</code>. <span class="ans">A, B</span>.</p></div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="revision">
+<h2>Traps and quick revision</h2>
+
+<div class="callout trap">
+  <div class="callout-title">Mistakes that cost marks</div>
+  <ul>
+    <li>Counting DAG nodes without sharing leaves: each distinct identifier is one leaf.</li>
+    <li>Applying commutativity in a DAG when the question does not allow it.</li>
+    <li>"SSA temporaries" means no reuse — one per operator; "minimum temporaries" allows reuse.</li>
+    <li>SSA variable count: include the original inputs used before their first assignment.</li>
+    <li>Array TAC uses <em>byte</em> offsets: multiply by the element width (and the row width for 2-D).</li>
+    <li>Row-major vs column-major: in row-major the <em>last</em> index varies fastest.</li>
+    <li>Lower bounds ≠ 0: subtract them before multiplying.</li>
+    <li>Triples refer to results by position; moving a triple breaks references — use indirect triples.</li>
+    <li>Short-circuit: <code>&amp;&amp;</code> binds tighter than <code>||</code>; in <code>B1 || B2</code> B2 runs only if B1 is false.</li>
+    <li>Backpatching: <code>||</code> patches B1.falselist, <code>&amp;&amp;</code> patches B1.truelist.</li>
+  </ul>
+</div>
+
+<div class="quick-rev">
+  <ul>
+    <li>IR benefits: retargeting, machine-independent optimiser reused (m + n instead of m × n).</li>
+    <li>Kinds: syntax tree / DAG (graphical), postfix / TAC (linear), SSA.</li>
+    <li>DAG = syntax tree with common subexpressions shared (value-number method).</li>
+    <li>Postfix = post-order of the syntax tree.</li>
+    <li>TAC: ≤ 1 operator on the right; forms x = y op z, x = op y, x = y, goto, if/ifFalse, param/call/return, x = y[i], x[i] = y, &amp;, *.</li>
+    <li>Quads: op, arg1, arg2, result — easy to move, more space.</li>
+    <li>Triples: op, arg1, arg2 — result by position, least space, hard to move.</li>
+    <li>Indirect triples: pointer list reordered — easy to move.</li>
+    <li>a = b*-c + b*-c: 6 quads/triples; DAG code 4 instructions.</li>
+    <li>SSA: each variable assigned once; φ at joins; count = versions + inputs (PYQ answer 10).</li>
+    <li>SSA temporaries for an expression with k operators and no CSE = k (q + r/3 + s − t*5 + u*v/w → 8).</li>
+    <li>Widening: E.type = max(E1.type, E2.type); emit inttofloat.</li>
+    <li>1-D: base + (i − low)·w. 2-D row-major: base + ((i − l1)·n2 + (j − l2))·w.</li>
+    <li>Column-major: base + ((j − l2)·n1 + (i − l1))·w.</li>
+    <li>x = a[i][j] (int a[10][20]): t1 = i*80; t2 = j*4; t3 = t1 + t2; t4 = a[t3].</li>
+    <li>Boolean: numeric (0/1 values) or jumping code (short-circuit).</li>
+    <li>B1 || B2: B1.true = B.true, B1.false = new label. B1 &amp;&amp; B2: B1.true = new label, B1.false = B.false.</li>
+    <li>while: begin: B.code; B.true: S1.code; goto begin; B.false = S.next.</li>
+    <li>do-while: body first, B.true = begin.</li>
+    <li>switch: evaluate once, jump to tests at the end (or a jump table).</li>
+    <li>Backpatching: makelist, merge, backpatch; truelist, falselist, nextlist; markers M, N.</li>
+    <li>a &lt; b || c &lt; d &amp;&amp; e &lt; f from 100: truelist {100, 104}, falselist {103, 105}.</li>
+    <li>Call: param x1 … param xn; t = call p, n.</li>
+  </ul>
+</div>
+</section>
+
+</main>
+
+<aside id="toc" aria-label="On this page"></aside>
+</div>
+
+<script src="assets/cd-core.js"></script>
+<script src="assets/cd-parse.js"></script>
+<script src="assets/cd-ir.js"></script>
+<script src="assets/cd-runtime.js"></script>
+</body>
+</html>

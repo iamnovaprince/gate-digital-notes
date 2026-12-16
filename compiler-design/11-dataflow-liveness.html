@@ -1,0 +1,802 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>11 · Data-Flow Analysis I: Framework, Reaching Definitions, Liveness — GATE CSE Compiler Design</title>
+<script>(function(){try{var t=localStorage.getItem('cd-theme');if(!t)t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.setAttribute('data-theme',t);}catch(e){}})();</script>
+<link rel="stylesheet" href="assets/cd.css">
+</head>
+<body data-page="11">
+<svg class="svg-defs" aria-hidden="true" focusable="false"><defs>
+  <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c1" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c2" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c3" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c4" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c5" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c6" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c6" d="M0,0 L10,5 L0,10 z"/></marker>
+</defs></svg>
+
+<div class="app">
+<nav id="sidebar" aria-label="Chapters"></nav>
+
+<main class="content">
+
+<header class="chapter-hero">
+  <div class="eyebrow">Chapter 11 · Optimisation</div>
+  <h1>Data-Flow Analysis I: Framework, Reaching Definitions &amp; Liveness</h1>
+  <p class="lede">Local optimisation sees one block. To know whether a variable is still needed after a block, or which assignment
+  produced the value read here, we must follow every path through the flow graph. <b>Data-flow analysis</b> does that with one
+  recipe: a set of facts per program point, a transfer function per block, a meet over the edges, and iteration until nothing
+  changes. This chapter builds the recipe and works the two analyses every other one copies: <b>reaching definitions</b> (forward,
+  union) and <b>live variables</b> (backward, union). GATE names liveness explicitly in the syllabus.</p>
+  <div class="meta-row">
+    <span class="chip c1"><b>Syllabus</b> Data flow analyses: liveness analysis (+ framework)</span>
+    <span class="chip c4"><b>GATE weight</b> ≈ 1 question / year (live variables at a block, forward/backward MSQ)</span>
+    <span class="chip c2"><b>Reading</b> ~2.5 h</span>
+  </div>
+</header>
+
+<div class="radar">
+  <div class="radar-title">🎯 Exam radar: how GATE tests this chapter</div>
+  <ul>
+    <li><span class="r-topic">Live variables at entry / exit of a block</span><span class="r-bar" style="--v:85%"></span><span class="r-note">compute use/def, iterate backwards</span></li>
+    <li><span class="r-topic">Direction and meet of each analysis</span><span class="r-bar" style="--v:70%"></span><span class="r-note">MSQ: forward/backward, ∪/∩, may/must</span></li>
+    <li><span class="r-topic">Reaching definitions: gen/kill, IN/OUT</span><span class="r-bar" style="--v:55%"></span><span class="r-note">which definitions reach a use</span></li>
+    <li><span class="r-topic">Dead code via liveness</span><span class="r-bar" style="--v:45%"></span><span class="r-note">"which assignment is dead?"</span></li>
+    <li><span class="r-topic">Register allocation / interference</span><span class="r-bar" style="--v:40%"></span><span class="r-note">min registers = colours (links to chapter 10)</span></li>
+    <li><span class="r-topic">Framework theory (monotone, termination)</span><span class="r-bar" style="--v:25%"></span><span class="r-note">conceptual 1-markers</span></li>
+  </ul>
+</div>
+
+<!-- ===================================================== -->
+<section id="why-global">
+<h2>Why global analysis, points and paths</h2>
+<p>Every optimisation is a question about all executions. Some examples:</p>
+<div class="grid-3">
+  <div class="card c1"><h4>Is x needed later?</h4><p>If no path from here reads x before writing it, the assignment to x is dead and its register is free. → <b>liveness</b></p></div>
+  <div class="card c2"><h4>Which assignment made this x?</h4><p>If only <code>x = 5</code> can reach a use of x, replace the use by 5. → <b>reaching definitions</b></p></div>
+  <div class="card c3"><h4>Is a + b already computed?</h4><p>If on <em>every</em> path a + b was computed and not killed, reuse it. → <b>available expressions</b> (chapter 12)</p></div>
+</div>
+<ul>
+  <li>A <b>program point</b> is a position <em>before</em> or <em>after</em> an instruction. Inside a block, the point after instruction i is the point before i + 1. IN[B] is the point before the first instruction of B, OUT[B] the point after the last.</li>
+  <li>A <b>path</b> is a sequence of points following instructions and flow-graph edges. An analysis summarises the facts over all paths that reach (or leave) a point.</li>
+  <li>Analyses are <b>conservative</b> (safe): when unsure, they choose the answer that cannot make an optimisation wrong. For liveness, "maybe live" is treated as live; for available expressions, "maybe not available" as not available.</li>
+  <li>The analysis assumes every path in the flow graph can execute, even ones that real data never takes. That is why the answers are approximations, not exact facts.</li>
+</ul>
+</section>
+
+<!-- ===================================================== -->
+<section id="framework">
+<h2>The data-flow framework</h2>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Ingredient</th><th>Meaning</th><th>Liveness</th><th>Reaching definitions</th></tr></thead>
+<tbody>
+<tr><td>Domain</td><td>what a fact is</td><td>sets of variables</td><td>sets of definitions</td></tr>
+<tr><td>Direction</td><td>facts flow with or against control</td><td>backward</td><td>forward</td></tr>
+<tr><td>Transfer function f<sub>B</sub></td><td>how a block changes the facts</td><td>IN = use ∪ (OUT − def)</td><td>OUT = gen ∪ (IN − kill)</td></tr>
+<tr><td>Meet ∧</td><td>how facts from several edges combine</td><td>∪ over successors</td><td>∪ over predecessors</td></tr>
+<tr><td>Boundary</td><td>value at the end where flow starts</td><td>IN[EXIT] = ∅ (or the given live-out set)</td><td>OUT[ENTRY] = ∅</td></tr>
+<tr><td>Initial value</td><td>start for every other block</td><td>IN[B] = ∅</td><td>OUT[B] = ∅</td></tr>
+</tbody></table></div>
+
+<figure class="diagram">
+<svg viewBox="0 0 660 190" role="img" aria-label="Forward and backward data flow through a block">
+  <g>
+    <text class="txt small bold" x="20" y="20">Forward (reaching definitions, available expressions)</text>
+    <rect class="box c1" x="30" y="34" width="70" height="28" rx="6"/><text class="txt small mid" x="65" y="53">P1</text>
+    <rect class="box c1" x="130" y="34" width="70" height="28" rx="6"/><text class="txt small mid" x="165" y="53">P2</text>
+    <rect class="box c2" x="80" y="110" width="70" height="40" rx="6"/><text class="txt small bold mid" x="115" y="134">B</text>
+    <line class="ln" x1="65" y1="62" x2="100" y2="108" marker-end="url(#arr)"/>
+    <line class="ln" x1="165" y1="62" x2="130" y2="108" marker-end="url(#arr)"/>
+    <text class="txt tiny mono" x="160" y="100">IN[B] = ∧ OUT[P]</text>
+    <text class="txt tiny mono" x="160" y="140">OUT[B] = f_B(IN[B])</text>
+    <line class="ln c1 thick" x1="115" y1="150" x2="115" y2="180" marker-end="url(#arr-c1)"/>
+  </g>
+  <g transform="translate(340,0)">
+    <text class="txt small bold" x="0" y="20">Backward (liveness, very busy expressions)</text>
+    <rect class="box c2" x="80" y="34" width="70" height="40" rx="6"/><text class="txt small bold mid" x="115" y="58">B</text>
+    <rect class="box c3" x="30" y="130" width="70" height="28" rx="6"/><text class="txt small mid" x="65" y="149">S1</text>
+    <rect class="box c3" x="130" y="130" width="70" height="28" rx="6"/><text class="txt small mid" x="165" y="149">S2</text>
+    <line class="ln" x1="100" y1="74" x2="65" y2="128" marker-end="url(#arr)"/>
+    <line class="ln" x1="130" y1="74" x2="165" y2="128" marker-end="url(#arr)"/>
+    <text class="txt tiny mono" x="160" y="98">OUT[B] = ∧ IN[S]</text>
+    <text class="txt tiny mono" x="160" y="40">IN[B] = f_B(OUT[B])</text>
+    <line class="ln c3 thick" x1="230" y1="150" x2="230" y2="40" marker-end="url(#arr-c3)"/>
+    <text class="txt tiny c3 bold" x="238" y="176">facts flow up</text>
+  </g>
+</svg>
+<figcaption><b>Figure 11.1</b> Forward analyses meet over predecessors; backward analyses meet over successors and apply the transfer function from OUT to IN.</figcaption>
+</figure>
+
+<h3>The iterative algorithm</h3>
+<pre><code>// forward version (reaching definitions)
+OUT[ENTRY] = boundary
+for each block B other than ENTRY: OUT[B] = initial
+while (some OUT changed) {
+    for each block B other than ENTRY (in reverse postorder) {
+        IN[B]  = ∧ over predecessors P of OUT[P]
+        OUT[B] = f_B(IN[B])
+    }
+}
+// backward version (liveness): swap IN/OUT, predecessors/successors, ENTRY/EXIT; visit in postorder</code></pre>
+
+<div class="callout thm">
+  <div class="callout-title">Why it terminates, and what it computes</div>
+  <ul>
+    <li>The facts form a <b>semilattice</b> (sets ordered by ⊆ with meet ∪ or ∩) of <b>finite height</b>: a set over k variables can grow (or shrink) at most k times.</li>
+    <li>Every transfer function is <b>monotone</b>: a bigger input never gives a smaller output. gen/kill functions f(x) = gen ∪ (x − kill) are monotone (and even distributive).</li>
+    <li>So each value only moves one way and must stop: the algorithm reaches a <b>fixed point</b>, the maximum fixed point (MFP). For distributive frameworks (all gen/kill ones) MFP equals the <b>meet-over-paths</b> (MOP) solution; for non-distributive ones like constant propagation, MFP is safe but may be less precise (chapter 12).</li>
+  </ul>
+</div>
+<div class="callout tip">
+  <div class="callout-title">Visiting order and passes</div>
+  <p>Visit blocks so that most inputs are already updated: <b>reverse postorder</b> (roughly top to bottom) for forward problems,
+  <b>postorder</b> (bottom to top) for backward ones. Then the values settle in about (loop nesting depth + 2) passes: the
+  last pass only confirms that nothing changed. Visiting in the "wrong" order still gives the same answer, only more passes.
+  In these notes a pass count includes that final confirming pass.</p>
+</div>
+</section>
+
+<!-- ===================================================== -->
+<section id="reaching">
+<h2>Reaching definitions</h2>
+<div class="callout def">
+  <div class="callout-title">Definitions</div>
+  <ul>
+    <li>A <b>definition</b> of x is an instruction that assigns (or may assign) x. Name them d1, d2, …</li>
+    <li>Definition d <b>reaches</b> a point p if there is a path from just after d to p along which d is not <b>killed</b>, i.e. x is not redefined.</li>
+    <li><b>gen[B]</b> = definitions in B that reach the end of B (the last definition of each variable in B).</li>
+    <li><b>kill[B]</b> = all <em>other</em> definitions in the program of the variables that B defines.</li>
+  </ul>
+</div>
+<div class="formula">
+  <div class="f-name">Equations (forward, may, ∪)</div>
+  <div class="f-expr">IN[B] = ⋃<sub>P ∈ pred(B)</sub> OUT[P] &nbsp;&nbsp;&nbsp; OUT[B] = gen[B] ∪ (IN[B] − kill[B])</div>
+  <div class="f-where">OUT[ENTRY] = ∅; initialise every OUT[B] = ∅. Sets are often written as bit vectors d1…dn.</div>
+</div>
+<p>For a single instruction <code>d: x = y + z</code>, gen = {d} and kill = all other definitions of x. For a block, compose: a later
+definition of the same variable kills an earlier one inside the block, so only the last definition of each variable is in gen[B].</p>
+
+<h3>Worked example 1: Dragon book Figure 9.13</h3>
+<div class="grid-2">
+<figure class="diagram">
+<svg viewBox="0 0 300 330" role="img" aria-label="Flow graph of Figure 9.13 with definitions">
+  <rect class="box c1" x="60" y="10" width="170" height="64" rx="8"/>
+  <text class="txt small bold" x="70" y="28">B1</text>
+  <text class="txt mono small" x="100" y="28">d1: i = m − 1</text><text class="txt mono small" x="100" y="46">d2: j = n</text><text class="txt mono small" x="100" y="64">d3: a = u1</text>
+  <rect class="box c2" x="60" y="100" width="170" height="46" rx="8"/>
+  <text class="txt small bold" x="70" y="118">B2</text>
+  <text class="txt mono small" x="100" y="118">d4: i = i + 1</text><text class="txt mono small" x="100" y="136">d5: j = j − 1</text>
+  <rect class="box c3" x="160" y="176" width="120" height="30" rx="8"/>
+  <text class="txt small bold" x="168" y="196">B3</text><text class="txt mono small" x="194" y="196">d6: a = u2</text>
+  <rect class="box c4" x="60" y="236" width="140" height="30" rx="8"/>
+  <text class="txt small bold" x="68" y="256">B4</text><text class="txt mono small" x="94" y="256">d7: i = u3</text>
+  <line class="ln" x1="145" y1="74" x2="145" y2="98" marker-end="url(#arr)"/>
+  <line class="ln" x1="180" y1="146" x2="215" y2="174" marker-end="url(#arr)"/>
+  <line class="ln" x1="110" y1="146" x2="110" y2="234" marker-end="url(#arr)"/>
+  <line class="ln" x1="210" y1="206" x2="170" y2="234" marker-end="url(#arr)"/>
+  <path class="ln c5 thick" d="M60,251 C10,251 10,123 58,123" fill="none" marker-end="url(#arr-c5)"/>
+  <line class="ln" x1="130" y1="266" x2="130" y2="300" marker-end="url(#arr)"/>
+  <text class="txt tiny muted" x="138" y="316">EXIT</text>
+</svg>
+<figcaption><b>Figure 11.2</b> Seven definitions; B4 loops back to B2.</figcaption>
+</figure>
+<div>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Block</th><th>gen</th><th>kill</th></tr></thead>
+<tbody>
+<tr><td>B1</td><td>{d1, d2, d3}</td><td>{d4, d5, d6, d7}</td></tr>
+<tr><td>B2</td><td>{d4, d5}</td><td>{d1, d2, d7}</td></tr>
+<tr><td>B3</td><td>{d6}</td><td>{d3}</td></tr>
+<tr><td>B4</td><td>{d7}</td><td>{d1, d4}</td></tr>
+</tbody></table></div>
+<p>kill[B1]: B1 defines i, j, a; the other definitions of i are d4, d7, of j d5, of a d6. kill[B4]: the other definitions of i are d1, d4.</p>
+</div>
+</div>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Block</th><th>Pass 1 IN</th><th>Pass 1 OUT</th><th>Pass 2 IN</th><th>Pass 2 OUT</th></tr></thead>
+<tbody>
+<tr><td>B1</td><td>∅</td><td>{d1,d2,d3} = 111 0000</td><td>∅</td><td>111 0000</td></tr>
+<tr><td>B2</td><td>{d1,d2,d3}</td><td>{d3,d4,d5} = 001 1100</td><td>{d1,d2,d3,d5,d6,d7} = 111 0111</td><td>{d3,d4,d5,d6} = 001 1110</td></tr>
+<tr><td>B3</td><td>{d3,d4,d5}</td><td>{d4,d5,d6} = 000 1110</td><td>{d3,d4,d5,d6}</td><td>000 1110</td></tr>
+<tr><td>B4</td><td>{d3,d4,d5,d6}</td><td>{d3,d5,d6,d7} = 001 0111</td><td>{d3,d4,d5,d6}</td><td>001 0111</td></tr>
+</tbody></table></div>
+<ol class="steps">
+  <li>Pass 1, B2: OUT[B4] is still ∅, so IN[B2] = OUT[B1] = {d1,d2,d3}; OUT = {d4,d5} ∪ ({d1,d2,d3} − {d1,d2,d7}) = {d3,d4,d5}.</li>
+  <li>Pass 1, B4: IN = OUT[B2] ∪ OUT[B3] = {d3,d4,d5,d6}; OUT = {d7} ∪ ({d3,d4,d5,d6} − {d1,d4}) = {d3,d5,d6,d7}.</li>
+  <li>Pass 2, B2: now the back edge brings OUT[B4]: IN = {d1,d2,d3} ∪ {d3,d5,d6,d7}; OUT gains d6: {d3,d4,d5,d6}.</li>
+  <li>Pass 3 changes nothing: final answer (3 passes, the last one confirming). IN[EXIT] = OUT[B4] = {d3, d5, d6, d7}.</li>
+</ol>
+<p>Reading the answer: at the start of B2, the use of i in <code>i = i + 1</code> can see d1 (first time round) or d7 (from B4); d4 does
+not reach it, because d7 always kills d4 on the way round. Run it yourself; the widget also shows the facts at every point
+inside each block.</p>
+<div class="dfa-calc" data-analysis="reach">B1: i = m - 1; j = n; a = u1
+B2: i = i + 1; j = j - 1 -&gt; B3 B4
+B3: a = u2
+B4: i = u3 -&gt; B2 exit</div>
+
+<h3>Worked example 2: a small loop</h3>
+<div class="grid-2">
+<pre><code>B1: d1: x = 5
+    d2: y = 1          → B2
+B2: d3: y = y * x
+    d4: x = x - 1      → B2, B3
+B3: d5: z = y</code></pre>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>B</th><th>gen</th><th>kill</th><th>IN (final)</th><th>OUT (final)</th></tr></thead>
+<tbody>
+<tr><td>B1</td><td>{d1,d2}</td><td>{d3,d4}</td><td>∅</td><td>{d1,d2}</td></tr>
+<tr><td>B2</td><td>{d3,d4}</td><td>{d1,d2}</td><td>{d1,d2,d3,d4}</td><td>{d3,d4}</td></tr>
+<tr><td>B3</td><td>{d5}</td><td>∅</td><td>{d3,d4}</td><td>{d3,d4,d5}</td></tr>
+</tbody></table></div>
+</div>
+<p>In pass 1, IN[B2] = {d1, d2} (the self-loop OUT[B2] is still ∅); in pass 2 the self-loop adds d3, d4, but OUT[B2] does not
+change, because B2 kills d1, d2 anyway. The use of x in <code>y = y * x</code> can see d1 or d4: x is <em>not</em> a constant there, so
+constant propagation must not replace it by 5.</p>
+<div class="dfa-calc" data-analysis="reach">B1: x = 5; y = 1 -&gt; B2
+B2: y = y * x; x = x - 1 -&gt; B2 B3
+B3: z = y</div>
+</section>
+
+<!-- ===================================================== -->
+<section id="chains">
+<h2>ud-chains, du-chains and what reaching definitions are for</h2>
+<div class="grid-2">
+  <div class="card c1"><h4>ud-chain (use–definition)</h4><p>For a use of x at point p: the list of definitions of x that reach p. Computed from IN[B] plus a scan inside B.</p></div>
+  <div class="card c2"><h4>du-chain (definition–use)</h4><p>For a definition d of x: all uses of x that d reaches. Computed by a backward analysis like liveness (variables with the use points attached).</p></div>
+</div>
+<h3>Worked example: ud-chains in Figure 11.2</h3>
+<p>Take IN[B2] = {d1, d2, d3, d5, d6, d7} from the reaching-definitions table and scan each block from its IN set:</p>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Use</th><th>Definitions of that variable reaching it</th><th>Consequence</th></tr></thead>
+<tbody>
+<tr><td><code>i</code> in <code>d4: i = i + 1</code> (B2)</td><td>d1 (first entry), d7 (round the loop)</td><td>i is not a constant here; d4 is not loop-invariant</td></tr>
+<tr><td><code>j</code> in <code>d5: j = j − 1</code> (B2)</td><td>d2, d5</td><td>j changes every iteration</td></tr>
+<tr><td><code>m</code>, <code>n</code>, <code>u1</code> in B1</td><td>none (only the ENTRY dummy)</td><td>values come from outside: parameters or uninitialised</td></tr>
+<tr><td><code>u2</code> in B3, <code>u3</code> in B4</td><td>none inside the procedure</td><td><code>a = u2</code> and <code>i = u3</code> are loop-invariant (operands defined outside the loop)</td></tr>
+</tbody></table></div>
+<p>The du-chain of d3 (<code>a = u1</code>) is empty: no instruction reads a. Reaching definitions and liveness agree that d3 and d6 are dead.</p>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Use</th><th>How reaching definitions help</th></tr></thead>
+<tbody>
+<tr><td>Constant propagation</td><td>If every definition of x reaching a use is <code>x = c</code> with the same constant c, replace the use by c.</td></tr>
+<tr><td>Loop-invariant detection</td><td>An instruction <code>x = y + z</code> in a loop is invariant if every definition of y and of z that reaches it lies <em>outside</em> the loop (or is itself invariant and the only one reaching).</td></tr>
+<tr><td>Uninitialised variables</td><td>Put a dummy definition of every variable at ENTRY; if it reaches a use, the variable may be used before being set.</td></tr>
+<tr><td>Copy propagation (global)</td><td>A copy <code>x = y</code> can replace a use of x if it is the only definition of x reaching the use and y is not redefined on the way.</td></tr>
+<tr><td>Dead-code elimination</td><td>A definition with an empty du-chain (no use reached) is dead; liveness gives the same answer per variable.</td></tr>
+</tbody></table></div>
+</section>
+
+<!-- ===================================================== -->
+<section id="liveness">
+<h2>Live-variable analysis</h2>
+<div class="callout def">
+  <div class="callout-title">Definitions</div>
+  <ul>
+    <li>Variable x is <b>live at point p</b> if the value of x at p could be used along some path starting at p; otherwise x is <b>dead</b> at p.</li>
+    <li><b>use[B]</b> (also "gen") = variables that B may use <em>before</em> any definition of them in B.</li>
+    <li><b>def[B]</b> (also "kill") = variables that B definitely assigns <em>before</em> any use of them in B.</li>
+    <li>A variable used and then defined (<code>i = i + 1</code>) is in use[B], not in def[B]; including it in def would not change IN anyway, because use is added back.</li>
+  </ul>
+</div>
+<div class="formula">
+  <div class="f-name">Equations (backward, may, ∪)</div>
+  <div class="f-expr">OUT[B] = ⋃<sub>S ∈ succ(B)</sub> IN[S] &nbsp;&nbsp;&nbsp; IN[B] = use[B] ∪ (OUT[B] − def[B])</div>
+  <div class="f-where">IN[EXIT] = ∅ unless the question gives variables live on exit; initialise every IN[B] = ∅; visit blocks bottom-up.</div>
+</div>
+<div class="callout tip">
+  <div class="callout-title">Computing use and def fast</div>
+  <p>Read the block top to bottom keeping a "seen" set. For each instruction <code>x = y op z</code>: first the operands — if y is not yet
+  defined in this block, put it in use; then the target — if x is not in use, put it in def. Example: <code>x = y + z; y = x * 2; z = w</code>:
+  use = {y, z, w}, def = {x} (y and z were used before being assigned).</p>
+</div>
+
+<h3>Worked example 3: Figure 9.13 again, now liveness</h3>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>B</th><th>use</th><th>def</th><th>succ</th><th>Pass 1 OUT / IN</th><th>Pass 2 OUT / IN (final)</th></tr></thead>
+<tbody>
+<tr><td>B4</td><td>{u3}</td><td>{i}</td><td>B2, EXIT</td><td>∅ / {u3}</td><td>{i,j,u2,u3} / {j,u2,u3}</td></tr>
+<tr><td>B3</td><td>{u2}</td><td>{a}</td><td>B4</td><td>{u3} / {u2,u3}</td><td>{j,u2,u3} / {j,u2,u3}</td></tr>
+<tr><td>B2</td><td>{i,j}</td><td>∅</td><td>B3, B4</td><td>{u2,u3} / {i,j,u2,u3}</td><td>{j,u2,u3} / {i,j,u2,u3}</td></tr>
+<tr><td>B1</td><td>{m,n,u1}</td><td>{i,j,a}</td><td>B2</td><td>{i,j,u2,u3} / {m,n,u1,u2,u3}</td><td>same</td></tr>
+</tbody></table></div>
+<p>Blocks visited B4, B3, B2, B1 (postorder). In pass 1, OUT[B4] = IN[B2] is still ∅. In pass 2 the back edge carries
+IN[B2] = {i,j,u2,u3} into OUT[B4]; i is killed by B4, so j joins IN[B4] and then IN[B3]. Pass 3 changes nothing.</p>
+<div class="callout note">
+  <div class="callout-title">Reading the result</div>
+  <p>a is never live anywhere: <code>a = u1</code> and <code>a = u2</code> are both <b>dead</b> (a is never read). u2 and u3 are live
+  all through the loop because the loop may run again. IN[B1] = {m, n, u1, u2, u3} are the values the procedure needs on entry.</p>
+</div>
+<div class="dfa-calc" data-analysis="live">B1: i = m - 1; j = n; a = u1
+B2: i = i + 1; j = j - 1 -&gt; B3 B4
+B3: a = u2
+B4: i = u3 -&gt; B2 exit</div>
+
+<h3>Worked example 4: a four-block graph with two paths</h3>
+<div class="grid-2">
+<pre><code>B1: p = q + r
+    s = p + q
+    u = s * v          → B2, B3
+B2: v = r + u
+    q = s * u          → B4
+B3: q = v + r          → B4
+B4: w = p + q
+    v = w - u          → B1, EXIT</code></pre>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>B</th><th>use</th><th>def</th></tr></thead>
+<tbody>
+<tr><td>B1</td><td>{q, r, v}</td><td>{p, s, u}</td></tr>
+<tr><td>B2</td><td>{r, s, u}</td><td>{q, v}</td></tr>
+<tr><td>B3</td><td>{r, v}</td><td>{q}</td></tr>
+<tr><td>B4</td><td>{p, q, u}</td><td>{v, w}</td></tr>
+</tbody></table></div>
+</div>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>B</th><th>Pass 1 OUT</th><th>Pass 1 IN</th><th>Pass 2 OUT</th><th>Pass 2 IN (final)</th></tr></thead>
+<tbody>
+<tr><td>B4</td><td>∅</td><td>{p, q, u}</td><td>{q, r, v}</td><td>{p, q, r, u}</td></tr>
+<tr><td>B3</td><td>{p, q, u}</td><td>{p, r, u, v}</td><td>{p, q, r, u}</td><td>{p, r, u, v}</td></tr>
+<tr><td>B2</td><td>{p, q, u}</td><td>{p, r, s, u}</td><td>{p, q, r, u}</td><td>{p, r, s, u}</td></tr>
+<tr><td>B1</td><td>{p, r, s, u, v}</td><td>{q, r, v}</td><td>{p, r, s, u, v}</td><td>{q, r, v}</td></tr>
+</tbody></table></div>
+<p>OUT[B1] = IN[B2] ∪ IN[B3] = {p,r,s,u} ∪ {p,r,u,v}. In pass 2, OUT[B4] = IN[B1] = {q, r, v}; v and w are killed by B4, so r joins
+IN[B4]; nothing else moves. Pass 3 confirms. <b>3 passes.</b></p>
+
+<h3>Live at a point inside a block</h3>
+<p>Walk backwards from OUT[B] applying the one-instruction rule <b>live-before = (live-after − {target}) ∪ {operands}</b>:</p>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Point in B1</th><th>Live</th><th>Point in B4</th><th>Live</th></tr></thead>
+<tbody>
+<tr><td>before <code>p = q + r</code> (IN)</td><td>{q, r, v}</td><td>before <code>w = p + q</code> (IN)</td><td>{p, q, r, u}</td></tr>
+<tr><td>after <code>p = q + r</code></td><td>{p, q, r, v}</td><td>after <code>w = p + q</code></td><td>{q, r, u, w}</td></tr>
+<tr><td>after <code>s = p + q</code></td><td>{p, r, s, v}</td><td>after <code>v = w − u</code> (OUT)</td><td>{q, r, v}</td></tr>
+<tr><td>after <code>u = s * v</code> (OUT)</td><td>{p, r, s, u, v}</td><td></td><td></td></tr>
+</tbody></table></div>
+<div class="dfa-calc" data-analysis="live">B1: p = q + r; s = p + q; u = s * v -&gt; B2 B3
+B2: v = r + u; q = s * u -&gt; B4
+B3: q = v + r -&gt; B4
+B4: w = p + q; v = w - u -&gt; B1 exit</div>
+
+<h3>Worked example 5: live-out given, and the summing loop as raw TAC</h3>
+<div class="grid-2">
+<div class="card c1">
+<h4>Loop with z live on exit</h4>
+<pre><code>B1: x = 5; y = 1        → B2
+B2: y = y * x; x = x - 1 → B2, B3
+B3: z = y               (z live on exit)</code></pre>
+<p>IN[B3] = {y}, OUT[B3] = {z}; B2: use {x, y}, def ∅ ⇒ IN = OUT = {x, y}; OUT[B1] = {x, y}, IN[B1] = ∅. Nothing is needed on entry: x and y are set before use.</p>
+</div>
+<div class="card c2">
+<h4>Summing loop (TAC listing)</h4>
+<p>Blocks B1 {i = 0; s = 0}, B2 {if i &gt;= n}, B3 {loop body}, B4 {return s}. IN[B4] = {s}; B2 and B3 have IN = OUT = {i, n, s};
+OUT[B1] = {i, n, s}, IN[B1] = {n}. (The array a is not tracked as a scalar variable.)</p>
+</div>
+</div>
+<div class="dfa-calc" data-analysis="live" data-live-out="z">B1: x = 5; y = 1 -&gt; B2
+B2: y = y * x; x = x - 1 -&gt; B2 B3
+B3: z = y</div>
+<div class="dfa-calc" data-analysis="live">(1) i = 0
+(2) s = 0
+(3) L1: if i &gt;= n goto L2
+(4) t1 = 4 * i
+(5) t2 = a[t1]
+(6) s = s + t2
+(7) i = i + 1
+(8) goto L1
+(9) L2: return s</div>
+
+<div class="callout trap">
+  <div class="callout-title">Liveness traps</div>
+  <ul>
+    <li>Putting a variable in def when it is used first in the block (<code>i = i + 1</code>): it belongs to use.</li>
+    <li>Meeting over <em>predecessors</em>: liveness meets over <b>successors</b>.</li>
+    <li>Using ∩: a variable live on <em>any</em> successor path is live (may analysis, ∪).</li>
+    <li>Forgetting the back edge on the first pass: values carried round the loop show up only in pass 2.</li>
+    <li>Treating a condition like <code>if x &gt; a</code>, <code>print(e)</code> or <code>return s</code> as using nothing: they read their variables.</li>
+    <li>Assuming every variable is live at the end: unless told, nothing is live at EXIT (some books assume all user variables are, so read the question).</li>
+  </ul>
+</div>
+</section>
+
+<!-- ===================================================== -->
+<section id="dead-code">
+<h2>Dead-code elimination with liveness</h2>
+<p>An assignment <code>x = …</code> at instruction i is <b>dead</b> if x is not live just after i, and removing it is safe if the right
+side has no side effect (no call, no I/O, no possible exception that must be preserved). Removing one dead assignment can make its
+operands dead, so repeat (or use the faster "mark live from the uses" algorithm on SSA).</p>
+<div class="grid-2">
+<pre><code>B1: a = 3; b = 5; d = 4; x = 100   → B2, B3
+B2: c = a + b; d = 2               → B4
+B3: c = 4                          → B4
+B4: e = c * d; print(e)</code></pre>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>B</th><th>IN</th><th>OUT</th></tr></thead>
+<tbody>
+<tr><td>B1</td><td>∅</td><td>{a, b, d}</td></tr>
+<tr><td>B2</td><td>{a, b}</td><td>{c, d}</td></tr>
+<tr><td>B3</td><td>{d}</td><td>{c, d}</td></tr>
+<tr><td>B4</td><td>{c, d}</td><td>∅</td></tr>
+</tbody></table></div>
+</div>
+<p><code>x = 100</code> is dead: x is in no live set. <code>d = 4</code> is <em>not</em> dead even though B2 overwrites d: the path through B3
+still reads it. This is exactly the "may" nature of liveness: one path that uses the value is enough to keep it.</p>
+<div class="dfa-calc" data-analysis="live">B1: a = 3; b = 5; d = 4; x = 100 -&gt; B2 B3
+B2: c = a + b; d = 2 -&gt; B4
+B3: c = 4 -&gt; B4
+B4: e = c * d; print(e)</div>
+</section>
+
+<!-- ===================================================== -->
+<section id="reg-alloc">
+<h2>Register allocation: interference graph and colouring</h2>
+<p>Liveness also decides which variables can share a register. Two variables <b>interfere</b> if one is live at a point where the
+other is defined (equivalently, for most code, if both are live at the same point). Build the <b>interference graph</b>: one node per
+variable (or live range), an edge for each interfering pair. A <b>k-colouring</b> gives an allocation to k registers; if the graph
+needs more than k colours, some variable must be spilled.</p>
+
+<h3>Worked example 6: one block</h3>
+<div class="grid-2">
+<div>
+<pre><code>          live after
+(entry)   {a, b, c, d}
+t1 = a + b  {t1, c, d}
+t2 = t1 * c {t1, t2, d}
+t3 = t1 - d {t2, t3}
+a  = t2 + t3 {a}</code></pre>
+<p>Edges: the four entry values form a clique (6 edges); t1–c, t1–d, t1–t2, t2–d, t2–t3. Total <b>11 edges</b>.</p>
+<p>The clique {a, b, c, d} needs 4 colours; t1 can reuse a's colour, t2 b's, t3 a's. <b>Chromatic number 4</b> = the maximum live
+set size we found in chapter 10.</p>
+</div>
+<figure class="diagram">
+<svg viewBox="0 0 300 260" role="img" aria-label="Interference graph colouring">
+  <line class="ln" x1="50" y1="40" x2="150" y2="40"/><line class="ln" x1="50" y1="40" x2="50" y2="130"/>
+  <line class="ln" x1="50" y1="40" x2="150" y2="130"/><line class="ln" x1="150" y1="40" x2="50" y2="130"/>
+  <line class="ln" x1="150" y1="40" x2="150" y2="130"/><line class="ln" x1="50" y1="130" x2="150" y2="130"/>
+  <line class="ln" x1="240" y1="90" x2="50" y2="130"/><line class="ln" x1="240" y1="90" x2="150" y2="130"/>
+  <line class="ln" x1="240" y1="90" x2="240" y2="190"/><line class="ln" x1="240" y1="190" x2="150" y2="130"/>
+  <line class="ln" x1="240" y1="190" x2="130" y2="225"/>
+  <circle class="box c1" cx="50" cy="40" r="17"/><text class="txt mid mono bold" x="50" y="45">a</text>
+  <circle class="box c2" cx="150" cy="40" r="17"/><text class="txt mid mono bold" x="150" y="45">b</text>
+  <circle class="box c3" cx="50" cy="130" r="17"/><text class="txt mid mono bold" x="50" y="135">c</text>
+  <circle class="box c4" cx="150" cy="130" r="17"/><text class="txt mid mono bold" x="150" y="135">d</text>
+  <circle class="box c1" cx="240" cy="90" r="17"/><text class="txt mid mono bold" x="240" y="95">t1</text>
+  <circle class="box c2" cx="240" cy="190" r="17"/><text class="txt mid mono bold" x="240" y="195">t2</text>
+  <circle class="box c1" cx="130" cy="225" r="17"/><text class="txt mid mono bold" x="130" y="230">t3</text>
+  <text class="txt tiny muted" x="10" y="255">colour = register (R1 blue, R2, R3, R4)</text>
+</svg>
+<figcaption><b>Figure 11.3</b> Interference graph of the block; 4 colours suffice and are necessary.</figcaption>
+</figure>
+</div>
+<div class="callout remember">
+  <div class="callout-title">Facts to remember</div>
+  <ul>
+    <li>Colouring a general graph optimally is NP-complete; compilers use heuristics (Chaitin: repeatedly remove a node with fewer than k neighbours; if none, choose a spill candidate).</li>
+    <li>For straight-line code the interference graph is an interval graph, so the minimum colours = the maximum number of simultaneously live variables.</li>
+    <li>A copy <code>x = y</code> with x and y not interfering lets them share a register (<b>coalescing</b>), and the copy disappears.</li>
+  </ul>
+</div>
+</section>
+
+<!-- ===================================================== -->
+<section id="summary-table">
+<h2>Summary of the standard analyses</h2>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Analysis</th><th>Domain</th><th>Direction</th><th>Meet</th><th>Transfer</th><th>Boundary</th><th>Initial</th><th>Kind</th></tr></thead>
+<tbody>
+<tr><td>Reaching definitions</td><td>definitions</td><td>forward</td><td>∪</td><td>gen ∪ (IN − kill)</td><td>OUT[ENTRY] = ∅</td><td>OUT = ∅</td><td>may</td></tr>
+<tr><td>Live variables</td><td>variables</td><td>backward</td><td>∪</td><td>use ∪ (OUT − def)</td><td>IN[EXIT] = ∅</td><td>IN = ∅</td><td>may</td></tr>
+<tr><td>Available expressions</td><td>expressions</td><td>forward</td><td>∩</td><td>e_gen ∪ (IN − e_kill)</td><td>OUT[ENTRY] = ∅</td><td>OUT = U (all)</td><td>must</td></tr>
+<tr><td>Very busy (anticipated) expressions</td><td>expressions</td><td>backward</td><td>∩</td><td>use ∪ (OUT − kill)</td><td>IN[EXIT] = ∅</td><td>IN = U</td><td>must</td></tr>
+<tr><td>Constant propagation</td><td>map var → lattice value</td><td>forward</td><td>lattice meet</td><td>evaluate the block</td><td>all UNDEF</td><td>UNDEF</td><td>not distributive</td></tr>
+<tr><td>Dominators</td><td>nodes</td><td>forward</td><td>∩</td><td>{B} ∪ IN</td><td>{ENTRY}</td><td>all nodes</td><td>must</td></tr>
+</tbody></table></div>
+<div class="callout exam">
+  <div class="callout-title">MSQ facts</div>
+  <ul>
+    <li><b>May</b> analyses (some path) use ∪ and start from ∅; <b>must</b> analyses (all paths) use ∩ and start from the universal set U (except the boundary).</li>
+    <li><b>Forward</b>: information about the past (what was defined / computed). <b>Backward</b>: about the future (what will be used / computed).</li>
+    <li>Liveness: backward + may. Reaching definitions: forward + may. Available expressions: forward + must. Very busy: backward + must.</li>
+    <li>All four gen/kill analyses are distributive, so the iterative solution equals the meet-over-paths solution.</li>
+    <li>Liveness is used for dead-code elimination and register allocation; reaching definitions for ud-chains, constant propagation and loop-invariant code motion; available expressions for global CSE.</li>
+  </ul>
+</div>
+<p>Available expressions, very busy expressions, constant propagation and the loop optimisations that use them are worked in
+chapter 12.</p>
+</section>
+
+<!-- ===================================================== -->
+<section id="drill-sec">
+<h2>Drill: classify the analysis</h2>
+<div class="drill" data-options="Forward, may (∪)|Forward, must (∩)|Backward, may (∪)|Backward, must (∩)" data-title="Drill: direction and meet">
+  <div class="drill-item" data-a="Backward, may (∪)" data-why="A variable is live if some future path uses it.">Live variables</div>
+  <div class="drill-item" data-a="Forward, may (∪)" data-why="A definition reaches if some path from it is free of redefinitions.">Reaching definitions</div>
+  <div class="drill-item" data-a="Forward, must (∩)" data-why="An expression is available only if computed on every incoming path.">Available expressions</div>
+  <div class="drill-item" data-a="Backward, must (∩)" data-why="Very busy: evaluated on every path from the point before any operand changes.">Very busy expressions</div>
+  <div class="drill-item" data-a="Forward, must (∩)" data-why="d dominates n only if it is on every path from entry.">Dominators</div>
+  <div class="drill-item" data-a="Backward, may (∪)" data-why="du-chains look ahead to uses that some path reaches.">du-chains (uses reached by a definition)</div>
+  <div class="drill-item" data-a="Forward, may (∪)" data-why="Uninitialised use: a dummy ENTRY definition may reach the use along some path.">Possibly-uninitialised variables</div>
+  <div class="drill-item" data-a="Backward, must (∩)" data-why="Anticipated expressions: needed on all paths ahead, the basis for hoisting.">Anticipated expressions (code hoisting)</div>
+</div>
+</section>
+
+<!-- ===================================================== -->
+<section id="worked">
+<h2>Worked GATE-style problems</h2>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">W1</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Live-variable analysis is</p>
+  <ol class="opts"><li>forward, with intersection as meet</li><li>forward, with union as meet</li><li>backward, with union as meet</li><li>backward, with intersection as meet</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Liveness depends on future uses (backward) along any path (may, ∪). <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="6">
+  <div class="q-head"><span class="q-num">W2</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>In the flow graph of Figure 11.2 (definitions d1–d7), how many definitions reach the beginning of B2?</p>
+  <details class="solution"><summary>Solution</summary><div><p>IN[B2] = OUT[B1] ∪ OUT[B4] = {d1,d2,d3} ∪ {d3,d5,d6,d7} = {d1,d2,d3,d5,d6,d7}. <span class="ans">6</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W3</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>For Figure 11.2, OUT[B4] for reaching definitions is</p>
+  <ol class="opts"><li>{d7}</li><li>{d3, d5, d6, d7}</li><li>{d3, d4, d5, d6, d7}</li><li>{d1, d3, d5, d6, d7}</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>IN[B4] = OUT[B2] ∪ OUT[B3] = {d3,d4,d5,d6}; OUT = {d7} ∪ (IN − {d1, d4}). <span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A,B,C">
+  <div class="q-head"><span class="q-num">W4</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>For Figure 11.2, which definitions reach the beginning of B3?</p>
+  <ol class="opts"><li>d3</li><li>d4</li><li>d6</li><li>d7</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>IN[B3] = OUT[B2] = {d3, d4, d5, d6}. d7 is killed by d4 in B2 on the way. <span class="ans">A, B, C</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">W5</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>In the graph <code>B1: p = q + r; s = p + q; u = s * v → B2, B3</code>; <code>B2: v = r + u; q = s * u → B4</code>; <code>B3: q = v + r → B4</code>;
+  <code>B4: w = p + q; v = w − u → B1, EXIT</code>, with nothing live at EXIT, the variables live at the entry of B4 are</p>
+  <ol class="opts"><li>{p, q, u}</li><li>{p, q, u, w}</li><li>{q, r, v}</li><li>{p, q, r, u}</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>use[B4] = {p, q, u}, def = {v, w}, OUT[B4] = IN[B1] = {q, r, v}. IN = {p,q,u} ∪ {q, r}. Option A is the pass-1 value that ignores the back edge. <span class="ans">D</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="5">
+  <div class="q-head"><span class="q-num">W6</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>For the graph of W5, how many variables are live at the exit of B1?</p>
+  <details class="solution"><summary>Solution</summary><div><p>OUT[B1] = IN[B2] ∪ IN[B3] = {p,r,s,u} ∪ {p,r,u,v} = {p, r, s, u, v}. <span class="ans">5</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A,C,D">
+  <div class="q-head"><span class="q-num">W7</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>For the graph of W5, which variables are live just after <code>s = p + q</code> in B1?</p>
+  <ol class="opts"><li>p</li><li>q</li><li>s</li><li>v</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Backwards from OUT[B1] = {p,r,s,u,v} through <code>u = s * v</code>: remove u, add s, v ⇒ {p, r, s, v}. q is redefined in both B2 and B3 before any use. <span class="ans">A, C, D</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">W8</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p><code>B1: a = 3; b = 5; d = 4; x = 100 → B2, B3</code>; <code>B2: c = a + b; d = 2 → B4</code>; <code>B3: c = 4 → B4</code>; <code>B4: e = c * d; print(e)</code>.
+  Which assignment is dead?</p>
+  <ol class="opts"><li><code>d = 4</code></li><li><code>c = 4</code></li><li><code>x = 100</code></li><li><code>b = 5</code></li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>x is never used. <code>d = 4</code> is live along B1→B3→B4. <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A,D">
+  <div class="q-head"><span class="q-num">W9</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>Which pairings are correct?</p>
+  <ol class="opts"><li>Reaching definitions — forward, union</li><li>Available expressions — backward, intersection</li><li>Live variables — forward, union</li><li>Very busy expressions — backward, intersection</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Available expressions are forward; live variables are backward. <span class="ans">A, D</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="5">
+  <div class="q-head"><span class="q-num">W10</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>For Figure 11.2 (<code>B1: i = m − 1; j = n; a = u1</code>, <code>B2: i = i + 1; j = j − 1</code>, <code>B3: a = u2</code>, <code>B4: i = u3</code>, nothing live at EXIT),
+  how many variables are live on entry to B1?</p>
+  <details class="solution"><summary>Solution</summary><div><p>IN[B1] = {m, n, u1} ∪ (OUT[B1] − {i, j, a}) with OUT[B1] = {i, j, u2, u3}: {m, n, u1, u2, u3}. <span class="ans">5</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W11</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>For the block <code>x = y + z; y = x * 2; z = w</code>, use[B] and def[B] are</p>
+  <ol class="opts"><li>use = {y, z}, def = {x, y, z}</li><li>use = {y, z, w}, def = {x}</li><li>use = {w}, def = {x, y, z}</li><li>use = {x, y, z, w}, def = {x}</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>y and z are read before being assigned, so they are in use and not in def; w is read; only x is assigned before use. <span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="4">
+  <div class="q-head"><span class="q-num">W12</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>For the block <code>t1 = a + b; t2 = t1 * c; t3 = t1 − d; a = t2 + t3</code> (a, b, c, d live on entry; only a live on exit), what is the chromatic
+  number of the interference graph?</p>
+  <details class="solution"><summary>Solution</summary><div><p>a, b, c, d are simultaneously live on entry: a 4-clique. The rest colour with 4. <span class="ans">4</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">W13</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>In Figure 11.2, gen[B2] and kill[B2] are</p>
+  <ol class="opts"><li>{d4, d5} and {d1, d2, d7}</li><li>{d4, d5} and {d1, d2}</li><li>{d1, d2} and {d4, d5, d7}</li><li>{d4, d5, d7} and {d1, d2}</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>B2 defines i and j; the other definitions of i are d1, d7, of j d2. <span class="ans">A</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">W14</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>In the iterative algorithm for available expressions (a must analysis), the non-boundary OUT[B] are initialised to</p>
+  <ol class="opts"><li>∅, as for every analysis</li><li>e_gen[B]</li><li>the universal set U of expressions</li><li>IN[B]</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>With ∩ as meet, starting from ∅ would make everything ∅ forever; start from the top U and shrink. <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A,B,C">
+  <div class="q-head"><span class="q-num">W15</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>Which tasks use reaching-definitions information directly?</p>
+  <ol class="opts"><li>Building ud-chains</li><li>Detecting loop-invariant computations</li><li>Global constant propagation (simple version)</li><li>Register allocation by interference-graph colouring</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Register allocation needs liveness, not reaching definitions. <span class="ans">A, B, C</span>.</p></div></details>
+</div>
+</section>
+
+<!-- ===================================================== -->
+<section id="practice">
+<h2>Practice problems</h2>
+
+<div class="q nat" data-answer="4">
+  <div class="q-head"><span class="q-num">P1</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p><code>B1: d1: x = 5; d2: y = 1 → B2</code>; <code>B2: d3: y = y * x; d4: x = x − 1 → B2, B3</code>; <code>B3: d5: z = y</code>. How many definitions reach the entry of B2?</p>
+  <details class="solution"><summary>Solution</summary><div><p>IN[B2] = OUT[B1] ∪ OUT[B2] = {d1,d2} ∪ {d3,d4}. <span class="ans">4</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P2</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>For P1, OUT[B3] for reaching definitions is</p>
+  <ol class="opts"><li>{d5}</li><li>{d3, d4, d5}</li><li>{d1, d2, d3, d4, d5}</li><li>{d4, d5}</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>IN[B3] = OUT[B2] = {d3, d4}; B3 kills nothing. <span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P3</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>For P1's graph with only z live on exit, the variables live at the entry of B3 and of B2 are</p>
+  <ol class="opts"><li>{y} and {x, y}</li><li>{y, z} and {x, y}</li><li>{y} and {x, y, z}</li><li>∅ and {x, y}</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>IN[B3] = {y} ∪ ({z} − {z}). B2 uses x and y first: IN[B2] = {x, y}. <span class="ans">A</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="1">
+  <div class="q-head"><span class="q-num">P4</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>For the summing loop <code>i = 0; s = 0; L1: if i &gt;= n goto L2; t1 = 4 * i; t2 = a[t1]; s = s + t2; i = i + 1; goto L1; L2: return s</code>,
+  how many scalar variables are live on entry to the program?</p>
+  <details class="solution"><summary>Solution</summary><div><p>i and s are assigned first; only n is read before being set. <span class="ans">1</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P5</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>In W8's graph, OUT[B1] for liveness is</p>
+  <ol class="opts"><li>{a, b}</li><li>{a, b, c, d}</li><li>{a, b, d}</li><li>{a, b, d, x}</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>IN[B2] = {a, b}, IN[B3] = {d}; union. <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A,B,D">
+  <div class="q-head"><span class="q-num">P6</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>Which statements about the iterative data-flow algorithm are true?</p>
+  <ol class="opts"><li>Monotone transfer functions on a finite-height lattice guarantee termination.</li><li>The order of visiting blocks affects the number of passes, not the final answer.</li><li>A must analysis initialises all non-boundary values to ∅.</li><li>For gen/kill problems the iterative solution equals the meet-over-paths solution.</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Must analyses start from U. <span class="ans">A, B, D</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="4">
+  <div class="q-head"><span class="q-num">P7</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>In Figure 11.2, how many definitions are in kill[B1]?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Other definitions of i (d4, d7), j (d5), a (d6). <span class="ans">4</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P8</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>To decide that an assignment <code>x = e</code> can be deleted because its value is never used, the compiler needs</p>
+  <ol class="opts"><li>available expressions</li><li>live variables</li><li>dominators</li><li>very busy expressions</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>x dead after the instruction ⇔ x not live there. <span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">P9</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>A ud-chain links</p>
+  <ol class="opts"><li>each definition to the uses it reaches</li><li>each block to its dominator</li><li>each expression to the blocks where it is available</li><li>each use of a variable to the definitions that reach it</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>use → definitions (A is the du-chain). <span class="ans">D</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="4">
+  <div class="q-head"><span class="q-num">P10</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>For W5's graph, how many variables are live on entry to B2?</p>
+  <details class="solution"><summary>Solution</summary><div><p>use[B2] = {r, s, u}, OUT[B2] = IN[B4] = {p,q,r,u}, def = {q, v}: {p, r, s, u}. <span class="ans">4</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P11</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>The transfer function of live-variable analysis for block B is</p>
+  <ol class="opts"><li>IN[B] = use[B] ∪ (OUT[B] − def[B])</li><li>OUT[B] = use[B] ∪ (IN[B] − def[B])</li><li>IN[B] = def[B] ∪ (OUT[B] − use[B])</li><li>IN[B] = use[B] ∩ (OUT[B] − def[B])</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Backward: computed from OUT to IN. <span class="ans">A</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A,D">
+  <div class="q-head"><span class="q-num">P12</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>Which visiting orders make the iterative algorithm converge fastest?</p>
+  <ol class="opts"><li>Reverse postorder for reaching definitions</li><li>Postorder for available expressions</li><li>Reverse postorder for live variables</li><li>Postorder for live variables</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Forward problems: reverse postorder; backward: postorder. <span class="ans">A, D</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="4">
+  <div class="q-head"><span class="q-num">P13</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>In W5's graph, how many variables are live just before <code>v = w − u</code> in B4?</p>
+  <details class="solution"><summary>Solution</summary><div><p>OUT[B4] = {q, r, v}; remove v, add w, u: {q, r, u, w}. <span class="ans">4</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P14</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>"Definition d of x reaches point p" means</p>
+  <ol class="opts"><li>every path from d to p is free of other definitions of x</li><li>d dominates p</li><li>some path from d to p has no other definition of x</li><li>x is live at p</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Reaching definitions is a may analysis: one path suffices. <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="4">
+  <div class="q-head"><span class="q-num">P15</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>For Figure 11.2 liveness (nothing live at EXIT), how many variables are live at the exit of B4?</p>
+  <details class="solution"><summary>Solution</summary><div><p>OUT[B4] = IN[B2] ∪ IN[EXIT] = {i, j, u2, u3}. <span class="ans">4</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P16</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Instruction <code>x = y + z</code> inside loop L is loop-invariant if</p>
+  <ol class="opts"><li>y and z are live at the loop exit</li><li>all reaching definitions of y and z are outside L (or are constants)</li><li>x is not used outside L</li><li>the instruction dominates all exits of L</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Invariance is about where the operand values come from. (D is an extra condition for <em>moving</em> it, not for being invariant.) <span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="11">
+  <div class="q-head"><span class="q-num">P17</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>How many edges does the interference graph of W12's block have?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Clique on {a, b, c, d}: 6. Then t1–c, t1–d, t1–t2, t2–d, t2–t3: 5. <span class="ans">11</span>.</p></div></details>
+</div>
+</section>
+
+<!-- ===================================================== -->
+<section id="revision">
+<h2>Traps and quick revision</h2>
+
+<div class="callout trap">
+  <div class="callout-title">Mistakes that cost marks</div>
+  <ul>
+    <li>Swapping use and def for <code>i = i + 1</code> (i is in use, not def).</li>
+    <li>Stopping after one pass: the back edge only takes effect in pass 2.</li>
+    <li>Using ∩ for liveness or reaching definitions (they are "some path" analyses).</li>
+    <li>Initialising a must analysis to ∅ (gives ∅ everywhere).</li>
+    <li>kill[B] containing B's own definitions: kill has the <em>other</em> definitions of the same variables.</li>
+    <li>Ignoring uses in conditions, <code>print</code> and <code>return</code>.</li>
+    <li>Calling an assignment dead because one successor overwrites the variable: another path may still read it.</li>
+  </ul>
+</div>
+
+<div class="quick-rev">
+  <ul>
+    <li>Framework = domain + direction + transfer + meet + boundary + initial value.</li>
+    <li>Forward: IN = ∧ OUT[pred], OUT = f(IN). Backward: OUT = ∧ IN[succ], IN = f(OUT).</li>
+    <li>May → ∪, init ∅. Must → ∩, init U.</li>
+    <li>Monotone + finite height ⇒ terminates; gen/kill ⇒ distributive ⇒ MFP = MOP.</li>
+    <li>Reverse postorder for forward, postorder for backward.</li>
+    <li>Reaching definitions: OUT = gen ∪ (IN − kill), forward, ∪, OUT[ENTRY] = ∅.</li>
+    <li>gen[B] = last definition of each variable in B; kill[B] = other definitions of those variables.</li>
+    <li>ud-chain: use → reaching definitions; du-chain: definition → uses.</li>
+    <li>Reaching definitions feed constant propagation, loop-invariant detection, uninitialised-use checks.</li>
+    <li>Liveness: IN = use ∪ (OUT − def), backward, ∪, IN[EXIT] = ∅.</li>
+    <li>use = read before written in B; def = written before read in B.</li>
+    <li>Point inside a block: live-before = (live-after − target) ∪ operands.</li>
+    <li>Dead assignment: target not live after it (and no side effects).</li>
+    <li>Interference: live at the same time; colours = registers.</li>
+    <li>Straight-line code: colours needed = max live at a point.</li>
+    <li>Available expressions: forward, ∩; very busy: backward, ∩ (chapter 12).</li>
+  </ul>
+</div>
+</section>
+
+</main>
+<aside id="toc" aria-label="On this page"></aside>
+</div>
+
+<script src="assets/cd-core.js"></script>
+<script src="assets/cd-parse.js"></script>
+<script src="assets/cd-ir.js"></script>
+<script src="assets/cd-runtime.js"></script>
+</body>
+</html>
