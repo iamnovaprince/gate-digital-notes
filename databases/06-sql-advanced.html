@@ -1,0 +1,1222 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>06 · SQL II: Joins, Subqueries, Views, Constraints — GATE CSE Databases</title>
+<script>(function(){try{var t=localStorage.getItem('db-theme');if(!t)t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.setAttribute('data-theme',t);}catch(e){}})();</script>
+<link rel="stylesheet" href="assets/db.css">
+</head>
+<body data-page="06">
+<svg class="svg-defs" aria-hidden="true" focusable="false"><defs>
+  <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c1" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c2" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c3" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c4" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c5" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c6" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c6" d="M0,0 L10,5 L0,10 z"/></marker>
+</defs></svg>
+
+<script type="text/plain" class="db-data" id="co">
+Emp(eid, name, dept, salary, mgr)
+1 | Asha | CS | 90 | NULL
+2 | Bala | CS | 70 | 1
+3 | Chen | EE | 70 | 1
+4 | Devi | EE | 60 | 3
+5 | Eshan | ME | 50 | 3
+6 | Farah | NULL | 40 | 2
+
+Dept(dname, building, budget)
+CS | B1 | 500
+EE | B2 | 300
+ME | B1 | 200
+CE | B3 | 100
+
+Proj(pid, pname, dept)
+P1 | Alpha | CS
+P2 | Beta | CS
+P3 | Gamma | EE
+
+WorksOn(eid, pid, hours)
+1 | P1 | 10
+1 | P2 | 5
+1 | P3 | 8
+2 | P1 | 20
+2 | P2 | NULL
+3 | P3 | 15
+4 | P1 | 6
+6 | P2 | 4
+</script>
+
+<div class="app">
+<nav id="sidebar" aria-label="Chapters"></nav>
+
+<main class="content">
+
+<header class="chapter-hero">
+  <div class="eyebrow">Chapter 06 · Query languages</div>
+  <h1>SQL II: Joins, Subqueries, Views and Constraints</h1>
+  <p class="lede">Chapter 05 covered one-block queries. GATE's harder SQL questions nest blocks inside each other: a subquery in
+  <code>WHERE</code> that is re-evaluated for every outer row, a <code>NOT IN</code> that silently returns nothing because of one
+  <span class="null">NULL</span>, a "for all" condition written with two <code>NOT EXISTS</code>, an <code>&gt; ALL</code> over an empty
+  set. This chapter works through every such construct on one small company database, then covers what SQL says about integrity
+  (keys, <code>CHECK</code>, foreign-key actions, assertions, triggers), views and privileges. Every query result on this page was produced
+  by the engine below, and every query box can be edited and re-run.</p>
+  <div class="meta-row">
+    <span class="chip c1"><b>Syllabus</b> SQL, integrity constraints</span>
+    <span class="chip c4"><b>GATE weight</b> ≈ 1–2 questions / year (1–2 marks)</span>
+    <span class="chip c2"><b>Reading</b> ~3 h</span>
+  </div>
+</header>
+
+<div class="radar">
+  <div class="radar-title">🎯 Exam radar: how GATE tests this chapter</div>
+  <ul>
+    <li><span class="r-topic">"What does this query return?"</span><span class="r-bar" style="--v:95%"></span><span class="r-note">A schema, an instance and a nested / correlated query: count the rows or give a value. Almost every year.</span></li>
+    <li><span class="r-topic">NULL with IN / NOT IN / ALL / ANY</span><span class="r-bar" style="--v:70%"></span><span class="r-note">NOT IN over a set containing NULL is never TRUE; <code>&gt; ALL ∅</code> is TRUE; aggregates ignore NULL.</span></li>
+    <li><span class="r-topic">"For all" (division) queries</span><span class="r-bar" style="--v:60%"></span><span class="r-note">Recognise double NOT EXISTS / NOT EXISTS … EXCEPT / COUNT-matching as "works on every project".</span></li>
+    <li><span class="r-topic">Equivalent queries</span><span class="r-bar" style="--v:55%"></span><span class="r-note">Which of several SQL (or SQL vs RA) formulations return the same answer, including with NULLs and duplicates.</span></li>
+    <li><span class="r-topic">Outer joins &amp; join counts</span><span class="r-bar" style="--v:45%"></span><span class="r-note">Rows of LEFT / FULL joins; a condition in ON vs WHERE; COUNT(*) vs COUNT(col) after an outer join.</span></li>
+    <li><span class="r-topic">Constraints, FK actions, triggers</span><span class="r-bar" style="--v:35%"></span><span class="r-note">Tuples deleted by ON DELETE CASCADE chains; which inserts violate which constraint; a trigger's effect.</span></li>
+    <li><span class="r-topic">Views, GRANT / REVOKE</span><span class="r-bar" style="--v:15%"></span><span class="r-note">Updatable views, WITH CHECK OPTION, revoke cascade over the grant graph; rare but quick marks.</span></li>
+  </ul>
+</div>
+
+<!-- ============================================================ -->
+<section id="database">
+<h2>The running database</h2>
+
+<p>All examples use the company database below (it is also loaded into every query box on this page). Notice the deliberate
+<span class="null">NULL</span>s: Farah has no department, Asha has no manager, and Bala's hours on P2 are unknown. Department CE has no
+employees; Eshan works on no project.</p>
+
+<div class="rel-row">
+<div class="tbl-wrap"><table class="tbl rel dense"><caption>Emp</caption><thead><tr><th><u>eid</u></th><th>name</th><th>dept</th><th>salary</th><th>mgr</th></tr></thead><tbody>
+<tr><td>1</td><td>Asha</td><td>CS</td><td>90</td><td class="null">NULL</td></tr>
+<tr><td>2</td><td>Bala</td><td>CS</td><td>70</td><td>1</td></tr>
+<tr><td>3</td><td>Chen</td><td>EE</td><td>70</td><td>1</td></tr>
+<tr><td>4</td><td>Devi</td><td>EE</td><td>60</td><td>3</td></tr>
+<tr><td>5</td><td>Eshan</td><td>ME</td><td>50</td><td>3</td></tr>
+<tr><td>6</td><td>Farah</td><td class="null">NULL</td><td>40</td><td>2</td></tr>
+</tbody></table></div>
+<div class="tbl-wrap"><table class="tbl rel dense"><caption>Dept</caption><thead><tr><th><u>dname</u></th><th>building</th><th>budget</th></tr></thead><tbody>
+<tr><td>CS</td><td>B1</td><td>500</td></tr><tr><td>EE</td><td>B2</td><td>300</td></tr><tr><td>ME</td><td>B1</td><td>200</td></tr><tr><td>CE</td><td>B3</td><td>100</td></tr>
+</tbody></table></div>
+<div class="tbl-wrap"><table class="tbl rel dense"><caption>Proj</caption><thead><tr><th><u>pid</u></th><th>pname</th><th>dept</th></tr></thead><tbody>
+<tr><td>P1</td><td>Alpha</td><td>CS</td></tr><tr><td>P2</td><td>Beta</td><td>CS</td></tr><tr><td>P3</td><td>Gamma</td><td>EE</td></tr>
+</tbody></table></div>
+<div class="tbl-wrap"><table class="tbl rel dense"><caption>WorksOn</caption><thead><tr><th><u>eid</u></th><th><u>pid</u></th><th>hours</th></tr></thead><tbody>
+<tr><td>1</td><td>P1</td><td>10</td></tr><tr><td>1</td><td>P2</td><td>5</td></tr><tr><td>1</td><td>P3</td><td>8</td></tr><tr><td>2</td><td>P1</td><td>20</td></tr>
+<tr><td>2</td><td>P2</td><td class="null">NULL</td></tr><tr><td>3</td><td>P3</td><td>15</td></tr><tr><td>4</td><td>P1</td><td>6</td></tr><tr><td>6</td><td>P2</td><td>4</td></tr>
+</tbody></table></div>
+</div>
+<p class="small">Foreign keys: <code>Emp.dept → Dept</code>, <code>Emp.mgr → Emp</code>, <code>Proj.dept → Dept</code>,
+<code>WorksOn.eid → Emp</code>, <code>WorksOn.pid → Proj</code>. Average salary = 380 / 6 ≈ 63.33.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="sql-joins">
+<h2>Joins in SQL</h2>
+
+<p>A join in the <code>FROM</code> clause builds one wide table out of two. Every join is a filtered Cartesian product; the outer joins
+then <em>add back</em> the rows that found no partner, padded with <span class="null">NULL</span>.</p>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Syntax</th><th>Result</th><th>Columns</th><th>RA</th></tr></thead>
+<tbody>
+<tr><td><code>R CROSS JOIN S</code> or <code>FROM R, S</code></td><td>every pair: |R|·|S| rows</td><td>all of R then all of S</td><td><span class="ra">R × S</span></td></tr>
+<tr><td><code>R [INNER] JOIN S ON cond</code></td><td>pairs satisfying cond (TRUE only)</td><td>all columns of both</td><td><span class="ra">R ⋈<sub>cond</sub> S</span></td></tr>
+<tr><td><code>R JOIN S USING (a, b)</code></td><td>pairs equal on a, b</td><td>a, b once, then the rest</td><td>equi-join + projection</td></tr>
+<tr><td><code>R NATURAL JOIN S</code></td><td>pairs equal on <b>all</b> common column names</td><td>common columns once</td><td><span class="ra">R ⋈ S</span></td></tr>
+<tr><td><code>R LEFT [OUTER] JOIN S ON cond</code></td><td>inner join + unmatched R rows padded with NULLs</td><td>all</td><td><span class="ra">R ⟕ S</span></td></tr>
+<tr><td><code>R RIGHT [OUTER] JOIN S ON cond</code></td><td>inner join + unmatched S rows</td><td>all</td><td><span class="ra">R ⟖ S</span></td></tr>
+<tr><td><code>R FULL [OUTER] JOIN S ON cond</code></td><td>inner join + unmatched rows of both</td><td>all</td><td><span class="ra">R ⟗ S</span></td></tr>
+</tbody></table></div>
+
+<figure class="diagram">
+<svg viewBox="0 0 780 230" role="img" aria-label="Composition of inner, left, right and full outer join results">
+  <text class="txt small bold" x="10" y="22">Emp ⋈ Dept on Emp.dept = Dept.dname</text>
+  <text class="txt tiny muted" x="10" y="38">matched pairs: 5 (everyone except Farah) · unmatched Emp: Farah (dept NULL) · unmatched Dept: CE</text>
+  <g>
+    <text class="txt small bold" x="10" y="72">INNER</text>
+    <rect class="box c1" x="110" y="58" width="300" height="22"/><text class="txt mid tiny" x="260" y="73">5 matched pairs</text>
+    <text class="txt small" x="640" y="73">= 5 rows</text>
+  </g>
+  <g>
+    <text class="txt small bold" x="10" y="112">LEFT</text>
+    <rect class="box c1" x="110" y="98" width="300" height="22"/><text class="txt mid tiny" x="260" y="113">5 matched pairs</text>
+    <rect class="box c2" x="410" y="98" width="60" height="22"/><text class="txt mid tiny" x="440" y="113">Farah+NULLs</text>
+    <text class="txt small" x="640" y="113">= 6 rows</text>
+  </g>
+  <g>
+    <text class="txt small bold" x="10" y="152">RIGHT</text>
+    <rect class="box c1" x="110" y="138" width="300" height="22"/><text class="txt mid tiny" x="260" y="153">5 matched pairs</text>
+    <rect class="box c3" x="410" y="138" width="60" height="22"/><text class="txt mid tiny" x="440" y="153">NULLs+CE</text>
+    <text class="txt small" x="640" y="153">= 6 rows</text>
+  </g>
+  <g>
+    <text class="txt small bold" x="10" y="192">FULL</text>
+    <rect class="box c1" x="110" y="178" width="300" height="22"/><text class="txt mid tiny" x="260" y="193">5 matched pairs</text>
+    <rect class="box c2" x="410" y="178" width="60" height="22"/><text class="txt mid tiny" x="440" y="193">Farah+NULLs</text>
+    <rect class="box c3" x="470" y="178" width="60" height="22"/><text class="txt mid tiny" x="500" y="193">NULLs+CE</text>
+    <text class="txt small" x="640" y="193">= 7 rows</text>
+  </g>
+  <text class="txt tiny muted" x="110" y="222">|FULL| = |INNER| + (unmatched left) + (unmatched right); a NULL join value never matches, not even another NULL.</text>
+</svg>
+<figcaption><b>Figure 6.1</b> An outer join is the inner join plus padded leftovers. Counting outer-join rows = matched pairs + unmatched rows.</figcaption>
+</figure>
+
+<div class="formula">
+  <div class="f-name">Row counts</div>
+  <div class="f-expr">|R ⟕ S| = |R ⋈ S| + #(R rows with no partner) ≥ |R| &nbsp;·&nbsp; |R ⟗ S| = |R ⋈ S| + #unmatched R + #unmatched S</div>
+  <div class="f-where">If R.fk references S's key and is NOT NULL, every R row has exactly one partner: |R ⋈ S| = |R ⟕ S| = |R|.</div>
+</div>
+
+<h3>Self join</h3>
+<p>To compare rows of the same table, list it twice under two aliases. "Each employee with their manager's name":</p>
+
+<div class="sql-run" data-db="co">---
+SELECT E.name AS emp, M.name AS boss
+FROM Emp E LEFT JOIN Emp M ON E.mgr = M.eid;
+SELECT E1.eid, E2.eid
+FROM Emp E1, Emp E2
+WHERE E1.salary = E2.salary AND E1.eid &lt; E2.eid;
+SELECT COUNT(*) FROM Emp E FULL OUTER JOIN Dept D ON E.dept = D.dname;
+SELECT * FROM Emp JOIN WorksOn USING (eid) WHERE hours IS NULL</div>
+
+<p>The second query lists each pair of equal-salary employees once: <code>E1.eid &lt; E2.eid</code> removes the pair with itself and the
+mirror pair (with <code>&lt;&gt;</code> instead, you get 2 rows: (2,3) and (3,2)).</p>
+
+<h3>ON versus WHERE in an outer join</h3>
+<p>For an inner join it makes no difference whether a filter is written in <code>ON</code> or in <code>WHERE</code>. For an outer join it does:
+a condition in <code>ON</code> decides <em>which rows match</em> (unmatched left rows still survive, padded), while a condition in
+<code>WHERE</code> runs <em>after</em> the padding and throws away rows — including the padded ones, whose right-side columns are NULL.</p>
+
+<div class="sql-run" data-db="co">---
+SELECT E.name, W.pid, W.hours
+FROM Emp E LEFT JOIN WorksOn W ON E.eid = W.eid AND W.hours &gt; 8;
+SELECT E.name, W.pid, W.hours
+FROM Emp E LEFT JOIN WorksOn W ON E.eid = W.eid
+WHERE W.hours &gt; 8</div>
+
+<p>First query: 6 rows (every employee survives; those without an 8+ hour assignment get NULLs). Second: 3 rows — the <code>WHERE</code>
+turned the LEFT join back into an inner join.</p>
+
+<div class="callout trap">
+  <div class="callout-title">Trap: COUNT after an outer join</div>
+  <p><code>SELECT D.dname, COUNT(*) FROM Dept D LEFT JOIN Emp E ON D.dname = E.dept GROUP BY D.dname</code> reports <b>1</b> for CE (the padded
+  row is a row), whereas <code>COUNT(E.eid)</code> reports the correct <b>0</b> because the padded <code>E.eid</code> is NULL.</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="subqueries">
+<h2>Nested subqueries: IN, EXISTS, ANY, ALL</h2>
+
+<p>A <strong>subquery</strong> is a complete <code>SELECT</code> used inside another statement. Where it may appear and what it must return:</p>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Place</th><th>Form</th><th>Subquery must return</th></tr></thead>
+<tbody>
+<tr><td>WHERE / HAVING</td><td><code>x [NOT] IN (Q)</code>, <code>x op ANY (Q)</code>, <code>x op ALL (Q)</code></td><td>one column, any number of rows</td></tr>
+<tr><td>WHERE / HAVING</td><td><code>[NOT] EXISTS (Q)</code></td><td>anything — only "is it empty?" matters</td></tr>
+<tr><td>WHERE / HAVING / SELECT</td><td><code>x op (Q)</code> — <strong>scalar subquery</strong></td><td>one column, at most one row (0 rows ⇒ NULL; 2+ rows ⇒ run-time error)</td></tr>
+<tr><td>FROM</td><td><code>(Q) AS T</code> — derived table</td><td>any table; needs an alias</td></tr>
+</tbody></table></div>
+
+<h3>Truth values with NULLs and empty sets</h3>
+<p>Let S be the multiset returned by the subquery. These rules decide every output question:</p>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Predicate</th><th>TRUE when</th><th>FALSE when</th><th>UNKNOWN when</th></tr></thead>
+<tbody>
+<tr><td><code>x IN S</code> ≡ <code>x = ANY S</code></td><td>some s with x = s is TRUE</td><td>S empty, or every comparison FALSE</td><td>no TRUE, some UNKNOWN (x NULL or a NULL in S)</td></tr>
+<tr><td><code>x NOT IN S</code> ≡ <code>x &lt;&gt; ALL S</code></td><td>S empty, or x &lt;&gt; s TRUE for every s</td><td>x equals some s</td><td>no match but some comparison UNKNOWN — <b>any NULL in S</b></td></tr>
+<tr><td><code>x &gt; ANY S</code> (SOME)</td><td>x &gt; s for at least one s</td><td>S empty, or all FALSE</td><td>no TRUE, some UNKNOWN</td></tr>
+<tr><td><code>x &gt; ALL S</code></td><td>S <b>empty</b>, or x &gt; s for every s</td><td>x ≤ some non-NULL s</td><td>no FALSE, some UNKNOWN</td></tr>
+<tr><td><code>EXISTS S</code></td><td>S has ≥ 1 row (even a row of NULLs)</td><td>S empty</td><td><b>never</b></td></tr>
+</tbody></table></div>
+
+<div class="callout exam">
+  <div class="callout-title">The four results worth memorising</div>
+  <ul>
+    <li><code>x &gt; ALL (empty)</code> is <b>TRUE</b> and <code>x &gt; ANY (empty)</code> is <b>FALSE</b> (∀ over ∅ is true, ∃ over ∅ is false).</li>
+    <li><code>x NOT IN (…, NULL, …)</code> is never TRUE: the query returns <b>no rows</b> from that predicate.</li>
+    <li><code>&lt;&gt; ANY</code> is <em>not</em> NOT IN: <code>x &lt;&gt; ANY S</code> is TRUE as soon as S has one value different from x.</li>
+    <li><code>EXISTS</code> never yields UNKNOWN, so <code>NOT EXISTS</code> is immune to the NULL trap that ruins <code>NOT IN</code>.</li>
+  </ul>
+</div>
+
+<h3>The NOT IN / NULL trap</h3>
+<p>"Departments that have no employees" — CE is the obvious answer. Run all three:</p>
+
+<div class="sql-run" data-db="co">---
+SELECT dname FROM Dept
+WHERE dname NOT IN (SELECT dept FROM Emp);
+SELECT dname FROM Dept D
+WHERE NOT EXISTS (SELECT * FROM Emp E WHERE E.dept = D.dname);
+SELECT dname FROM Dept
+WHERE dname NOT IN (SELECT dept FROM Emp WHERE dept IS NOT NULL)</div>
+
+<figure class="diagram">
+<svg viewBox="0 0 780 170" role="img" aria-label="NOT IN versus NOT EXISTS for department CE">
+  <text class="txt small bold" x="20" y="24">CE NOT IN (CS, CS, EE, EE, ME, NULL)</text>
+  <g>
+    <rect class="box c2" x="20" y="38" width="70" height="28"/><text class="txt mid small" x="55" y="57">CE≠CS ✓</text>
+    <rect class="box c2" x="95" y="38" width="70" height="28"/><text class="txt mid small" x="130" y="57">CE≠CS ✓</text>
+    <rect class="box c2" x="170" y="38" width="70" height="28"/><text class="txt mid small" x="205" y="57">CE≠EE ✓</text>
+    <rect class="box c2" x="245" y="38" width="70" height="28"/><text class="txt mid small" x="280" y="57">CE≠EE ✓</text>
+    <rect class="box c2" x="320" y="38" width="70" height="28"/><text class="txt mid small" x="355" y="57">CE≠ME ✓</text>
+    <rect class="box c3" x="395" y="38" width="80" height="28"/><text class="txt mid small" x="435" y="57">CE≠NULL ?</text>
+  </g>
+  <text class="txt small" x="495" y="57">AND of all → <tspan class="txt small bold c3">UNKNOWN</tspan> → row dropped</text>
+  <text class="txt small bold" x="20" y="104">NOT EXISTS (SELECT * FROM Emp E WHERE E.dept = 'CE')</text>
+  <rect class="box c1" x="20" y="118" width="340" height="28"/><text class="txt mid small" x="190" y="137">inner result for CE: ∅ (the NULL row fails E.dept = 'CE')</text>
+  <text class="txt small" x="375" y="137">NOT EXISTS ∅ → <tspan class="txt small bold c2">TRUE</tspan> → CE returned</text>
+</svg>
+<figcaption><b>Figure 6.2</b> Why NOT IN and NOT EXISTS disagree: the NULL is compared in NOT IN, but merely filtered out inside NOT EXISTS.</figcaption>
+</figure>
+
+<p>The first returns <b>nothing</b>. For CE the test is <code>CE &lt;&gt; CS ∧ CE &lt;&gt; CS ∧ CE &lt;&gt; EE ∧ CE &lt;&gt; EE ∧ CE &lt;&gt; ME ∧ CE &lt;&gt; NULL</code>
+= TRUE ∧ … ∧ UNKNOWN = UNKNOWN, and <code>WHERE</code> keeps only TRUE. <code>NOT EXISTS</code> compares inside the subquery: for CE the subquery
+is empty, so NOT EXISTS is TRUE. The third query removes the NULL first. In relational algebra,
+<span class="ra">π<sub>dname</sub>(Dept) − π<sub>dept</sub>(Emp)</span> gives CE: set difference treats NULL as just another value.</p>
+
+<h3>ANY and ALL in action</h3>
+<div class="sql-run" data-db="co">---
+SELECT name FROM Emp WHERE salary &gt; ALL (SELECT salary FROM Emp WHERE dept = 'CE');
+SELECT name FROM Emp WHERE salary &gt; ANY (SELECT salary FROM Emp WHERE dept = 'CE');
+SELECT name FROM Emp WHERE salary &gt; SOME (SELECT salary FROM Emp WHERE dept = 'EE');
+SELECT name FROM Emp WHERE salary &gt;= ALL (SELECT salary FROM Emp);
+SELECT COUNT(*) FROM Emp WHERE dept &lt;&gt; ANY (SELECT dept FROM Proj);
+SELECT COUNT(*) FROM Emp WHERE dept &lt;&gt; ALL (SELECT dept FROM Proj)</div>
+
+<p>CE has no employees, so the first subquery is empty: <code>&gt; ALL ∅</code> is TRUE for all 6 employees and <code>&gt; ANY ∅</code> for none.
+<code>&gt; SOME</code> the EE salaries {70, 60} means "&gt; 60": Asha, Bala, Chen. <code>&gt;= ALL</code> finds the maximum (Asha) — but only because no
+salary is NULL; one NULL salary would make it return nothing (practice P4). <code>dept &lt;&gt; ANY {CS, CS, EE}</code> is TRUE for every
+non-NULL dept (5), <code>&lt;&gt; ALL</code> only for ME (1).</p>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Comparison</th><th>Equivalent aggregate form (in WHERE, non-empty S without NULLs)</th><th>Where they differ</th></tr></thead>
+<tbody>
+<tr><td><code>x &gt; ALL S</code></td><td><code>x &gt; (SELECT MAX …)</code></td><td>S empty: ALL is TRUE, MAX is NULL → UNKNOWN. NULL in S: ALL is never TRUE, MAX ignores it.</td></tr>
+<tr><td><code>x &gt; ANY S</code></td><td><code>x &gt; (SELECT MIN …)</code></td><td>equivalent in WHERE even with empty S or NULLs (both reject)</td></tr>
+<tr><td><code>x &lt; ALL S</code></td><td><code>x &lt; (SELECT MIN …)</code></td><td>as for &gt; ALL</td></tr>
+<tr><td><code>x = ALL S</code></td><td>all elements equal x</td><td>rarely useful; TRUE for empty S</td></tr>
+</tbody></table></div>
+
+<div class="drill" data-options="TRUE|FALSE|UNKNOWN" data-title="Drill: value of the predicate">
+  <div class="drill-item" data-a="TRUE" data-why="∀ over the empty set is vacuously true.">5 &gt; ALL ( ∅ )</div>
+  <div class="drill-item" data-a="FALSE" data-why="∃ over the empty set is false.">5 &gt; ANY ( ∅ )</div>
+  <div class="drill-item" data-a="UNKNOWN" data-why="5 = 1 is FALSE, 5 = NULL is UNKNOWN: FALSE ∨ UNKNOWN = UNKNOWN.">5 IN {1, NULL}</div>
+  <div class="drill-item" data-a="UNKNOWN" data-why="5 ≠ 1 is TRUE, 5 ≠ NULL is UNKNOWN: TRUE ∧ UNKNOWN = UNKNOWN.">5 NOT IN {1, NULL}</div>
+  <div class="drill-item" data-a="FALSE" data-why="1 = 1 is TRUE, so 1 IN … is TRUE and NOT IN is FALSE, whatever the NULL does.">1 NOT IN {1, NULL}</div>
+  <div class="drill-item" data-a="TRUE" data-why="5 &gt; 1 is TRUE; one TRUE is enough for ANY.">5 &gt; ANY {1, NULL}</div>
+  <div class="drill-item" data-a="UNKNOWN" data-why="5 &gt; 1 TRUE, 5 &gt; NULL UNKNOWN: AND gives UNKNOWN.">5 &gt; ALL {1, NULL}</div>
+  <div class="drill-item" data-a="FALSE" data-why="0 &gt; 1 is FALSE; one FALSE makes ALL FALSE.">0 &gt; ALL {1, NULL}</div>
+  <div class="drill-item" data-a="FALSE" data-why="IN over an empty set is FALSE even when the left side is NULL (there is nothing to compare).">NULL IN ( ∅ )</div>
+  <div class="drill-item" data-a="TRUE" data-why="The subquery returns one row (containing NULL); EXISTS only checks non-emptiness.">EXISTS (SELECT NULL) — one row</div>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="correlated">
+<h2>Correlated subqueries</h2>
+
+<p>A subquery is <strong>correlated</strong> when it mentions a column of an outer query (here <code>E.dept</code>). Conceptually it is
+re-evaluated <em>once per outer row</em>, with the outer column replaced by that row's value — a nested loop. An uncorrelated subquery is
+evaluated once.</p>
+
+<pre><code>SELECT E.name
+FROM Emp E
+WHERE E.salary &gt; (SELECT AVG(F.salary)
+                  FROM Emp F
+                  WHERE F.dept = E.dept);     -- E.dept comes from the outer row</code></pre>
+
+<div class="tbl-wrap"><table class="tbl center-cols">
+<thead><tr><th>Outer row E</th><th>E.dept</th><th>Inner rows F (F.dept = E.dept)</th><th>AVG</th><th>E.salary &gt; AVG?</th></tr></thead>
+<tbody>
+<tr><td>Asha</td><td>CS</td><td>90, 70</td><td>80</td><td class="ok">90 &gt; 80 TRUE ✓</td></tr>
+<tr><td>Bala</td><td>CS</td><td>90, 70</td><td>80</td><td class="bad">FALSE</td></tr>
+<tr><td>Chen</td><td>EE</td><td>70, 60</td><td>65</td><td class="ok">TRUE ✓</td></tr>
+<tr><td>Devi</td><td>EE</td><td>70, 60</td><td>65</td><td class="bad">FALSE</td></tr>
+<tr><td>Eshan</td><td>ME</td><td>50</td><td>50</td><td class="bad">FALSE (not strictly greater)</td></tr>
+<tr><td>Farah</td><td class="null">NULL</td><td>none (F.dept = NULL is UNKNOWN)</td><td class="null">NULL</td><td class="warn">UNKNOWN</td></tr>
+</tbody></table></div>
+
+<figure class="diagram">
+<svg viewBox="0 0 780 200" role="img" aria-label="Correlated subquery evaluated once per outer row">
+  <rect class="box c1" x="20" y="30" width="200" height="140" rx="8"/>
+  <text class="txt mid bold" x="120" y="52">outer: Emp E</text>
+  <text class="txt small mono" x="40" y="78">Asha · CS · 90</text>
+  <text class="txt small mono" x="40" y="98">Bala · CS · 70</text>
+  <text class="txt small mono" x="40" y="118">Chen · EE · 70</text>
+  <text class="txt small mono muted" x="40" y="138">…</text>
+  <rect class="box c4" x="300" y="50" width="230" height="100" rx="8"/>
+  <text class="txt mid bold" x="415" y="74">inner: SELECT AVG(F.salary)</text>
+  <text class="txt mid small mono" x="415" y="96">FROM Emp F</text>
+  <text class="txt mid small mono" x="415" y="116">WHERE F.dept = <tspan class="txt small mono c1">E.dept</tspan></text>
+  <text class="txt mid tiny muted" x="415" y="138">re-run with E.dept bound</text>
+  <rect class="box c2" x="610" y="60" width="150" height="80" rx="8"/>
+  <text class="txt mid bold" x="685" y="86">keep E if</text>
+  <text class="txt mid small mono" x="685" y="108">E.salary &gt; AVG</text>
+  <text class="txt mid tiny muted" x="685" y="128">is TRUE</text>
+  <line class="ln c1" x1="220" y1="78" x2="298" y2="92" marker-end="url(#arr-c1)"/>
+  <text class="txt tiny c1" x="232" y="72">E.dept = 'CS'</text>
+  <line class="ln c4" x1="530" y1="100" x2="608" y2="100" marker-end="url(#arr-c4)"/>
+  <text class="txt tiny c4" x="545" y="92">AVG = 80</text>
+  <path class="ln dash" d="M 685 140 Q 685 190 400 190 Q 120 190 120 172" marker-end="url(#arr)"/>
+  <text class="txt tiny muted" x="400" y="184">next outer row (nested loop)</text>
+</svg>
+<figcaption><b>Figure 6.3</b> A correlated subquery behaves like an inner loop: the outer row's values are plugged in and the inner query is re-evaluated.</figcaption>
+</figure>
+
+<p>Result: Asha and Chen. Run it with the step view, then edit it (try <code>&gt;=</code>):</p>
+
+<div class="sql-run" data-db="co" data-steps="1">---
+SELECT E.name, E.dept, E.salary
+FROM Emp E
+WHERE E.salary &gt; (SELECT AVG(F.salary) FROM Emp F WHERE F.dept = E.dept);
+SELECT name, (SELECT COUNT(*) FROM WorksOn W WHERE W.eid = E.eid) AS nproj
+FROM Emp E;
+SELECT E.name FROM Emp E
+WHERE E.salary &gt; ALL (SELECT F.salary FROM Emp F
+                      WHERE F.dept = E.dept AND F.eid &lt;&gt; E.eid)</div>
+
+<p>The second query uses a correlated <em>scalar</em> subquery in <code>SELECT</code>; Eshan gets 0 (COUNT over an empty set is 0, not NULL).
+The third asks "earns more than everyone else in the same department": Asha and Chen qualify, but so do <b>Eshan</b> (alone in ME — the
+subquery is empty and <code>&gt; ALL ∅</code> is TRUE) and <b>Farah</b> (dept NULL — <code>F.dept = NULL</code> is never TRUE, so again empty): 4 rows.</p>
+
+<div class="callout tip">
+  <div class="callout-title">Scoping rule</div>
+  <p>An unqualified column name inside a subquery is resolved in the <em>innermost</em> block that has a table with that column, then outward.
+  In <code>WHERE dept = (SELECT dept FROM Proj WHERE pid = 'P1')</code> the inner <code>dept</code> is Proj's. Qualify names in exam answers to avoid
+  accidental correlation.</p>
+</div>
+
+<h3>EXISTS and semijoin / antijoin</h3>
+<p><code>WHERE EXISTS (SELECT * FROM S WHERE S.a = R.a)</code> keeps each R row once if it has at least one partner — a
+<strong>semijoin</strong> <span class="ra">R ⋉ S</span>, without the duplicates a join would create. <code>NOT EXISTS</code> is the
+<strong>antijoin</strong> <span class="ra">R ▷ S</span>. The <code>SELECT</code> list of an EXISTS subquery is irrelevant (<code>SELECT *</code>,
+<code>SELECT 1</code>, <code>SELECT NULL</code> all behave alike).</p>
+
+<div class="callout trap">
+  <div class="callout-title">Trap: EXISTS over an aggregate</div>
+  <p><code>EXISTS (SELECT MAX(budget) FROM Dept WHERE budget &gt; 1000)</code> is <b>TRUE</b>: an aggregate without GROUP BY always returns exactly
+  one row (here containing NULL), so the subquery is never empty.</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="division">
+<h2>"For all" queries (division in SQL)</h2>
+
+<p>SQL has no division operator. "Employees who work on <b>every</b> CS project" is rewritten with the logical identity
+∀p (P(p) ⇒ W(e, p)) ≡ ¬∃p (P(p) ∧ ¬W(e, p)): <em>there is no CS project that e does not work on</em>.</p>
+
+<div class="grid-2">
+<div class="card c1"><h4>1. Double NOT EXISTS</h4>
+<pre><code>SELECT E.name FROM Emp E
+WHERE NOT EXISTS (
+  SELECT * FROM Proj P
+  WHERE P.dept = 'CS'
+    AND NOT EXISTS (
+      SELECT * FROM WorksOn W
+      WHERE W.eid = E.eid
+        AND W.pid = P.pid));</code></pre></div>
+<div class="card c4"><h4>2. NOT EXISTS (… EXCEPT …)</h4>
+<pre><code>SELECT E.name FROM Emp E
+WHERE NOT EXISTS (
+  (SELECT P.pid FROM Proj P
+   WHERE P.dept = 'CS')
+  EXCEPT
+  (SELECT W.pid FROM WorksOn W
+   WHERE W.eid = E.eid));</code></pre>
+<p class="small">"required projects minus my projects is empty" — the set-containment test B ⊆ A as B − A = ∅.</p></div>
+</div>
+
+<div class="card c3"><h4>3. Counting</h4>
+<pre><code>SELECT W.eid FROM WorksOn W JOIN Proj P ON W.pid = P.pid
+WHERE P.dept = 'CS'
+GROUP BY W.eid
+HAVING COUNT(DISTINCT W.pid) = (SELECT COUNT(*) FROM Proj WHERE dept = 'CS');</code></pre>
+<p class="small">Correct only because the join restricts W to CS projects and DISTINCT guards against duplicates. Without the join, an
+employee with 2 non-CS projects would wrongly match a count of 2.</p></div>
+
+<div class="sql-run" data-db="co">---
+SELECT E.name FROM Emp E
+WHERE NOT EXISTS (SELECT * FROM Proj P WHERE P.dept = 'CS'
+  AND NOT EXISTS (SELECT * FROM WorksOn W WHERE W.eid = E.eid AND W.pid = P.pid));
+SELECT E.name FROM Emp E
+WHERE NOT EXISTS (SELECT P.pid FROM Proj P
+                  EXCEPT SELECT W.pid FROM WorksOn W WHERE W.eid = E.eid);
+SELECT P.pid FROM Proj P
+WHERE NOT EXISTS (SELECT * FROM Emp E WHERE E.dept = 'CS'
+  AND NOT EXISTS (SELECT * FROM WorksOn W WHERE W.eid = E.eid AND W.pid = P.pid))</div>
+
+<p>Results: Asha and Bala work on all CS projects (P1, P2); only Asha works on <em>all</em> projects; and P1, P2 are the projects on which
+every CS employee works. Same pattern in RA: <span class="ra">π<sub>eid,pid</sub>(WorksOn) ÷ π<sub>pid</sub>(σ<sub>dept='CS'</sub>(Proj))</span> = {1, 2}.</p>
+
+<div class="callout trap">
+  <div class="callout-title">Trap: the empty divisor</div>
+  <p>If no project satisfies the condition (say <code>dept = 'CE'</code>), the inner NOT EXISTS has nothing to refute, so <b>every</b> employee is
+  returned — even Eshan, who works on nothing. "For all x in ∅" is true. The COUNT version returns only employees appearing in the join
+  (none), so the formulations differ on an empty divisor.</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="nth-highest">
+<h2>Maximum, second maximum, n-th highest</h2>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Goal</th><th>Query</th><th>On our data</th></tr></thead>
+<tbody>
+<tr><td>Max (who earns it)</td><td><code>WHERE salary = (SELECT MAX(salary) FROM Emp)</code><br><code>WHERE salary &gt;= ALL (SELECT salary FROM Emp)</code></td><td>Asha · Asha (fails if any salary is NULL)</td></tr>
+<tr><td>Second highest value</td><td><code>SELECT MAX(salary) FROM Emp WHERE salary &lt; (SELECT MAX(salary) FROM Emp)</code></td><td>70</td></tr>
+<tr><td>Second highest, NOT IN form</td><td><code>… WHERE salary NOT IN (SELECT MAX(salary) FROM Emp)</code></td><td>70</td></tr>
+<tr><td>n-th highest distinct (n = 3)</td><td><code>SELECT DISTINCT salary FROM Emp E1 WHERE 2 = (SELECT COUNT(DISTINCT salary) FROM Emp E2 WHERE E2.salary &gt; E1.salary)</code></td><td>60</td></tr>
+<tr><td>n-th highest with LIMIT</td><td><code>SELECT DISTINCT salary FROM Emp ORDER BY salary DESC LIMIT 1 OFFSET n−1</code></td><td>60 (n = 3)</td></tr>
+<tr><td>Top-k <em>employees</em> with ties</td><td><code>WHERE k−1 &gt;= (SELECT COUNT(*) FROM Emp F WHERE F.salary &gt; E.salary)</code></td><td>k = 2: Asha, Bala, Chen</td></tr>
+</tbody></table></div>
+
+<p>The correlated-count form reads: "the salary is the n-th highest if exactly n − 1 <em>distinct</em> salaries are above it". Distinct salaries
+are 90, 70, 60, 50, 40; above 60 lie 90 and 70 → count 2 → 60 is third. Drop the <code>DISTINCT</code> inside COUNT and ties shift the ranks
+(above 60 there are three salaries 90, 70, 70).</p>
+
+<div class="sql-run" data-db="co">---
+SELECT DISTINCT salary FROM Emp E1
+WHERE 2 = (SELECT COUNT(DISTINCT salary) FROM Emp E2 WHERE E2.salary &gt; E1.salary);
+SELECT salary FROM Emp ORDER BY salary DESC LIMIT 1 OFFSET 2;
+SELECT DISTINCT salary FROM Emp ORDER BY salary DESC LIMIT 1 OFFSET 2;
+SELECT name FROM Emp E
+WHERE 1 &gt;= (SELECT COUNT(*) FROM Emp F WHERE F.salary &gt; E.salary)</div>
+
+<div class="callout trap">
+  <div class="callout-title">Trap: ties and DISTINCT</div>
+  <p>Without DISTINCT, <code>ORDER BY salary DESC LIMIT 1 OFFSET 2</code> returns 70 (the list is 90, 70, <b>70</b>, 60, …), not the third highest
+  value 60. Decide whether the question means the third <em>value</em> or the third <em>row</em>.</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="set-ops">
+<h2>Set operations: UNION, INTERSECT, EXCEPT (with and without ALL)</h2>
+
+<p>The two operands must be <strong>union-compatible</strong>: same number of columns with compatible types (names need not match; the result
+takes the left operand's names). Without <code>ALL</code> the operators use <b>set</b> semantics (duplicates removed, and NULLs count as equal
+for this purpose); with <code>ALL</code> they use <b>bag</b> semantics:</p>
+
+<div class="tbl-wrap"><table class="tbl center-cols">
+<thead><tr><th>A tuple t occurs m times in R and n times in S</th><th>copies of t in the result</th></tr></thead>
+<tbody>
+<tr><td><code>R UNION ALL S</code></td><td>m + n</td></tr>
+<tr><td><code>R INTERSECT ALL S</code></td><td>min(m, n)</td></tr>
+<tr><td><code>R EXCEPT ALL S</code></td><td>max(m − n, 0)</td></tr>
+<tr><td><code>R UNION S</code> / <code>INTERSECT</code> / <code>EXCEPT</code></td><td>1 if (m+n &gt; 0) / (m &gt; 0 and n &gt; 0) / (m &gt; 0 and n = 0), else 0</td></tr>
+</tbody></table></div>
+
+<div class="sql-run" data-db="co">---
+SELECT dept FROM Emp UNION ALL SELECT dname FROM Dept;
+SELECT dept FROM Emp UNION SELECT dname FROM Dept;
+SELECT dept FROM Emp INTERSECT ALL SELECT dept FROM Proj;
+SELECT dept FROM Emp EXCEPT ALL SELECT dept FROM Proj;
+SELECT dept FROM Emp EXCEPT SELECT dept FROM Proj</div>
+
+<p>Emp.dept is the bag {CS², EE², ME, NULL}, Proj.dept is {CS², EE}. INTERSECT ALL: CS min(2,2) = 2, EE min(2,1) = 1 → 3 rows.
+EXCEPT ALL: EE 2 − 1 = 1, ME, NULL → 3 rows. EXCEPT (set): ME and NULL. UNION: CS, EE, ME, NULL, CE → 5 rows.</p>
+
+<div class="callout tip">
+  <div class="callout-title">INTERSECT vs IN, and EXCEPT vs NOT IN</div>
+  <p><code>SELECT eid FROM Emp WHERE salary &gt; 60 INTERSECT SELECT eid FROM WorksOn</code> gives {1, 2, 3} once each;
+  <code>SELECT eid FROM WorksOn WHERE eid IN (…salary &gt; 60…)</code> gives 1, 1, 1, 2, 2, 3 — the same <em>set</em>, a different bag.
+  <code>EXCEPT</code> treats two NULLs as duplicates, whereas <code>NOT IN</code> makes them UNKNOWN.</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="from-with">
+<h2>Subqueries in FROM, and WITH</h2>
+
+<p>A subquery in <code>FROM</code> (a <strong>derived table</strong>) is computed first and then used like any table; it must be named. A
+<code>WITH</code> clause (common table expression, CTE) names the same thing up front so it can be referenced several times. Both are the
+standard way to apply an aggregate to an aggregate ("the department with the largest total salary"):</p>
+
+<div class="sql-run" data-db="co">---
+SELECT T.dept, T.tot
+FROM (SELECT dept, SUM(salary) AS tot FROM Emp GROUP BY dept) AS T
+WHERE T.tot &gt;= ALL (SELECT SUM(salary) FROM Emp GROUP BY dept);
+WITH T(dept, tot) AS (SELECT dept, SUM(salary) FROM Emp GROUP BY dept)
+SELECT dept FROM T WHERE tot = (SELECT MAX(tot) FROM T);
+SELECT dept FROM Emp GROUP BY dept
+HAVING SUM(salary) &gt;= ALL (SELECT SUM(salary) FROM Emp GROUP BY dept)</div>
+
+<p>Totals: CS 160, EE 130, ME 50, NULL group 40 → CS. Note that <code>MAX(SUM(salary))</code> is <b>illegal</b> in standard SQL (aggregates
+cannot nest), which is why the derived table or the <code>HAVING … &gt;= ALL</code> form is needed. Recursive CTEs (<code>WITH RECURSIVE</code>)
+compute transitive closure — e.g. all direct and indirect subordinates of Asha — something plain relational algebra cannot express.</p>
+
+<pre><code>WITH RECURSIVE Sub(eid) AS (
+    SELECT eid FROM Emp WHERE mgr = 1             -- base: direct reports of Asha (2, 3)
+  UNION
+    SELECT E.eid FROM Emp E JOIN Sub S ON E.mgr = S.eid   -- step: their reports
+)
+SELECT COUNT(*) FROM Sub;                          -- {2, 3} → {6, 4, 5} → 5 employees</code></pre>
+</section>
+
+<!-- ============================================================ -->
+<section id="views">
+<h2>Views</h2>
+
+<p>A <strong>view</strong> is a named query: <code>CREATE VIEW V AS &lt;query&gt;</code>. It stores no rows (a <em>virtual</em> relation); a query
+that mentions V is answered by <strong>view expansion</strong> — substituting the definition. A <strong>materialised view</strong> stores its
+result and must be refreshed when base tables change (faster reads, maintenance cost). Views give logical data independence and
+security (grant access to the view, not the base table).</p>
+
+<div class="sql-run" data-db="co">---
+CREATE VIEW Rich AS SELECT eid, name, salary FROM Emp WHERE salary &gt;= 70;
+CREATE VIEW DeptPay(dept, total) AS SELECT dept, SUM(salary) FROM Emp GROUP BY dept;
+SELECT * FROM Rich;
+SELECT * FROM DeptPay WHERE total &gt; 100</div>
+<p>Querying a view is like querying a table: <code>Rich</code> holds Asha, Bala, Chen and <code>DeptPay</code> has CS 160 and EE 130 above 100.
+The DBMS rewrites <code>SELECT * FROM DeptPay WHERE total &gt; 100</code> into <code>SELECT dept, SUM(salary) FROM Emp GROUP BY dept HAVING SUM(salary) &gt; 100</code>.</p>
+
+<h3>Updatable views</h3>
+<p>An <code>INSERT</code>/<code>UPDATE</code>/<code>DELETE</code> on a view must be translated into changes on base tables. SQL allows it
+(the view is <strong>updatable</strong>) when the translation is unambiguous:</p>
+<ul>
+<li>the <code>FROM</code> clause has exactly <b>one</b> base table (or updatable view);</li>
+<li>the <code>SELECT</code> list contains only plain column names — no expressions, aggregates or <code>DISTINCT</code>;</li>
+<li>no <code>GROUP BY</code> / <code>HAVING</code> / set operations;</li>
+<li>for INSERT: every base column not in the view can be NULL or has a default (the key must be in the view).</li>
+</ul>
+<p><code>Rich</code> is updatable; <code>DeptPay</code> is not (what would <code>UPDATE DeptPay SET total = 999</code> change?).</p>
+
+<h3>WITH CHECK OPTION</h3>
+<p>Inserting <code>(8, 'Hari', 50)</code> into the updatable view Rich succeeds on Emp, yet the new row does not satisfy
+<code>salary &gt;= 70</code> and vanishes from the view ("migrating row"). <code>CREATE VIEW … WITH CHECK OPTION</code> rejects any insert or update
+through the view that would produce a row the view cannot see.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="constraints">
+<h2>Integrity constraints in SQL</h2>
+
+<pre><code>CREATE TABLE Emp (
+  eid     INT PRIMARY KEY,                          -- UNIQUE + NOT NULL, one per table
+  name    VARCHAR(30) NOT NULL,
+  email   VARCHAR(50) UNIQUE,                       -- many NULLs allowed
+  dept    CHAR(2) REFERENCES Dept(dname)
+            ON DELETE SET NULL ON UPDATE CASCADE,
+  salary  INT CHECK (salary &gt; 0),
+  mgr     INT,
+  CONSTRAINT fk_mgr FOREIGN KEY (mgr) REFERENCES Emp(eid) ON DELETE CASCADE,
+  CHECK (mgr &lt;&gt; eid)                               -- table-level check
+);</code></pre>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Constraint</th><th>Meaning</th><th>NULL behaviour</th><th>Checked when</th></tr></thead>
+<tbody>
+<tr><td><code>NOT NULL</code></td><td>column must have a value</td><td>rejects NULL</td><td>insert / update of the row</td></tr>
+<tr><td><code>UNIQUE (cols)</code></td><td>no two rows equal on cols (a candidate key)</td><td>NULLs are <b>not</b> equal: many rows may have NULL</td><td>insert / update</td></tr>
+<tr><td><code>PRIMARY KEY (cols)</code></td><td>UNIQUE + NOT NULL on every column; one per table</td><td>no NULL (entity integrity)</td><td>insert / update</td></tr>
+<tr><td><code>CHECK (cond)</code></td><td>every row satisfies cond</td><td>passes when cond is TRUE <b>or UNKNOWN</b> (fails only on FALSE)</td><td>insert / update of that row only</td></tr>
+<tr><td><code>FOREIGN KEY … REFERENCES</code></td><td>each non-NULL value appears in the referenced key</td><td>a NULL (any NULL in a composite FK) is accepted</td><td>insert/update of child; delete/update of parent</td></tr>
+<tr><td><code>CREATE ASSERTION</code></td><td>arbitrary condition over the database</td><td>—</td><td>any change to any table it mentions</td></tr>
+</tbody></table></div>
+
+<div class="callout trap">
+  <div class="callout-title">Trap: CHECK is satisfied by UNKNOWN</div>
+  <p><code>WHERE</code> keeps a row only if the condition is TRUE, but a <code>CHECK</code> constraint rejects a row only if the condition is
+  FALSE. So <code>CHECK (salary &gt; 0)</code> accepts a row with salary NULL. Add <code>NOT NULL</code> if NULL must be refused.</p>
+</div>
+
+<h3>Referential actions</h3>
+<p>When a referenced (parent) row is deleted or its key updated, each foreign key says what happens to referencing (child) rows:</p>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Action</th><th>Effect on child rows</th></tr></thead>
+<tbody>
+<tr><td><code>NO ACTION</code> (default) / <code>RESTRICT</code></td><td>the parent change is <b>rejected</b> if any child refers to it (NO ACTION checks at end of statement, RESTRICT immediately)</td></tr>
+<tr><td><code>CASCADE</code></td><td>delete the children too (ON UPDATE: change their FK to the new key); may cascade further</td></tr>
+<tr><td><code>SET NULL</code></td><td>set the child's FK to NULL (impossible if the FK column is part of the child's primary key or NOT NULL)</td></tr>
+<tr><td><code>SET DEFAULT</code></td><td>set the FK to its default value (which must itself exist in the parent)</td></tr>
+</tbody></table></div>
+<p>Inserting a child with a non-existent parent, or updating a child's FK to one, is always rejected — the actions apply only to changes on
+the parent side. Deleting <em>children</em> never violates referential integrity.</p>
+
+<p>Cascade simulator: delete Chen (eid 3) when <code>Emp.mgr</code> and <code>WorksOn.eid</code> both cascade. Chen's subordinates Devi and Eshan
+go, and with them their WorksOn rows — 5 tuples in all.</p>
+
+<div class="fk-cascade" data-db="co" data-delete="Emp: eid = 3">---
+fk Emp(mgr) -&gt; Emp(eid) on delete cascade
+fk WorksOn(eid) -&gt; Emp(eid) on delete cascade
+fk WorksOn(pid) -&gt; Proj(pid) on delete cascade
+fk Emp(dept) -&gt; Dept(dname) on delete set null</div>
+
+<p>Mixed actions: delete department CS. Employees of CS get dept = NULL, CS projects are deleted, and so are all WorksOn rows on those
+projects. Change the last FK to <code>on delete restrict</code> and the whole deletion is rejected.</p>
+
+<div class="fk-cascade" data-db="co" data-delete="Dept: dname = 'CS'">---
+fk Emp(dept) -&gt; Dept(dname) on delete set null
+fk Proj(dept) -&gt; Dept(dname) on delete cascade
+fk WorksOn(pid) -&gt; Proj(pid) on delete cascade</div>
+
+<h3>Assertions</h3>
+<p>An assertion states a condition that must always hold over the whole database, written as <code>NOT EXISTS (violations)</code>:</p>
+<pre><code>CREATE ASSERTION budget_covers_pay CHECK (
+  NOT EXISTS (SELECT * FROM Dept D
+              WHERE D.budget &lt; (SELECT SUM(E.salary) FROM Emp E WHERE E.dept = D.dname)));</code></pre>
+<p>A <code>CHECK</code> on a table is tested only when rows of <em>that</em> table change, so a CHECK containing a subquery about another table
+can be bypassed by changing the other table; an assertion is checked on every relevant change (expensive, hence rarely implemented —
+triggers are used instead).</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="triggers">
+<h2>Triggers</h2>
+
+<p>A <strong>trigger</strong> is an Event–Condition–Action rule stored in the database: when the <em>event</em> (INSERT / DELETE / UPDATE [OF col]
+on a table) happens and the <em>condition</em> holds, run the <em>action</em>.</p>
+
+<pre><code>CREATE TRIGGER add_pay
+AFTER INSERT ON Emp                 -- event; BEFORE / AFTER / INSTEAD OF (on views)
+REFERENCING NEW ROW AS N
+FOR EACH ROW                        -- row-level: once per affected row
+WHEN (N.dept IS NOT NULL)           -- condition
+  UPDATE Dept SET budget = budget + N.salary
+  WHERE dname = N.dept;             -- action</code></pre>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Choice</th><th>Options</th><th>Notes</th></tr></thead>
+<tbody>
+<tr><td>Timing</td><td><code>BEFORE</code> / <code>AFTER</code> / <code>INSTEAD OF</code></td><td>BEFORE can validate or modify NEW values; AFTER sees the change done; INSTEAD OF makes views updatable</td></tr>
+<tr><td>Granularity</td><td><code>FOR EACH ROW</code> / <code>FOR EACH STATEMENT</code></td><td>row-level fires once per affected row (0 rows ⇒ 0 firings); statement-level fires once per statement, even if 0 rows are affected</td></tr>
+<tr><td>Transition variables</td><td><code>OLD ROW</code>, <code>NEW ROW</code>; <code>OLD TABLE</code>, <code>NEW TABLE</code></td><td>INSERT has only NEW, DELETE only OLD, UPDATE both</td></tr>
+</tbody></table></div>
+
+<p><b>Example.</b> With <code>add_pay</code> installed, run <code>INSERT INTO Emp VALUES (7,'Gita','CS',30,1), (8,'Hari','CE',20,NULL), (9,'Ivan','CS',10,1)</code>.
+The trigger fires 3 times: CS budget 500 → 530 → 540, CE 100 → 120. A <code>FOR EACH STATEMENT</code> version would fire once and would need
+<code>NEW TABLE</code> to see all three rows.</p>
+
+<div class="callout warn">
+  <div class="callout-title">Triggers vs constraints</div>
+  <p>Use declarative constraints where possible: the DBMS knows their meaning and optimises them. Triggers are procedural, can call each other
+  (cascading / recursive triggers) and their effect depends on firing order — but they can do things constraints cannot (logging, maintaining
+  derived totals, complex business rules).</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="dml-subqueries">
+<h2>DML with subqueries: snapshot semantics</h2>
+
+<p><code>INSERT … SELECT</code>, <code>UPDATE … WHERE … (subquery)</code> and <code>DELETE … WHERE … (subquery)</code> are evaluated
+<strong>set-at-a-time</strong>: SQL first finds <em>all</em> rows to change against the database <em>as it was before the statement</em>, and only
+then changes them. Subqueries (like an <code>AVG</code>) are not recomputed while rows disappear.</p>
+
+<div class="sql-run" data-db="co">---
+DELETE FROM Emp WHERE salary &lt; (SELECT AVG(salary) FROM Emp);
+SELECT eid, name, salary FROM Emp</div>
+
+<p>AVG = 63.33 is computed once: 60, 50, 40 are deleted and 3 rows remain. A row-at-a-time evaluation that recomputed the average after each
+deletion would give a different (order-dependent) answer — e.g. deleting 40 first raises the average to 68, then 60 and 50 go, the average
+becomes 76.7 and the two 70s would go too. Snapshot semantics forbids that.</p>
+
+<div class="sql-run" data-db="co">---
+UPDATE Emp SET salary = salary + 10 WHERE salary &lt; (SELECT AVG(salary) FROM Emp);
+SELECT SUM(salary) FROM Emp;
+UPDATE Emp SET salary = (SELECT MAX(salary) FROM Emp) WHERE dept = 'EE';
+SELECT name, salary FROM Emp</div>
+
+<p>The first UPDATE raises 60, 50, 40 by 10 (sum 380 → 410). The second then sets both EE salaries to the current maximum, 90.
+All <code>SET</code> expressions of one row use the <em>old</em> values: <code>UPDATE T SET a = b, b = a</code> swaps the two columns.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="grant">
+<h2>Authorisation: GRANT and REVOKE</h2>
+
+<pre><code>GRANT SELECT, UPDATE (salary) ON Emp TO u1 WITH GRANT OPTION;
+REVOKE SELECT ON Emp FROM u1 CASCADE;        -- or RESTRICT: fail if u1 passed the privilege on</code></pre>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Item</th><th>Meaning</th></tr></thead>
+<tbody>
+<tr><td>Privileges</td><td>SELECT, INSERT, UPDATE [(cols)], DELETE, REFERENCES [(cols)] (to declare FKs pointing at the table), USAGE, TRIGGER, ALL PRIVILEGES</td></tr>
+<tr><td><code>WITH GRANT OPTION</code></td><td>the grantee may grant the privilege further</td></tr>
+<tr><td><code>REVOKE … CASCADE</code></td><td>remove the grant and every grant that is no longer supported by a path from the owner/DBA in the <strong>authorisation graph</strong></td></tr>
+<tr><td><code>REVOKE … RESTRICT</code></td><td>refuse if other grants depend on this one</td></tr>
+<tr><td>Roles</td><td><code>CREATE ROLE clerk; GRANT SELECT ON Emp TO clerk; GRANT clerk TO u5;</code></td></tr>
+<tr><td>Views for row/column security</td><td>grant SELECT on a view that hides rows or columns</td></tr>
+</tbody></table></div>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 200" role="img" aria-label="Authorisation graph">
+  <rect class="box c4" x="20" y="80" width="80" height="36" rx="18"/><text class="txt mid bold" x="60" y="103">DBA</text>
+  <rect class="box c1" x="200" y="30" width="70" height="34" rx="17"/><text class="txt mid bold" x="235" y="52">U1</text>
+  <rect class="box c1" x="200" y="134" width="70" height="34" rx="17"/><text class="txt mid bold" x="235" y="156">U4</text>
+  <rect class="box c1" x="400" y="80" width="70" height="34" rx="17"/><text class="txt mid bold" x="435" y="102">U2</text>
+  <rect class="box c1" x="580" y="80" width="70" height="34" rx="17"/><text class="txt mid bold" x="615" y="102">U3</text>
+  <line class="ln c5 dash" x1="100" y1="90" x2="198" y2="52" marker-end="url(#arr-c5)"/>
+  <line class="ln" x1="100" y1="106" x2="198" y2="150" marker-end="url(#arr)"/>
+  <line class="ln c5 dash" x1="270" y1="52" x2="398" y2="92" marker-end="url(#arr-c5)"/>
+  <line class="ln" x1="270" y1="150" x2="398" y2="104" marker-end="url(#arr)"/>
+  <line class="ln" x1="470" y1="97" x2="578" y2="97" marker-end="url(#arr)"/>
+  <text class="txt tiny c5" x="110" y="58">revoked</text>
+  <text class="txt tiny muted" x="480" y="88">U2 → U3</text>
+  <text class="txt tiny muted" x="20" y="190">REVOKE from U1 CASCADE: U1 loses SELECT (and its grant to U2 goes); U2 still has a path DBA → U4 → U2, so U2 and U3 keep it.</text>
+</svg>
+<figcaption><b>Figure 6.4</b> Authorisation graph. A user keeps a privilege iff some path from the DBA (owner) still reaches them.</figcaption>
+</figure>
+
+<p>Cycles do not keep privileges alive: if U2 and U3 granted to each other and their only link to the DBA were U1, revoking U1's grant
+removes both, because neither is reachable from the DBA any more.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="sql-ra">
+<h2>SQL ↔ relational algebra</h2>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>SQL</th><th>RA</th><th>Same result?</th></tr></thead>
+<tbody>
+<tr><td><code>SELECT DISTINCT a FROM R WHERE c</code></td><td><span class="ra">π<sub>a</sub>(σ<sub>c</sub>(R))</span></td><td>yes (π removes duplicates); without DISTINCT SQL may repeat</td></tr>
+<tr><td><code>SELECT * FROM R, S WHERE R.x = S.x</code></td><td><span class="ra">R ⋈<sub>R.x=S.x</sub> S</span></td><td>yes (both copies of x kept)</td></tr>
+<tr><td><code>R NATURAL JOIN S</code></td><td><span class="ra">R ⋈ S</span></td><td>yes up to duplicates</td></tr>
+<tr><td><code>… UNION / INTERSECT / EXCEPT …</code></td><td><span class="ra">∪ ∩ −</span></td><td>yes (both set semantics) — except NULL comparisons inside predicates</td></tr>
+<tr><td><code>WHERE x IN (SELECT y FROM S)</code></td><td><span class="ra">R ⋉<sub>x=y</sub> S</span></td><td>yes</td></tr>
+<tr><td><code>WHERE NOT EXISTS (correlated)</code></td><td><span class="ra">R ▷ S</span> or <span class="ra">R − π<sub>R</sub>(R ⋈ S)</span></td><td>yes</td></tr>
+<tr><td><code>WHERE x NOT IN (SELECT y FROM S)</code></td><td><span class="ra">R − π<sub>R</sub>(R ⋈<sub>x=y</sub> S)</span></td><td><b>only if</b> y has no NULLs (and x is not NULL)</td></tr>
+<tr><td>double NOT EXISTS</td><td><span class="ra">÷</span></td><td>yes, for a non-empty divisor</td></tr>
+<tr><td><code>GROUP BY g</code> + aggregates</td><td><span class="ra">γ<sub>g; f(a)</sub>(R)</span></td><td>yes (extended RA)</td></tr>
+<tr><td><code>LEFT JOIN</code></td><td><span class="ra">⟕</span></td><td>yes</td></tr>
+</tbody></table></div>
+
+<p>Compare the two engines on the same question — "names of employees who put more than 8 hours on some project":</p>
+<div class="ra-calc" data-db="co">---
+π[name](σ[hours &gt; 8](Emp ⋈ WorksOn))</div>
+<div class="sql-run" data-db="co">---
+SELECT DISTINCT E.name FROM Emp E, WorksOn W WHERE E.eid = W.eid AND W.hours &gt; 8;
+SELECT E.name FROM Emp E, WorksOn W WHERE E.eid = W.eid AND W.hours &gt; 5</div>
+<p>The RA expression and the DISTINCT query both give {Asha, Bala, Chen}. The second SQL query (hours &gt; 5) lists Asha <b>twice</b> (P1 and P3):
+without DISTINCT, SQL keeps one row per qualifying pair.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="equivalence">
+<h2>Equivalent or not? The standard pairs</h2>
+
+<p>"Which of the following queries are equivalent?" is answered by testing three things: duplicates (bag vs set), NULLs (in either operand),
+and empty sets. Practise on these pairs:</p>
+
+<div class="drill" data-options="Equivalent|Not equivalent" data-title="Drill: do the two forms always return the same rows (in WHERE)?">
+  <div class="drill-item" data-a="Equivalent" data-why="IN is defined as = ANY (= SOME).">x IN (Q) &nbsp;vs&nbsp; x = ANY (Q)</div>
+  <div class="drill-item" data-a="Equivalent" data-why="NOT IN is defined as &lt;&gt; ALL; both are UNKNOWN when Q contains NULL.">x NOT IN (Q) &nbsp;vs&nbsp; x &lt;&gt; ALL (Q)</div>
+  <div class="drill-item" data-a="Not equivalent" data-why="&lt;&gt; ANY is TRUE when Q contains any value other than x: x = 1, Q = {1, 2} gives TRUE, NOT IN gives FALSE.">x NOT IN (Q) &nbsp;vs&nbsp; x &lt;&gt; ANY (Q)</div>
+  <div class="drill-item" data-a="Not equivalent" data-why="If Q's column contains NULL, NOT IN returns nothing while NOT EXISTS still works (Dept CE example).">x NOT IN (SELECT y FROM S) &nbsp;vs&nbsp; NOT EXISTS (SELECT * FROM S WHERE S.y = x)</div>
+  <div class="drill-item" data-a="Equivalent" data-why="In WHERE an UNKNOWN IN and a FALSE EXISTS both drop the row, so the kept rows are identical.">x IN (SELECT y FROM S) &nbsp;vs&nbsp; EXISTS (SELECT * FROM S WHERE S.y = x)</div>
+  <div class="drill-item" data-a="Not equivalent" data-why="For empty S, &gt; ALL is TRUE but MAX is NULL (UNKNOWN). With a NULL in S, &gt; ALL is never TRUE.">x &gt; ALL (SELECT y FROM S) &nbsp;vs&nbsp; x &gt; (SELECT MAX(y) FROM S)</div>
+  <div class="drill-item" data-a="Equivalent" data-why="Both are TRUE exactly when x exceeds the smallest non-NULL y; empty S or all-NULL S rejects the row in both.">x &gt; ANY (SELECT y FROM S) &nbsp;vs&nbsp; x &gt; (SELECT MIN(y) FROM S)</div>
+  <div class="drill-item" data-a="Equivalent" data-why="GROUP BY a with no aggregates produces one row per distinct a, NULLs grouped together — the same as DISTINCT.">SELECT DISTINCT a FROM R &nbsp;vs&nbsp; SELECT a FROM R GROUP BY a</div>
+  <div class="drill-item" data-a="Not equivalent" data-why="UNION removes duplicates; UNION ALL keeps them.">R UNION S &nbsp;vs&nbsp; R UNION ALL S</div>
+  <div class="drill-item" data-a="Equivalent" data-why="A condition only on grouping columns gives the same groups whether it filters rows before grouping or groups after.">WHERE dept &lt;&gt; 'ME' … GROUP BY dept &nbsp;vs&nbsp; GROUP BY dept HAVING dept &lt;&gt; 'ME'</div>
+  <div class="drill-item" data-a="Not equivalent" data-why="In ON the condition only decides matches (left rows survive padded); in WHERE it removes the padded rows (6 vs 3 rows on our data).">R LEFT JOIN S ON R.k = S.k AND S.v &gt; 8 &nbsp;vs&nbsp; R LEFT JOIN S ON R.k = S.k WHERE S.v &gt; 8</div>
+  <div class="drill-item" data-a="Equivalent" data-why="A WHERE condition on S that is never TRUE for padded rows turns the LEFT JOIN into an inner join.">R LEFT JOIN S ON R.k = S.k WHERE S.v = 5 &nbsp;vs&nbsp; R JOIN S ON R.k = S.k WHERE S.v = 5</div>
+  <div class="drill-item" data-a="Not equivalent" data-why="COUNT(*) counts rows; COUNT(col) skips NULLs.">SELECT COUNT(*) FROM R &nbsp;vs&nbsp; SELECT COUNT(a) FROM R</div>
+  <div class="drill-item" data-a="Not equivalent" data-why="On an empty divisor the double NOT EXISTS returns every employee; the COUNT/HAVING form returns none.">double NOT EXISTS division &nbsp;vs&nbsp; GROUP BY … HAVING COUNT(*) = (SELECT COUNT(*) …)</div>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="worked">
+<h2>Worked GATE-style problems</h2>
+<p class="small">All questions use the running database of §1 unless they give their own data.</p>
+
+<div class="q nat" data-answer="0">
+  <div class="q-head"><span class="q-num">W1</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>How many rows does <code>SELECT dname FROM Dept WHERE dname NOT IN (SELECT dept FROM Emp)</code> return?</p>
+  <details class="solution"><summary>Solution</summary><div><ol class="steps"><li>The subquery returns {CS, CS, EE, EE, ME, NULL}.</li>
+  <li>For CS, EE, ME: the value is in the list → NOT IN is FALSE.</li>
+  <li>For CE: every comparison CE &lt;&gt; s is TRUE except CE &lt;&gt; NULL, which is UNKNOWN; TRUE ∧ UNKNOWN = UNKNOWN; WHERE drops it.</li></ol>
+  <p>Answer <span class="ans">0</span>. The intended query is written with NOT EXISTS (returns CE).</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">W2</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Consider Q1: <code>SELECT name FROM Emp WHERE salary &gt; ALL (SELECT salary FROM Emp WHERE dept = 'CE')</code> and Q2: the same with
+  <code>ANY</code> instead of <code>ALL</code>. The numbers of rows returned by Q1 and Q2 are</p>
+  <ol class="opts"><li>0 and 0</li><li>0 and 6</li><li>6 and 6</li><li>6 and 0</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>No employee is in CE, so both subqueries are empty. <code>&gt; ALL ∅</code> is vacuously TRUE (all 6 rows);
+  <code>&gt; ANY ∅</code> needs a witness and is FALSE (0 rows). <span class="ans">D</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="2">
+  <div class="q-head"><span class="q-num">W3</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>Number of rows returned by</p>
+  <pre><code>SELECT E.name FROM Emp E
+WHERE E.salary &gt; (SELECT AVG(F.salary) FROM Emp F WHERE F.dept = E.dept);</code></pre>
+  <details class="solution"><summary>Solution</summary><div><p>Department averages: CS 80, EE 65, ME 50. Asha 90 &gt; 80 ✓, Bala ✗, Chen 70 &gt; 65 ✓, Devi ✗, Eshan 50 &gt; 50 ✗.
+  Farah's dept is NULL: the inner WHERE <code>F.dept = NULL</code> is never TRUE, AVG of nothing is NULL, 40 &gt; NULL is UNKNOWN ✗.
+  Answer <span class="ans">2</span> (Asha, Chen).</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">W4</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>Which query returns the names of employees who work on <b>every</b> project of the CS department?</p>
+  <ol class="opts">
+  <li><code>SELECT E.name FROM Emp E WHERE EXISTS (SELECT * FROM Proj P WHERE P.dept='CS' AND EXISTS (SELECT * FROM WorksOn W WHERE W.eid=E.eid AND W.pid=P.pid))</code></li>
+  <li><code>SELECT E.name FROM Emp E WHERE NOT EXISTS (SELECT * FROM Proj P WHERE P.dept='CS' AND EXISTS (SELECT * FROM WorksOn W WHERE W.eid=E.eid AND W.pid=P.pid))</code></li>
+  <li><code>SELECT E.name FROM Emp E WHERE NOT EXISTS (SELECT * FROM Proj P WHERE P.dept='CS' AND NOT EXISTS (SELECT * FROM WorksOn W WHERE W.eid=E.eid AND W.pid=P.pid))</code></li>
+  <li><code>SELECT E.name FROM Emp E, WorksOn W, Proj P WHERE E.eid=W.eid AND W.pid=P.pid AND P.dept='CS'</code></li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>"Every CS project is worked on by E" = "there is no CS project that E does <em>not</em> work on": double NOT EXISTS.
+  (A) is "works on some CS project" (Asha, Bala, Devi, Farah); (B) is "works on no CS project"; (D) lists every pair, with duplicates.
+  (C) returns Asha and Bala. <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W5</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>What does the following query return on the running database?</p>
+  <pre><code>SELECT DISTINCT salary FROM Emp E1
+WHERE 2 = (SELECT COUNT(DISTINCT salary) FROM Emp E2 WHERE E2.salary &gt; E1.salary);</code></pre>
+  <ol class="opts"><li>70, the second-highest salary</li><li>60, the third-highest distinct salary</li><li>70 and 60</li><li>no rows</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>A salary qualifies if exactly 2 distinct salaries exceed it. Distinct values 90 &gt; 70 &gt; 60 &gt; 50 &gt; 40;
+  above 60 lie {90, 70}. The pattern "N − 1 = COUNT(DISTINCT larger)" gives the N-th highest, here N = 3. <span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="5">
+  <div class="q-head"><span class="q-num">W6</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>Relations r(A) and s(A) are bags. A tuple t occurs 3 times in r and 5 times in s. How many times does t occur in
+  <code>(r UNION ALL s) EXCEPT ALL (r INTERSECT ALL s)</code>?</p>
+  <details class="solution"><summary>Solution</summary><div><p>UNION ALL: 3 + 5 = 8 copies. INTERSECT ALL: min(3, 5) = 3. EXCEPT ALL: max(8 − 3, 0) =
+  <span class="ans">5</span>. (With plain UNION / INTERSECT / EXCEPT the answer would be 0: {t} − {t} = ∅.)</p></div></details>
+</div>
+
+<div class="q nat" data-answer="6">
+  <div class="q-head"><span class="q-num">W7</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>How many rows does this query return?</p>
+  <pre><code>SELECT E.name, W.pid
+FROM Emp E LEFT OUTER JOIN WorksOn W ON E.eid = W.eid AND W.hours &gt; 8;</code></pre>
+  <details class="solution"><summary>Solution</summary><div><p>Matching pairs (hours &gt; 8): (1, P1, 10), (2, P1, 20), (3, P3, 15) — Bala's NULL hours fail. Employees 4, 5, 6 have no
+  matching row and appear once each, padded with NULL. 3 + 3 = <span class="ans">6</span>. Moving <code>W.hours &gt; 8</code> to WHERE gives 3 rows.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="0">
+  <div class="q-head"><span class="q-num">W8</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>"Employees who manage nobody" is written as <code>SELECT COUNT(*) FROM Emp WHERE eid NOT IN (SELECT mgr FROM Emp)</code>. What value does it print?</p>
+  <details class="solution"><summary>Solution</summary><div><p>The subquery returns {NULL, 1, 1, 3, 3, 2}. It contains NULL, so NOT IN is never TRUE: the count is <span class="ans">0</span>.
+  The intended answer, 3 (Devi, Eshan, Farah), needs <code>NOT EXISTS (SELECT * FROM Emp F WHERE F.mgr = E.eid)</code> or
+  <code>… WHERE mgr IS NOT NULL</code> inside the subquery.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A,B,C">
+  <div class="q-head"><span class="q-num">W9</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>Which of the following, used in a WHERE clause, always select the same Emp rows as <code>E.dept IN (SELECT P.dept FROM Proj P)</code>?</p>
+  <ol class="opts"><li><code>E.dept = ANY (SELECT P.dept FROM Proj P)</code></li><li><code>E.dept = SOME (SELECT P.dept FROM Proj P)</code></li>
+  <li><code>EXISTS (SELECT * FROM Proj P WHERE P.dept = E.dept)</code></li><li><code>NOT (E.dept &lt;&gt; ANY (SELECT P.dept FROM Proj P))</code></li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>IN ≡ = ANY ≡ = SOME by definition. EXISTS with the correlated equality is TRUE exactly when IN is TRUE; when IN is
+  UNKNOWN (E.dept NULL) EXISTS is FALSE — both drop the row in WHERE. (D) is NOT(&lt;&gt; ANY) = "= ALL", which is true only if every project
+  dept equals E.dept: false for CS employees here. <span class="ans">A, B, C</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">W10</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>The query <code>SELECT dept FROM Emp GROUP BY dept HAVING SUM(salary) &gt;= ALL (SELECT SUM(salary) FROM Emp GROUP BY dept)</code> returns</p>
+  <ol class="opts"><li>CS</li><li>CS and the NULL group</li><li>no rows, because one dept is NULL</li><li>an error: aggregates are not allowed in a subquery of HAVING</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Groups: CS 160, EE 130, ME 50, NULL 40. The subquery returns {160, 130, 50, 40} — no NULL <em>sums</em>, so
+  <code>&gt;= ALL</code> works normally; only 160 qualifies. The NULL group key does not matter, its sum is 40. <span class="ans">A</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A,D">
+  <div class="q-head"><span class="q-num">W11</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p><code>CREATE VIEW Rich AS SELECT eid, name, salary FROM Emp WHERE salary &gt;= 70 WITH CHECK OPTION;</code> Which statements succeed
+  (assume Emp has no other constraints that fail)?</p>
+  <ol class="opts"><li><code>INSERT INTO Rich VALUES (7, 'Gita', 80)</code></li><li><code>INSERT INTO Rich VALUES (8, 'Hari', 50)</code></li>
+  <li><code>UPDATE Rich SET salary = 60 WHERE eid = 2</code></li><li><code>UPDATE Rich SET salary = salary + 5</code></li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>The view is updatable (one table, plain columns including the key). WITH CHECK OPTION rejects changes that produce a
+  row invisible through the view: (B) salary 50 and (C) salary 60 fail. (A) inserts (7, Gita, NULL dept, 80, NULL mgr) — visible. (D) raises
+  Asha, Bala, Chen — still ≥ 70. <span class="ans">A, D</span>. Without the option, (B) and (C) would succeed and the rows would leave the view.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="540">
+  <div class="q-head"><span class="q-num">W12</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>The trigger <code>add_pay</code> of §11 (AFTER INSERT ON Emp FOR EACH ROW: add NEW.salary to the budget of NEW.dept) is installed. Then
+  <code>INSERT INTO Emp VALUES (7,'Gita','CS',30,1), (8,'Hari','CE',20,NULL), (9,'Ivan','CS',10,1)</code> runs. What is the budget of CS afterwards?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Row-level: the trigger fires once per inserted row. CS rows add 30 and 10: 500 + 40 = <span class="ans">540</span>
+  (CE becomes 120). A statement-level trigger would fire once.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="5">
+  <div class="q-head"><span class="q-num">W13</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>Foreign keys <code>Emp(mgr) → Emp(eid)</code> and <code>WorksOn(eid) → Emp(eid)</code> are both declared ON DELETE CASCADE. How many tuples
+  in total (over all tables) are deleted by <code>DELETE FROM Emp WHERE eid = 3</code>?</p>
+  <details class="solution"><summary>Solution</summary><div><ol class="steps"><li>Delete Chen (3).</li><li>Rows with mgr = 3 cascade: Devi (4), Eshan (5). Nobody has mgr 4 or 5.</li>
+  <li>WorksOn rows of 3, 4, 5: (3, P3) and (4, P1); Eshan has none.</li></ol><p>3 + 2 = <span class="ans">5</span> (see the first cascade simulator in §10).</p></div></details>
+</div>
+
+<div class="q nat" data-answer="3">
+  <div class="q-head"><span class="q-num">W14</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>After <code>DELETE FROM Emp WHERE salary &lt; (SELECT AVG(salary) FROM Emp)</code> (no foreign-key problems), how many rows remain in Emp?</p>
+  <details class="solution"><summary>Solution</summary><div><p>The average 63.33 is computed once on the original table. Rows with 60, 50, 40 are deleted; 90, 70, 70 remain:
+  <span class="ans">3</span>. Re-computing the average during the delete is <em>not</em> SQL semantics.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="3">
+  <div class="q-head"><span class="q-num">W15</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>The DBA grants SELECT on Emp to U1 and to U4, both WITH GRANT OPTION. U1 grants it to U2 WITH GRANT OPTION, U4 grants it to U2, and U2
+  grants it to U3. Then the DBA executes <code>REVOKE SELECT ON Emp FROM U1 CASCADE</code>. How many of U1–U4 still hold SELECT?</p>
+  <details class="solution"><summary>Solution</summary><div><p>After removing DBA → U1 (and U1's own grants, which lose support), U2 is still reachable via DBA → U4 → U2, and U3 via
+  U2. U1 loses it. Holders: U2, U3, U4 = <span class="ans">3</span>. (Figure 6.4.)</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W16</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Which relational-algebra expression is equivalent to
+  <code>SELECT DISTINCT E.name FROM Emp E, WorksOn W WHERE E.eid = W.eid AND W.hours &gt; 8</code>?</p>
+  <ol class="opts"><li><span class="ra">σ<sub>hours&gt;8</sub>(π<sub>name</sub>(Emp ⋈ WorksOn))</span></li><li><span class="ra">π<sub>name</sub>(Emp ⋈ σ<sub>hours&gt;8</sub>(WorksOn))</span></li>
+  <li><span class="ra">π<sub>name</sub>(Emp × σ<sub>hours&gt;8</sub>(WorksOn))</span></li><li><span class="ra">π<sub>name</sub>(Emp) ⋈ σ<sub>hours&gt;8</sub>(WorksOn)</span></li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>(A) selects on hours after projecting it away (invalid). (C) has no join condition. (D) joins names with WorksOn
+  (no common attribute: a ×). (B) pushes the selection into the join, which is equivalent; π removes duplicates like DISTINCT. <span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="4">
+  <div class="q-head"><span class="q-num">W17</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>How many rows does this query return?</p>
+  <pre><code>SELECT E.name FROM Emp E
+WHERE E.salary &gt; ALL (SELECT F.salary FROM Emp F
+                      WHERE F.dept = E.dept AND F.eid &lt;&gt; E.eid);</code></pre>
+  <details class="solution"><summary>Solution</summary><div><p>Asha: others in CS {70} → TRUE. Bala: {90} → FALSE. Chen: {60} → TRUE. Devi: {70} → FALSE. Eshan: no other ME
+  employee → subquery empty → TRUE. Farah: dept NULL makes <code>F.dept = E.dept</code> UNKNOWN for every F → empty → TRUE.
+  Answer <span class="ans">4</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">W18</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>How many rows does <code>SELECT name FROM Emp WHERE EXISTS (SELECT MAX(budget) FROM Dept WHERE budget &gt; 1000)</code> return?</p>
+  <ol class="opts"><li>0, because no budget exceeds 1000</li><li>1</li><li>an error</li><li>6</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>An aggregate query without GROUP BY returns exactly one row even on empty input (here MAX = NULL). The subquery is
+  non-empty, EXISTS is TRUE for every employee. <span class="ans">D</span>. With <code>SELECT budget</code> instead, the answer would be 0.</p></div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="practice">
+<h2>Practice set</h2>
+<p class="small">Running database of §1 unless stated. Use the query boxes above to check yourself after answering.</p>
+
+<div class="q nat" data-answer="3">
+  <div class="q-head"><span class="q-num">P1</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p><code>SELECT COUNT(*) FROM Emp WHERE dept IN (SELECT dname FROM Dept WHERE building = 'B1')</code> = ?</p>
+  <details class="solution"><summary>Solution</summary><div><p>B1 departments: CS, ME. Employees: Asha, Bala, Eshan → <span class="ans">3</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="2">
+  <div class="q-head"><span class="q-num">P2</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p><code>SELECT COUNT(*) FROM Emp WHERE dept NOT IN (SELECT dname FROM Dept WHERE building = 'B1')</code> = ?</p>
+  <details class="solution"><summary>Solution</summary><div><p>The subquery {CS, ME} has no NULL, so NOT IN works: Chen and Devi (EE). Farah's NULL dept makes the test UNKNOWN.
+  <span class="ans">2</span>. Note that P1 + P2 = 5 ≠ 6.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="1">
+  <div class="q-head"><span class="q-num">P3</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p><code>SELECT COUNT(*) FROM Emp E WHERE NOT EXISTS (SELECT * FROM WorksOn W WHERE W.eid = E.eid)</code> = ?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Only Eshan works on no project: <span class="ans">1</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="0">
+  <div class="q-head"><span class="q-num">P4</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>Farah's salary is first set to NULL. How many rows does <code>SELECT name FROM Emp WHERE salary &gt;= ALL (SELECT salary FROM Emp)</code> return now?</p>
+  <details class="solution"><summary>Solution</summary><div><p>For Asha: 90 ≥ every non-NULL salary is TRUE, but 90 ≥ NULL is UNKNOWN → ALL is UNKNOWN. Everyone else has some
+  FALSE. <span class="ans">0</span>. <code>salary = (SELECT MAX(salary) FROM Emp)</code> would still return Asha.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P5</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>In a WHERE clause, <code>x &lt; ANY (SELECT y FROM S)</code> selects the same rows as</p>
+  <ol class="opts"><li><code>x &lt; (SELECT MIN(y) FROM S)</code></li><li><code>x &lt; ALL (SELECT y FROM S)</code></li><li><code>x &lt; (SELECT MAX(y) FROM S)</code></li><li><code>x NOT IN (SELECT y FROM S)</code></li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>x is smaller than <em>some</em> y iff it is smaller than the largest y. Empty S or all-NULL S rejects the row in both.
+  <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="5">
+  <div class="q-head"><span class="q-num">P6</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p><code>SELECT COUNT(*) FROM Emp E1, Emp E2 WHERE E1.mgr = E2.eid</code> = ?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Every employee with a non-NULL mgr matches exactly one row (mgr references a key): 6 − 1 = <span class="ans">5</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="9">
+  <div class="q-head"><span class="q-num">P7</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p><code>SELECT COUNT(*) FROM Emp E LEFT JOIN WorksOn W ON E.eid = W.eid</code> = ?</p>
+  <details class="solution"><summary>Solution</summary><div><p>All 8 WorksOn rows match an employee; Eshan is unmatched and is added once: <span class="ans">9</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="43">
+  <div class="q-head"><span class="q-num">P8</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p><code>SELECT SUM(hours) FROM Emp NATURAL JOIN WorksOn WHERE dept = 'CS'</code> = ?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Common column: eid. CS employees Asha (10 + 5 + 8) and Bala (20 + NULL); SUM skips NULL: <span class="ans">43</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="5">
+  <div class="q-head"><span class="q-num">P9</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Number of rows of <code>SELECT dept FROM Emp UNION SELECT dname FROM Dept</code>?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Distinct values CS, EE, ME, NULL, CE (set operations treat NULLs as duplicates of each other): <span class="ans">5</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="2">
+  <div class="q-head"><span class="q-num">P10</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>How many projects does this query return?</p>
+  <pre><code>SELECT P.pid FROM Proj P
+WHERE NOT EXISTS (SELECT * FROM Emp E WHERE E.dept = 'CS'
+   AND NOT EXISTS (SELECT * FROM WorksOn W WHERE W.eid = E.eid AND W.pid = P.pid));</code></pre>
+  <details class="solution"><summary>Solution</summary><div><p>Projects on which every CS employee (Asha, Bala) works: P1 (both), P2 (both), not P3 (only Asha). <span class="ans">2</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="3">
+  <div class="q-head"><span class="q-num">P11</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>Rows returned by <code>SELECT name FROM Emp E WHERE 1 &gt;= (SELECT COUNT(*) FROM Emp F WHERE F.salary &gt; E.salary)</code>?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Number of higher salaries: Asha 0, Bala 1, Chen 1, Devi 3, Eshan 4, Farah 5. "At most one higher" → Asha, Bala, Chen:
+  <span class="ans">3</span> (top-2 with the tie kept).</p></div></details>
+</div>
+
+<div class="q nat" data-answer="3">
+  <div class="q-head"><span class="q-num">P12</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p><code>SELECT COUNT(*) FROM Emp WHERE salary &gt; SOME (SELECT salary FROM Emp WHERE dept = 'EE')</code> = ?</p>
+  <details class="solution"><summary>Solution</summary><div><p>EE salaries {70, 60}; &gt; SOME means &gt; 60: 90, 70, 70 → <span class="ans">3</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="5">
+  <div class="q-head"><span class="q-num">P13</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p><code>SELECT COUNT(*) FROM Emp WHERE dept &lt;&gt; ANY (SELECT dept FROM Proj)</code> = ?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Proj depts {CS, CS, EE}. A CS employee differs from EE → TRUE; EE differs from CS → TRUE; ME → TRUE; Farah NULL →
+  UNKNOWN. <span class="ans">5</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P14</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Column <code>email</code> is declared <code>UNIQUE</code> (not NOT NULL). Which is true?</p>
+  <ol class="opts"><li>At most one row may have email NULL</li><li>Any number of rows may have email NULL</li><li>No row may have email NULL</li><li>UNIQUE implies email is the primary key</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>UNIQUE compares values with =, and NULL = NULL is not TRUE, so NULLs never clash. <span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P15</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Table T has <code>salary INT CHECK (salary &gt; 0)</code> and no other constraint. <code>INSERT INTO T(salary) VALUES (NULL)</code></p>
+  <ol class="opts"><li>succeeds</li><li>fails: NULL &gt; 0 is not TRUE</li><li>fails: CHECK columns are implicitly NOT NULL</li><li>succeeds, and stores 0</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>CHECK fails only when the condition is FALSE; NULL &gt; 0 is UNKNOWN. <span class="ans">A</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A,C">
+  <div class="q-head"><span class="q-num">P16</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>Which views are updatable under the SQL-92 rules?</p>
+  <ol class="opts"><li><code>SELECT eid, name FROM Emp WHERE dept = 'CS'</code></li><li><code>SELECT dept, AVG(salary) FROM Emp GROUP BY dept</code></li>
+  <li><code>SELECT * FROM Emp WHERE salary &gt; 50</code></li><li><code>SELECT DISTINCT dept FROM Emp</code></li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>(B) has GROUP BY and an aggregate, (D) has DISTINCT: neither maps a view row to one base row. (A) and (C) are
+  single-table selections/projections. <span class="ans">A, C</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="5">
+  <div class="q-head"><span class="q-num">P17</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Table T has a row-level <code>AFTER UPDATE</code> trigger and a statement-level <code>AFTER UPDATE</code> trigger. One UPDATE statement modifies 4
+  rows. How many trigger firings occur in total (no trigger modifies T)?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Row-level: 4 firings; statement-level: 1. Total <span class="ans">5</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="6">
+  <div class="q-head"><span class="q-num">P18</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>Sum of the second column of <code>SELECT D.dname, COUNT(*) FROM Dept D LEFT JOIN Emp E ON D.dname = E.dept GROUP BY D.dname</code>?</p>
+  <details class="solution"><summary>Solution</summary><div><p>CS 2, EE 2, ME 1, and CE 1 (its padded row is counted by COUNT(*)): <span class="ans">6</span>. With COUNT(E.eid)
+  it would be 5.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="410">
+  <div class="q-head"><span class="q-num">P19</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>After <code>UPDATE Emp SET salary = salary + 10 WHERE salary &lt; (SELECT AVG(salary) FROM Emp)</code>, what is <code>SUM(salary)</code>?</p>
+  <details class="solution"><summary>Solution</summary><div><p>AVG 63.33 fixed before the update; 60, 50, 40 each get +10: 380 + 30 = <span class="ans">410</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">P20</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Why is a constraint like "no department's budget is below its total salary" written as an assertion rather than as a CHECK on Dept?</p>
+  <ol class="opts"><li>CHECK cannot contain comparison operators</li><li>Assertions are cheaper to evaluate</li><li>CHECK constraints are evaluated only at commit</li>
+  <li>A CHECK on Dept is not re-checked when Emp changes, so raising a salary could violate it unnoticed</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Table CHECKs are tested when rows of their own table are inserted or updated. <span class="ans">D</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="5">
+  <div class="q-head"><span class="q-num">P21</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p><code>SELECT COUNT(*) FROM Emp E, WorksOn W, Proj P WHERE E.eid = W.eid AND W.pid = P.pid AND E.dept = P.dept</code> = ?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Assignments where the employee's dept equals the project's: (1,P1), (1,P2), (2,P1), (2,P2), (3,P3). (1,P3) and (4,P1)
+  differ; (6,P2) has NULL dept. <span class="ans">5</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P22</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>In <code>WorksOn(eid, pid, hours)</code> with primary key (eid, pid), which action is <b>not</b> allowed for the foreign key <code>eid → Emp</code>?</p>
+  <ol class="opts"><li>ON DELETE CASCADE</li><li>ON DELETE SET NULL</li><li>ON DELETE NO ACTION</li><li>ON UPDATE CASCADE</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>eid is part of the primary key, which cannot be NULL (entity integrity). <span class="ans">B</span>.</p></div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="revision">
+<h2>Traps and quick revision</h2>
+
+<div class="callout trap">
+  <div class="callout-title">Mistakes that cost marks</div>
+  <ul>
+    <li>Expecting <code>NOT IN</code> to work when the subquery column can be NULL — it returns nothing.</li>
+    <li>Treating <code>&lt;&gt; ANY</code> as "not in".</li>
+    <li>Forgetting that <code>&gt; ALL ∅</code> is TRUE (also when a correlated subquery is empty for one outer row, or the outer value is NULL).</li>
+    <li>Replacing <code>&gt; ALL</code> by <code>&gt; MAX</code> without checking for empty sets and NULLs.</li>
+    <li>Putting a right-table filter in WHERE after a LEFT JOIN and still counting padded rows.</li>
+    <li><code>COUNT(*)</code> after an outer join counts padded rows.</li>
+    <li><code>EXISTS (SELECT aggregate …)</code> is always TRUE.</li>
+    <li>Recomputing a subquery while a DELETE / UPDATE runs — SQL uses the old snapshot.</li>
+    <li>Forgetting DISTINCT in "n-th highest" queries (ties).</li>
+    <li>Thinking CHECK rejects NULLs, or that UNIQUE allows only one NULL.</li>
+    <li>Writing <code>MAX(SUM(x))</code> — aggregates cannot nest; use a derived table.</li>
+  </ul>
+</div>
+
+<div class="quick-rev">
+  <ul>
+    <li>|R ⟕ S| = matches + unmatched R; |R ⟗ S| = matches + unmatched R + unmatched S.</li>
+    <li>NATURAL JOIN equates all same-named columns; USING lists them; both output them once.</li>
+    <li>Outer join: condition in ON chooses partners; condition in WHERE filters after padding.</li>
+    <li>IN ≡ = ANY ≡ = SOME; NOT IN ≡ &lt;&gt; ALL.</li>
+    <li>x &gt; ALL ∅ = TRUE; x &gt; ANY ∅ = FALSE; x IN ∅ = FALSE; x NOT IN ∅ = TRUE (even for x NULL).</li>
+    <li>Any NULL in S ⇒ x NOT IN S is FALSE or UNKNOWN, never TRUE.</li>
+    <li>EXISTS is TRUE/FALSE only; NOT EXISTS is NULL-safe.</li>
+    <li>Scalar subquery: 0 rows ⇒ NULL, ≥ 2 rows ⇒ error.</li>
+    <li>Correlated subquery = nested loop over outer rows; an empty inner set gives AVG/MAX NULL, COUNT 0.</li>
+    <li>EXISTS = semijoin, NOT EXISTS = antijoin.</li>
+    <li>"For all": NOT EXISTS (required EXCEPT mine) or double NOT EXISTS; empty divisor ⇒ everything qualifies.</li>
+    <li>n-th highest distinct: N − 1 = COUNT(DISTINCT larger) or DISTINCT … ORDER BY DESC LIMIT 1 OFFSET N − 1.</li>
+    <li>Bag ops: UNION ALL m+n, INTERSECT ALL min(m,n), EXCEPT ALL max(m−n, 0).</li>
+    <li>Set ops treat NULLs as equal (duplicates); predicates do not.</li>
+    <li>Aggregate of an aggregate needs a derived table / WITH, or HAVING … &gt;= ALL.</li>
+    <li>View = stored query (expanded at use); materialised view = stored result.</li>
+    <li>Updatable view: one table, plain columns (incl. key), no DISTINCT / GROUP BY / aggregates / set ops.</li>
+    <li>WITH CHECK OPTION rejects changes that move rows out of the view.</li>
+    <li>PRIMARY KEY = UNIQUE + NOT NULL; UNIQUE allows many NULLs.</li>
+    <li>CHECK passes on TRUE or UNKNOWN; WHERE keeps only TRUE.</li>
+    <li>FK actions on parent delete/update: NO ACTION (default) / RESTRICT reject; CASCADE; SET NULL; SET DEFAULT.</li>
+    <li>Assertion = database-wide CHECK, checked on every relevant change.</li>
+    <li>Trigger = event–condition–action; row-level fires per affected row, statement-level once.</li>
+    <li>DML with subqueries is evaluated on the pre-statement snapshot.</li>
+    <li>REVOKE … CASCADE removes grants not reachable from the owner in the authorisation graph.</li>
+  </ul>
+</div>
+</section>
+
+</main>
+
+<aside id="toc" aria-label="On this page"></aside>
+</div>
+
+<script src="assets/db-core.js"></script>
+<script src="assets/db-rel.js"></script>
+<script src="assets/db-fd.js"></script>
+<script src="assets/db-store.js"></script>
+<script src="assets/db-tx.js"></script>
+</body>
+</html>

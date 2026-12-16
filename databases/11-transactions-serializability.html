@@ -1,0 +1,783 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>11 · Transactions &amp; Serializability — GATE CSE Databases</title>
+<script>(function(){try{var t=localStorage.getItem('db-theme');if(!t)t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.setAttribute('data-theme',t);}catch(e){}})();</script>
+<link rel="stylesheet" href="assets/db.css">
+</head>
+<body data-page="11">
+<svg class="svg-defs" aria-hidden="true" focusable="false"><defs>
+  <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c1" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c2" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c3" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c4" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c5" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c6" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c6" d="M0,0 L10,5 L0,10 z"/></marker>
+</defs></svg>
+
+<div class="app">
+<nav id="sidebar" aria-label="Chapters"></nav>
+
+<main class="content">
+
+<header class="chapter-hero">
+  <div class="eyebrow">Chapter 11 · Transactions</div>
+  <h1>Transactions, Schedules and Serializability</h1>
+  <p class="lede">A database serves many users at once, and machines crash. A <strong>transaction</strong> is the unit that makes this safe:
+  a sequence of reads and writes that must happen <em>all or nothing</em> and must look as if it ran <em>alone</em>. This chapter builds the
+  vocabulary GATE uses every year — ACID, schedules, conflicts, the precedence graph, conflict and view serializability, and the
+  recoverability ladder (recoverable → cascadeless → strict) — and drills the counting questions ("how many schedules / serial orders /
+  conflict-serializable interleavings?").</p>
+  <div class="meta-row">
+    <span class="chip c1"><b>Syllabus</b> Transactions and concurrency control</span>
+    <span class="chip c4"><b>GATE weight</b> ≈ 1–2 questions / year (1 and 2 marks)</span>
+    <span class="chip c2"><b>Reading</b> ~2.5 h</span>
+  </div>
+</header>
+
+<div class="radar">
+  <div class="radar-title">🎯 Exam radar: how GATE tests this chapter</div>
+  <ul>
+    <li><span class="r-topic">Conflict serializability</span><span class="r-bar" style="--v:95%"></span><span class="r-note">Draw the precedence graph, detect a cycle, give an equivalent serial order or count them.</span></li>
+    <li><span class="r-topic">Recoverable / cascadeless / strict</span><span class="r-bar" style="--v:75%"></span><span class="r-note">Classify a schedule with commits; which transactions roll back in a cascade.</span></li>
+    <li><span class="r-topic">Counting schedules</span><span class="r-bar" style="--v:60%"></span><span class="r-note">(Σnᵢ)!/Πnᵢ! interleavings, n! serial, how many are conflict serializable.</span></li>
+    <li><span class="r-topic">View serializability</span><span class="r-bar" style="--v:45%"></span><span class="r-note">Schedules with blind writes that are view- but not conflict-serializable.</span></li>
+    <li><span class="r-topic">ACID &amp; anomalies</span><span class="r-bar" style="--v:35%"></span><span class="r-note">Which component ensures which property; lost update, dirty read, unrepeatable read, phantom.</span></li>
+    <li><span class="r-topic">Isolation levels</span><span class="r-bar" style="--v:20%"></span><span class="r-note">Which SQL level allows which anomaly.</span></li>
+  </ul>
+</div>
+
+<!-- ============================================================ -->
+<section id="transaction">
+<h2>What a transaction is</h2>
+
+<p>A <strong>transaction</strong> is a program unit that accesses and possibly updates data items. For concurrency theory we abstract it to
+the only two operations that touch the database:</p>
+<ul>
+  <li><code>read(X)</code> — copy item X from the database into a local variable (written <span class="sch">R1(X)</span> for transaction T1);</li>
+  <li><code>write(X)</code> — copy the local variable back into X (written <span class="sch">W1(X)</span>);</li>
+  <li>and its end: <span class="sch">C1</span> (commit) or <span class="sch">A1</span> (abort).</li>
+</ul>
+<p>Computation between them (<code>A := A − 50</code>) is invisible to the scheduler. The classic example is a transfer of ₹50 from A to B:</p>
+
+<div class="grid-2">
+<div class="card c1"><h4>T1: transfer ₹50 from A to B</h4>
+<pre><code>read(A); A := A − 50; write(A);
+read(B); B := B + 50; write(B);
+commit</code></pre>
+<p class="small">Abstract form: <span class="sch">R1(A) W1(A) R1(B) W1(B) C1</span></p></div>
+<div class="card c3"><h4>What can go wrong</h4>
+<ul class="small">
+  <li>Crash after <code>write(A)</code>, before <code>write(B)</code>: ₹50 vanishes → needs <b>atomicity</b>.</li>
+  <li>Another transaction reads A and B between the two writes: it sees a total short by ₹50 → needs <b>isolation</b>.</li>
+  <li>Crash right after commit while B is only in the buffer: the transfer is lost → needs <b>durability</b>.</li>
+</ul></div>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="acid">
+<h2>ACID properties</h2>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Property</th><th>Meaning</th><th>Violated by</th><th>Ensured by</th></tr></thead>
+<tbody>
+<tr><td><strong>A</strong>tomicity</td><td>All operations of the transaction are reflected in the database, or none are</td><td>crash or abort in the middle</td><td><b>Recovery manager</b> (undo using the log)</td></tr>
+<tr><td><strong>C</strong>onsistency</td><td>A transaction run alone on a consistent database leaves it consistent (A + B unchanged by a transfer)</td><td>a buggy program</td><td><b>Application programmer</b> + integrity constraints checked by the DBMS</td></tr>
+<tr><td><strong>I</strong>solation</td><td>Concurrent execution is equivalent to some serial execution; no transaction sees another's partial work</td><td>bad interleaving</td><td><b>Concurrency-control manager</b> (locking, timestamps)</td></tr>
+<tr><td><strong>D</strong>urability</td><td>Once committed, the changes survive any later failure</td><td>crash after commit</td><td><b>Recovery manager</b> (redo using the log on stable storage)</td></tr>
+</tbody></table></div>
+
+<div class="callout remember">
+  <div class="callout-title">One-line memory hook</div>
+  <p>Recovery manager → <b>A</b> and <b>D</b>. Concurrency control → <b>I</b>. Programmer → <b>C</b>.</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="states">
+<h2>Transaction states</h2>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 250" role="img" aria-label="Transaction state diagram">
+  <rect class="box c1" x="20" y="100" width="120" height="50" rx="25"/><text class="txt mid bold" x="80" y="130">Active</text>
+  <rect class="box c4" x="230" y="30" width="170" height="50" rx="25"/><text class="txt mid bold" x="315" y="60">Partially committed</text>
+  <rect class="box c3" x="520" y="30" width="140" height="50" rx="25"/><text class="txt mid bold" x="590" y="60">Committed</text>
+  <rect class="box c2" x="230" y="170" width="170" height="50" rx="25"/><text class="txt mid bold" x="315" y="200">Failed</text>
+  <rect class="box c5" x="520" y="170" width="140" height="50" rx="25"/><text class="txt mid bold" x="590" y="200">Aborted</text>
+  <line class="ln" x1="130" y1="110" x2="232" y2="65" marker-end="url(#arr)"/>
+  <text class="txt tiny" x="120" y="76">last statement</text><text class="txt tiny" x="120" y="88">executed</text>
+  <line class="ln" x1="400" y1="55" x2="518" y2="55" marker-end="url(#arr)"/>
+  <text class="txt tiny mid" x="460" y="45">commit record</text><text class="txt tiny mid" x="460" y="75">on stable log</text>
+  <line class="ln" x1="130" y1="140" x2="232" y2="190" marker-end="url(#arr)"/>
+  <text class="txt tiny" x="120" y="185">error / abort</text>
+  <line class="ln" x1="315" y1="80" x2="315" y2="168" marker-end="url(#arr)"/>
+  <text class="txt tiny" x="322" y="128">failure before</text><text class="txt tiny" x="322" y="140">commit is logged</text>
+  <line class="ln" x1="400" y1="195" x2="518" y2="195" marker-end="url(#arr)"/>
+  <text class="txt tiny mid" x="460" y="185">rolled back</text><text class="txt tiny mid" x="460" y="215">(undo done)</text>
+  <text class="txt tiny muted" x="560" y="240">then: restart (new transaction) or kill</text>
+  <text class="txt tiny c3" x="680" y="60">terminated</text><text class="txt tiny c5" x="680" y="200">terminated</text>
+</svg>
+<figcaption><b>Figure 11.1</b> The five states. "Committed" and "aborted" are the two terminal states.</figcaption>
+</figure>
+
+<ul>
+  <li><b>Active</b>: executing. <b>Partially committed</b>: the final statement has executed, but output may still be in main-memory buffers.</li>
+  <li><b>Failed</b>: normal execution can no longer proceed (error, deadlock victim, crash before commit is logged).</li>
+  <li><b>Aborted</b>: rolled back and the database restored to its state before the transaction. The system may <em>restart</em> it (as a new
+  transaction, if the failure was not a logic error) or <em>kill</em> it.</li>
+  <li><b>Committed</b>: completed successfully; its effects can be undone only by a separate <em>compensating</em> transaction.</li>
+  <li>A transaction is <b>terminated</b> once committed or aborted. External writes (printing a ticket) are deferred until commit.</li>
+</ul>
+</section>
+
+<!-- ============================================================ -->
+<section id="anomalies">
+<h2>Why concurrency, and what goes wrong</h2>
+
+<p>Running transactions concurrently improves <b>throughput</b> (CPU and disk work in parallel) and reduces <b>average response time</b>
+(short transactions do not wait behind long ones). Uncontrolled interleaving, though, produces these anomalies:</p>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Anomaly</th><th>Schedule</th><th>What happens</th><th>Conflict type</th></tr></thead>
+<tbody>
+<tr><td><b>Lost update</b></td><td><span class="sch">R1(A) R2(A) W1(A) W2(A)</span></td><td>Both read A = 100; T1 writes 50, T2 writes 120: T1's update is lost.</td><td>W–W after R–R</td></tr>
+<tr><td><b>Dirty read</b> (temporary update, WR conflict)</td><td><span class="sch">W1(A) R2(A) A1</span></td><td>T2 reads a value T1 later rolls back: T2 used data that "never existed".</td><td>W–R</td></tr>
+<tr><td><b>Unrepeatable read</b> (RW conflict)</td><td><span class="sch">R1(A) W2(A) C2 R1(A)</span></td><td>T1 reads A twice and gets two different values.</td><td>R–W</td></tr>
+<tr><td><b>Phantom</b></td><td>T1: <code>SELECT COUNT(*) … WHERE dept = 5</code> twice; T2 inserts a dept-5 row between them</td><td>A new ("phantom") row appears in the second result; locking existing rows does not stop it.</td><td>insert vs predicate read</td></tr>
+<tr><td><b>Incorrect summary</b></td><td>T1 sums all balances while T2 transfers from A to B</td><td>T1 reads A after the debit and B before the credit: the sum is short.</td><td>mixed</td></tr>
+</tbody></table></div>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 210" role="img" aria-label="Lost update timeline">
+  <text class="txt bold c1 mid" x="200" y="22">T1</text><text class="txt bold c4 mid" x="500" y="22">T2</text>
+  <line class="ln thin dash" x1="60" y1="35" x2="60" y2="195"/><text class="txt tiny muted" x="20" y="200">time ↓</text>
+  <rect class="box c1" x="130" y="40" width="140" height="28" rx="6"/><text class="txt mid small mono" x="200" y="59">read(A) → 100</text>
+  <rect class="box c4" x="430" y="75" width="140" height="28" rx="6"/><text class="txt mid small mono" x="500" y="94">read(A) → 100</text>
+  <rect class="box c1" x="130" y="110" width="140" height="28" rx="6"/><text class="txt mid small mono" x="200" y="129">write(A ← 50)</text>
+  <rect class="box c4" x="430" y="145" width="140" height="28" rx="6"/><text class="txt mid small mono" x="500" y="164">write(A ← 120)</text>
+  <text class="txt small c2" x="590" y="164">final A = 120: T1's −50 is lost</text>
+  <text class="txt tiny muted" x="290" y="129">T1 withdraws 50</text><text class="txt tiny muted" x="590" y="94">T2 deposits 20</text>
+</svg>
+<figcaption><b>Figure 11.2</b> Lost update. Any serial order gives A = 70.</figcaption>
+</figure>
+</section>
+
+<!-- ============================================================ -->
+<section id="schedules">
+<h2>Schedules and how many there are</h2>
+
+<div class="callout def">
+  <div class="callout-title">Schedule</div>
+  <p>A <strong>schedule</strong> of transactions T1 … Tn is a sequence of all their operations that preserves the order of operations
+  <em>inside</em> each transaction. A <strong>serial</strong> schedule runs the transactions one after another with no interleaving; any other
+  schedule is <strong>concurrent</strong> (non-serial). A serial schedule is always correct (each transaction preserves consistency), so
+  "correct" for a concurrent schedule means <em>equivalent to some serial schedule</em> — <strong>serializable</strong>.</p>
+</div>
+
+<div class="formula">
+  <div class="f-name">Counting schedules</div>
+  <div class="f-expr">#schedules = (n₁ + n₂ + … + n_k)! / (n₁! · n₂! · … · n_k!)    #serial schedules = k!</div>
+  <div class="f-where">k transactions, transaction i has nᵢ operations (count C/A as operations only if they are listed). #non-serial = total − k!.</div>
+</div>
+
+<p>Example: T1 with 3 operations and T2 with 2 → 5!/(3!·2!) = 10 schedules, of which 2 are serial and 8 concurrent. The counter below
+enumerates every interleaving and classifies each one (serial, CSR, VSR, and with commits the recoverability classes). Edit it:</p>
+
+<div class="sched-count">T1: R(A) W(A) C
+T2: R(A) W(A) C</div>
+<p class="small">Result: 20 schedules — 2 serial, 8 conflict serializable, 18 recoverable, 14 cascadeless, 6 strict. W15 and P19 derive these by hand.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="conflict-serializability">
+<h2>Conflict serializability</h2>
+
+<h3>Conflicting operations</h3>
+<p>Two operations <strong>conflict</strong> if they belong to <b>different</b> transactions, access the <b>same</b> item, and <b>at least one is a
+write</b>. Swapping two adjacent non-conflicting operations never changes any value read or the final database, so it is harmless.</p>
+
+<div class="tbl-wrap"><table class="tbl center-cols">
+<thead><tr><th>Pair (Ti, Tj, same item X)</th><th>Conflict?</th><th>Why order matters</th></tr></thead>
+<tbody>
+<tr><td>R_i(X), R_j(X)</td><td class="no">no</td><td>both read the same value either way</td></tr>
+<tr><td>R_i(X), W_j(X)</td><td class="yes">yes</td><td>Ti reads the old or the new value</td></tr>
+<tr><td>W_i(X), R_j(X)</td><td class="yes">yes</td><td>Tj reads Ti's value or the earlier one</td></tr>
+<tr><td>W_i(X), W_j(X)</td><td class="yes">yes</td><td>decides the final value of X</td></tr>
+<tr><td>any ops on different items</td><td class="no">no</td><td>independent</td></tr>
+</tbody></table></div>
+
+<div class="callout def">
+  <div class="callout-title">Conflict equivalence and CSR</div>
+  <p>Two schedules are <strong>conflict equivalent</strong> if one can be turned into the other by swapping adjacent non-conflicting operations —
+  equivalently, if they contain the same operations and order <em>every</em> conflicting pair the same way. A schedule is
+  <strong>conflict serializable</strong> (CSR) if it is conflict equivalent to some serial schedule.</p>
+</div>
+
+<h3>The precedence-graph test</h3>
+<ol class="steps">
+  <li>One node per (committed) transaction.</li>
+  <li>For every conflicting pair where an operation of Ti comes <em>before</em> an operation of Tj, add the edge Ti → Tj.</li>
+  <li>The schedule is CSR <b>iff the graph is acyclic</b>.</li>
+  <li>Every <b>topological order</b> of the graph is an equivalent serial schedule; the number of equivalent serial schedules = the number
+  of topological orders.</li>
+</ol>
+
+<p>Worked trace for <span class="sch">R1(X) R2(Z) R1(Z) R3(X) R3(Y) W1(X) W3(Y) R2(Y) W2(Z) W2(Y)</span>:</p>
+<div class="grid-2">
+<div class="card c1"><h4>Conflicting pairs</h4>
+<ul class="small">
+  <li>X: R3(X) before W1(X) → <b>T3 → T1</b>; R1(X), W1(X) are T1's own.</li>
+  <li>Y: R3(Y), W3(Y) before R2(Y), W2(Y) → <b>T3 → T2</b>.</li>
+  <li>Z: R1(Z) before W2(Z) → <b>T1 → T2</b>; R2(Z) is T2's own.</li>
+</ul></div>
+<div class="card c4">
+<svg viewBox="0 0 300 150" role="img" aria-label="Precedence graph T3 to T1 to T2">
+  <circle class="box c3" cx="50" cy="75" r="24"/><text class="txt mid bold" x="50" y="80">T3</text>
+  <circle class="box c1" cx="150" cy="30" r="24"/><text class="txt mid bold" x="150" y="35">T1</text>
+  <circle class="box c4" cx="250" cy="75" r="24"/><text class="txt mid bold" x="250" y="80">T2</text>
+  <line class="ln" x1="72" y1="64" x2="126" y2="40" marker-end="url(#arr)"/>
+  <line class="ln" x1="173" y1="40" x2="228" y2="64" marker-end="url(#arr)"/>
+  <line class="ln" x1="74" y1="78" x2="224" y2="78" marker-end="url(#arr)"/>
+  <text class="txt tiny mid muted" x="150" y="130">acyclic → CSR; only order T3 → T1 → T2</text>
+</svg></div>
+</div>
+
+<p>Run any schedule through the analyser: it lists the conflicts, draws the graph, prints every equivalent serial order and reports a cycle
+if there is one.</p>
+<div class="sched-calc" data-show="csr vsr">R1(X) R2(Z) R1(Z) R3(X) R3(Y) W1(X) W3(Y) R2(Y) W2(Z) W2(Y)</div>
+
+<h3>Counting equivalent serial schedules</h3>
+<p><span class="sch">R1(A) W2(A) R1(B) W3(B) R4(C)</span> has edges T1 → T2 and T1 → T3 only; T4 conflicts with nobody. Topological orders: T1
+must precede T2 and T3, T4 goes anywhere. Of the 4! = 24 orders, T1 is first among {T1, T2, T3} in one third: <b>8</b> serial orders.</p>
+<div class="sched-calc" data-show="csr">R1(A) W2(A) R1(B) W3(B) R4(C)</div>
+
+<div class="callout trap">
+  <div class="callout-title">Precedence-graph traps</div>
+  <ul>
+    <li>R–R pairs give <b>no</b> edge. Operations of the same transaction give no edge.</li>
+    <li>The edge goes from the <em>earlier</em> operation's transaction to the later one, for every conflicting pair — not only adjacent ones.</li>
+    <li>"Not CSR" does not mean "not serializable": it may still be view serializable (next section).</li>
+    <li>Aborted transactions are left out of the graph (only committed projections matter).</li>
+  </ul>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="view-serializability">
+<h2>View serializability</h2>
+
+<div class="callout def">
+  <div class="callout-title">View equivalence</div>
+  <p>S and S′ (same transactions, same operations) are <strong>view equivalent</strong> if, for every item X:</p>
+  <ol>
+    <li><b>Initial read</b>: if Ti reads the initial value of X in S, it does so in S′.</li>
+    <li><b>Reads-from</b>: if Ti reads X written by Tj in S, it reads X written by Tj in S′.</li>
+    <li><b>Final write</b>: the transaction that performs the last write of X in S also performs it in S′.</li>
+  </ol>
+  <p>S is <strong>view serializable</strong> (VSR) if it is view equivalent to some serial schedule.</p>
+</div>
+
+<p>Every CSR schedule is VSR. The converse fails only through <strong>blind writes</strong> (a write of X by a transaction that has not read X):</p>
+
+<div class="grid-2">
+<div class="card c1"><h4><span class="sch">R1(A) W2(A) W1(A) W3(A)</span></h4>
+<ul class="small">
+  <li>Precedence: R1→W2 gives T1→T2; W2→W1 gives T2→T1 → <b>cycle</b>, not CSR.</li>
+  <li>View: T1 reads the initial A; the final write is T3's. Serial T1 T2 T3: T1 reads the initial A ✓, final writer T3 ✓.</li>
+  <li><b>VSR, not CSR</b>. The useless writes W2(A) and W1(A) are blind/overwritten.</li>
+</ul></div>
+<div class="card c2"><h4>Why testing VSR is hard</h4>
+<p class="small">Deciding view serializability is <b>NP-complete</b> (Papadimitriou). The precedence-graph test for CSR is polynomial
+(O(n²) to build, linear cycle check), which is why practical protocols aim for CSR. For exam-sized schedules: guess the serial order from
+the initial reads and final writes, then check reads-from.</p></div>
+</div>
+
+<div class="sched-calc" data-show="csr vsr">R1(A) W2(A) W1(A) W3(A)</div>
+
+<h3>Quick procedure for VSR</h3>
+<ol class="steps">
+  <li>If the precedence graph is acyclic → CSR → VSR. Done.</li>
+  <li>If there is a cycle and <b>no blind write</b> → not VSR.</li>
+  <li>Otherwise: the transaction reading the initial value of X must come before every writer of X; the final writer of X must come last
+  among writers of X; each reads-from pair Tj → Ti must stay with no other writer of X between them. Find an order meeting all of these, or
+  show none exists.</li>
+</ol>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Schedule</th><th>CSR</th><th>VSR</th><th>Reason</th></tr></thead>
+<tbody>
+<tr><td><span class="sch">R1(A) R2(A) W1(A) W2(A)</span></td><td class="no">no</td><td class="no">no</td><td>cycle, no blind write (lost update)</td></tr>
+<tr><td><span class="sch">R1(A) W2(A) W1(A) W3(A)</span></td><td class="no">no</td><td class="yes">yes</td><td>≡ T1 T2 T3</td></tr>
+<tr><td><span class="sch">R1(A) W2(A) C2 W1(A) W3(A) C3 C1</span></td><td class="no">no</td><td class="yes">yes</td><td>same reads/final write; ≡ T1 T2 T3</td></tr>
+<tr><td><span class="sch">W1(A) W2(A) W2(B) C2 W1(B) C1</span></td><td class="no">no</td><td class="no">no</td><td>final writer of A is T2, of B is T1: needs T1 before T2 and T2 before T1</td></tr>
+<tr><td><span class="sch">R1(X) R3(X) W3(X) W1(X) R2(X)</span></td><td class="no">no</td><td class="no">no</td><td>T1 and T3 both read the initial X and both write it</td></tr>
+</tbody></table></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="recoverability">
+<h2>Recoverability: recoverable, cascadeless, strict</h2>
+
+<p>Serializability assumes every transaction commits. When one <em>aborts</em>, the question is whether its effects can be removed cleanly.
+Say Tj <strong>reads from</strong> Ti if Tj reads a value of X that Ti wrote (and Ti has not aborted before the read).</p>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Class</th><th>Rule</th><th>Prevents</th></tr></thead>
+<tbody>
+<tr><td><b>Recoverable</b></td><td>If Tj reads from Ti, then Ti commits <b>before</b> Tj commits.</td><td>having to undo a <em>committed</em> transaction (impossible — durability)</td></tr>
+<tr><td><b>Cascadeless</b> (ACA, avoids cascading aborts)</td><td>Tj reads X only after the last writer of X has <b>committed</b> (reads only committed data).</td><td>cascading rollback: one abort forcing many</td></tr>
+<tr><td><b>Strict</b></td><td>No transaction <b>reads or writes</b> X until the last transaction that wrote X has committed or aborted.</td><td>undo by "restore before-image" being wrong; enables simple recovery</td></tr>
+</tbody></table></div>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 260" role="img" aria-label="Recoverability hierarchy and its relation to serializability">
+  <rect class="box c6" x="20" y="20" width="420" height="225" rx="14"/><text class="txt bold c6" x="34" y="42">All schedules</text>
+  <rect class="box c5" x="40" y="55" width="380" height="180" rx="12"/><text class="txt bold c5" x="54" y="76">Recoverable</text>
+  <rect class="box c4" x="60" y="88" width="340" height="138" rx="10"/><text class="txt bold c4" x="74" y="108">Cascadeless (ACA)</text>
+  <rect class="box c3" x="80" y="120" width="300" height="96" rx="9"/><text class="txt bold c3" x="94" y="140">Strict</text>
+  <rect class="box c1" x="100" y="152" width="140" height="52" rx="8"/><text class="txt mid bold" x="170" y="176">Serial</text><text class="txt mid tiny" x="170" y="192">(with commits)</text>
+  <text class="txt small" x="470" y="60">serial ⊂ strict ⊂ cascadeless ⊂ recoverable</text>
+  <text class="txt small" x="470" y="100">serial ⊂ CSR ⊂ VSR ⊂ serializable</text>
+  <text class="txt small" x="470" y="140">The two ladders are independent:</text>
+  <text class="txt tiny" x="470" y="160">• strict yet not CSR: R1(X) W2(X) C2 R1(X) C1</text>
+  <text class="txt tiny" x="470" y="178">• CSR yet not recoverable: R1(X) W1(X) R2(X) R1(Y) C2 C1</text>
+  <text class="txt tiny" x="470" y="196">• a "correct" schedule needs both:</text>
+  <text class="txt tiny" x="470" y="212">   serializable AND (at least) recoverable</text>
+</svg>
+<figcaption><b>Figure 11.3</b> Nested recoverability classes. Serializability is a separate dimension.</figcaption>
+</figure>
+
+<h3>Cascading rollback</h3>
+<p>In <span class="sch">W1(A) R2(A) W2(B) R3(B) A1</span>, T2 read A from T1 and T3 read B from T2. When T1 aborts, T2 has read a value that never
+existed and must abort, which forces T3 to abort as well: <b>T1, T2, T3</b> all roll back. A cascadeless schedule would have made T2 wait for
+C1 before reading A.</p>
+
+<h3>Classify with the analyser</h3>
+<div class="sched-calc" data-show="rec">W1(A) R2(A) W1(B) C1 R2(B) C2</div>
+
+<div class="tbl-wrap"><table class="tbl center-cols">
+<thead><tr><th>#</th><th>Schedule</th><th>Rec</th><th>ACA</th><th>Strict</th><th>CSR</th><th>Deciding pair</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><span class="sch">R1(A) W1(A) R2(A) W2(A) C2 C1</span></td><td class="no">no</td><td class="no">no</td><td class="no">no</td><td class="yes">yes</td><td>T2 reads A from T1 but commits first</td></tr>
+<tr><td>2</td><td><span class="sch">R1(A) W1(A) R2(A) W2(A) C1 C2</span></td><td class="yes">yes</td><td class="no">no</td><td class="no">no</td><td class="yes">yes</td><td>R2(A) reads uncommitted A; C1 before C2</td></tr>
+<tr><td>3</td><td><span class="sch">W1(A) W2(A) C1 C2</span></td><td class="yes">yes</td><td class="yes">yes</td><td class="no">no</td><td class="yes">yes</td><td>no reads; W2(A) overwrites uncommitted A</td></tr>
+<tr><td>4</td><td><span class="sch">W1(A) C1 R2(A) W2(A) C2</span></td><td class="yes">yes</td><td class="yes">yes</td><td class="yes">yes</td><td class="yes">yes</td><td>serial</td></tr>
+<tr><td>5</td><td><span class="sch">W1(A) R2(A) W1(B) C1 R2(B) C2</span></td><td class="yes">yes</td><td class="no">no</td><td class="no">no</td><td class="yes">yes</td><td>R2(A) before C1; C1 before C2</td></tr>
+<tr><td>6</td><td><span class="sch">R1(X) W2(X) C2 R1(X) C1</span></td><td class="yes">yes</td><td class="yes">yes</td><td class="yes">yes</td><td class="no">no</td><td>reads only committed data, yet an unrepeatable read</td></tr>
+<tr><td>7</td><td><span class="sch">R1(A) W1(A) R2(B) W2(B) R1(B) C1 C2</span></td><td class="no">no</td><td class="no">no</td><td class="no">no</td><td class="yes">yes</td><td>T1 reads B from T2, commits first</td></tr>
+<tr><td>8</td><td><span class="sch">W1(A) W2(A) W2(B) C2 W1(B) C1</span></td><td class="yes">yes</td><td class="yes">yes</td><td class="no">no</td><td class="no">no</td><td>W2(A) overwrites uncommitted A</td></tr>
+<tr><td>9</td><td><span class="sch">R1(A) R2(A) W1(A) C1 C2</span></td><td class="yes">yes</td><td class="yes">yes</td><td class="yes">yes</td><td class="yes">yes</td><td>only an R–W conflict; ≡ T2 T1</td></tr>
+<tr><td>10</td><td><span class="sch">R1(X) W1(X) R2(X) R1(Y) C2 C1</span></td><td class="no">no</td><td class="no">no</td><td class="no">no</td><td class="yes">yes</td><td>T2 reads X from T1, commits first</td></tr>
+</tbody></table></div>
+
+<div class="callout trap">
+  <div class="callout-title">Recoverability traps</div>
+  <ul>
+    <li>Recoverability is about <b>commit order</b> relative to reads-from, not about CSR. Check it separately.</li>
+    <li>Strict forbids <b>writes</b> on uncommitted data too (row 3 is cascadeless but not strict).</li>
+    <li>A schedule without commit operations cannot be classified; do not assume an order unless the question says so.</li>
+    <li>Reading your <em>own</em> write is never a problem.</li>
+  </ul>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="isolation-levels">
+<h2>SQL isolation levels</h2>
+
+<p>SQL lets an application trade correctness for concurrency with <code>SET TRANSACTION ISOLATION LEVEL …</code>. All levels forbid
+<b>dirty writes</b> (overwriting uncommitted data).</p>
+
+<div class="tbl-wrap"><table class="tbl center-cols">
+<thead><tr><th>Level</th><th>Dirty read</th><th>Unrepeatable read</th><th>Phantom</th><th>Typical lock implementation</th></tr></thead>
+<tbody>
+<tr><td>READ UNCOMMITTED</td><td class="yes">possible</td><td class="yes">possible</td><td class="yes">possible</td><td>no read locks</td></tr>
+<tr><td>READ COMMITTED</td><td class="no">no</td><td class="yes">possible</td><td class="yes">possible</td><td>short read locks (released after the read)</td></tr>
+<tr><td>REPEATABLE READ</td><td class="no">no</td><td class="no">no</td><td class="yes">possible</td><td>long read locks on rows read, no predicate/index locks</td></tr>
+<tr><td>SERIALIZABLE (default in the standard)</td><td class="no">no</td><td class="no">no</td><td class="no">no</td><td>strict 2PL + predicate / index locking</td></tr>
+</tbody></table></div>
+<p class="small">"possible" = the level allows the anomaly. Many systems default to READ COMMITTED; snapshot isolation (chapter 12) avoids all
+three listed anomalies yet is still not fully serializable (write skew).</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="counting">
+<h2>The counting pattern: how many interleavings are serializable?</h2>
+
+<p>GATE gives two short transactions and asks how many of their interleavings are conflict serializable. Method: a CSR interleaving
+must order <em>all</em> conflicting pairs in the same direction. Count the interleavings for "all T1 → T2" and for "all T2 → T1" and add
+(the serial schedules are counted once each).</p>
+
+<div class="card c1"><h4>Example: T1 = R(A) W(A) R(B) W(B), T2 = R(A) W(A) R(B) W(B)</h4>
+<ol class="steps small">
+  <li>Total: 8!/(4!·4!) = 70.</li>
+  <li>T1 → T2 on A needs W1(A) before R2(A); R2(A) is T2's first operation, so T2 starts after W1(A).</li>
+  <li>T1 → T2 on B needs W1(B) before R2(B). After W1(A), interleave R1(B) W1(B) with R2(A) W2(A) freely — C(4,2) = 6 ways — and R2(B) W2(B) come last.</li>
+  <li>T2 → T1 by symmetry: 6. Total CSR = <b>12</b> (including the 2 serial ones).</li>
+</ol></div>
+
+<div class="sched-count">T1: R(A) W(A) R(B) W(B)
+T2: R(A) W(A) R(B) W(B)</div>
+
+<div class="tbl-wrap"><table class="tbl center-cols">
+<thead><tr><th>T1</th><th>T2 (T3)</th><th>Total</th><th>Serial</th><th>CSR</th><th>VSR</th></tr></thead>
+<tbody>
+<tr><td>R(A) W(A)</td><td>R(A) W(A)</td><td>6</td><td>2</td><td>2</td><td>2</td></tr>
+<tr><td>R(A) W(A)</td><td>R(B) W(B)</td><td>6</td><td>2</td><td>6</td><td>6</td></tr>
+<tr><td>R(A) W(B)</td><td>R(B) W(A)</td><td>6</td><td>2</td><td>2</td><td>2</td></tr>
+<tr><td>R(A) W(A) R(B) W(B)</td><td>R(A) W(A) R(B) W(B)</td><td>70</td><td>2</td><td>12</td><td>12</td></tr>
+<tr><td>R(A) W(A) R(B) W(B)</td><td>R(B) W(B) R(A) W(A)</td><td>70</td><td>2</td><td>2</td><td>2</td></tr>
+<tr><td>R(X) W(X) R(Y) W(Y)</td><td>R(Y) W(Y) R(Z) W(Z)</td><td>70</td><td>2</td><td>54</td><td>54</td></tr>
+<tr><td>R(A) W(A)</td><td>W(A) ; T3: W(A)</td><td>12</td><td>6</td><td>6</td><td>10</td></tr>
+</tbody></table></div>
+<p class="small">All rows computed by the counter above. The last row shows blind writes making VSR larger than CSR.</p>
+
+<div class="drill" data-options="CSR|VSR only|Not serializable" data-title="Drill: classify the schedule">
+  <div class="drill-item" data-a="CSR" data-why="Only edge T1 → T2 (on A); acyclic.">R1(A) W1(A) R2(A) W2(A)</div>
+  <div class="drill-item" data-a="Not serializable" data-why="T1→T2 (R1 before W2) and T2→T1 (R2 before W1); no blind write: the lost update.">R1(A) R2(A) W1(A) W2(A)</div>
+  <div class="drill-item" data-a="VSR only" data-why="Cycle T1⇄T2, but blind writes W2(A), W3(A) let T1 T2 T3 match initial read and final write.">R1(A) W2(A) W1(A) W3(A)</div>
+  <div class="drill-item" data-a="Not serializable" data-why="R1(X) before W2(X) gives T1→T2; R2(Y) before W1(Y) gives T2→T1. No reads are 'saved' by blind writes: T1 reads initial X, T2 reads initial Y, so each must precede the other.">R1(X) R2(Y) W1(Y) W2(X)</div>
+  <div class="drill-item" data-a="CSR" data-why="Edges T1→T3 (A) and T3→T2 (A): order T1 T3 T2.">R1(A) R2(B) W3(A) R2(A) R1(B)</div>
+  <div class="drill-item" data-a="CSR" data-why="No conflicts at all (different items): every order works.">R1(A) W1(A) R2(B) W2(B)</div>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="worked">
+<h2>Worked GATE-style problems</h2>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W1</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Which component of a DBMS is responsible for ensuring the atomicity and durability of transactions?</p>
+  <ol class="opts"><li>Concurrency-control manager</li><li>Recovery manager</li><li>Application programmer</li><li>Query optimizer</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Atomicity (undo incomplete transactions) and durability (redo committed ones) both come from the log handled by the
+  recovery manager. Isolation is the concurrency-control manager's job, consistency the programmer's. <span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">W2</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>A transaction has executed its last statement, but its commit record has not yet reached stable storage. Its state is</p>
+  <ol class="opts"><li>active</li><li>committed</li><li>partially committed</li><li>failed</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>It becomes committed only when the commit record is safely logged; until then it is partially committed (and a crash
+  now sends it to failed → aborted). <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="8">
+  <div class="q-head"><span class="q-num">W3</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>T1 has 3 operations and T2 has 2 operations. How many <em>non-serial</em> schedules of T1 and T2 are there?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Total 5!/(3!·2!) = 10; serial schedules 2!; non-serial 10 − 2 = <span class="ans">8</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="210">
+  <div class="q-head"><span class="q-num">W4</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Transactions T1, T2, T3 have 2, 3 and 2 operations respectively. How many schedules (serial or not) are possible?</p>
+  <details class="solution"><summary>Solution</summary><div><p>7!/(2!·3!·2!) = 5040/24 = <span class="ans">210</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">W5</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>Consider S: <span class="sch">R1(X) R2(Z) R1(Z) R3(X) R3(Y) W1(X) W3(Y) R2(Y) W2(Z) W2(Y)</span>. Which statement is correct?</p>
+  <ol class="opts"><li>S is not conflict serializable</li><li>S is conflict equivalent to T1 → T3 → T2</li><li>S is conflict equivalent to T3 → T1 → T2</li><li>S is conflict equivalent to T2 → T3 → T1</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Edges: R3(X)…W1(X) gives T3 → T1; W3(Y)…R2(Y) gives T3 → T2; R1(Z)…W2(Z) gives T1 → T2. Acyclic, unique
+  topological order T3, T1, T2. <span class="ans">C</span> (the analyser in §6 shows the same graph).</p></div></details>
+</div>
+
+<div class="q nat" data-answer="8">
+  <div class="q-head"><span class="q-num">W6</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>How many serial schedules are conflict equivalent to <span class="sch">R1(A) W2(A) R1(B) W3(B) R4(C)</span>?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Edges T1 → T2 and T1 → T3; T4 is isolated. Order T1, T2, T3 with T1 first: 2 ways (T2 T3 or T3 T2). Insert T4 into
+  any of the 4 gaps of a 3-sequence: 2 × 4 = <span class="ans">8</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W7</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>The schedule <span class="sch">R1(A) W2(A) W1(A) W3(A)</span> is</p>
+  <ol class="opts"><li>conflict serializable</li><li>view serializable but not conflict serializable</li><li>neither conflict nor view serializable</li><li>serial</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>R1(A) → W2(A) gives T1 → T2, W2(A) → W1(A) gives T2 → T1: cycle, not CSR. View: T1 reads the initial A, the
+  final write is by T3; the serial order T1 T2 T3 has the same initial read and final write and there are no other reads.
+  <span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A,C">
+  <div class="q-head"><span class="q-num">W8</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>For <span class="sch">R1(X) W2(X) C2 R1(X) C1</span>, which statements are true?</p>
+  <ol class="opts"><li>The schedule is strict</li><li>The schedule is conflict serializable</li><li>T1 suffers an unrepeatable read</li><li>The schedule is view serializable</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>The only write, W2(X), is committed before T1 reads X again → strict (A). Edges T1 → T2 (first read before W2)
+  and T2 → T1 (W2 before second read): not CSR (B false). View: T1's first read must see the initial X and its second read T2's value —
+  in a serial order T1 runs either wholly before or wholly after T2, so it cannot do both: not VSR (D false). T1 reads two different values of X (C). <span class="ans">A, C</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A,D">
+  <div class="q-head"><span class="q-num">W9</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>Classify <span class="sch">W1(A) R2(A) W1(B) C1 R2(B) C2</span>.</p>
+  <ol class="opts"><li>Recoverable</li><li>Cascadeless</li><li>Strict</li><li>Conflict serializable</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>T2 reads A from T1 and C1 precedes C2 → recoverable. R2(A) reads A before C1 → not cascadeless, hence not strict.
+  Edges only T1 → T2 → CSR. <span class="ans">A, D</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">W10</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>In <span class="sch">W1(A) R2(A) W2(B) R3(B) A1</span>, which transactions must be rolled back?</p>
+  <ol class="opts"><li>T1 only</li><li>T1 and T2</li><li>T2 and T3</li><li>T1, T2 and T3</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>T2 read A from T1 (dirty), T3 read B from T2: a cascading rollback of all three. <span class="ans">D</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="2">
+  <div class="q-head"><span class="q-num">W11</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>T1: <span class="sch">R1(A) W1(A)</span>, T2: <span class="sch">R2(A) W2(A)</span>. How many of the interleavings are conflict serializable?</p>
+  <details class="solution"><summary>Solution</summary><div><p>6 interleavings. Any interleaving that splits one transaction's R and W with an operation of the other creates
+  conflicts both ways (the lost-update pattern). Only the 2 serial schedules survive: <span class="ans">2</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="12">
+  <div class="q-head"><span class="q-num">W12</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>T1 = <span class="sch">R1(A) W1(A) R1(B) W1(B)</span> and T2 = <span class="sch">R2(A) W2(A) R2(B) W2(B)</span>. Number of conflict-serializable interleavings?</p>
+  <details class="solution"><summary>Solution</summary><div><p>See §10: 6 interleavings with every conflict T1 → T2 and 6 with T2 → T1, total <span class="ans">12</span>
+  (out of 70).</p></div></details>
+</div>
+
+<div class="q nat" data-answer="10">
+  <div class="q-head"><span class="q-num">W13</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>T1 = <span class="sch">R1(A) W1(A)</span>, T2 = <span class="sch">W2(A)</span>, T3 = <span class="sch">W3(A)</span>. How many of the 12 interleavings are view serializable?</p>
+  <details class="solution"><summary>Solution</summary><div><ol class="steps">
+  <li>R1 and W1 adjacent: 3! = 6 schedules, all serial, all VSR.</li>
+  <li>R1 W2 W1 W3 and R1 W3 W1 W2: T1 reads initial, final writer T3 (resp. T2) → ≡ T1 T2 T3 (T1 T3 T2). VSR.</li>
+  <li>R1 W2 W3 W1 and R1 W3 W2 W1: T1 reads initial (must be first) and writes last (must be last) — impossible. Not VSR.</li>
+  <li>W2 R1 W3 W1: T1 reads from T2, final T1 → ≡ T3 T2 T1. W3 R1 W2 W1 ≡ T2 T3 T1. VSR.</li></ol>
+  <p>6 + 2 + 2 = <span class="ans">10</span> (only 6 are CSR).</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W14</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>The weakest SQL isolation level that prevents dirty reads but still allows unrepeatable reads is</p>
+  <ol class="opts"><li>READ UNCOMMITTED</li><li>READ COMMITTED</li><li>REPEATABLE READ</li><li>SERIALIZABLE</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="18">
+  <div class="q-head"><span class="q-num">W15</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>T1 = <span class="sch">R1(A) W1(A) C1</span>, T2 = <span class="sch">R2(A) W2(A) C2</span>. How many of the 20 interleavings are recoverable?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Not recoverable ⇔ some Ti reads from Tj and commits first. T2 reads from T1 only if R2(A) follows W1(A); then
+  T2 must still do W2 and C2 before C1: the single schedule R1 W1 R2 W2 C2 C1. Symmetrically R2 W2 R1 W1 C1 C2. 20 − 2 = <span class="ans">18</span>.
+  (Cascadeless: remove the 6 schedules where a read lands between the other's write and commit → 14; strict → 6.)</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A,D">
+  <div class="q-head"><span class="q-num">W16</span><span class="q-tag msq">MSQ</span><span class="q-marks">1 mark</span></div>
+  <p>Which statements are always true?</p>
+  <ol class="opts"><li>Every strict schedule is cascadeless</li><li>Every cascadeless schedule is strict</li><li>Every conflict-serializable schedule is recoverable</li><li>Every serial schedule in which each transaction commits at its end is strict</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>B fails for W1(A) W2(A) C1 C2; C fails for R1(X) W1(X) R2(X) R1(Y) C2 C1 (CSR, not recoverable).
+  <span class="ans">A, D</span>.</p></div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="practice">
+<h2>Practice set</h2>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P1</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>"A transaction transforms a correct database state into another correct state" describes</p>
+  <ol class="opts"><li>atomicity</li><li>consistency</li><li>isolation</li><li>durability</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">P2</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Writing the log to stable storage before acknowledging a commit primarily guarantees</p>
+  <ol class="opts"><li>consistency</li><li>isolation</li><li>serializability</li><li>durability</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>After a crash the committed changes can be redone from the log. <span class="ans">D</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="120">
+  <div class="q-head"><span class="q-num">P3</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>How many serial schedules exist for 5 transactions?</p>
+  <details class="solution"><summary>Solution</summary><div><p>5! = <span class="ans">120</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="30">
+  <div class="q-head"><span class="q-num">P4</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>T1 and T2 have 2 operations each and T3 has 1. How many schedules?</p>
+  <details class="solution"><summary>Solution</summary><div><p>5!/(2!·2!·1!) = <span class="ans">30</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P5</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Which pair of operations conflicts?</p>
+  <ol class="opts"><li>R1(A), R2(A)</li><li>R1(A), W2(B)</li><li>W1(A), R2(A)</li><li>R1(A), W1(A)</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Different transactions, same item, one write. D is within one transaction. <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P6</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p><span class="sch">R1(A) R2(A) W1(A) W2(A)</span> is</p>
+  <ol class="opts"><li>conflict serializable</li><li>view serializable but not conflict serializable</li><li>neither</li><li>serial</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Cycle T1 ⇄ T2 and no blind writes: the lost update. <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P7</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>The precedence graph of <span class="sch">R1(X) R2(Y) W1(Y) W2(X)</span></p>
+  <ol class="opts"><li>has a cycle T1 → T2 → T1</li><li>has only the edge T1 → T2</li><li>has only the edge T2 → T1</li><li>has no edges</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>R1(X) before W2(X): T1 → T2; R2(Y) before W1(Y): T2 → T1. <span class="ans">A</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="2">
+  <div class="q-head"><span class="q-num">P8</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Number of serial schedules conflict equivalent to <span class="sch">R1(A) W1(A) R2(B) W2(B) R3(A) R3(B) C1 C2 C3</span>?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Edges T1 → T3 (A) and T2 → T3 (B); T1, T2 unrelated: T1 T2 T3 or T2 T1 T3 → <span class="ans">2</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P9</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p><span class="sch">R2(A) W1(B) W1(C) R3(B) R2(B) R1(A) W3(C) R2(C)</span> is conflict equivalent to</p>
+  <ol class="opts"><li>T2 T1 T3</li><li>T1 T3 T2</li><li>T3 T1 T2</li><li>it is not conflict serializable</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>B: W1 before R3, R2 → T1 → T3, T1 → T2. C: W1(C) before W3(C), R2(C) → T1 → T3, T1 → T2; W3(C) before R2(C) → T3 → T2.
+  A: R2(A), R1(A) — both reads, no edge. Order T1 T3 T2. <span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">P10</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>The equivalent serial order of <span class="sch">R1(A) R2(B) W3(A) R2(A) R1(B)</span> is</p>
+  <ol class="opts"><li>T1 T2 T3</li><li>T3 T1 T2</li><li>T2 T3 T1</li><li>T1 T3 T2</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>R1(A) before W3(A): T1 → T3; W3(A) before R2(A): T3 → T2. B is only read. <span class="ans">D</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A,B">
+  <div class="q-head"><span class="q-num">P11</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>For <span class="sch">W1(A) W2(A) W2(B) C2 W1(B) C1</span>, which are true?</p>
+  <ol class="opts"><li>Recoverable</li><li>Cascadeless</li><li>Strict</li><li>Conflict serializable</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>No reads → recoverable and cascadeless. W2(A) writes A while T1 (which wrote A) is uncommitted → not strict.
+  A gives T1 → T2, B gives T2 → T1 → not CSR. <span class="ans">A, B</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P12</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p><span class="sch">R1(A) W1(A) R2(B) W2(B) R1(B) C1 C2</span> is</p>
+  <ol class="opts"><li>recoverable but not cascadeless</li><li>not recoverable</li><li>strict</li><li>cascadeless but not strict</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>T1 reads B written by T2 and commits before T2. <span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="3">
+  <div class="q-head"><span class="q-num">P13</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>T1 = <span class="sch">W1(A) C1</span>, T2 = <span class="sch">R2(A) W2(A) C2</span>. How many of the 10 interleavings are strict?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Strict means nobody touches A between a write of A and that writer's commit. Candidates: W1 C1 R2 W2 C2 (serial),
+  R2 W2 C2 W1 C1 (serial) and R2 W1 C1 W2 C2 (W2 comes after C1; R2 earlier read the initial value). Every other order puts an access to A
+  between W1 and C1 or between W2 and C2: <span class="ans">3</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="2">
+  <div class="q-head"><span class="q-num">P14</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>T1 = <span class="sch">R1(A) W1(A) R1(B) W1(B)</span>, T2 = <span class="sch">R2(B) W2(B) R2(A) W2(A)</span>. Number of conflict-serializable interleavings?</p>
+  <details class="solution"><summary>Solution</summary><div><p>T1 → T2 on A needs W1(A) before R2(A); T1 → T2 on B needs W1(B) before R2(B), but R2(B) is T2's first operation
+  and W1(B) T1's last: T1 entirely before T2. Symmetrically for T2 → T1. Only the 2 serial schedules: <span class="ans">2</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P15</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>T1 counts employees of department 5 twice; between the counts, T2 inserts a new employee in department 5 and commits. T1 holds shared locks on all
+  rows it read. The anomaly is</p>
+  <ol class="opts"><li>dirty read</li><li>lost update</li><li>phantom</li><li>dirty write</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Row locks cannot cover a row that did not exist. <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P16</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Which isolation level prevents unrepeatable reads but may allow phantoms?</p>
+  <ol class="opts"><li>READ UNCOMMITTED</li><li>READ COMMITTED</li><li>REPEATABLE READ</li><li>SERIALIZABLE</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P17</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>A blind write is</p>
+  <ol class="opts"><li>a write of X by a transaction that has not read X</li><li>a write that is later rolled back</li><li>a write by an aborted transaction</li><li>a write of an uncommitted value</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">A</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A,B">
+  <div class="q-head"><span class="q-num">P18</span><span class="q-tag msq">MSQ</span><span class="q-marks">1 mark</span></div>
+  <p>Which are true?</p>
+  <ol class="opts"><li>A view-serializable schedule that is not conflict serializable contains a blind write</li><li>Every conflict-serializable schedule is view serializable</li><li>Testing view serializability takes polynomial time</li><li>Every view-serializable schedule is conflict serializable</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>VSR testing is NP-complete; D fails for R1(A) W2(A) W1(A) W3(A). <span class="ans">A, B</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="14">
+  <div class="q-head"><span class="q-num">P19</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>T1 = <span class="sch">R1(A) W1(A) C1</span>, T2 = <span class="sch">R2(A) W2(A) C2</span>. How many of the 20 interleavings are cascadeless?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Not cascadeless ⇔ R2(A) lies between W1(A) and C1 (or symmetrically). R1 W1 R2 fixed, then C1 interleaves with
+  W2 C2 in 3 ways → 3; symmetric 3. 20 − 6 = <span class="ans">14</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="54">
+  <div class="q-head"><span class="q-num">P20</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>T1 = <span class="sch">R1(X) W1(X) R1(Y) W1(Y)</span>, T2 = <span class="sch">R2(Y) W2(Y) R2(Z) W2(Z)</span>. How many interleavings are conflict serializable?</p>
+  <details class="solution"><summary>Solution</summary><div><ol class="steps">
+  <li>Only Y conflicts. T1 → T2 needs W1(Y) (T1's last) before R2(Y) (T2's first): only the serial T1 T2 → 1.</li>
+  <li>T2 → T1 needs W2(Y) before R1(Y), i.e. at most R1(X), W1(X) precede W2(Y). Count by k = number of T1 operations before W2(Y)
+  (k = 0, 1, 2): R2(Y) can sit in k + 1 places among them, and the remaining 4 − k T1 ops interleave with R2(Z) W2(Z) in C(6 − k, 2) ways:
+  15 + 2·10 + 3·6 = 53.</li></ol>
+  <p>Total 1 + 53 = <span class="ans">54</span> of 70.</p></div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="revision">
+<h2>Traps and quick revision</h2>
+
+<div class="callout trap">
+  <div class="callout-title">Mistakes that cost marks</div>
+  <ul>
+    <li>Drawing an edge for a read–read pair, or for two operations of the same transaction.</li>
+    <li>Drawing edges only between adjacent operations instead of all conflicting pairs.</li>
+    <li>Calling a cyclic schedule "not serializable" without checking view serializability (blind writes!).</li>
+    <li>Equating "serializable" with "recoverable": they are independent properties.</li>
+    <li>Forgetting that strict also forbids <em>writing</em> an item written by an uncommitted transaction.</li>
+    <li>Counting serial orders as n! when the precedence graph has edges — count topological orders.</li>
+    <li>Using (Σnᵢ)! instead of the multinomial (Σnᵢ)!/Πnᵢ! for the number of schedules.</li>
+    <li>Thinking row locks stop phantoms; they need predicate / index locking.</li>
+  </ul>
+</div>
+
+<div class="quick-rev">
+  <ul>
+    <li>Transaction = read(X)/write(X) sequence ending in commit or abort.</li>
+    <li>ACID: recovery manager → A, D; concurrency control → I; programmer → C.</li>
+    <li>States: active → partially committed → committed; active/partially committed → failed → aborted.</li>
+    <li>Anomalies: lost update (WW), dirty read (WR), unrepeatable read (RW), phantom (insert vs predicate).</li>
+    <li>#schedules = (Σnᵢ)!/Πnᵢ!; #serial = k!.</li>
+    <li>Conflict: different transactions, same item, at least one write.</li>
+    <li>Precedence graph Ti → Tj when Ti's op precedes a conflicting op of Tj.</li>
+    <li>CSR ⇔ acyclic precedence graph; serial orders = topological sorts.</li>
+    <li>View equivalence: same initial reads, same reads-from, same final writes.</li>
+    <li>CSR ⊂ VSR; VSR \ CSR needs blind writes; VSR test is NP-complete.</li>
+    <li>Recoverable: reader commits after the writer it read from.</li>
+    <li>Cascadeless: read only committed values.</li>
+    <li>Strict: no read or write of X until X's last writer ends.</li>
+    <li>serial ⊂ strict ⊂ cascadeless ⊂ recoverable.</li>
+    <li>Serializability and recoverability are independent; a good schedule needs both.</li>
+    <li>Cascading rollback follows reads-from chains.</li>
+    <li>Isolation: RU allows dirty reads; RC stops dirty reads; RR stops unrepeatable reads; SERIALIZABLE stops phantoms.</li>
+    <li>Two 2-op transactions on one item: only the 2 serial interleavings are CSR.</li>
+    <li>CSR count = interleavings with all conflicts T1→T2 + all conflicts T2→T1.</li>
+    <li>Aborted transactions are dropped before testing serializability.</li>
+  </ul>
+</div>
+</section>
+
+</main>
+
+<aside id="toc" aria-label="On this page"></aside>
+</div>
+
+<script src="assets/db-core.js"></script>
+<script src="assets/db-rel.js"></script>
+<script src="assets/db-fd.js"></script>
+<script src="assets/db-store.js"></script>
+<script src="assets/db-tx.js"></script>
+</body>
+</html>

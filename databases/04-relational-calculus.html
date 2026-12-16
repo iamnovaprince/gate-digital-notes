@@ -1,0 +1,773 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>04 · Tuple &amp; Domain Relational Calculus — GATE CSE Databases</title>
+<script>(function(){try{var t=localStorage.getItem('db-theme');if(!t)t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.setAttribute('data-theme',t);}catch(e){}})();</script>
+<link rel="stylesheet" href="assets/db.css">
+</head>
+<body data-page="04">
+<svg class="svg-defs" aria-hidden="true" focusable="false"><defs>
+  <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c1" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c2" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c3" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c4" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c5" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c6" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c6" d="M0,0 L10,5 L0,10 z"/></marker>
+</defs></svg>
+
+<script type="text/plain" class="db-data" id="uni">
+Student(sid, name, dept, age)
+1 | Asha | CS | 20
+2 | Bala | EE | 22
+3 | Chen | CS | 21
+4 | Dev | ME | 23
+5 | Esha | CS | 22
+
+Course(cid, title, dept, credits)
+C1 | DBMS | CS | 4
+C2 | OS | CS | 4
+C3 | Circuits | EE | 3
+C4 | Thermo | ME | 3
+
+Enroll(sid, cid, grade)
+1 | C1 | 9
+1 | C2 | 8
+1 | C3 | 7
+2 | C3 | 8
+3 | C1 | 7
+3 | C2 | 6
+5 | C1 | 10
+5 | C3 | 9
+</script>
+
+<div class="app">
+<nav id="sidebar" aria-label="Chapters"></nav>
+
+<main class="content">
+
+<header class="chapter-hero">
+  <div class="eyebrow">Chapter 04 · Query languages</div>
+  <h1>Tuple and Domain Relational Calculus</h1>
+  <p class="lede">Relational algebra says <em>how</em> to compute an answer, operator by operator. Relational calculus says only
+  <em>what</em> the answer is: a set of tuples that satisfy a logical formula. This chapter teaches the two calculi — tuple
+  relational calculus (TRC, variables range over tuples) and domain relational calculus (DRC, variables range over values) — with
+  the quantifier tricks that GATE loves ("for all" via "not exists … not"), the idea of <strong>safety</strong>, and the theorem that
+  ties everything together: <strong>RA = safe TRC = safe DRC</strong>.</p>
+  <div class="meta-row">
+    <span class="chip c1"><b>Syllabus</b> Relational model: tuple calculus</span>
+    <span class="chip c4"><b>GATE weight</b> ≈ 0–1 question / year (often 2 marks)</span>
+    <span class="chip c2"><b>Reading</b> ~2 h</span>
+  </div>
+</header>
+
+<div class="radar">
+  <div class="radar-title">🎯 Exam radar: how GATE tests this chapter</div>
+  <ul>
+    <li><span class="r-topic">"Which query returns …" / equivalence</span><span class="r-bar" style="--v:90%"></span><span class="r-note">Given a TRC expression, pick the English meaning or the equivalent RA / SQL; often a division ("for all") query.</span></li>
+    <li><span class="r-topic">∀ / ¬∃ manipulation</span><span class="r-bar" style="--v:70%"></span><span class="r-note">∀x P ≡ ¬∃x ¬P; ∀ needs ⇒, ∃ needs ∧; vacuous truth for empty ranges.</span></li>
+    <li><span class="r-topic">Safety</span><span class="r-bar" style="--v:55%"></span><span class="r-note">Spot the unsafe expression (¬R(t), disjunction with a free variable, …); domain of a formula.</span></li>
+    <li><span class="r-topic">Expressive power</span><span class="r-bar" style="--v:45%"></span><span class="r-note">Relational completeness; what calculus and RA cannot do (aggregation, transitive closure).</span></li>
+    <li><span class="r-topic">Evaluate on an instance</span><span class="r-bar" style="--v:40%"></span><span class="r-note">Count the tuples a TRC / DRC query returns on a small database.</span></li>
+    <li><span class="r-topic">Free vs bound variables, DRC syntax, QBE</span><span class="r-bar" style="--v:20%"></span><span class="r-note">Which variables are free; DRC is the basis of QBE.</span></li>
+  </ul>
+</div>
+
+<!-- ============================================================ -->
+<section id="why-calculus">
+<h2>Procedural versus declarative</h2>
+
+<p>A query language is <strong>procedural</strong> if a query describes a sequence of operations that produce the answer, and
+<strong>declarative</strong> (non-procedural) if it only states the properties of the answer. Relational algebra is procedural:
+<span class="ra">π<sub>name</sub>(σ<sub>age&gt;21</sub>(Student))</span> first selects, then projects. Relational calculus is
+declarative: <span class="ra">{ t.name | Student(t) ∧ t.age &gt; 21 }</span> reads "the names of tuples t of Student whose age exceeds 21",
+and leaves the order of evaluation to the system. SQL's <code>SELECT … FROM … WHERE</code> borrows its shape from TRC.</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 780 230" role="img" aria-label="The formal query languages and their equivalence">
+  <rect class="box c4" x="20" y="80" width="170" height="70" rx="8"/><text class="txt mid bold" x="105" y="108">Relational algebra</text><text class="txt mid tiny" x="105" y="128">procedural · operators</text>
+  <rect class="box c1" x="300" y="20" width="180" height="70" rx="8"/><text class="txt mid bold" x="390" y="48">Tuple calculus (TRC)</text><text class="txt mid tiny" x="390" y="68">variables = tuples</text>
+  <rect class="box c3" x="300" y="140" width="180" height="70" rx="8"/><text class="txt mid bold" x="390" y="168">Domain calculus (DRC)</text><text class="txt mid tiny" x="390" y="188">variables = attribute values</text>
+  <rect class="box c2" x="590" y="80" width="170" height="70" rx="8"/><text class="txt mid bold" x="675" y="108">SQL / QBE</text><text class="txt mid tiny" x="675" y="128">SQL ← TRC, QBE ← DRC</text>
+  <line class="ln c6" x1="190" y1="105" x2="298" y2="62" marker-end="url(#arr-c6)" marker-start="url(#arr-c6)"/>
+  <line class="ln c6" x1="190" y1="125" x2="298" y2="170" marker-end="url(#arr-c6)" marker-start="url(#arr-c6)"/>
+  <line class="ln c6" x1="390" y1="90" x2="390" y2="138" marker-end="url(#arr-c6)" marker-start="url(#arr-c6)"/>
+  <line class="ln dash" x1="480" y1="60" x2="588" y2="100" marker-end="url(#arr)"/>
+  <line class="ln dash" x1="480" y1="175" x2="588" y2="130" marker-end="url(#arr)"/>
+  <text class="txt tiny c6" x="200" y="72">equal power</text>
+  <text class="txt tiny c6" x="400" y="118">safe TRC = safe DRC</text>
+  <text class="txt tiny muted" x="510" y="215">SQL adds bags, aggregation, NULLs, recursion</text>
+</svg>
+<figcaption><b>Figure 4.1</b> The three formal languages have the same expressive power once the calculi are restricted to safe expressions (Codd's theorem). SQL is built on TRC; QBE on DRC.</figcaption>
+</figure>
+
+<p>All examples in this chapter use the database below (also loaded into the widgets). Keys are underlined.</p>
+<div class="rel-grid">
+<div class="tbl-wrap"><table class="tbl rel dense"><caption><b>Student</b></caption><thead><tr><th><u>sid</u></th><th>name</th><th>dept</th><th>age</th></tr></thead><tbody>
+<tr><td>1</td><td>Asha</td><td>CS</td><td>20</td></tr><tr><td>2</td><td>Bala</td><td>EE</td><td>22</td></tr><tr><td>3</td><td>Chen</td><td>CS</td><td>21</td></tr><tr><td>4</td><td>Dev</td><td>ME</td><td>23</td></tr><tr><td>5</td><td>Esha</td><td>CS</td><td>22</td></tr></tbody></table></div>
+<div class="tbl-wrap"><table class="tbl rel dense"><caption><b>Course</b></caption><thead><tr><th><u>cid</u></th><th>title</th><th>dept</th><th>credits</th></tr></thead><tbody>
+<tr><td>C1</td><td>DBMS</td><td>CS</td><td>4</td></tr><tr><td>C2</td><td>OS</td><td>CS</td><td>4</td></tr><tr><td>C3</td><td>Circuits</td><td>EE</td><td>3</td></tr><tr><td>C4</td><td>Thermo</td><td>ME</td><td>3</td></tr></tbody></table></div>
+<div class="tbl-wrap"><table class="tbl rel dense"><caption><b>Enroll</b></caption><thead><tr><th><u>sid</u></th><th><u>cid</u></th><th>grade</th></tr></thead><tbody>
+<tr><td>1</td><td>C1</td><td>9</td></tr><tr><td>1</td><td>C2</td><td>8</td></tr><tr><td>1</td><td>C3</td><td>7</td></tr><tr><td>2</td><td>C3</td><td>8</td></tr><tr><td>3</td><td>C1</td><td>7</td></tr><tr><td>3</td><td>C2</td><td>6</td></tr><tr><td>5</td><td>C1</td><td>10</td></tr><tr><td>5</td><td>C3</td><td>9</td></tr></tbody></table></div>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="trc">
+<h2>Tuple relational calculus (TRC)</h2>
+
+<div class="callout def">
+  <div class="callout-title">TRC query</div>
+  <p>A TRC query has the form <span class="ra">{ t | P(t) }</span>: the set of all tuples t for which the formula P is true. t is a
+  <strong>tuple variable</strong>; <code>t[A]</code> (written <code>t.A</code> in these notes and the widget) is the value of attribute A
+  in t. The part before the bar is the <strong>target list</strong>; it may also list attributes, <span class="ra">{ t.name, s.title | … }</span>,
+  which is shorthand for a new tuple built from those values.</p>
+</div>
+
+<h3>Building blocks of a formula</h3>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Kind</th><th>Form</th><th>Meaning</th></tr></thead>
+<tbody>
+<tr><td>Membership atom</td><td><code>t ∈ R</code> or <code>R(t)</code></td><td>t is a tuple of relation R</td></tr>
+<tr><td>Comparison atom</td><td><code>t.A θ s.B</code>, <code>t.A θ c</code> with θ ∈ {=, ≠, &lt;, ≤, &gt;, ≥}</td><td>compares attribute values (c a constant)</td></tr>
+<tr><td>Connectives</td><td><code>¬P</code>, <code>P ∧ Q</code>, <code>P ∨ Q</code>, <code>P ⇒ Q</code></td><td>usual logic; P ⇒ Q ≡ ¬P ∨ Q</td></tr>
+<tr><td>Existential</td><td><code>∃ s (P(s))</code>, <code>∃ s ∈ R (P(s))</code></td><td>some tuple s makes P true; the second form means ∃ s (R(s) ∧ P(s))</td></tr>
+<tr><td>Universal</td><td><code>∀ s (P(s))</code>, <code>∀ s ∈ R (P(s))</code></td><td>every tuple s makes P true; the second form means ∀ s (R(s) ⇒ P(s))</td></tr>
+</tbody></table></div>
+
+<h3>Reading TRC queries</h3>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>English</th><th>TRC</th><th>Result on our DB</th></tr></thead>
+<tbody>
+<tr><td>Students older than 21 (whole tuples)</td><td><span class="ra">{ t | Student(t) ∧ t.age &gt; 21 }</span></td><td>Bala, Dev, Esha tuples (3)</td></tr>
+<tr><td>Names of CS students</td><td><span class="ra">{ t.name | Student(t) ∧ t.dept = 'CS' }</span></td><td>Asha, Chen, Esha</td></tr>
+<tr><td>Names of students enrolled in C3</td><td><span class="ra">{ t.name | Student(t) ∧ ∃ e (Enroll(e) ∧ e.sid = t.sid ∧ e.cid = 'C3') }</span></td><td>Asha, Bala, Esha</td></tr>
+<tr><td>Names of students enrolled in nothing</td><td><span class="ra">{ t.name | Student(t) ∧ ¬∃ e (Enroll(e) ∧ e.sid = t.sid) }</span></td><td>Dev</td></tr>
+<tr><td>(student, course title) pairs with grade ≥ 9</td><td><span class="ra">{ t.name, c.title | Student(t) ∧ Course(c) ∧ ∃ e (Enroll(e) ∧ e.sid = t.sid ∧ e.cid = c.cid ∧ e.grade ≥ 9) }</span></td><td>(Asha, DBMS), (Esha, DBMS), (Esha, Circuits)</td></tr>
+</tbody></table></div>
+
+<div class="callout note">
+  <div class="callout-title">Korth's notation for building a new tuple</div>
+  <p>Silberschatz–Korth write projections with an "output" variable:
+  <span class="ra">{ t | ∃ s ∈ Student (t[name] = s[name] ∧ s[age] &gt; 21) }</span>. t has only the attribute <code>name</code>, and
+  every value of t is pinned to a database value. The shorthand <span class="ra">{ s.name | Student(s) ∧ s.age &gt; 21 }</span> means
+  the same; GATE uses both.</p>
+</div>
+
+<h3>Free and bound variables</h3>
+<p>An occurrence of a variable is <strong>bound</strong> if it lies inside the scope of a quantifier (∃ or ∀) that introduces that
+variable, and <strong>free</strong> otherwise. In <span class="ra">{ t | P(t) }</span> the target variable t must be the <em>only</em> free
+variable of P; every other variable must be bound. The answer depends only on the free variables: bound variables are "used up"
+inside the formula.</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 780 150" role="img" aria-label="Scopes of quantified variables">
+  <text class="txt mono" x="20" y="60">{ t | Student(t) ∧ ∃ e ( Enroll(e) ∧ e.sid = t.sid ∧ ∀ c ( Course(c) ⇒ c.dept ≠ t.dept ) ) }</text>
+  <line class="ln c1 thick" x1="250" y1="75" x2="740" y2="75"/><text class="txt tiny c1" x="420" y="92">scope of ∃ e — e is bound here</text>
+  <line class="ln c3 thick" x1="530" y1="105" x2="730" y2="105"/><text class="txt tiny c3" x="565" y="122">scope of ∀ c</text>
+  <line class="ln c4" x1="40" y1="35" x2="40" y2="45"/><text class="txt tiny c4" x="20" y="28">t is free (target)</text>
+  <text class="txt tiny muted" x="20" y="142">Every occurrence of t is free — inside the scopes too, because no quantifier introduces t.</text>
+</svg>
+<figcaption><b>Figure 4.2</b> Quantifier scopes. A formula's free variables are those not captured by any enclosing quantifier.</figcaption>
+</figure>
+
+<div class="callout trap">
+  <div class="callout-title">Trap: reusing a variable name</div>
+  <p>In <code>∃ s (R(s) ∧ s.A = 5) ∧ s.B = 3</code> the last <code>s</code> is <em>outside</em> the scope of ∃ and is a different, free
+  variable. If the target list is only t, the expression is ill-formed (s is free). Read parentheses carefully.</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="quantifiers">
+<h2>Quantifiers, implication and "for all" queries</h2>
+
+<h3>The equivalences you must know</h3>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Law</th><th>Form</th></tr></thead>
+<tbody>
+<tr><td>Universal via existential</td><td><span class="ra">∀ x (P(x)) ≡ ¬∃ x (¬P(x))</span></td></tr>
+<tr><td>Existential via universal</td><td><span class="ra">∃ x (P(x)) ≡ ¬∀ x (¬P(x))</span></td></tr>
+<tr><td>Negating quantifiers</td><td><span class="ra">¬∀ x P ≡ ∃ x ¬P</span>, <span class="ra">¬∃ x P ≡ ∀ x ¬P</span></td></tr>
+<tr><td>Implication</td><td><span class="ra">P ⇒ Q ≡ ¬P ∨ Q</span>; <span class="ra">¬(P ⇒ Q) ≡ P ∧ ¬Q</span></td></tr>
+<tr><td>De Morgan</td><td><span class="ra">¬(P ∧ Q) ≡ ¬P ∨ ¬Q</span>, <span class="ra">¬(P ∨ Q) ≡ ¬P ∧ ¬Q</span></td></tr>
+<tr><td>Bounded ∀</td><td><span class="ra">∀ x ∈ R (P) ≡ ∀ x (R(x) ⇒ P) ≡ ¬∃ x (R(x) ∧ ¬P)</span></td></tr>
+<tr><td>Bounded ∃</td><td><span class="ra">∃ x ∈ R (P) ≡ ∃ x (R(x) ∧ P)</span></td></tr>
+</tbody></table></div>
+
+<div class="callout exam">
+  <div class="callout-title">Rule of thumb: ∀ goes with ⇒, ∃ goes with ∧</div>
+  <ul>
+    <li><span class="ra">∀ c (Course(c) ∧ …)</span> claims that <em>every tuple in the universe</em> is a course — false. Write
+    <span class="ra">∀ c (Course(c) ⇒ …)</span>.</li>
+    <li><span class="ra">∃ e (Enroll(e) ⇒ …)</span> is satisfied by any e that is <em>not</em> an Enroll tuple — almost always true. Write
+    <span class="ra">∃ e (Enroll(e) ∧ …)</span>.</li>
+  </ul>
+</div>
+
+<h3>Division: "students enrolled in <em>every</em> CS course"</h3>
+<p>English: t is a student such that for every course c, if c is a CS course then t is enrolled in c.</p>
+<div class="formula">
+  <div class="f-name">"For all" (division) in TRC</div>
+  <div class="f-expr">{ t.name | Student(t) ∧ ∀ c (Course(c) ∧ c.dept = 'CS' ⇒ ∃ e (Enroll(e) ∧ e.sid = t.sid ∧ e.cid = c.cid)) }</div>
+  <div class="f-where">Equivalent "not exists … not exists" form: { t.name | Student(t) ∧ ¬∃ c (Course(c) ∧ c.dept = 'CS' ∧ ¬∃ e (Enroll(e) ∧ e.sid = t.sid ∧ e.cid = c.cid)) } — the shape SQL uses (chapter 06).</div>
+</div>
+<p>On our database the CS courses are C1 and C2. Asha (C1, C2, C3) and Chen (C1, C2) take both; Esha takes only C1. Answer:
+<b>Asha, Chen</b>. In RA: <span class="ra">π<sub>name</sub>(Student ⋈ (π<sub>sid,cid</sub>(Enroll) ÷ π<sub>cid</sub>(σ<sub>dept='CS'</sub>(Course))))</span>.</p>
+
+<h3>Vacuous truth</h3>
+<p>A universal statement over an empty range is <strong>true</strong>. "Students all of whose grades are ≥ 8":</p>
+<p class="center"><span class="ra">{ t.name | Student(t) ∧ ∀ e (Enroll(e) ∧ e.sid = t.sid ⇒ e.grade ≥ 8) }</span> = { Bala, Dev, Esha }</p>
+<p>Dev has no enrolments, so the implication is never tested and the ∀ holds. If the intended meaning is "students who took at least
+one course and all of whose grades are ≥ 8", add <span class="ra">∃ e (Enroll(e) ∧ e.sid = t.sid)</span>: the answer becomes { Bala, Esha }.
+The same thing happens in RA division: if the divisor is empty, every tuple of π(R) qualifies.</p>
+
+<div class="trc-calc" data-db="uni">---
+{ t.name | Student(t) and forall c (Course(c) and c.dept = 'CS' implies exists e (Enroll(e) and e.sid = t.sid and e.cid = c.cid)) }
+
+{ t.name | Student(t) and not exists c (Course(c) and c.dept = 'CS' and not exists e (Enroll(e) and e.sid = t.sid and e.cid = c.cid)) }
+
+{ t.name | Student(t) and forall c (Course(c) and c.dept = 'CS' and exists e (Enroll(e) and e.sid = t.sid and e.cid = c.cid)) }
+
+{ t.name | Student(t) ∧ ∀ e (Enroll(e) ∧ e.sid = t.sid ⇒ e.grade &gt;= 8) }
+
+{ t.name | Student(t) ∧ ∃ e (Enroll(e) ∧ e.sid = t.sid) ∧ ∀ e (Enroll(e) ∧ e.sid = t.sid ⇒ e.grade &gt;= 8) }</div>
+<p class="small muted">The third query writes ∀ with ∧ and returns nothing. Change the queries and press Run; separate queries with a blank line.
+The widget accepts <code>&lt;&gt;</code>, <code>&gt;=</code>, <code>&lt;=</code> for ≠, ≥, ≤.</p>
+
+<div class="ra-calc" data-db="uni">---
+π[name](Student ⋈ (π[sid, cid](Enroll) ÷ π[cid](σ[dept = 'CS'](Course))))</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="drc">
+<h2>Domain relational calculus (DRC)</h2>
+
+<div class="callout def">
+  <div class="callout-title">DRC query</div>
+  <p><span class="ra">{ ⟨x₁, x₂, …, xₙ⟩ | P(x₁, …, xₙ) }</span> where the xᵢ are <strong>domain variables</strong> (they range over
+  attribute values) and P is built from atoms <span class="ra">⟨y₁, …, yₖ⟩ ∈ R</span> (written <code>R(y₁, …, yₖ)</code>, positional:
+  one variable or constant per attribute, in schema order), comparisons <code>x θ y</code>, <code>x θ c</code>, connectives and
+  quantifiers over domain variables.</p>
+</div>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>English</th><th>DRC</th><th>Result</th></tr></thead>
+<tbody>
+<tr><td>Names of CS students aged ≥ 21</td><td><span class="ra">{ ⟨n⟩ | ∃ i, d, a (Student(i, n, d, a) ∧ d = 'CS' ∧ a ≥ 21) }</span></td><td>Chen, Esha</td></tr>
+<tr><td>Courses in which someone scored ≥ 9</td><td><span class="ra">{ ⟨c⟩ | ∃ s, g (Enroll(s, c, g) ∧ g ≥ 9) }</span></td><td>C1, C3</td></tr>
+<tr><td>(name, title) where a student took a course of another department</td><td><span class="ra">{ ⟨n, t⟩ | ∃ i, d, a (Student(i, n, d, a) ∧ ∃ c, g (Enroll(i, c, g) ∧ ∃ d′, cr (Course(c, t, d′, cr) ∧ d′ ≠ d))) }</span></td><td>(Asha, Circuits), (Esha, Circuits)</td></tr>
+<tr><td>CS students with no grade below 8</td><td><span class="ra">{ ⟨i, n⟩ | ∃ d, a (Student(i, n, d, a) ∧ d = 'CS') ∧ ¬∃ c, g (Enroll(i, c, g) ∧ g &lt; 8) }</span></td><td>(5, Esha)</td></tr>
+<tr><td>Students in every CS course (division)</td><td><span class="ra">{ ⟨n⟩ | ∃ i, d, a (Student(i, n, d, a) ∧ ∀ c ((∃ t, d′, cr (Course(c, t, d′, cr) ∧ d′ = 'CS')) ⇒ ∃ g (Enroll(i, c, g)))) }</span></td><td>Asha, Chen</td></tr>
+</tbody></table></div>
+
+<p>Joins in DRC are expressed by <strong>sharing a variable</strong>: <code>Student(i, n, d, a) ∧ Enroll(i, c, g)</code> forces the
+two sid positions to be equal, exactly like a natural join. Constants may appear directly in an atom: <code>Enroll(i, 'C3', g)</code>.</p>
+
+<div class="trc-calc" data-db="uni">---
+{ &lt;n&gt; | exists i, d, a (Student(i, n, d, a) and d = 'CS' and a &gt;= 21) }
+
+{ &lt;c&gt; | ∃ s, g (Enroll(s, c, g) ∧ g &gt;= 9) }
+
+{ &lt;n, t&gt; | ∃ i, d, a (Student(i, n, d, a) ∧ ∃ c, g (Enroll(i, c, g) ∧ ∃ dd, cr (Course(c, t, dd, cr) ∧ dd &lt;&gt; d))) }
+
+{ &lt;n&gt; | ∃ i, d, a (Student(i, n, d, a) ∧ ∀ c ((∃ t, dd, cr (Course(c, t, dd, cr) ∧ dd = 'CS')) ⇒ ∃ g (Enroll(i, c, g)))) }</div>
+<p class="small muted">Tip for the widget: nest each ∃ next to the atom that binds its variables (as above). A single ∃ over many
+variables is evaluated by trying every combination of domain values and can be slow.</p>
+
+<h3>Query-By-Example (QBE)</h3>
+<p><strong>QBE</strong> (IBM, Zloof 1977) is a graphical language based on DRC. The user fills a skeleton table: a constant restricts
+a column, an <em>example element</em> such as <code>_x</code> is a domain variable (the same name in two places means a join), and
+<code>P.</code> marks the columns to print. Negation is written <code>¬</code> in the first column; aggregates and a condition box
+extend it beyond DRC.</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 780 120" role="img" aria-label="A QBE skeleton">
+  <rect class="box plain" x="20" y="20" width="360" height="80"/>
+  <line class="ln thin" x1="20" y1="50" x2="380" y2="50"/>
+  <line class="ln thin" x1="110" y1="20" x2="110" y2="100"/><line class="ln thin" x1="200" y1="20" x2="200" y2="100"/><line class="ln thin" x1="290" y1="20" x2="290" y2="100"/>
+  <text class="txt bold small" x="30" y="40">Student</text><text class="txt small mid" x="155" y="40">sid</text><text class="txt small mid" x="245" y="40">name</text><text class="txt small mid" x="335" y="40">dept</text>
+  <text class="txt mono small mid c1" x="155" y="80">_x</text><text class="txt mono small mid c3" x="245" y="80">P._n</text><text class="txt mono small mid" x="335" y="80">CS</text>
+  <rect class="box plain" x="420" y="20" width="300" height="80"/>
+  <line class="ln thin" x1="420" y1="50" x2="720" y2="50"/>
+  <line class="ln thin" x1="510" y1="20" x2="510" y2="100"/><line class="ln thin" x1="615" y1="20" x2="615" y2="100"/>
+  <text class="txt bold small" x="430" y="40">Enroll</text><text class="txt small mid" x="562" y="40">sid</text><text class="txt small mid" x="667" y="40">cid</text>
+  <text class="txt mono small mid c1" x="562" y="80">_x</text><text class="txt mono small mid" x="667" y="80">C1</text>
+</svg>
+<figcaption><b>Figure 4.3</b> QBE for "names of CS students enrolled in C1": <span class="ra">{ ⟨n⟩ | ∃ x (Student(x, n, 'CS', _) ∧ Enroll(x, 'C1', _)) }</span>. The shared example element <code>_x</code> is the join.</figcaption>
+</figure>
+</section>
+
+<!-- ============================================================ -->
+<section id="safety">
+<h2>Safety and domain independence</h2>
+
+<p>Calculus lets us write queries whose answer is infinite or depends on values that are not in the database:</p>
+<ul>
+<li><span class="ra">{ t | ¬Student(t) }</span> — every possible tuple that is <em>not</em> a student: infinitely many.</li>
+<li><span class="ra">{ ⟨x, y⟩ | R(x) ∨ S(y) }</span> — if R(1) holds, then ⟨1, y⟩ qualifies for <em>every</em> y.</li>
+<li><span class="ra">{ ⟨x⟩ | ¬∃ y (R(x, y)) }</span> — all values x that never appear in R's first column.</li>
+<li><span class="ra">{ t | t.age &gt; 21 }</span> — t is not tied to any relation.</li>
+</ul>
+
+<div class="callout def">
+  <div class="callout-title">Domain of a formula and safe expressions</div>
+  <p><strong>dom(P)</strong> is the set of all values that appear in P (constants) or in any relation mentioned in P. A TRC expression
+  <span class="ra">{ t | P(t) }</span> is <strong>safe</strong> if every value in its answer comes from dom(P). Korth's sufficient
+  syntactic conditions for safe TRC / DRC: (1) every value of a result tuple is in dom(P); (2) for every ∃ x (Q), if Q is true for
+  some x then it is true for some x in dom(Q); (3) for every ∀ x (Q), if Q is false for some x it is false for some x in dom(Q).
+  Conditions (2) and (3) let a system test quantifiers by looking only at values in the database.</p>
+</div>
+
+<p>Safe expressions are <strong>domain independent</strong>: their answer is the same whatever larger domain the variables are imagined
+to range over. Practical test for exams: <em>every free variable must be "limited" by a positive (non-negated) relation atom in each
+disjunct</em>. A negated atom or a comparison alone never limits a variable.</p>
+
+<div class="drill" data-options="Safe|Unsafe" data-title="Drill: safe or unsafe?">
+  <div class="drill-item" data-a="Unsafe" data-why="t is limited only by a negated atom: infinitely many tuples are not in R.">{ t | ¬R(t) }</div>
+  <div class="drill-item" data-a="Safe" data-why="t is limited by R(t); the negated atom only removes tuples.">{ t | R(t) ∧ ¬S(t) }</div>
+  <div class="drill-item" data-a="Unsafe" data-why="In the disjunct R(x), y is unconstrained, and in S(y) x is unconstrained.">{ ⟨x, y⟩ | R(x) ∨ S(y) }</div>
+  <div class="drill-item" data-a="Safe" data-why="Each disjunct limits t with a positive atom (R and S union-compatible).">{ t | R(t) ∨ S(t) }</div>
+  <div class="drill-item" data-a="Unsafe" data-why="x is constrained only inside a negation.">{ ⟨x⟩ | ¬∃ y (R(x, y)) }</div>
+  <div class="drill-item" data-a="Safe" data-why="x and y come from R; the ∃ inside the negation only filters.">{ ⟨x, y⟩ | R(x, y) ∧ ¬∃ z (S(y, z)) }</div>
+  <div class="drill-item" data-a="Unsafe" data-why="A comparison does not limit t: every tuple with age 22 exists in an infinite domain.">{ t | t.age = 22 }</div>
+  <div class="drill-item" data-a="Safe" data-why="x is bound to a value of R's first column, ∀ only filters.">{ ⟨x⟩ | ∃ y (R(x, y)) ∧ ∀ z (S(z) ⇒ T(x, z)) }</div>
+</div>
+
+<p>The evaluator works over the <em>active domain</em> (all values in the database plus the constants of the query) and flags unsafe
+queries; the result it shows for them is only their active-domain answer:</p>
+<div class="trc-calc" data-db="uni">---
+{ &lt;x&gt; | not exists n, d, a (Student(x, n, d, a)) }
+
+{ t.name | Student(t) and not exists e (Enroll(e) and e.sid = t.sid) }</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="expressive-power">
+<h2>Expressive power: relational completeness</h2>
+
+<div class="callout thm">
+  <div class="callout-title">Codd's theorem (1972)</div>
+  <p>Relational algebra, safe tuple relational calculus and safe domain relational calculus are <strong>equally expressive</strong>:
+  every query expressible in one is expressible in the other two. A language that can express every RA query is called
+  <strong>relationally complete</strong>. SQL (even without aggregates) is relationally complete; it is strictly more powerful
+  because of aggregation, grouping, bags, outer joins and (since SQL:1999) recursion.</p>
+</div>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Feature</th><th>RA</th><th>Safe TRC / DRC</th><th>Unsafe TRC</th><th>SQL</th></tr></thead>
+<tbody>
+<tr><td>Selection, projection, join, union, difference, division</td><td class="yes">✔</td><td class="yes">✔</td><td class="yes">✔</td><td class="yes">✔</td></tr>
+<tr><td>Complement of a relation (¬R)</td><td class="no">✘</td><td class="no">✘</td><td class="yes">✔ (infinite)</td><td class="no">✘</td></tr>
+<tr><td>Aggregation (COUNT, SUM, …)</td><td class="no">✘ (basic RA)</td><td class="no">✘</td><td class="no">✘</td><td class="yes">✔</td></tr>
+<tr><td>Transitive closure (all ancestors)</td><td class="no">✘</td><td class="no">✘</td><td class="no">✘</td><td class="yes">✔ WITH RECURSIVE</td></tr>
+<tr><td>Duplicates (bags)</td><td class="no">✘ set semantics</td><td class="no">✘</td><td class="no">✘</td><td class="yes">✔</td></tr>
+</tbody></table></div>
+
+<p>Why can't RA or calculus compute transitive closure? Each expression has a fixed number of joins, so it can follow paths of at most a
+fixed length; a chain longer than that is missed. (Extended RA with γ adds aggregation, but still no recursion.)</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="translations">
+<h2>Translating between RA, TRC and DRC</h2>
+
+<p>Relations: R(A, B), S(A, B) (union-compatible), T(B, C), U(B). Each row is one RA operator.</p>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Operation</th><th>RA</th><th>TRC</th><th>DRC</th></tr></thead>
+<tbody>
+<tr><td>Selection</td><td>σ<sub>A=5</sub>(R)</td><td>{ t | R(t) ∧ t.A = 5 }</td><td>{ ⟨a, b⟩ | R(a, b) ∧ a = 5 }</td></tr>
+<tr><td>Projection</td><td>π<sub>A</sub>(R)</td><td>{ t.A | R(t) }  ≡ { t | ∃ r ∈ R (t[A] = r[A]) }</td><td>{ ⟨a⟩ | ∃ b (R(a, b)) }</td></tr>
+<tr><td>Union</td><td>R ∪ S</td><td>{ t | R(t) ∨ S(t) }</td><td>{ ⟨a, b⟩ | R(a, b) ∨ S(a, b) }</td></tr>
+<tr><td>Difference</td><td>R − S</td><td>{ t | R(t) ∧ ¬S(t) }</td><td>{ ⟨a, b⟩ | R(a, b) ∧ ¬S(a, b) }</td></tr>
+<tr><td>Intersection</td><td>R ∩ S</td><td>{ t | R(t) ∧ S(t) }</td><td>{ ⟨a, b⟩ | R(a, b) ∧ S(a, b) }</td></tr>
+<tr><td>Cartesian product</td><td>R × T</td><td>{ r.A, r.B, t.B, t.C | R(r) ∧ T(t) }</td><td>{ ⟨a, b, b′, c⟩ | R(a, b) ∧ T(b′, c) }</td></tr>
+<tr><td>Natural join</td><td>R ⋈ T</td><td>{ r.A, r.B, t.C | R(r) ∧ T(t) ∧ r.B = t.B }</td><td>{ ⟨a, b, c⟩ | R(a, b) ∧ T(b, c) }</td></tr>
+<tr><td>Theta join</td><td>R ⋈<sub>R.B&lt;T.B</sub> T</td><td>{ r.A, r.B, t.B, t.C | R(r) ∧ T(t) ∧ r.B &lt; t.B }</td><td>{ ⟨a, b, b′, c⟩ | R(a, b) ∧ T(b′, c) ∧ b &lt; b′ }</td></tr>
+<tr><td>Semi-join</td><td>R ⋉ T</td><td>{ r | R(r) ∧ ∃ t (T(t) ∧ t.B = r.B) }</td><td>{ ⟨a, b⟩ | R(a, b) ∧ ∃ c (T(b, c)) }</td></tr>
+<tr><td>Anti-join (no partner)</td><td>R − (R ⋉ T)</td><td>{ r | R(r) ∧ ¬∃ t (T(t) ∧ t.B = r.B) }</td><td>{ ⟨a, b⟩ | R(a, b) ∧ ¬∃ c (T(b, c)) }</td></tr>
+<tr><td>Division</td><td>R ÷ U</td><td>{ t.A | R(t) ∧ ∀ u (U(u) ⇒ ∃ r (R(r) ∧ r.A = t.A ∧ r.B = u.B)) }</td><td>{ ⟨a⟩ | ∃ b (R(a, b)) ∧ ∀ b (U(b) ⇒ R(a, b)) }</td></tr>
+<tr><td>Rename</td><td>ρ<sub>S(X,Y)</sub>(R)</td><td>not needed: variables are named</td><td>not needed: positions</td></tr>
+<tr><td>"at least two B for an A"</td><td>π<sub>R1.A</sub>(σ<sub>R1.A=R2.A ∧ R1.B≠R2.B</sub>(ρ<sub>R1</sub>R × ρ<sub>R2</sub>R))</td><td>{ r.A | R(r) ∧ ∃ s (R(s) ∧ s.A = r.A ∧ s.B ≠ r.B) }</td><td>{ ⟨a⟩ | ∃ b, b′ (R(a, b) ∧ R(a, b′) ∧ b ≠ b′) }</td></tr>
+<tr><td>Maximum of A</td><td>π<sub>A</sub>(R) − π<sub>R1.A</sub>(σ<sub>R1.A&lt;R2.A</sub>(ρ<sub>R1</sub>R × ρ<sub>R2</sub>R))</td><td>{ r.A | R(r) ∧ ¬∃ s (R(s) ∧ s.A &gt; r.A) }</td><td>{ ⟨a⟩ | ∃ b (R(a, b)) ∧ ¬∃ a′, b′ (R(a′, b′) ∧ a′ &gt; a) }</td></tr>
+</tbody></table></div>
+
+<div class="callout tip">
+  <div class="callout-title">Translation recipe (TRC → RA)</div>
+  <ol class="steps">
+    <li>Each positive atom R(r) becomes a copy of R (renamed if R appears twice): take their product.</li>
+    <li>Comparisons become a selection on that product (equalities between copies → join).</li>
+    <li>∃ over a variable → project that variable's attributes away.</li>
+    <li>∧ ¬∃ (…) → difference (anti-join); ∀ → division, or the double-negation (¬∃ … ¬∃) and two differences.</li>
+    <li>The target list → final projection.</li>
+  </ol>
+</div>
+
+<div class="drill" data-options="Equivalent|Not equivalent" data-title="Drill: is the pair equivalent? (R(A,B), S(B))">
+  <div class="drill-item" data-a="Equivalent" data-why="∀ x P ≡ ¬∃ x ¬P, with P = (S(u) ⇒ R(a,b)); ¬(S ⇒ R) = S ∧ ¬R.">{ ⟨a⟩ | ∃ b R(a,b) ∧ ∀ b (S(b) ⇒ R(a,b)) } and { ⟨a⟩ | ∃ b R(a,b) ∧ ¬∃ b (S(b) ∧ ¬R(a,b)) }</div>
+  <div class="drill-item" data-a="Not equivalent" data-why="The first is division; the second says every R tuple with that a has its b in S (the converse inclusion).">{ ⟨a⟩ | ∃ b R(a,b) ∧ ∀ b (S(b) ⇒ R(a,b)) } and { ⟨a⟩ | ∃ b R(a,b) ∧ ∀ b (R(a,b) ⇒ S(b)) }</div>
+  <div class="drill-item" data-a="Equivalent" data-why="Natural join on B followed by projection on A.">π_A(R ⋈ S) and { ⟨a⟩ | ∃ b (R(a,b) ∧ S(b)) }</div>
+  <div class="drill-item" data-a="Not equivalent" data-why="¬∃ b (R(a,b) ∧ S(b)) is the anti-join; ∃ b (R(a,b) ∧ ¬S(b)) keeps a if SOME b is outside S.">{ ⟨a⟩ | ∃ b R(a,b) ∧ ¬∃ b (R(a,b) ∧ S(b)) } and { ⟨a⟩ | ∃ b (R(a,b) ∧ ¬S(b)) }</div>
+  <div class="drill-item" data-a="Equivalent" data-why="Both are π_A(R) − π_A(R ⋈ S): a never paired with an S value.">{ ⟨a⟩ | ∃ b R(a,b) ∧ ∀ b (R(a,b) ⇒ ¬S(b)) } and π_A(R) − π_A(R ⋈ S)</div>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="evaluate">
+<h2>Evaluating calculus queries on an instance</h2>
+
+<p>To evaluate by hand: fix the free (target) variable to each tuple of its relation in turn, evaluate the formula as a yes/no question,
+and keep the tuples that say yes. Quantifiers are loops: ∃ = "is there one?", ∀ = "is every one OK?" (stop at the first counterexample).</p>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>#</th><th>Query</th><th>Answer</th><th>Why</th></tr></thead>
+<tbody>
+<tr><td>E1</td><td><span class="ra">{ t.cid | Course(t) ∧ ¬∃ e (Enroll(e) ∧ e.cid = t.cid) }</span></td><td>C4</td><td>no Enroll tuple mentions C4</td></tr>
+<tr><td>E2</td><td><span class="ra">{ t.name | Student(t) ∧ ∃ e (Enroll(e) ∧ e.sid = t.sid ∧ e.grade &lt; 8) }</span></td><td>Asha, Chen</td><td>grades 7 (Asha, C3) and 7, 6 (Chen)</td></tr>
+<tr><td>E3</td><td><span class="ra">{ t.name | Student(t) ∧ ∀ e (Enroll(e) ∧ e.sid = t.sid ⇒ ∃ c (Course(c) ∧ c.cid = e.cid ∧ c.dept = 'CS')) }</span></td><td>Chen, Dev</td><td>Chen takes only C1, C2; Dev takes nothing (vacuous)</td></tr>
+<tr><td>E4</td><td><span class="ra">{ e | Enroll(e) ∧ ¬∃ f (Enroll(f) ∧ f.grade &gt; e.grade) }</span></td><td>(5, C1, 10)</td><td>the maximum grade</td></tr>
+<tr><td>E5</td><td><span class="ra">{ t.cid | Course(t) ∧ ∀ s (Student(s) ∧ s.dept = 'CS' ⇒ ∃ e (Enroll(e) ∧ e.sid = s.sid ∧ e.cid = t.cid)) }</span></td><td>C1</td><td>C1 is taken by Asha, Chen, Esha; C2 misses Esha</td></tr>
+<tr><td>E6</td><td><span class="ra">{ s.sid, c.cid | Student(s) ∧ Course(c) ∧ s.dept = c.dept ∧ ¬∃ e (Enroll(e) ∧ e.sid = s.sid ∧ e.cid = c.cid) }</span></td><td>(4, C4), (5, C2)</td><td>own-department courses not taken</td></tr>
+<tr><td>E7</td><td><span class="ra">{ t.name | Student(t) ∧ ¬∃ u (Student(u) ∧ u.age &gt; t.age) }</span></td><td>Dev</td><td>oldest (23)</td></tr>
+<tr><td>E8</td><td><span class="ra">{ t.name | Student(t) ∧ ¬∃ u (Student(u) ∧ u.age ≥ t.age) }</span></td><td>∅</td><td>u = t itself satisfies u.age ≥ t.age</td></tr>
+</tbody></table></div>
+
+<div class="trc-calc" data-db="uni">---
+{ t.cid | Course(t) and not exists e (Enroll(e) and e.cid = t.cid) }
+
+{ t.cid | Course(t) and forall s (Student(s) and s.dept = 'CS' implies exists e (Enroll(e) and e.sid = s.sid and e.cid = t.cid)) }
+
+{ s.sid, c.cid | Student(s) and Course(c) and s.dept = c.dept and not exists e (Enroll(e) and e.sid = s.sid and e.cid = c.cid) }
+
+{ t.name | Student(t) and not exists u (Student(u) and u.age &gt;= t.age) }</div>
+
+<p>Compare E6 with its RA form: own-department (student, course) pairs minus the enrolments.</p>
+<div class="ra-calc" data-db="uni">---
+π[sid, cid](Student ⋈ π[cid, dept](Course)) − π[sid, cid](Enroll)</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="worked">
+<h2>Worked GATE-style problems</h2>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">W1</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Which TRC expression returns the names of CS students older than 20?</p>
+  <ol class="opts"><li>{ t.name | t.dept = 'CS' ∧ t.age &gt; 20 }</li><li>{ t.name | Student(t) ∨ (t.dept = 'CS' ∧ t.age &gt; 20) }</li><li>{ t.name | Student(t) ∧ t.dept = 'CS' ∧ t.age &gt; 20 }</li><li>{ t.name | ∃ t (Student(t) ∧ t.dept = 'CS' ∧ t.age &gt; 20) }</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>A never ties t to Student (unsafe). B uses ∨, so every Student tuple qualifies (and the second
+  disjunct is unsafe). D binds t inside ∃, so the target t is not free in the formula — the expression is ill-formed. <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="3">
+  <div class="q-head"><span class="q-num">W2</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>On the chapter database, how many tuples does <span class="ra">{ t | Student(t) ∧ t.age &gt; 21 }</span> return?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Ages 22 (Bala), 23 (Dev), 22 (Esha) exceed 21: <span class="ans">3</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">W3</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>In the formula <span class="ra">∃ s (R(s) ∧ s.A = t.A) ∧ ∀ u (S(u) ⇒ u.B ≠ t.B)</span>, the free variables are</p>
+  <ol class="opts"><li>t only</li><li>s and u</li><li>t, s and u</li><li>none</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>s is bound by ∃, u by ∀; t is not quantified anywhere. <span class="ans">A</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W4</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>PYQ pattern. R(A, B) and S(A, C). The TRC expression <span class="ra">{ t | ∃ u ∈ R (t[A] = u[A]) ∧ ¬∃ s ∈ S (t[A] = s[A]) }</span> is equivalent to</p>
+  <ol class="opts"><li>π<sub>A</sub>(R ⋈ S)</li><li>π<sub>A</sub>(R) − π<sub>A</sub>(S)</li><li>π<sub>A</sub>(R) ∪ π<sub>A</sub>(S)</li><li>π<sub>A</sub>(R × S)</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>t has the single attribute A. The first conjunct says t[A] is an A-value of R (π<sub>A</sub>(R)); the second says it is
+  not an A-value of S. That is a difference. <span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="2">
+  <div class="q-head"><span class="q-num">W5</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>How many names does <span class="ra">{ t.name | Student(t) ∧ ∀ c (Course(c) ∧ c.dept = 'CS' ⇒ ∃ e (Enroll(e) ∧ e.sid = t.sid ∧ e.cid = c.cid)) }</span> return on the chapter database?</p>
+  <details class="solution"><summary>Solution</summary><div><ol class="steps"><li>CS courses: C1, C2.</li><li>Asha: C1 ✔ C2 ✔. Bala: C1 ✘. Chen: C1 ✔ C2 ✔. Dev: C1 ✘. Esha: C2 ✘.</li></ol>
+  <p><span class="ans">2</span> (Asha, Chen). Verified in the widget of §3.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">W6</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>A student wrote "students enrolled in every CS course" as <span class="ra">{ t.name | Student(t) ∧ ∀ c (Course(c) ∧ c.dept = 'CS' ∧ ∃ e (Enroll(e) ∧ e.sid = t.sid ∧ e.cid = c.cid)) }</span>. On any non-empty database this query returns</p>
+  <ol class="opts"><li>the intended answer</li><li>all students</li><li>students enrolled in some CS course</li><li>no tuples</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>∀ c (Course(c) ∧ …) requires <em>every</em> c (including non-course tuples, and EE/ME courses) to be a CS course — impossible.
+  The widget returns the empty set. The connective under ∀ must be ⇒. <span class="ans">D</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="3">
+  <div class="q-head"><span class="q-num">W7</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>Number of tuples in <span class="ra">{ t.name | Student(t) ∧ ∀ e (Enroll(e) ∧ e.sid = t.sid ⇒ e.grade ≥ 8) }</span>?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Asha has a 7, Chen has 7 and 6 → out. Bala (8), Esha (10, 9) → in. Dev has no enrolment, so the ∀ is vacuously true → in.
+  <span class="ans">3</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">W8</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Which DRC expression is <em>unsafe</em>? (R and S are binary relations.)</p>
+  <ol class="opts"><li>{ ⟨x, y⟩ | R(x, y) ∧ ¬S(x, y) }</li><li>{ ⟨x⟩ | ∃ y (R(x, y) ∧ ¬∃ z S(y, z)) }</li><li>{ ⟨x, y⟩ | R(x, y) ∨ ¬S(x, y) }</li><li>{ ⟨x, y⟩ | R(x, y) ∨ S(x, y) }</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>In C, the disjunct ¬S(x, y) is satisfied by infinitely many pairs not in S. The others limit their free variables by
+  positive atoms in every disjunct. <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W9</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>PYQ pattern. r(A, B, C), s(C). Consider<br>
+  (1) <span class="ra">π<sub>AB</sub>(r) − π<sub>AB</sub>((π<sub>AB</sub>(r) × s) − r)</span><br>
+  (2) <span class="ra">{ t | t ∈ π<sub>AB</sub>(r) ∧ ∀ u ∈ s (∃ v ∈ r (u[C] = v[C] ∧ t[AB] = v[AB])) }</span><br>
+  (3) <span class="ra">{ t | t ∈ π<sub>AB</sub>(r) ∧ ∀ v ∈ r (∃ u ∈ s (u[C] = v[C] ∧ t[AB] = v[AB])) }</span><br>
+  (4) <code>SELECT DISTINCT A, B FROM r r1 WHERE NOT EXISTS ((SELECT * FROM s) EXCEPT (SELECT r2.C FROM r r2 WHERE r2.A = r1.A AND r2.B = r1.B))</code><br>
+  Which of them compute the same result?</p>
+  <ol class="opts"><li>(1) and (3) only</li><li>(1), (2) and (4) only</li><li>(2) and (3) only</li><li>all four</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>(1) is the textbook expansion of r ÷ s. (2) says: for every C-value u in s there is an r tuple with t's AB and that C — division.
+  (4): no C of s is missing from t's group — division. (3) quantifies over <em>all</em> of r and requires every r tuple to have t's AB values,
+  which fails whenever r has two different AB groups. Checked on r = {(1,x,10), (1,x,20), (1,y,10), (2,x,10), (2,x,20), (2,x,30), (3,z,30)},
+  s = {10, 20}: (1), (2), (4) give {(1,x), (2,x)}; (3) gives ∅. <span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">W10</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Which statement is correct?</p>
+  <ol class="opts"><li>Relational algebra and safe tuple relational calculus have the same expressive power</li><li>Tuple calculus is strictly more powerful than domain calculus</li><li>Safe relational calculus can compute the transitive closure of a relation</li><li>Relational algebra can express COUNT</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Codd's theorem: RA = safe TRC = safe DRC. None of them can compute transitive closure or COUNT (basic RA). <span class="ans">A</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="2">
+  <div class="q-head"><span class="q-num">W11</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>How many tuples does <span class="ra">{ ⟨c⟩ | ∃ s, g (Enroll(s, c, g) ∧ g ≥ 9) }</span> return?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Grades ≥ 9: (1, C1, 9), (5, C1, 10), (5, C3, 9). Distinct courses C1, C3: <span class="ans">2</span> (calculus is set-valued).</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">W12</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p><span class="ra">¬∀ t ∈ R (P(t) ⇒ Q(t))</span> is equivalent to</p>
+  <ol class="opts"><li>∀ t ∈ R (P(t) ∧ ¬Q(t))</li><li>∃ t ∈ R (¬P(t) ∨ Q(t))</li><li>∃ t ∈ R (¬P(t) ∧ Q(t))</li><li>∃ t ∈ R (P(t) ∧ ¬Q(t))</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>¬∀ = ∃¬, and ¬(P ⇒ Q) = P ∧ ¬Q. <span class="ans">D</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="0">
+  <div class="q-head"><span class="q-num">W13</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>Intended to find the oldest student, a query was written as <span class="ra">{ t.name | Student(t) ∧ ¬∃ u (Student(u) ∧ u.age ≥ t.age) }</span>. How many tuples does it return?</p>
+  <details class="solution"><summary>Solution</summary><div><p>For every t, u = t itself is a Student with u.age ≥ t.age, so ¬∃ is false for all t: <span class="ans">0</span>. With &gt; the
+  answer is Dev. (A correct ≥ version would add u.sid ≠ t.sid, which returns the students not tied for the oldest age with anyone else.)</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">W14</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Which TRC expression is equivalent to <span class="ra">π<sub>name</sub>(Student ⋈ Enroll)</span>?</p>
+  <ol class="opts"><li>{ t.name | Student(t) ∧ Enroll(t) }</li><li>{ t.name | Student(t) ∨ ∃ e (Enroll(e) ∧ e.sid = t.sid) }</li><li>{ t.name | Student(t) ∧ ∃ e (Enroll(e) ∧ e.sid = t.sid) }</li><li>{ t.name | Student(t) ∧ ∀ e (Enroll(e) ⇒ e.sid = t.sid) }</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Natural join on sid + projection on name = students with some matching enrolment. A demands one tuple in both relations
+  (different schemas), B is a union, D says every enrolment belongs to t. <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="2">
+  <div class="q-head"><span class="q-num">W15</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>How many tuples does <span class="ra">{ ⟨n, t⟩ | ∃ i, d, a (Student(i, n, d, a) ∧ ∃ c, g (Enroll(i, c, g) ∧ ∃ d′, cr (Course(c, t, d′, cr) ∧ d′ ≠ d))) }</span> return?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Enrolments in a course of another department: Asha (CS) in C3 (EE) and Esha (CS) in C3 (EE). Bala (EE) in C3 is the same
+  department. <span class="ans">2</span>: (Asha, Circuits), (Esha, Circuits).</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A,C">
+  <div class="q-head"><span class="q-num">W16</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>Which expressions return the sids of students enrolled in <em>at least two</em> courses?</p>
+  <ol class="opts"><li>{ e1.sid | Enroll(e1) ∧ ∃ e2 (Enroll(e2) ∧ e2.sid = e1.sid ∧ e2.cid ≠ e1.cid) }</li><li>{ e1.sid | Enroll(e1) ∧ ∃ e2 (Enroll(e2) ∧ e2.sid = e1.sid ∧ e2.cid = e1.cid) }</li><li>π<sub>E1.sid</sub>(σ<sub>E1.sid = E2.sid ∧ E1.cid ≠ E2.cid</sub>(ρ<sub>E1</sub>(Enroll) × ρ<sub>E2</sub>(Enroll)))</li><li>{ e1.sid | Enroll(e1) ∧ ∀ e2 (Enroll(e2) ⇒ e2.sid = e1.sid) }</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>A and C need a second enrolment of the same student in a different course (answer {1, 3, 5}). B is satisfied by e2 = e1 and
+  returns every enrolled student {1, 2, 3, 5}. D requires all enrolments to belong to one student. <span class="ans">A, C</span>.</p></div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="practice">
+<h2>Practice set</h2>
+
+<div class="q nat" data-answer="1">
+  <div class="q-head"><span class="q-num">P1</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Number of tuples in <span class="ra">{ t.cid | Course(t) ∧ ¬∃ e (Enroll(e) ∧ e.cid = t.cid) }</span>?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Only C4: <span class="ans">1</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="2">
+  <div class="q-head"><span class="q-num">P2</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Number of names in <span class="ra">{ t.name | Student(t) ∧ ∃ e (Enroll(e) ∧ e.sid = t.sid ∧ e.grade &lt; 8) }</span>?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Asha (7 in C3), Chen (7, 6): <span class="ans">2</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="2">
+  <div class="q-head"><span class="q-num">P3</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>Number of names in <span class="ra">{ t.name | Student(t) ∧ ∀ e (Enroll(e) ∧ e.sid = t.sid ⇒ ∃ c (Course(c) ∧ c.cid = e.cid ∧ c.dept = 'CS')) }</span>?</p>
+  <details class="solution"><summary>Solution</summary><div><p>"Takes only CS courses": Chen (C1, C2) and Dev (vacuously). Asha, Bala, Esha take C3. <span class="ans">2</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="1">
+  <div class="q-head"><span class="q-num">P4</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Number of tuples in <span class="ra">{ e | Enroll(e) ∧ ¬∃ f (Enroll(f) ∧ f.grade &gt; e.grade) }</span>?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Only the maximum grade 10 survives: (5, C1, 10). <span class="ans">1</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P5</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p><span class="ra">∀ x (P(x))</span> is equivalent to</p>
+  <ol class="opts"><li>∃ x (¬P(x))</li><li>¬∃ x (¬P(x))</li><li>¬∃ x (P(x))</li><li>∃ x (P(x))</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P6</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Which TRC expression is unsafe?</p>
+  <ol class="opts"><li>{ t | ¬(t ∈ R) }</li><li>{ t | t ∈ R ∧ t.A &gt; 5 }</li><li>{ t | t ∈ R ∧ ¬(t ∈ S) }</li><li>{ t | t ∈ R ∨ t ∈ S }</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">A</span>: the complement of R is infinite.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P7</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p><span class="ra">∀ s ∈ S (P(s))</span> abbreviates</p>
+  <ol class="opts"><li>∀ s (S(s) ∧ P(s))</li><li>∃ s (S(s) ⇒ P(s))</li><li>∀ s (S(s) ⇒ P(s))</li><li>∀ s (P(s) ⇒ S(s))</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Bounded universal = implication. <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">P8</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>Which expression returns the same answer as <span class="ra">{ t.name | Student(t) ∧ ¬∃ e (Enroll(e) ∧ e.sid = t.sid ∧ e.grade &lt; 8) }</span>?</p>
+  <ol class="opts"><li>{ t.name | Student(t) ∧ ∃ e (Enroll(e) ∧ e.sid = t.sid ∧ e.grade ≥ 8) }</li><li>{ t.name | Student(t) ∧ ∀ e (Enroll(e) ∧ e.sid = t.sid ∧ e.grade ≥ 8) }</li><li>{ t.name | Student(t) ∧ ∀ e (Enroll(e) ⇒ e.sid = t.sid ∧ e.grade ≥ 8) }</li><li>{ t.name | Student(t) ∧ ∀ e (Enroll(e) ⇒ e.sid ≠ t.sid ∨ e.grade ≥ 8) }</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>¬∃ e (E ∧ S ∧ G&lt;8) ≡ ∀ e ¬(E ∧ S ∧ G&lt;8) ≡ ∀ e (E ⇒ ¬S ∨ G≥8). Both give {Bala, Dev, Esha}. A gives "some grade ≥ 8"
+  ({Asha, Bala, Esha}); B is empty; C needs every enrolment to be t's. <span class="ans">D</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="4">
+  <div class="q-head"><span class="q-num">P9</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Number of tuples in <span class="ra">{ t.sid | Student(t) ∧ (t.dept = 'CS' ∨ ∃ e (Enroll(e) ∧ e.sid = t.sid ∧ e.cid = 'C3')) }</span>?</p>
+  <details class="solution"><summary>Solution</summary><div><p>CS: 1, 3, 5; took C3: 1, 2, 5. Union {1, 2, 3, 5}: <span class="ans">4</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="1">
+  <div class="q-head"><span class="q-num">P10</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Number of tuples in <span class="ra">{ t.sid | Student(t) ∧ t.dept = 'CS' ∧ ¬∃ e (Enroll(e) ∧ e.sid = t.sid ∧ e.cid = 'C3') }</span>?</p>
+  <details class="solution"><summary>Solution</summary><div><p>{1, 3, 5} − {1, 2, 5} = {3}: <span class="ans">1</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P11</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Query-By-Example (QBE) is based on</p>
+  <ol class="opts"><li>relational algebra</li><li>domain relational calculus</li><li>tuple relational calculus</li><li>SQL</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Example elements are domain variables. <span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P12</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Parent(p, c) stores parent–child pairs. "All ancestors of Ravi" can be expressed in</p>
+  <ol class="opts"><li>relational algebra</li><li>safe tuple relational calculus</li><li>SQL with WITH RECURSIVE</li><li>safe domain relational calculus</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Ancestors need transitive closure (unbounded chain length): beyond RA and calculus. <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A,B,D">
+  <div class="q-head"><span class="q-num">P13</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>Which statements are true?</p>
+  <ol class="opts"><li>In { t | P(t) }, t must be the only free variable of P</li><li>Renaming a bound variable consistently does not change a formula's meaning</li><li>A variable bound by ∃ can be used in the target list</li><li>Every safe TRC query can be written in RA</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>C is false: a bound variable is not visible outside its quantifier. <span class="ans">A, B, D</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="2">
+  <div class="q-head"><span class="q-num">P14</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>Number of names in <span class="ra">{ ⟨n⟩ | ∃ i, d, a (Student(i, n, d, a) ∧ ∀ c ((∃ t, d′, cr (Course(c, t, d′, cr) ∧ d′ = 'CS')) ⇒ ∃ g (Enroll(i, c, g)))) }</span>?</p>
+  <details class="solution"><summary>Solution</summary><div><p>DRC division by the CS courses: Asha, Chen. <span class="ans">2</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P15</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>R(x, y), S(y). <span class="ra">{ ⟨x⟩ | ∃ y (R(x, y) ∧ S(y)) }</span> equals</p>
+  <ol class="opts"><li>R ÷ S</li><li>π<sub>x</sub>(R ⋈ S)</li><li>π<sub>x</sub>(R) − π<sub>x</sub>(R ⋈ S)</li><li>π<sub>x</sub>(R × S)</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Shared variable y = natural join; ∃ y = projection. <span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="2">
+  <div class="q-head"><span class="q-num">P16</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>Number of names in <span class="ra">{ t.name | Student(t) ∧ ∃ e (Enroll(e) ∧ e.sid = t.sid) ∧ ∀ e (Enroll(e) ∧ e.sid = t.sid ⇒ e.grade ≥ 8) }</span>?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Removing the vacuous case (Dev) from {Bala, Dev, Esha}: <span class="ans">2</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">P17</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>dom(P) for a calculus formula P is</p>
+  <ol class="opts"><li>the set of all strings and numbers</li><li>the set of attributes mentioned in P</li><li>the set of free variables of P</li><li>the set of constants in P together with all values in the relations mentioned in P</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">D</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="1">
+  <div class="q-head"><span class="q-num">P18</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>Number of tuples in <span class="ra">{ t.cid | Course(t) ∧ ∀ s (Student(s) ∧ s.dept = 'CS' ⇒ ∃ e (Enroll(e) ∧ e.sid = s.sid ∧ e.cid = t.cid)) }</span>?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Courses taken by every CS student (1, 3, 5): C1 only. <span class="ans">1</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P19</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Why is <span class="ra">{ t | Student(t) ∧ ∃ e (Enroll(e) ⇒ e.sid = t.sid) }</span> a poor way to write "students with an enrolment"?</p>
+  <ol class="opts"><li>It is unsafe</li><li>It returns no tuples</li><li>Any e that is not an Enroll tuple makes the ∃ true, so it returns every student</li><li>It returns only students enrolled in every course</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Enroll(e) ⇒ … is true whenever Enroll(e) is false. t is still limited by Student(t), so it is safe, but wrong.
+  <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P20</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>R(A, B), S(B). <span class="ra">{ ⟨a⟩ | ∃ b R(a, b) ∧ ∀ b (R(a, b) ⇒ S(b)) }</span> returns the A-values</p>
+  <ol class="opts"><li>all of whose B-values lie in S</li><li>paired with every B-value in S</li><li>paired with no B-value in S</li><li>paired with at least one B-value in S</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>For every b paired with a, b ∈ S: the "only" query (π<sub>A</sub>(R) − π<sub>A</sub>(R − R ⋉ S)), not division. <span class="ans">A</span>.</p></div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="revision">
+<h2>Traps and quick revision</h2>
+
+<div class="callout trap">
+  <div class="callout-title">Mistakes that cost marks</div>
+  <ul>
+    <li>Writing ∀ with ∧ (always false) or ∃ with ⇒ (almost always true).</li>
+    <li>Forgetting vacuous truth: a ∀ over an empty range is TRUE (division by an empty divisor returns everything).</li>
+    <li>Confusing division ("paired with every S value") with the "only" query ("all its values are in S").</li>
+    <li>Using ≥ instead of &gt; in a "no one bigger" query: the variable compares with itself.</li>
+    <li>Thinking a comparison like t.age &gt; 20 limits t — only a positive relation atom does.</li>
+    <li>Taking the target variable inside a quantifier (it is then bound, not free).</li>
+    <li>Forgetting that calculus results are <em>sets</em> (no duplicates), unlike SQL.</li>
+    <li>Believing calculus is more powerful than RA: only <em>unsafe</em> calculus says more, and those answers can be infinite.</li>
+  </ul>
+</div>
+
+<div class="quick-rev">
+  <ul>
+    <li>RA is procedural; TRC and DRC are declarative.</li>
+    <li>TRC: { t | P(t) }, t ranges over tuples; t.A or t[A] is an attribute value.</li>
+    <li>DRC: { ⟨x₁…xₙ⟩ | P }, variables range over values; atoms are positional R(x, y, …).</li>
+    <li>Shared DRC variable = join; ∃ = projection; ∧ ¬∃ = difference; ∀ = division.</li>
+    <li>∀ x P ≡ ¬∃ x ¬P; ¬∀ ≡ ∃¬; ¬∃ ≡ ∀¬.</li>
+    <li>P ⇒ Q ≡ ¬P ∨ Q; ¬(P ⇒ Q) ≡ P ∧ ¬Q.</li>
+    <li>∀ x ∈ R (P) = ∀ x (R(x) ⇒ P); ∃ x ∈ R (P) = ∃ x (R(x) ∧ P).</li>
+    <li>∀ pairs with ⇒; ∃ pairs with ∧.</li>
+    <li>Division in TRC: ∀ u ∈ S (∃ r ∈ R (r.A = t.A ∧ r.B = u.B)); in SQL: NOT EXISTS … NOT EXISTS / EXCEPT.</li>
+    <li>Vacuous truth: ∀ over an empty set is TRUE.</li>
+    <li>Free variable = not inside a quantifier for it; the target must be the only free variable.</li>
+    <li>dom(P) = constants of P + values in relations used by P.</li>
+    <li>Safe = answer drawn from dom(P) = domain independent = finite.</li>
+    <li>Unsafe patterns: ¬R(t) alone, R(x) ∨ S(y), comparison-only variables.</li>
+    <li>Codd: RA = safe TRC = safe DRC (relational completeness).</li>
+    <li>None of RA / calculus can do aggregation or transitive closure.</li>
+    <li>SQL is relationally complete and more (bags, aggregates, recursion).</li>
+    <li>SQL's SELECT–FROM–WHERE comes from TRC; QBE comes from DRC.</li>
+    <li>"No one bigger" uses &gt;, not ≥ (self-comparison).</li>
+    <li>Evaluate by looping: fix the target, test ∃ (find one) / ∀ (no counterexample).</li>
+  </ul>
+</div>
+</section>
+
+</main>
+
+<aside id="toc" aria-label="On this page"></aside>
+</div>
+
+<script src="assets/db-core.js"></script>
+<script src="assets/db-rel.js"></script>
+<script src="assets/db-fd.js"></script>
+<script src="assets/db-store.js"></script>
+<script src="assets/db-tx.js"></script>
+</body>
+</html>

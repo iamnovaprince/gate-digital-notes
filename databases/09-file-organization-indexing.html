@@ -1,0 +1,800 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>09 · File Organization &amp; Indexing — GATE CSE Databases</title>
+<script>(function(){try{var t=localStorage.getItem('db-theme');if(!t)t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.setAttribute('data-theme',t);}catch(e){}})();</script>
+<link rel="stylesheet" href="assets/db.css">
+</head>
+<body data-page="09">
+<svg class="svg-defs" aria-hidden="true" focusable="false"><defs>
+  <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c1" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c2" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c3" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c4" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c5" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c6" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c6" d="M0,0 L10,5 L0,10 z"/></marker>
+</defs></svg>
+
+<div class="app">
+<nav id="sidebar" aria-label="Chapters"></nav>
+
+<main class="content">
+
+<header class="chapter-hero">
+  <div class="eyebrow">Chapter 09 · Storage</div>
+  <h1>File Organization and Indexing</h1>
+  <p class="lede">A relation is, in the end, a file of records spread over disk blocks, and every query pays in <strong>block accesses</strong>.
+  This chapter builds the cost model GATE uses: how many records fit in a block, how many blocks a file needs, what a heap, sorted or
+  hashed file costs per operation, and how an <strong>index</strong> — primary, clustering or secondary, dense or sparse, single- or
+  multilevel — cuts a search from thousands of block reads to three or four. It closes with hashing: static buckets with overflow chains,
+  <strong>extendible hashing</strong> (global and local depth) and linear hashing.</p>
+  <div class="meta-row">
+    <span class="chip c1"><b>Syllabus</b> File organization, indexing</span>
+    <span class="chip c4"><b>GATE weight</b> ≈ 1 question / year (often a 2-mark numerical)</span>
+    <span class="chip c2"><b>Reading</b> ~2.5 h</span>
+  </div>
+</header>
+
+<div class="radar">
+  <div class="radar-title">🎯 Exam radar: how GATE tests this chapter</div>
+  <ul>
+    <li><span class="r-topic">Index block counts</span><span class="r-bar" style="--v:90%"></span><span class="r-note">Blocking factor, data blocks, index entry size, index blocks for primary / secondary indexes, first- and second-level blocks of a multilevel index.</span></li>
+    <li><span class="r-topic">Block-access cost</span><span class="r-bar" style="--v:70%"></span><span class="r-note">Binary search ⌈log₂ b⌉, single-level index ⌈log₂ bᵢ⌉ + 1, multilevel t + 1.</span></li>
+    <li><span class="r-topic">Index type definitions</span><span class="r-bar" style="--v:60%"></span><span class="r-note">Primary vs clustering vs secondary; dense vs sparse; clustered vs unclustered; how many of each a file can have.</span></li>
+    <li><span class="r-topic">Hashing vs ordered index</span><span class="r-bar" style="--v:40%"></span><span class="r-note">Equality vs range queries; static hashing overflow; extendible hashing depths and directory doubling.</span></li>
+    <li><span class="r-topic">Spanned / unspanned, heap / sorted costs</span><span class="r-bar" style="--v:30%"></span><span class="r-note">Wasted space per block, average linear search, insertion cost.</span></li>
+  </ul>
+</div>
+
+<!-- ============================================================ -->
+<section id="storage">
+<h2>Storage hierarchy and the disk block</h2>
+
+<p>Main memory is fast but volatile and small; the database lives on <strong>secondary storage</strong> (magnetic disk or SSD) and is moved
+into memory one <strong>block</strong> (page) at a time. A block is the unit of transfer between disk and the buffer pool, typically
+512 B – 16 KB. Because one disk access costs milliseconds while thousands of in-memory comparisons cost microseconds, <em>the cost of a
+database operation is measured in the number of block accesses</em>; CPU work is ignored.</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 780 230" role="img" aria-label="Storage hierarchy and disk geometry">
+  <rect class="box c6" x="70" y="12" width="120" height="30" rx="6"/><text class="txt mid small bold" x="130" y="32">Registers / cache</text>
+  <rect class="box c1" x="50" y="50" width="160" height="30" rx="6"/><text class="txt mid small bold" x="130" y="70">Main memory (buffer pool)</text>
+  <rect class="box c4" x="30" y="88" width="200" height="30" rx="6"/><text class="txt mid small bold" x="130" y="108">SSD / flash</text>
+  <rect class="box c2" x="10" y="126" width="240" height="30" rx="6"/><text class="txt mid small bold" x="130" y="146">Magnetic disk (database files)</text>
+  <rect class="box c5" x="0" y="164" width="260" height="30" rx="6"/><text class="txt mid small bold" x="130" y="184">Tape / archival</text>
+  <text class="txt tiny muted" x="20" y="214">↑ faster, costlier per byte, volatile at the top</text>
+  <!-- disk -->
+  <ellipse class="box plain" cx="460" cy="115" rx="130" ry="95"/>
+  <ellipse class="box plain" cx="460" cy="115" rx="95" ry="70"/>
+  <ellipse class="box plain" cx="460" cy="115" rx="60" ry="44"/>
+  <ellipse class="box c2" cx="460" cy="115" rx="16" ry="12"/>
+  <path class="box solid c3" d="M 548 79 A 95 70 0 0 1 555 115 L 520 115 A 60 44 0 0 0 516 92 Z"/>
+  <text class="txt tiny c3" x="560" y="80">sector / block</text>
+  <text class="txt tiny c1" x="335" y="50">track</text>
+  <line class="ln thin" x1="360" y1="52" x2="385" y2="65"/>
+  <line class="ln c4 thick" x1="460" y1="115" x2="690" y2="150"/>
+  <rect class="box c4" x="660" y="140" width="40" height="18" rx="3"/><text class="txt tiny c4" x="640" y="180">read/write head on arm</text>
+  <text class="txt tiny" x="600" y="20">access time =</text>
+  <text class="txt tiny" x="600" y="34">seek (move arm to track)</text>
+  <text class="txt tiny" x="600" y="48">+ rotational latency</text>
+  <text class="txt tiny" x="600" y="62">+ block transfer time</text>
+</svg>
+<figcaption><b>Figure 9.1</b> The storage hierarchy and a disk surface. A block is read whole; the cost model counts blocks, not bytes.</figcaption>
+</figure>
+
+<div class="formula">
+  <div class="f-name">Disk access time</div>
+  <div class="f-expr">t = seek time + rotational latency + transfer time,&nbsp;&nbsp; average rotational latency = ½ × (60 / RPM) s</div>
+  <div class="f-where">Transfer time of one block = block size / transfer rate. Sequential blocks on the same track avoid repeated seeks, which is why sorted files and B+ tree leaf scans are cheap.</div>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="records">
+<h2>Records, blocking factor, spanned and unspanned</h2>
+
+<p>A <strong>record</strong> stores one tuple. A <strong>fixed-length record</strong> has every field at a fixed offset (easy to locate the
+i-th record: offset = i × R). A <strong>variable-length record</strong> arises from VARCHAR fields, optional (NULL) fields or repeating
+groups; it is stored with separators or a field-offset header, and blocks use a <em>slotted-page</em> layout: a header with a slot array
+pointing to records packed from the end of the block, so records can move inside the block without changing their record id
+(block number, slot number).</p>
+
+<div class="formula">
+  <div class="f-name">Blocking factor and file size</div>
+  <div class="f-expr">bfr = ⌊B / R⌋ (unspanned) &nbsp;·&nbsp; b = ⌈r / bfr⌉ blocks &nbsp;·&nbsp; wasted per block = B − bfr·R</div>
+  <div class="f-where">B = block size, R = record size, r = number of records. Spanned organisation: b = ⌈r·R / B⌉ (no waste; a record may continue in the next block via a pointer).</div>
+</div>
+
+<figure class="diagram">
+<svg viewBox="0 0 780 160" role="img" aria-label="Unspanned and spanned records">
+  <text class="txt small bold" x="10" y="20">Unspanned (B = 512, R = 150 → bfr = 3, 62 B wasted)</text>
+  <rect class="box plain" x="10" y="30" width="370" height="36"/>
+  <rect class="box c1" x="10" y="30" width="108" height="36"/><text class="txt mid small" x="64" y="53">rec 1</text>
+  <rect class="box c1" x="118" y="30" width="108" height="36"/><text class="txt mid small" x="172" y="53">rec 2</text>
+  <rect class="box c1" x="226" y="30" width="108" height="36"/><text class="txt mid small" x="280" y="53">rec 3</text>
+  <rect class="box dash" x="334" y="30" width="46" height="36"/><text class="txt mid tiny muted" x="357" y="53">waste</text>
+  <rect class="box plain" x="400" y="30" width="370" height="36"/>
+  <rect class="box c1" x="400" y="30" width="108" height="36"/><text class="txt mid small" x="454" y="53">rec 4</text>
+  <rect class="box c1" x="508" y="30" width="108" height="36"/><text class="txt mid small" x="562" y="53">rec 5</text>
+  <rect class="box c1" x="616" y="30" width="108" height="36"/><text class="txt mid small" x="670" y="53">rec 6</text>
+  <rect class="box dash" x="724" y="30" width="46" height="36"/>
+  <text class="txt small bold" x="10" y="100">Spanned (record 4 continues in the next block)</text>
+  <rect class="box plain" x="10" y="110" width="370" height="36"/>
+  <rect class="box c4" x="10" y="110" width="108" height="36"/><text class="txt mid small" x="64" y="133">rec 1</text>
+  <rect class="box c4" x="118" y="110" width="108" height="36"/><text class="txt mid small" x="172" y="133">rec 2</text>
+  <rect class="box c4" x="226" y="110" width="108" height="36"/><text class="txt mid small" x="280" y="133">rec 3</text>
+  <rect class="box c3" x="334" y="110" width="46" height="36"/><text class="txt mid tiny" x="357" y="133">rec 4a</text>
+  <rect class="box plain" x="400" y="110" width="370" height="36"/>
+  <rect class="box c3" x="400" y="110" width="62" height="36"/><text class="txt mid tiny" x="431" y="133">rec 4b</text>
+  <rect class="box c4" x="462" y="110" width="108" height="36"/><text class="txt mid small" x="516" y="133">rec 5</text>
+  <rect class="box c4" x="570" y="110" width="108" height="36"/><text class="txt mid small" x="624" y="133">rec 6</text>
+  <path class="ln c3" d="M 370 146 Q 390 158 410 146" marker-end="url(#arr-c3)"/>
+</svg>
+<figcaption><b>Figure 9.2</b> Unspanned blocks waste B − bfr·R bytes each; spanned blocks pack fully but a record may need two block reads.</figcaption>
+</figure>
+
+<div class="callout exam">
+  <div class="callout-title">Rounding rules that decide the answer</div>
+  <ul>
+    <li><b>Floor</b> anything that says "how many fit": bfr, index bfr (fan-out), order of a node.</li>
+    <li><b>Ceiling</b> anything that says "how many are needed": blocks, index blocks, levels, log₂ of block counts.</li>
+    <li>1 KB = 1024 bytes unless the question says otherwise.</li>
+  </ul>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="file-org">
+<h2>Heap, sorted and hashed files</h2>
+
+<div class="grid-3">
+<div class="card c1"><h4>Heap (unordered, pile)</h4><p>New records go at the end of the file. Insert is cheap (read last block, write it). Search must scan:
+on average b/2 blocks for a key that exists, all b blocks if it does not or if the field is not a key. Delete leaves holes (deletion
+marker); periodic reorganisation compacts the file.</p></div>
+<div class="card c4"><h4>Sorted (sequential, ordered)</h4><p>Records kept in order of an <em>ordering field</em>. Equality search on that
+field by binary search over blocks: ⌈log₂ b⌉ accesses; range search and ordered output are cheap. Insert/delete must shift records
+(≈ half the file) — in practice an unordered overflow file is merged periodically. Searching on any other field is still linear.</p></div>
+<div class="card c2"><h4>Hashed</h4><p>A hash function on the <em>hash field</em> maps a record to one of M buckets (blocks). Equality search on the
+hash field ≈ 1 block access (plus overflow). Useless for range queries and ordered output; the file may need rehashing as it grows (§8).</p></div>
+</div>
+
+<div class="tbl-wrap"><table class="tbl center-cols">
+<thead><tr><th>Operation (b blocks)</th><th>Heap</th><th>Sorted on key</th><th>Hashed on key</th></tr></thead>
+<tbody>
+<tr><td>Equality search on the key (found)</td><td>b/2 avg, b worst</td><td>⌈log₂ b⌉</td><td>1 (+ overflow chain)</td></tr>
+<tr><td>Equality search, not found / non-key field</td><td>b</td><td>⌈log₂ b⌉ + matching blocks</td><td>1 + chain</td></tr>
+<tr><td>Range search on the key</td><td>b</td><td>⌈log₂ b⌉ + blocks in range</td><td>b (no order)</td></tr>
+<tr><td>Insert</td><td>2 (read + write last block)</td><td>search + shift ≈ b/2 reads and writes</td><td>1 read + 1 write</td></tr>
+<tr><td>Delete</td><td>search + 1 write</td><td>search + shift</td><td>1 read + 1 write</td></tr>
+<tr><td>Full scan in key order</td><td>sort needed</td><td>b</td><td>sort needed</td></tr>
+</tbody></table></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="index-basics">
+<h2>What an index is: ordered indexes, dense and sparse</h2>
+
+<p>An <strong>index</strong> is an auxiliary file of entries ⟨search-key value K, pointer P⟩ sorted on K. The index is much smaller than the
+data file (entries are short, often one per block), so a binary search on the index touches few blocks, and one more access fetches the data.
+The field on which the index is built is the <strong>indexing field</strong> (search key; it need not be a candidate key).</p>
+
+<div class="grid-2">
+<div class="card c1"><h4>Dense index</h4><p>An index entry for <strong>every search-key value</strong> (for a key field: every record). Can answer
+"does key k exist?" from the index alone. Larger.</p></div>
+<div class="card c3"><h4>Sparse (non-dense) index</h4><p>Entries for <strong>only some</strong> values — typically one per data block, holding the
+first (anchor) record's key. Possible only when the data file is <em>sorted on the indexing field</em>: find the largest entry ≤ k, then
+search that block.</p></div>
+</div>
+
+<figure class="diagram">
+<svg viewBox="0 0 780 230" role="img" aria-label="Dense versus sparse index">
+  <text class="txt small bold" x="10" y="18">Dense index</text>
+  <g>
+    <rect class="box c1" x="10" y="28" width="60" height="180"/>
+    <text class="txt mid small mono" x="40" y="48">10</text><text class="txt mid small mono" x="40" y="70">20</text><text class="txt mid small mono" x="40" y="92">30</text>
+    <text class="txt mid small mono" x="40" y="114">40</text><text class="txt mid small mono" x="40" y="136">50</text><text class="txt mid small mono" x="40" y="158">60</text>
+    <text class="txt mid small mono" x="40" y="180">70</text><text class="txt mid small mono" x="40" y="202">80</text>
+    <rect class="box plain" x="170" y="28" width="120" height="44"/><text class="txt small mono" x="180" y="46">10 …</text><text class="txt small mono" x="180" y="64">20 …</text>
+    <rect class="box plain" x="170" y="78" width="120" height="44"/><text class="txt small mono" x="180" y="96">30 …</text><text class="txt small mono" x="180" y="114">40 …</text>
+    <rect class="box plain" x="170" y="128" width="120" height="44"/><text class="txt small mono" x="180" y="146">50 …</text><text class="txt small mono" x="180" y="164">60 …</text>
+    <rect class="box plain" x="170" y="178" width="120" height="44"/><text class="txt small mono" x="180" y="196">70 …</text><text class="txt small mono" x="180" y="214">80 …</text>
+    <line class="ln thin c1" x1="70" y1="44" x2="170" y2="42" marker-end="url(#arr-c1)"/><line class="ln thin c1" x1="70" y1="66" x2="170" y2="60" marker-end="url(#arr-c1)"/>
+    <line class="ln thin c1" x1="70" y1="88" x2="170" y2="92" marker-end="url(#arr-c1)"/><line class="ln thin c1" x1="70" y1="110" x2="170" y2="110" marker-end="url(#arr-c1)"/>
+    <line class="ln thin c1" x1="70" y1="132" x2="170" y2="142" marker-end="url(#arr-c1)"/><line class="ln thin c1" x1="70" y1="154" x2="170" y2="160" marker-end="url(#arr-c1)"/>
+    <line class="ln thin c1" x1="70" y1="176" x2="170" y2="192" marker-end="url(#arr-c1)"/><line class="ln thin c1" x1="70" y1="198" x2="170" y2="210" marker-end="url(#arr-c1)"/>
+  </g>
+  <text class="txt small bold" x="420" y="18">Sparse index (one entry per block: anchor keys)</text>
+  <g>
+    <rect class="box c3" x="420" y="60" width="60" height="100"/>
+    <text class="txt mid small mono" x="450" y="80">10</text><text class="txt mid small mono" x="450" y="102">30</text><text class="txt mid small mono" x="450" y="124">50</text><text class="txt mid small mono" x="450" y="146">70</text>
+    <rect class="box plain" x="580" y="28" width="120" height="44"/><text class="txt small mono" x="590" y="46">10 …</text><text class="txt small mono" x="590" y="64">20 …</text>
+    <rect class="box plain" x="580" y="78" width="120" height="44"/><text class="txt small mono" x="590" y="96">30 …</text><text class="txt small mono" x="590" y="114">40 …</text>
+    <rect class="box plain" x="580" y="128" width="120" height="44"/><text class="txt small mono" x="590" y="146">50 …</text><text class="txt small mono" x="590" y="164">60 …</text>
+    <rect class="box plain" x="580" y="178" width="120" height="44"/><text class="txt small mono" x="590" y="196">70 …</text><text class="txt small mono" x="590" y="214">80 …</text>
+    <line class="ln thin c3" x1="480" y1="76" x2="580" y2="42" marker-end="url(#arr-c3)"/><line class="ln thin c3" x1="480" y1="98" x2="580" y2="92" marker-end="url(#arr-c3)"/>
+    <line class="ln thin c3" x1="480" y1="120" x2="580" y2="142" marker-end="url(#arr-c3)"/><line class="ln thin c3" x1="480" y1="142" x2="580" y2="192" marker-end="url(#arr-c3)"/>
+    <text class="txt tiny muted" x="710" y="120">search 40:</text><text class="txt tiny muted" x="710" y="134">largest ≤ 40</text><text class="txt tiny muted" x="710" y="148">is 30 → block 2</text>
+  </g>
+</svg>
+<figcaption><b>Figure 9.3</b> Dense: one entry per record (key). Sparse: one entry per block, possible only because the file is sorted on the key.</figcaption>
+</figure>
+
+<div class="callout def">
+  <div class="callout-title">Clustered vs unclustered</div>
+  <p>An index is <strong>clustered</strong> when the order of the data records is the same as (or close to) the order of the index entries — i.e. the
+  file is sorted on the indexing field. Primary and clustering indexes are clustered; a secondary index is unclustered. A range query through a
+  clustered index reads consecutive blocks; through an unclustered one it may read one block per matching record.</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="index-types">
+<h2>Primary, clustering and secondary indexes</h2>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th></th><th>Primary index</th><th>Clustering index</th><th>Secondary index</th></tr></thead>
+<tbody>
+<tr><td>Indexing field</td><td><b>ordering key</b> field (file sorted on it, values unique)</td><td><b>ordering non-key</b> field (file sorted on it, values repeat)</td><td><b>non-ordering</b> field, key or non-key</td></tr>
+<tr><td>Entries</td><td>one per <b>data block</b> (anchor record)</td><td>one per <b>distinct value</b> (points to first block holding it)</td><td>key: one per <b>record</b>; non-key: one per distinct value (with a block of record pointers) or one per record</td></tr>
+<tr><td>Dense / sparse</td><td>sparse</td><td>sparse</td><td>dense</td></tr>
+<tr><td>Number of index entries</td><td>b (data blocks)</td><td>d (distinct values)</td><td>r (records) for a key</td></tr>
+<tr><td>Per file</td><td colspan="2">at most <b>one</b> of these two (the file can be physically sorted on only one field)</td><td>any number</td></tr>
+<tr><td>Clustered?</td><td>yes</td><td>yes</td><td>no</td></tr>
+<tr><td>Pointer in entry</td><td>block pointer</td><td>block pointer</td><td>block or record pointer</td></tr>
+</tbody></table></div>
+
+<figure class="diagram">
+<svg viewBox="0 0 780 250" role="img" aria-label="Primary, clustering and secondary indexes">
+  <!-- primary -->
+  <text class="txt small bold c1" x="10" y="18">Primary (sorted on key)</text>
+  <rect class="box c1" x="10" y="30" width="40" height="80"/>
+  <text class="txt mid tiny mono" x="30" y="48">1</text><text class="txt mid tiny mono" x="30" y="68">4</text><text class="txt mid tiny mono" x="30" y="88">7</text>
+  <rect class="box plain" x="110" y="28" width="90" height="56"/><text class="txt tiny mono" x="118" y="44">1</text><text class="txt tiny mono" x="118" y="58">2</text><text class="txt tiny mono" x="118" y="72">3</text>
+  <rect class="box plain" x="110" y="90" width="90" height="56"/><text class="txt tiny mono" x="118" y="106">4</text><text class="txt tiny mono" x="118" y="120">5</text><text class="txt tiny mono" x="118" y="134">6</text>
+  <rect class="box plain" x="110" y="152" width="90" height="56"/><text class="txt tiny mono" x="118" y="168">7</text><text class="txt tiny mono" x="118" y="182">8</text><text class="txt tiny mono" x="118" y="196">9</text>
+  <line class="ln thin c1" x1="50" y1="45" x2="110" y2="40" marker-end="url(#arr-c1)"/><line class="ln thin c1" x1="50" y1="65" x2="110" y2="100" marker-end="url(#arr-c1)"/><line class="ln thin c1" x1="50" y1="85" x2="110" y2="164" marker-end="url(#arr-c1)"/>
+  <text class="txt tiny muted" x="10" y="232">1 entry per block</text>
+  <!-- clustering -->
+  <text class="txt small bold c4" x="270" y="18">Clustering (sorted on dept)</text>
+  <rect class="box c4" x="270" y="30" width="40" height="80"/>
+  <text class="txt mid tiny mono" x="290" y="48">A</text><text class="txt mid tiny mono" x="290" y="68">B</text><text class="txt mid tiny mono" x="290" y="88">C</text>
+  <rect class="box plain" x="370" y="28" width="90" height="56"/><text class="txt tiny mono" x="378" y="44">A</text><text class="txt tiny mono" x="378" y="58">A</text><text class="txt tiny mono" x="378" y="72">A</text>
+  <rect class="box plain" x="370" y="90" width="90" height="56"/><text class="txt tiny mono" x="378" y="106">A</text><text class="txt tiny mono" x="378" y="120">B</text><text class="txt tiny mono" x="378" y="134">B</text>
+  <rect class="box plain" x="370" y="152" width="90" height="56"/><text class="txt tiny mono" x="378" y="168">C</text><text class="txt tiny mono" x="378" y="182">C</text><text class="txt tiny mono" x="378" y="196">C</text>
+  <line class="ln thin c4" x1="310" y1="45" x2="370" y2="40" marker-end="url(#arr-c4)"/><line class="ln thin c4" x1="310" y1="65" x2="370" y2="116" marker-end="url(#arr-c4)"/><line class="ln thin c4" x1="310" y1="85" x2="370" y2="164" marker-end="url(#arr-c4)"/>
+  <text class="txt tiny muted" x="270" y="232">1 entry per distinct value → first block</text>
+  <!-- secondary -->
+  <text class="txt small bold c3" x="540" y="18">Secondary (file not sorted on it)</text>
+  <rect class="box c3" x="540" y="30" width="40" height="180"/>
+  <text class="txt mid tiny mono" x="560" y="48">2</text><text class="txt mid tiny mono" x="560" y="68">3</text><text class="txt mid tiny mono" x="560" y="88">5</text><text class="txt mid tiny mono" x="560" y="108">6</text>
+  <text class="txt mid tiny mono" x="560" y="128">8</text><text class="txt mid tiny mono" x="560" y="148">9</text>
+  <rect class="box plain" x="660" y="28" width="90" height="56"/><text class="txt tiny mono" x="668" y="44">8</text><text class="txt tiny mono" x="668" y="58">3</text>
+  <rect class="box plain" x="660" y="90" width="90" height="56"/><text class="txt tiny mono" x="668" y="106">5</text><text class="txt tiny mono" x="668" y="120">9</text>
+  <rect class="box plain" x="660" y="152" width="90" height="56"/><text class="txt tiny mono" x="668" y="168">2</text><text class="txt tiny mono" x="668" y="182">6</text>
+  <line class="ln thin c3" x1="580" y1="45" x2="660" y2="164" marker-end="url(#arr-c3)"/><line class="ln thin c3" x1="580" y1="65" x2="660" y2="55" marker-end="url(#arr-c3)"/>
+  <line class="ln thin c3" x1="580" y1="85" x2="660" y2="102" marker-end="url(#arr-c3)"/><line class="ln thin c3" x1="580" y1="105" x2="660" y2="178" marker-end="url(#arr-c3)"/>
+  <line class="ln thin c3" x1="580" y1="125" x2="660" y2="40" marker-end="url(#arr-c3)"/><line class="ln thin c3" x1="580" y1="145" x2="660" y2="116" marker-end="url(#arr-c3)"/>
+  <text class="txt tiny muted" x="540" y="232">1 entry per record (dense), pointers cross</text>
+</svg>
+<figcaption><b>Figure 9.4</b> The three single-level ordered indexes. Only the secondary index has crossing pointers (unclustered).</figcaption>
+</figure>
+
+<h3>Secondary index on a non-key field</h3>
+<p>When many records share a value, three options exist: (1) a dense index with repeated keys, one entry per record; (2) variable-length entries
+⟨K, list of pointers⟩; (3) the usual one: one fixed-length entry per distinct value pointing to a <strong>block of record pointers</strong> (an
+extra level of indirection). With option 3 a lookup costs index search + 1 (pointer block) + one data block per matching record.</p>
+
+<div class="drill" data-options="Primary|Clustering|Secondary" data-title="Drill: which single-level index is it?">
+  <div class="drill-item" data-a="Primary" data-why="The file is sorted on roll_no and roll_no is a key: one entry per block, sparse.">Index on <code>roll_no</code> (key) of a file sorted by <code>roll_no</code></div>
+  <div class="drill-item" data-a="Clustering" data-why="Sorted on dept, which repeats: one entry per distinct dept.">Index on <code>dept</code> of a file sorted by <code>dept</code> (many employees per dept)</div>
+  <div class="drill-item" data-a="Secondary" data-why="The file is not ordered on email: dense, unclustered.">Index on <code>email</code> (unique) of a file sorted by <code>emp_id</code></div>
+  <div class="drill-item" data-a="Secondary" data-why="Non-ordering, non-key: secondary with a level of indirection.">Index on <code>city</code> of a file sorted by <code>emp_id</code></div>
+  <div class="drill-item" data-a="Clustering" data-why="Ordering field with repeated values.">Index on <code>order_date</code> of an orders file kept sorted by date (many orders per day)</div>
+  <div class="drill-item" data-a="Primary" data-why="Ordering key field.">Index on <code>isbn</code> of a book file sorted by <code>isbn</code></div>
+  <div class="drill-item" data-a="Secondary" data-why="Any second index on a file is secondary: the file has only one physical order.">A second index on <code>salary</code> of a file that already has a primary index on <code>emp_id</code></div>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="index-cost">
+<h2>Index sizes and search costs</h2>
+
+<div class="formula-grid">
+<div class="formula">
+  <div class="f-name">Index blocking factor (fan-out)</div>
+  <div class="f-expr">bfrᵢ = fo = ⌊B / (V + P)⌋</div>
+  <div class="f-where">V = size of the indexing field, P = block (or record) pointer.</div>
+</div>
+<div class="formula">
+  <div class="f-name">Index blocks</div>
+  <div class="f-expr">bᵢ = ⌈(number of entries) / bfrᵢ⌉</div>
+  <div class="f-where">entries = b (primary), d (clustering), r (secondary on a key).</div>
+</div>
+<div class="formula">
+  <div class="f-name">Single-level index search</div>
+  <div class="f-expr">⌈log₂ bᵢ⌉ + 1 block accesses</div>
+  <div class="f-where">binary search on the index file, then one data block.</div>
+</div>
+<div class="formula">
+  <div class="f-name">Multilevel index</div>
+  <div class="f-expr">t = number of levels, cost = t + 1</div>
+  <div class="f-where">b₁ = bᵢ, b_{j+1} = ⌈b_j / fo⌉ until a level has 1 block.</div>
+</div>
+</div>
+
+<p>Running example: B = 1024, R = 100, r = 30 000, key V = 9, P = 6. bfr = 10, b = 3000; binary search on the sorted file ⌈log₂ 3000⌉ = 12.
+Index entry 15 B → fo = ⌊1024/15⌋ = 68. Primary index: 3000 entries → 45 blocks → ⌈log₂ 45⌉ + 1 = 7. Secondary on a key: 30 000 entries → 442 blocks
+→ 9 + 1 = 10 (versus 1500 average for a linear scan). Change any number and watch every column update:</p>
+
+<div class="idx-calc" data-mode="file" data-b="1024" data-r="100" data-n="30000" data-k="9" data-p="6" data-d="1000"></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="multilevel">
+<h2>Multilevel indexes</h2>
+
+<p>The index is itself a sorted file with distinct keys, so it can have a <em>primary index of its own</em>. Indexing level 1 with a sparse
+level 2, level 2 with level 3, … until the top level fits in one block, divides the search space by the fan-out fo at each level instead
+of by 2. A B+ tree (chapter 10) is a multilevel index that also stays balanced under insertions and deletions.</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 780 210" role="img" aria-label="Multilevel index">
+  <rect class="box c6" x="40" y="20" width="110" height="34" rx="4"/><text class="txt mid small" x="95" y="42">top level: 1 block</text>
+  <rect class="box c4" x="200" y="20" width="70" height="34" rx="4"/><rect class="box c4" x="280" y="20" width="70" height="34" rx="4"/><text class="txt small" x="360" y="42">…</text><rect class="box c4" x="380" y="20" width="70" height="34" rx="4"/>
+  <text class="txt tiny c4" x="200" y="12">level 2: ⌈b₁ / fo⌉ blocks</text>
+  <rect class="box c1" x="200" y="100" width="44" height="30" rx="3"/><rect class="box c1" x="250" y="100" width="44" height="30" rx="3"/><rect class="box c1" x="300" y="100" width="44" height="30" rx="3"/>
+  <text class="txt small" x="352" y="120">…</text><rect class="box c1" x="372" y="100" width="44" height="30" rx="3"/><rect class="box c1" x="422" y="100" width="44" height="30" rx="3"/>
+  <text class="txt tiny c1" x="480" y="120">level 1 (base index): b₁ blocks, dense or sparse</text>
+  <rect class="box plain" x="200" y="165" width="300" height="30" rx="3"/><text class="txt mid small" x="350" y="185">data file (b blocks)</text>
+  <line class="ln c6" x1="150" y1="37" x2="200" y2="37" marker-end="url(#arr-c6)"/>
+  <line class="ln thin" x1="235" y1="54" x2="222" y2="100" marker-end="url(#arr)"/><line class="ln thin" x1="235" y1="54" x2="272" y2="100" marker-end="url(#arr)"/>
+  <line class="ln thin" x1="415" y1="54" x2="444" y2="100" marker-end="url(#arr)"/>
+  <line class="ln thin" x1="272" y1="130" x2="300" y2="165" marker-end="url(#arr)"/>
+  <text class="txt tiny muted" x="560" y="30">t levels → t index blocks read</text><text class="txt tiny muted" x="560" y="46">+ 1 data block</text>
+  <text class="txt tiny muted" x="560" y="72">t = ⌈log_fo b₁⌉ + 1 levels</text><text class="txt tiny muted" x="560" y="88">(equivalently: keep dividing by fo)</text>
+</svg>
+<figcaption><b>Figure 9.5</b> A multilevel index. Each level is a sparse primary index on the level below.</figcaption>
+</figure>
+
+<div class="tbl-wrap"><table class="tbl center-cols">
+<thead><tr><th>Example (engine-checked)</th><th>fo</th><th>Level 1 blocks</th><th>Blocks per level</th><th>Levels t</th><th>Cost t + 1</th></tr></thead>
+<tbody>
+<tr><td>Secondary, r = 30 000, B = 1024, V = 9, P = 6</td><td>68</td><td>442</td><td>442 → 7 → 1</td><td>3</td><td>4</td></tr>
+<tr><td>Secondary, r = 16 384, B = 1024, V = 6, P = 10</td><td>64</td><td>256</td><td>256 → 4 → 1</td><td>3</td><td>4</td></tr>
+<tr><td>Primary, r = 10⁶, R = 200, B = 4096, V = 12, P = 8</td><td>204</td><td>246</td><td>246 → 2 → 1</td><td>3</td><td>4</td></tr>
+<tr><td>Secondary, same file</td><td>204</td><td>4902</td><td>4902 → 25 → 1</td><td>3</td><td>4</td></tr>
+<tr><td>Primary, r = 300 000, R = 100, B = 4096, V = 9, P = 6</td><td>273</td><td>28</td><td>28 → 1</td><td>2</td><td>3</td></tr>
+</tbody></table></div>
+
+<div class="callout trap">
+  <div class="callout-title">Trap: "levels" vs "second-level blocks"</div>
+  <p>"Number of first-level and second-level blocks" asks for b₁ and b₂ (256 and 4 above), not for the cost. "Number of levels" counts the
+  top level of 1 block. The access cost adds one data-block access at the end — and for a secondary index on a non-key field, one more for
+  the pointer block.</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="hashing">
+<h2>Hashing: static, extendible and linear</h2>
+
+<h3>Static hashing</h3>
+<p>A hash function h maps the hash-field value to one of M <strong>buckets</strong> (a bucket is one block or a few contiguous blocks):
+h(K) = K mod M is the textbook choice. A bucket that is full gets an <strong>overflow chain</strong> of extra blocks. Equality search costs one
+access plus the chain length. Because M is fixed, a growing file produces long chains (performance degrades) and a shrinking file wastes
+space; the fix is to rehash into a new M — expensive — or to use a <em>dynamic</em> scheme.</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 780 190" role="img" aria-label="Static hashing with overflow chain">
+  <text class="txt small bold" x="10" y="18">h(K) = K mod 5, bucket capacity 2; insert 12, 7, 22, 17, 5, 3, 32</text>
+  <g>
+    <text class="txt small mono" x="10" y="50">0</text><rect class="box plain" x="30" y="34" width="110" height="24"/><text class="txt small mono" x="40" y="51">5</text>
+    <text class="txt small mono" x="10" y="80">1</text><rect class="box plain" x="30" y="64" width="110" height="24"/>
+    <text class="txt small mono" x="10" y="110">2</text><rect class="box c3" x="30" y="94" width="110" height="24"/><text class="txt small mono" x="40" y="111">12   7</text>
+    <text class="txt small mono" x="10" y="140">3</text><rect class="box plain" x="30" y="124" width="110" height="24"/><text class="txt small mono" x="40" y="141">3</text>
+    <text class="txt small mono" x="10" y="170">4</text><rect class="box plain" x="30" y="154" width="110" height="24"/>
+    <rect class="box c3" x="200" y="94" width="110" height="24"/><text class="txt small mono" x="210" y="111">22   17</text>
+    <rect class="box c3" x="370" y="94" width="110" height="24"/><text class="txt small mono" x="380" y="111">32</text>
+    <line class="ln c3" x1="140" y1="106" x2="200" y2="106" marker-end="url(#arr-c3)"/><line class="ln c3" x1="310" y1="106" x2="370" y2="106" marker-end="url(#arr-c3)"/>
+    <text class="txt tiny c3" x="200" y="88">overflow blocks</text>
+    <text class="txt tiny muted" x="520" y="100">search 32: 3 block accesses</text><text class="txt tiny muted" x="520" y="116">(primary bucket + 2 overflow)</text>
+  </g>
+</svg>
+<figcaption><b>Figure 9.6</b> Five keys hash to bucket 2: a chain of two overflow blocks. Skewed keys, not just a full table, cause chains.</figcaption>
+</figure>
+
+<h3>Extendible hashing</h3>
+<p>Extendible hashing keeps a <strong>directory</strong> of 2<sup>g</sup> pointers indexed by g bits of the hash value (g = <strong>global
+depth</strong>). Each bucket records a <strong>local depth</strong> d ≤ g: the number of bits all its keys agree on; 2<sup>g−d</sup> directory entries
+point to it. Insert into the bucket the directory entry names; if the bucket is full:</p>
+<ol class="steps">
+<li><b>d &lt; g</b>: split the bucket into two with local depth d + 1, redistribute its keys on bit d + 1, and repoint half of its directory entries. The directory does not change size.</li>
+<li><b>d = g</b>: first <b>double the directory</b> (g ← g + 1, each old entry copied to its two new entries), then split as above.</li>
+<li>Retry the insertion (a split can leave every key on one side, forcing another split / doubling).</li>
+</ol>
+<p>Search costs one directory lookup (often in memory) + 1 bucket access: no overflow chains unless more than <em>capacity</em> keys share all
+bits. Deletion can merge buddy buckets and halve the directory when every bucket has d &lt; g. Convention here: the hash value is the key's
+binary form, the directory uses its <strong>least-significant</strong> g bits (some textbooks use the most-significant bits — the widget does
+both), and the table starts with g = 0 (one bucket).</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 780 220" role="img" aria-label="Extendible hashing final state">
+  <text class="txt small bold" x="10" y="18">Insert 1, 4, 5, 7, 8, 12, 10 (capacity 2, low-order bits): global depth 3</text>
+  <rect class="box c4" x="20" y="30" width="70" height="184"/>
+  <text class="txt small mono" x="34" y="50">000</text><text class="txt small mono" x="34" y="73">001</text><text class="txt small mono" x="34" y="96">010</text><text class="txt small mono" x="34" y="119">011</text>
+  <text class="txt small mono" x="34" y="142">100</text><text class="txt small mono" x="34" y="165">101</text><text class="txt small mono" x="34" y="188">110</text><text class="txt small mono" x="34" y="211">111</text>
+  <rect class="box plain" x="300" y="30" width="150" height="28"/><text class="txt small mono" x="310" y="49">8</text><text class="txt tiny c1" x="460" y="48">d = 3 (…000)</text>
+  <rect class="box plain" x="300" y="68" width="150" height="28"/><text class="txt small mono" x="310" y="87">1   5</text><text class="txt tiny c1" x="460" y="86">d = 2 (…01)</text>
+  <rect class="box plain" x="300" y="106" width="150" height="28"/><text class="txt small mono" x="310" y="125">10</text><text class="txt tiny c1" x="460" y="124">d = 2 (…10)</text>
+  <rect class="box plain" x="300" y="144" width="150" height="28"/><text class="txt small mono" x="310" y="163">7</text><text class="txt tiny c1" x="460" y="162">d = 2 (…11)</text>
+  <rect class="box plain" x="300" y="182" width="150" height="28"/><text class="txt small mono" x="310" y="201">4   12</text><text class="txt tiny c1" x="460" y="200">d = 3 (…100)</text>
+  <line class="ln thin" x1="90" y1="46" x2="300" y2="44" marker-end="url(#arr)"/>
+  <line class="ln thin" x1="90" y1="69" x2="300" y2="80" marker-end="url(#arr)"/><line class="ln thin" x1="90" y1="161" x2="300" y2="84" marker-end="url(#arr)"/>
+  <line class="ln thin" x1="90" y1="92" x2="300" y2="118" marker-end="url(#arr)"/><line class="ln thin" x1="90" y1="184" x2="300" y2="122" marker-end="url(#arr)"/>
+  <line class="ln thin" x1="90" y1="115" x2="300" y2="156" marker-end="url(#arr)"/><line class="ln thin" x1="90" y1="207" x2="300" y2="160" marker-end="url(#arr)"/>
+  <line class="ln thin" x1="90" y1="138" x2="300" y2="196" marker-end="url(#arr)"/>
+  <text class="txt tiny muted" x="590" y="60">8 directory entries,</text><text class="txt tiny muted" x="590" y="76">5 buckets;</text><text class="txt tiny muted" x="590" y="92">a bucket of local depth d</text><text class="txt tiny muted" x="590" y="108">has 2^(3−d) pointers to it</text>
+</svg>
+<figcaption><b>Figure 9.7</b> Final state of the worked sequence (engine-checked). Step through it, or try your own keys, in the simulator below.</figcaption>
+</figure>
+
+<div class="hash-sim" data-bucket="2" data-bits="lsb" data-keys="1 4 5 7 8 12 10"></div>
+
+<h3>Linear hashing</h3>
+<p>Linear hashing grows the file one bucket at a time without a directory. Buckets are split in a fixed round-robin order indicated by a
+<em>split pointer</em> n, whatever bucket overflowed: when an overflow happens (or the load factor passes a threshold), bucket n is split
+using h<sub>i+1</sub>(K) = K mod 2<sup>i+1</sup>M and n advances; overflowing buckets use temporary chains until their turn comes. To search,
+compute h<sub>i</sub>(K); if it is &lt; n, that bucket was already split, so use h<sub>i+1</sub>(K). When n reaches 2<sup>i</sup>M the round
+ends: i ← i + 1, n ← 0.</p>
+
+<h3>Hash index or ordered (B+ tree) index?</h3>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Query</th><th>Hash index</th><th>Ordered / B+ tree index</th></tr></thead>
+<tbody>
+<tr><td><code>WHERE A = c</code></td><td><b>best</b>: ≈ 1–2 accesses</td><td>height + 1 accesses</td></tr>
+<tr><td><code>WHERE A BETWEEN c1 AND c2</code>, <code>A &gt; c</code></td><td>useless (scan everything)</td><td><b>best</b>: find c1, walk the leaves</td></tr>
+<tr><td><code>ORDER BY A</code>, MIN/MAX</td><td>no help</td><td>leaves are in order</td></tr>
+<tr><td>Worst case</td><td>bad on skew / many duplicates</td><td>guaranteed logarithmic</td></tr>
+</tbody></table></div>
+
+<h3>RAID in one table (background)</h3>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Level</th><th>Idea</th><th>Survives</th></tr></thead>
+<tbody>
+<tr><td>RAID 0</td><td>block striping, no redundancy (fast)</td><td>no disk failure</td></tr>
+<tr><td>RAID 1</td><td>mirroring</td><td>one disk of each pair</td></tr>
+<tr><td>RAID 5</td><td>block striping with parity distributed over all disks</td><td>one disk</td></tr>
+<tr><td>RAID 6</td><td>two independent parity blocks (P + Q)</td><td>two disks</td></tr>
+</tbody></table></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="worked">
+<h2>Worked GATE-style problems</h2>
+<p class="small muted">Unless a problem says otherwise: 1 KB = 1024 bytes, records are unspanned, and an "access" is one block read.</p>
+
+<div class="q nat" data-answer="3000">
+  <div class="q-head"><span class="q-num">W1</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>A file has r = 30 000 fixed-length records of R = 100 bytes on a disk with block size B = 1024 bytes, unspanned. How many blocks does the file occupy?</p>
+  <details class="solution"><summary>Solution</summary><div><p>bfr = ⌊1024 / 100⌋ = 10 records per block (24 bytes wasted per block). b = ⌈30 000 / 10⌉ = <span class="ans">3000</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="334">
+  <div class="q-head"><span class="q-num">W2</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>1000 records of 150 bytes are stored in 512-byte blocks with an unspanned organisation. Number of blocks needed?</p>
+  <details class="solution"><summary>Solution</summary><div><p>bfr = ⌊512/150⌋ = 3, so 512 − 450 = 62 bytes of every block are wasted. b = ⌈1000/3⌉ = <span class="ans">334</span>.
+  With a spanned organisation: ⌈1000 × 150 / 512⌉ = 293 blocks.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="12">
+  <div class="q-head"><span class="q-num">W3</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>The file of W1 is sorted on its key. How many block accesses does a binary search for one key need in the worst case?</p>
+  <details class="solution"><summary>Solution</summary><div><p>⌈log₂ 3000⌉ = <span class="ans">12</span> (2¹¹ = 2048 &lt; 3000 ≤ 4096 = 2¹²). A linear scan needs 1500 on average.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="7">
+  <div class="q-head"><span class="q-num">W4</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>For the file of W1 (sorted on the key, V = 9 bytes, block pointer P = 6 bytes) a primary index is built. How many block accesses are needed
+  to retrieve a record using a binary search on the index?</p>
+  <details class="solution"><summary>Solution</summary><div><ol class="steps"><li>Entry = 9 + 6 = 15 B, bfrᵢ = ⌊1024/15⌋ = 68.</li>
+  <li>Primary index: one entry per data block → 3000 entries → bᵢ = ⌈3000/68⌉ = 45 blocks.</li>
+  <li>Cost = ⌈log₂ 45⌉ + 1 = 6 + 1 = <span class="ans">7</span> (versus 12 without the index).</li></ol></div></details>
+</div>
+
+<div class="q nat" data-answer="442">
+  <div class="q-head"><span class="q-num">W5</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>For the same file, a secondary index is built on a <em>non-ordering key</em> field of 9 bytes (block pointer 6 bytes). How many blocks does the index occupy?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Dense: one entry per record = 30 000 entries; bfrᵢ = 68; bᵢ = ⌈30 000 / 68⌉ = <span class="ans">442</span>.
+  Search cost ⌈log₂ 442⌉ + 1 = 9 + 1 = 10.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="4">
+  <div class="q-head"><span class="q-num">W6</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>The secondary index of W5 is made multilevel. How many block accesses retrieve a record?</p>
+  <details class="solution"><summary>Solution</summary><div><p>fo = 68: level 1 = 442 blocks, level 2 = ⌈442/68⌉ = 7, level 3 = ⌈7/68⌉ = 1. t = 3 levels, cost = 3 + 1 = <span class="ans">4</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">W7</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>A file of 16 384 records of 32 bytes each is ordered on a non-key field; its key field is 6 bytes. Block size 1024 bytes, block pointer 10 bytes,
+  unspanned. A secondary index is built on the key field and stored as a multilevel index. The numbers of first-level and second-level index blocks are</p>
+  <ol class="opts"><li>8 and 0</li><li>128 and 6</li><li>256 and 4</li><li>512 and 5</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Secondary on a key is dense: 16 384 entries of 6 + 10 = 16 bytes; fo = ⌊1024/16⌋ = 64. First level ⌈16 384/64⌉ = 256 blocks; second level
+  ⌈256/64⌉ = 4; third level 1. <span class="ans">C</span>. (The data file itself has bfr 32 and 512 blocks — a distractor.)</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">W8</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>A clustering index is defined on fields which are of type</p>
+  <ol class="opts"><li>non-key and ordering</li><li>non-key and non-ordering</li><li>key and ordering</li><li>key and non-ordering</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Key + ordering → primary index; non-key + ordering → clustering index; non-ordering (either) → secondary. <span class="ans">A</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">W9</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>A file is organised so that the ordering of data records is the same as or close to the ordering of data entries in some index. That index is called</p>
+  <ol class="opts"><li>dense</li><li>sparse</li><li>clustered</li><li>unclustered</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>That is the definition of a clustered index. Dense/sparse is about how many entries, not about order. <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="15">
+  <div class="q-head"><span class="q-num">W10</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>The file of W1 is instead sorted on <code>dept</code> (9 bytes), which has 1000 distinct values. How many blocks does a clustering index on <code>dept</code> need (block pointer 6 bytes)?</p>
+  <details class="solution"><summary>Solution</summary><div><p>One entry per distinct value: 1000 entries; fo = 68; ⌈1000/68⌉ = <span class="ans">15</span> blocks. Finding the entry costs ⌈log₂ 15⌉ = 4, then
+  the records of that department are read from consecutive blocks (about 30 records → 3–4 blocks).</p></div></details>
+</div>
+
+<div class="q nat" data-answer="4">
+  <div class="q-head"><span class="q-num">W11</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>A file of 10⁶ records of 200 bytes is sorted on a 12-byte key; block size 4096 bytes, block pointer 8 bytes. A multilevel primary index is built.
+  How many block accesses retrieve one record?</p>
+  <details class="solution"><summary>Solution</summary><div><ol class="steps"><li>bfr = ⌊4096/200⌋ = 20, b = 50 000 data blocks.</li><li>fo = ⌊4096/20⌋ = 204.</li>
+  <li>Level 1: ⌈50 000/204⌉ = 246; level 2: ⌈246/204⌉ = 2; level 3: 1 → t = 3.</li><li>Cost = 3 + 1 = <span class="ans">4</span> (binary search on the data file: ⌈log₂ 50 000⌉ = 16).</li></ol></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">W12</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>A relation r has an attribute A. Q1 = σ<sub>A = c</sub>(r) and Q2 = σ<sub>c1 ≤ A ≤ c2</sub>(r). An index on A is to be chosen. Which is true?</p>
+  <ol class="opts"><li>Ordered indexing beats hashing for both queries</li><li>Hashing beats ordered indexing for both queries</li><li>Hashing beats ordered indexing on Q1 but not on Q2</li><li>Hashing beats ordered indexing on Q2 but not on Q1</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Equality: a hash lookup is about one access. Range: a hash function scatters neighbouring values, so a range needs a full scan, while an
+  ordered index finds c1 and reads forward. <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="3">
+  <div class="q-head"><span class="q-num">W13</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>Extendible hashing with bucket capacity 2 uses the low-order bits of the key (initially one bucket, global depth 0). Keys 1, 4, 5, 7, 8, 12, 10 are inserted in that order. What is the final global depth?</p>
+  <details class="solution"><summary>Solution</summary><div><ol class="steps">
+  <li>1, 4 fill the only bucket. Insert 5: bucket full, d = g = 0 → double (g = 1), split on bit 0: [4] and [1, 5].</li>
+  <li>Insert 7 (…1): bucket [1, 5] full with d = g = 1 → double (g = 2), split on bit 1: …01 = [1, 5], …11 = [7].</li>
+  <li>8 (…00) joins [4] → [4, 8] (local depth 1, shared by 00 and 10).</li>
+  <li>Insert 12 (…00): [4, 8] full, d = 1 &lt; g → split on bit 1: 4 = …100 and 8 = …1000 both have bit 1 = 0, so [4, 8] stays full and …10 gets an empty bucket. Retry: d = g = 2 → double (g = 3), split on bit 2: …000 = [8], …100 = [4, 12].</li>
+  <li>10 (…010) goes to the empty …10 bucket.</li></ol>
+  <p>Global depth <span class="ans">3</span>, directory of 8 entries, 5 buckets (Figure 9.7).</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A,B,C">
+  <div class="q-head"><span class="q-num">W14</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>In the final state of W13, which statements are true?</p>
+  <ol class="opts"><li>The bucket holding 4 and 12 has local depth 3</li><li>Two directory entries point to the bucket holding 1 and 5</li><li>Inserting 2 (…010) needs no split</li><li>Inserting 20 (…10100) needs no split</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>A: yes. B: local depth 2 with g = 3 → 2³⁻² = 2 entries (001, 101). C: 2 goes to the …10 bucket holding only 10 → room.
+  D: 20 ends in 100 → bucket [4, 12] is full with d = g = 3 → the directory doubles. <span class="ans">A, B, C</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="4.1,4.2">
+  <div class="q-head"><span class="q-num">W15</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>A disk rotates at 7200 rpm. What is the average rotational latency in milliseconds (to 2 decimals)?</p>
+  <details class="solution"><summary>Solution</summary><div><p>One rotation takes 60/7200 s = 8.33 ms; on average half a rotation: <span class="ans">4.17</span> ms.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="35">
+  <div class="q-head"><span class="q-num">W16</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>The file of W1 (sorted on its key) gets a secondary index on the non-key field <code>city</code> (9 bytes): one entry per distinct value
+  (1000 values, each held by exactly 30 records stored in 30 different blocks) pointing to a block of record pointers. Block pointer 6 bytes. Worst-case
+  number of block accesses to retrieve all records of one city using a binary search on the index?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Index: 1000 entries, fo = 68, 15 blocks → ⌈log₂ 15⌉ = 4 accesses; + 1 for the block of record pointers; + 30 data blocks (unclustered,
+  one per record) = <span class="ans">35</span>.</p></div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="practice">
+<h2>Practice set</h2>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P1</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>The maximum number of primary-or-clustering indexes a data file can have is</p>
+  <ol class="opts"><li>0</li><li>1</li><li>one per key</li><li>unbounded</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Both depend on the physical order of the file, and a file has one order. <span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="12500">
+  <div class="q-head"><span class="q-num">P2</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>100 000 records of 256 bytes in 2048-byte blocks (unspanned). Number of blocks?</p>
+  <details class="solution"><summary>Solution</summary><div><p>bfr = 8; ⌈100 000/8⌉ = <span class="ans">12500</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="14">
+  <div class="q-head"><span class="q-num">P3</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Binary search on the sorted file of P2: worst-case block accesses?</p>
+  <details class="solution"><summary>Solution</summary><div><p>⌈log₂ 12 500⌉ = <span class="ans">14</span> (2¹³ = 8192, 2¹⁴ = 16 384).</p></div></details>
+</div>
+
+<div class="q nat" data-answer="98">
+  <div class="q-head"><span class="q-num">P4</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>For P2, key 10 bytes, block pointer 6 bytes. Number of blocks of a primary index?</p>
+  <details class="solution"><summary>Solution</summary><div><p>fo = ⌊2048/16⌋ = 128; entries = 12 500 blocks; ⌈12 500/128⌉ = <span class="ans">98</span>. Cost ⌈log₂ 98⌉ + 1 = 8.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="782">
+  <div class="q-head"><span class="q-num">P5</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>For P2, a dense secondary index on a 10-byte key with 6-byte pointers. Number of index blocks?</p>
+  <details class="solution"><summary>Solution</summary><div><p>⌈100 000/128⌉ = <span class="ans">782</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="4">
+  <div class="q-head"><span class="q-num">P6</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>The index of P5 is made multilevel. Block accesses to fetch a record?</p>
+  <details class="solution"><summary>Solution</summary><div><p>782 → 7 → 1: three levels, + 1 data block = <span class="ans">4</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">P7</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>A dense index</p>
+  <ol class="opts"><li>requires the file to be sorted on the indexing field</li><li>has one entry per data block</li><li>can only be built on a key</li><li>has an entry for every search-key value in the file</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">D</span>. Sparse indexes need sorting and have one entry per block.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A,B,D">
+  <div class="q-head"><span class="q-num">P8</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>Which statements are true?</p>
+  <ol class="opts"><li>A primary index is sparse</li><li>A secondary index on a key field is dense</li><li>A file may have two clustering indexes on different fields</li><li>A file may have several secondary indexes</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>C is false: one physical order, one clustering (or primary) index. <span class="ans">A, B, D</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="16">
+  <div class="q-head"><span class="q-num">P9</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>A file sorted on a non-key field with 500 distinct values; block 512 bytes, field 10 bytes, block pointer 6 bytes. Clustering-index blocks?</p>
+  <details class="solution"><summary>Solution</summary><div><p>fo = ⌊512/16⌋ = 32; ⌈500/32⌉ = <span class="ans">16</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="157">
+  <div class="q-head"><span class="q-num">P10</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>50 000 records of 200 bytes, 1024-byte blocks, key 12 bytes, block pointer 4 bytes. Number of primary-index blocks?</p>
+  <details class="solution"><summary>Solution</summary><div><p>bfr = 5 → 10 000 blocks; fo = ⌊1024/16⌋ = 64; ⌈10 000/64⌉ = <span class="ans">157</span>. As a multilevel index: 157 → 3 → 1, cost 4.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="5000">
+  <div class="q-head"><span class="q-num">P11</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>A heap file has 10 000 blocks. Average number of block accesses for a successful search on a key field?</p>
+  <details class="solution"><summary>Solution</summary><div><p>b/2 = <span class="ans">5000</span> (an unsuccessful search reads all 10 000).</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P12</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Which file organisation has the cheapest insertion?</p>
+  <ol class="opts"><li>heap</li><li>sorted</li><li>sorted with a primary index</li><li>sorted with a multilevel index</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Append to the last block: <span class="ans">A</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="6">
+  <div class="q-head"><span class="q-num">P13</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>Extendible hashing, capacity 2, low-order bits, starting from one bucket: insert 16, 4, 6, 22, 24, 10, 31, 7, 9, 20, 26. How many buckets exist at the end?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Global depth ends at 3 with buckets …000 [16, 24], …100 [4, 20], …010 [10, 26], …110 [6, 22] (all d = 3), …01 [9] and …11 [31, 7] (d = 2):
+  <span class="ans">6</span> (5 splits, 3 doublings). Check it with the simulator.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P14</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>In extendible hashing the directory doubles when</p>
+  <ol class="opts"><li>any bucket becomes full</li><li>a full bucket whose local depth equals the global depth must split</li><li>the load factor exceeds 0.8</li><li>a bucket with local depth less than global depth must split</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">B</span>. With d &lt; g the bucket splits without doubling.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="32">
+  <div class="q-head"><span class="q-num">P15</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>An extendible hash directory has global depth 5. How many directory entries does it have?</p>
+  <details class="solution"><summary>Solution</summary><div><p>2⁵ = <span class="ans">32</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P16</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>The main drawback of static hashing for a growing file is</p>
+  <ol class="opts"><li>range queries become faster</li><li>the hash function must change on every insert</li><li>overflow chains grow and lookups slow down</li><li>the directory doubles too often</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">C</span>. Directories belong to extendible hashing.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="2">
+  <div class="q-head"><span class="q-num">P17</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>h(K) = K mod 5, five buckets of capacity 2, overflow blocks of capacity 2. Insert 12, 7, 22, 17, 5, 3, 32. How many overflow blocks are used?</p>
+  <details class="solution"><summary>Solution</summary><div><p>12, 7, 22, 17, 32 all hash to 2: the bucket holds two, three spill over → ⌈3/2⌉ = <span class="ans">2</span> overflow blocks (Figure 9.6).</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">P18</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Which access structure supports <code>WHERE salary BETWEEN 30000 AND 50000</code> best?</p>
+  <ol class="opts"><li>static hash on salary</li><li>extendible hash on salary</li><li>heap file</li><li>B+ tree on salary</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">D</span>: ordered leaves.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="293">
+  <div class="q-head"><span class="q-num">P19</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>1000 records of 150 bytes, 512-byte blocks, spanned organisation. Number of blocks?</p>
+  <details class="solution"><summary>Solution</summary><div><p>⌈150 000/512⌉ = <span class="ans">293</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P20</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>A single-level index occupies bᵢ blocks. Block accesses to retrieve a record by binary search on the index:</p>
+  <ol class="opts"><li>⌈log₂ bᵢ⌉</li><li>⌈log₂ bᵢ⌉ + 1</li><li>bᵢ / 2</li><li>⌈log₂ (bᵢ + 1)⌉ − 1</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Index search plus one data block: <span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="5">
+  <div class="q-head"><span class="q-num">P21</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>Extendible hashing with 4-bit keys, capacity 2, using the <em>most-significant</em> bits, starting from one bucket: insert 4, 13, 7, 10, 15, 0, 12. Number of buckets at the end?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Global depth 3; buckets 00… [0], 01… [4, 7], 10… [10], 110 [13, 12], 111 [15]: <span class="ans">5</span>. (Set the simulator to MSB to replay it.)</p></div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="revision">
+<h2>Traps and quick revision</h2>
+
+<div class="callout trap">
+  <div class="callout-title">Mistakes that cost marks</div>
+  <ul>
+    <li>Rounding bfr or fan-out up, or block counts down.</li>
+    <li>Using r (records) instead of b (blocks) as the number of entries of a primary index.</li>
+    <li>Forgetting the final data-block access (+1) in index search cost.</li>
+    <li>Calling a clustering index dense: it has one entry per distinct value, not per record.</li>
+    <li>Saying a file can have one secondary index: it can have many; only primary/clustering are limited to one.</li>
+    <li>Answering "levels" when the question asks for the number of second-level blocks.</li>
+    <li>Using a hash index for a range query.</li>
+    <li>Doubling the extendible-hash directory when the full bucket's local depth is smaller than the global depth.</li>
+    <li>Taking 1 KB = 1000 bytes without being told.</li>
+  </ul>
+</div>
+
+<div class="quick-rev">
+  <ul>
+    <li>Cost model: count block accesses.</li>
+    <li>Access time = seek + rotational latency (half a rotation on average) + transfer.</li>
+    <li>bfr = ⌊B/R⌋; b = ⌈r/bfr⌉; waste per block B − bfr·R (unspanned).</li>
+    <li>Spanned: b = ⌈rR/B⌉, no waste, records may cross blocks.</li>
+    <li>Heap: insert cheap, search b/2 average; sorted: binary search ⌈log₂ b⌉, insert expensive.</li>
+    <li>Hash file: equality ≈ 1 access, no range queries.</li>
+    <li>Index entry V + P; fan-out fo = ⌊B/(V + P)⌋.</li>
+    <li>Primary: ordering key, sparse, one entry per block.</li>
+    <li>Clustering: ordering non-key, sparse, one entry per distinct value.</li>
+    <li>Secondary: non-ordering field, dense on a key, many per file.</li>
+    <li>At most one primary or clustering index per file.</li>
+    <li>Sparse index needs a sorted file; dense does not.</li>
+    <li>Clustered index ⇔ file order matches index order.</li>
+    <li>Single-level search: ⌈log₂ bᵢ⌉ + 1.</li>
+    <li>Multilevel: divide by fo until 1 block; cost = levels + 1.</li>
+    <li>Secondary on non-key with indirection: + 1 for the pointer block + one block per record.</li>
+    <li>Static hashing: K mod M, overflow chains; grows badly.</li>
+    <li>Extendible: directory 2^g; bucket local depth d; 2^(g−d) entries per bucket.</li>
+    <li>Full bucket with d &lt; g → split only; d = g → double, then split.</li>
+    <li>Linear hashing: split pointer, round-robin splits, no directory.</li>
+    <li>Hash beats B+ tree on equality; B+ tree wins on range and ordering.</li>
+  </ul>
+</div>
+</section>
+
+
+</main>
+
+<aside id="toc" aria-label="On this page"></aside>
+</div>
+
+<script src="assets/db-core.js"></script>
+<script src="assets/db-rel.js"></script>
+<script src="assets/db-fd.js"></script>
+<script src="assets/db-store.js"></script>
+<script src="assets/db-tx.js"></script>
+</body>
+</html>

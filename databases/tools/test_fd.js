@@ -1,0 +1,50 @@
+// Dependency theory: closure, keys, superkeys, cover, normal forms, decomposition.
+var DB = require("./load.js"), F = DB.eng.fd, T = global.__T;
+function P(s) { var p = F.parse(s); DB.__fdAttrs = p.attrs; return p; }
+function keys(s) { var p = P(s); return F.keys(p.attrs.length, p.F).map(function (k) { return F.fmtSet(k, p.attrs); }).sort(); }
+function nf(s) { var p = P(s); return F.nf((1 << p.attrs.length) - 1, p.F, p.attrs.length).nf; }
+var p1 = P("R(A,B,C,D,E,F)\nA->BC; CD->E; B->D; E->A");
+T.eq("closure A", F.fmtSet(F.closure(p1.mask("A"), p1.F), p1.attrs), "ABCDE");
+T.eq("keys classic", keys("R(A,B,C,D,E,F)\nA->BC; CD->E; B->D; E->A"), ["AF", "BCF", "CDF", "EF"]);
+T.eq("keys ABCD cycle", keys("R(ABCD)\nA->B; B->C; C->D; D->A"), ["A", "B", "C", "D"]);
+T.eq("keys AB->C C->B", keys("R(ABC)\nAB->C; C->B"), ["AB", "AC"]);
+T.eq("keys no fds", keys("R(ABC)\nA->A"), ["ABC"]);
+var pk = P("R(ABCD)\nA->B; B->C; C->D; D->A");
+T.eq("superkeys 4 single keys", F.superkeyCount(4, F.keys(4, pk.F)), 15);
+var pk2 = P("R(ABCDE)\nAB->CDE");
+T.eq("superkeys one key AB of 5", F.superkeyCount(5, F.keys(5, pk2.F)), 8);
+var pk3 = P("R(ABCD)\nAB->CD; CD->AB");
+T.eq("superkeys AB, CD of 4", F.superkeyCount(4, F.keys(4, pk3.F)), 7);
+var pm = P("R(ABCD)\nA->BC; B->C; A->B; AB->C");
+var mc = F.minimalCover(pm.F, pm.attrs);
+T.eq("minimal cover", mc.canonical.map(function (f) { return F.fmtFD(f, pm.attrs); }), ["A → B", "B → C"]);
+var pm2 = P("R(ABCDE)\nAB->C; C->B; A->B");
+T.eq("cover extraneous", F.minimalCover(pm2.F, pm2.attrs).canonical.map(function (f) { return F.fmtFD(f, pm2.attrs); }), ["A → C", "C → B"]);
+T.eq("nf BCNF", nf("R(ABC)\nA->BC"), "BCNF");
+T.eq("nf 3NF", nf("R(ABC)\nAB->C; C->B"), "3NF");
+T.eq("nf 2NF transitive", nf("R(ABC)\nA->B; B->C"), "2NF");
+T.eq("nf 1NF partial", nf("R(ABCD)\nAB->C; B->D"), "1NF");
+T.eq("nf all prime 3NF", nf("R(ABCD)\nAB->CD; D->A"), "3NF");
+T.eq("nf classic all prime = 3NF", nf("R(A,B,C,D,E,F)\nA->BC; CD->E; B->D; E->A"), "3NF");
+var pe = P("R(ABC)\nA->B; B->C"), pg = P("R(ABC)\nA->B; B->C; A->C");
+T.eq("equivalent", F.equivalent(pe.F, pg.F).fCoversG && F.equivalent(pe.F, pg.F).gCoversF, true);
+var pe2 = P("R(ABC)\nA->BC"), pg2 = P("R(ABC)\nA->B; B->C");
+T.eq("not equivalent", [F.equivalent(pe2.F, pg2.F).fCoversG, F.equivalent(pe2.F, pg2.F).gCoversF], [false, true]);
+var pd = P("R(ABCD)\nA->B; B->C; C->D");
+var parts = ["AB", "BC", "CD"].map(pd.mask);
+T.eq("chase lossless", F.chase(parts, pd.F, 4).lossless, true);
+T.eq("chase lossy", F.chase(["AB", "CD"].map(pd.mask), pd.F, 4).lossless, false);
+var pp = P("R(ABC)\nAB->C; C->B");
+T.eq("BCNF loses AB->C", F.preserves([pp.mask("AC"), pp.mask("BC")], pp.F).filter(function (x) { return !x.ok; }).length, 1);
+var pp2 = P("R(ABCD)\nA->B; B->C; C->D; D->A");
+T.eq("preserved across parts", F.preserves(["AB", "BC", "CD"].map(pp2.mask), pp2.F).every(function (x) { return x.ok; }), true);
+var pb = P("R(ABCDE)\nA->B; B->C; C->D; D->E");
+T.eq("bcnf decomposition count", F.bcnf(31, pb.F, 5).parts.length, 4);
+var ps = P("R(ABCDE)\nAB->C; C->D; D->E");
+T.eq("3nf synthesis", F.synth3nf(ps.F, 5).parts.map(function (m) { return F.fmtSet(m, ps.attrs); }), ["ABC", "CD", "DE"]);
+var pj = P("R(ABCD)\nA->B; C->D");
+T.eq("3nf adds key", F.synth3nf(pj.F, 4).parts.map(function (m) { return F.fmtSet(m, pj.attrs); }), ["AB", "CD", "AC"]);
+var pr = P("R(ABCDE)\nA->B; B->C; C->D");
+T.eq("project", F.project(pr.F, pr.mask("ACD")).map(function (f) { return F.fmtFD(f, pr.attrs); }), ["A → C", "C → D"]);
+var multi = F.parse("Emp(emp_id, dept, salary, mgr)\nemp_id -> dept, salary\ndept -> mgr");
+T.eq("multi-letter keys", F.keys(4, multi.F).map(function (k) { return F.fmtSet(k, multi.attrs); }), ["emp_id"]);

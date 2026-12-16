@@ -1,0 +1,692 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>10 · B-Trees &amp; B+ Trees — GATE CSE Databases</title>
+<script>(function(){try{var t=localStorage.getItem('db-theme');if(!t)t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.setAttribute('data-theme',t);}catch(e){}})();</script>
+<link rel="stylesheet" href="assets/db.css">
+</head>
+<body data-page="10">
+<svg class="svg-defs" aria-hidden="true" focusable="false"><defs>
+  <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c1" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c2" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c3" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c4" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c5" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c6" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c6" d="M0,0 L10,5 L0,10 z"/></marker>
+</defs></svg>
+
+<div class="app">
+<nav id="sidebar" aria-label="Chapters"></nav>
+
+<main class="content">
+
+<header class="chapter-hero">
+  <div class="eyebrow">Chapter 10 · Storage</div>
+  <h1>B-Trees and B+ Trees</h1>
+  <p class="lede">A multilevel index is fast but rigid: inserting into a sorted index file means shifting entries. The <strong>B-tree</strong> and
+  its database workhorse, the <strong>B+ tree</strong>, are multilevel indexes that stay <em>balanced</em> on their own: every node is one disk
+  block, every leaf is at the same depth, and nodes split or merge locally as keys come and go. GATE asks four kinds of questions here —
+  the <strong>order</strong> of a node from the block size, <strong>capacity and height</strong> bounds, the shape of a tree after a sequence of
+  <strong>insertions / deletions</strong>, and B vs B+ facts — and this chapter drills all four with an engine-checked simulator.</p>
+  <div class="meta-row">
+    <span class="chip c1"><b>Syllabus</b> indexing (e.g., B and B+ trees)</span>
+    <span class="chip c4"><b>GATE weight</b> ≈ 1 question / year (1–2 marks)</span>
+    <span class="chip c2"><b>Reading</b> ~2.5 h</span>
+  </div>
+</header>
+
+<div class="radar">
+  <div class="radar-title">🎯 Exam radar: how GATE tests this chapter</div>
+  <ul>
+    <li><span class="r-topic">Order from block size</span><span class="r-bar" style="--v:90%"></span><span class="r-note">Internal-node order p·P + (p − 1)K ≤ B, leaf order n(K + Pr) + P ≤ B, max keys per node; watch which definition of "order" the question uses.</span></li>
+    <li><span class="r-topic">Insertion sequences</span><span class="r-bar" style="--v:70%"></span><span class="r-note">Number of splits, nodes, levels, or the root after inserting keys; leaf copy-up vs internal push-up.</span></li>
+    <li><span class="r-topic">Capacity and height</span><span class="r-bar" style="--v:60%"></span><span class="r-note">Min/max keys or nodes for a given height; min/max height for n keys; disk accesses to reach a record.</span></li>
+    <li><span class="r-topic">Minimum occupancy</span><span class="r-bar" style="--v:45%"></span><span class="r-note">Minimum keys/children of root, internal and leaf nodes.</span></li>
+    <li><span class="r-topic">B vs B+ facts, range queries</span><span class="r-bar" style="--v:35%"></span><span class="r-note">Where data pointers live, leaf chaining, fan-out, nodes fetched for a range.</span></li>
+    <li><span class="r-topic">Deletion</span><span class="r-bar" style="--v:20%"></span><span class="r-note">Borrow (redistribute) vs merge (coalesce); rarely asked beyond the definition.</span></li>
+  </ul>
+</div>
+
+<!-- ============================================================ -->
+<section id="why">
+<h2>Why balanced multiway trees</h2>
+
+<p>A binary search tree on 10⁶ keys has height ≥ 20, and on disk each node visit is a block read: 20 accesses, and far more if the tree
+degenerates. Make each node a full disk block holding hundreds of keys and child pointers, and the height becomes log<sub>200</sub> 10⁶ ≈ 3.
+Then keep every leaf at the same depth so the bound never degrades. That is the B-tree idea (Bayer &amp; McCreight, 1972): it is preferred
+to a binary search tree because <strong>disk data is transferred in blocks</strong>, so the right measure is nodes touched, not comparisons.</p>
+
+<div class="callout def">
+  <div class="callout-title">B-tree of order p (Elmasri–Navathe / Korth convention: p = maximum number of children)</div>
+  <ul>
+    <li>Every node has at most <b>p</b> child pointers and <b>p − 1</b> keys; keys in a node are sorted, and the subtree between keys
+    K<sub>i−1</sub> and K<sub>i</sub> holds exactly the keys between them.</li>
+    <li>Every node except the root has at least <b>⌈p/2⌉</b> children (≥ ⌈p/2⌉ − 1 keys); the root has at least <b>2</b> children unless it is a leaf (then ≥ 1 key).</li>
+    <li>A node with q children has q − 1 keys. All leaves are at the <b>same level</b>.</li>
+    <li>Every key is stored <b>once</b>, together with its <b>data (record) pointer</b> — in internal nodes as well as leaves.</li>
+  </ul>
+</div>
+
+<figure class="diagram">
+<svg viewBox="0 0 780 250" role="img" aria-label="Node layouts of B-tree and B+ tree">
+  <text class="txt small bold c1" x="10" y="18">B-tree node (order p)</text>
+  <g>
+    <rect class="box c1" x="10" y="28" width="40" height="34"/><text class="txt mid tiny" x="30" y="49">P₁</text>
+    <rect class="box plain" x="50" y="28" width="40" height="34"/><text class="txt mid tiny" x="70" y="49">K₁</text>
+    <rect class="box c3" x="90" y="28" width="40" height="34"/><text class="txt mid tiny" x="110" y="49">Pr₁</text>
+    <rect class="box c1" x="130" y="28" width="40" height="34"/><text class="txt mid tiny" x="150" y="49">P₂</text>
+    <rect class="box plain" x="170" y="28" width="40" height="34"/><text class="txt mid tiny" x="190" y="49">K₂</text>
+    <rect class="box c3" x="210" y="28" width="40" height="34"/><text class="txt mid tiny" x="230" y="49">Pr₂</text>
+    <text class="txt small" x="258" y="50">…</text>
+    <rect class="box plain" x="280" y="28" width="50" height="34"/><text class="txt mid tiny" x="305" y="49">K_{p−1}</text>
+    <rect class="box c3" x="330" y="28" width="50" height="34"/><text class="txt mid tiny" x="355" y="49">Pr_{p−1}</text>
+    <rect class="box c1" x="380" y="28" width="40" height="34"/><text class="txt mid tiny" x="400" y="49">P_p</text>
+    <text class="txt tiny muted" x="440" y="40">p tree pointers + (p − 1) keys + (p − 1) data pointers</text>
+    <text class="txt tiny muted" x="440" y="56">⇒ p·P + (p − 1)(K + Pr) ≤ B</text>
+  </g>
+  <text class="txt small bold c4" x="10" y="98">B+ tree internal node (order p)</text>
+  <g>
+    <rect class="box c1" x="10" y="108" width="40" height="34"/><text class="txt mid tiny" x="30" y="129">P₁</text>
+    <rect class="box plain" x="50" y="108" width="40" height="34"/><text class="txt mid tiny" x="70" y="129">K₁</text>
+    <rect class="box c1" x="90" y="108" width="40" height="34"/><text class="txt mid tiny" x="110" y="129">P₂</text>
+    <rect class="box plain" x="130" y="108" width="40" height="34"/><text class="txt mid tiny" x="150" y="129">K₂</text>
+    <text class="txt small" x="178" y="130">…</text>
+    <rect class="box plain" x="200" y="108" width="50" height="34"/><text class="txt mid tiny" x="225" y="129">K_{p−1}</text>
+    <rect class="box c1" x="250" y="108" width="40" height="34"/><text class="txt mid tiny" x="270" y="129">P_p</text>
+    <text class="txt tiny muted" x="440" y="120">routing only: no data pointers</text>
+    <text class="txt tiny muted" x="440" y="136">⇒ p·P + (p − 1)K ≤ B  (larger p than a B-tree)</text>
+  </g>
+  <text class="txt small bold c2" x="10" y="178">B+ tree leaf node (holds up to p_leaf keys)</text>
+  <g>
+    <rect class="box plain" x="10" y="188" width="40" height="34"/><text class="txt mid tiny" x="30" y="209">K₁</text>
+    <rect class="box c3" x="50" y="188" width="40" height="34"/><text class="txt mid tiny" x="70" y="209">Pr₁</text>
+    <rect class="box plain" x="90" y="188" width="40" height="34"/><text class="txt mid tiny" x="110" y="209">K₂</text>
+    <rect class="box c3" x="130" y="188" width="40" height="34"/><text class="txt mid tiny" x="150" y="209">Pr₂</text>
+    <text class="txt small" x="178" y="210">…</text>
+    <rect class="box plain" x="200" y="188" width="40" height="34"/><text class="txt mid tiny" x="220" y="209">K_n</text>
+    <rect class="box c3" x="240" y="188" width="40" height="34"/><text class="txt mid tiny" x="260" y="209">Pr_n</text>
+    <rect class="box c2" x="280" y="188" width="50" height="34"/><text class="txt mid tiny" x="305" y="209">P_next</text>
+    <line class="ln c2" x1="330" y1="205" x2="380" y2="205" marker-end="url(#arr-c2)"/><text class="txt tiny c2" x="385" y="209">next leaf</text>
+    <text class="txt tiny muted" x="440" y="200">every key with its record pointer + one sibling pointer</text>
+    <text class="txt tiny muted" x="440" y="216">⇒ p_leaf (K + Pr) + P ≤ B</text>
+  </g>
+</svg>
+<figcaption><b>Figure 10.1</b> Node layouts. P = tree (block) pointer, K = key, Pr = record (data) pointer. Drop the data pointers from internal nodes and the fan-out grows.</figcaption>
+</figure>
+</section>
+
+<!-- ============================================================ -->
+<section id="bplus">
+<h2>The B+ tree</h2>
+
+<p>A B+ tree separates the two jobs of a B-tree node. <strong>Internal nodes only route</strong>: they hold keys (copies of leaf keys) and child
+pointers. <strong>Leaves hold every key</strong> with its record pointer and are linked left to right, so the leaf level is a sorted dense
+index of the whole file. Rules for order p (internal) and p<sub>leaf</sub> (leaf):</p>
+<ul>
+  <li>Internal node: ≤ p children, ≤ p − 1 keys; non-root ≥ ⌈p/2⌉ children; root ≥ 2 children (if it is not a leaf).</li>
+  <li>Leaf: ≤ p<sub>leaf</sub> keys, ≥ ⌈p<sub>leaf</sub>/2⌉ keys (unless it is the root); one pointer to the next leaf.</li>
+  <li>Separator rule: in an internal node, subtree P<sub>i</sub> holds keys K with K<sub>i−1</sub> ≤ K &lt; K<sub>i</sub> — a search for K goes right
+  when K equals a separator.</li>
+  <li>All leaves are at the same level, so every search reads exactly <em>height</em> nodes.</li>
+</ul>
+
+<figure class="diagram">
+<svg class="bpt-svg" viewBox="0 0 384 210" style="max-width:422.40000000000003px" role="img" aria-label="bp10"><line class="ln thin" x1="191.5" y1="36" x2="116" y2="89"/><line class="ln thin" x1="215.5" y1="36" x2="306" y2="89"/><line class="ln thin" x1="89" y1="116" x2="40" y2="169"/><line class="ln thin" x1="116" y1="116" x2="116" y2="169"/><line class="ln thin" x1="143" y1="116" x2="192" y2="169"/><line class="ln thin" x1="294" y1="116" x2="268" y2="169"/><line class="ln thin" x1="318" y1="116" x2="344" y2="169"/><line class="ln dash c2" x1="70" y1="183" x2="84" y2="183" marker-end="url(#arr-c2)"/><line class="ln dash c2" x1="146" y1="183" x2="160" y2="183" marker-end="url(#arr-c2)"/><line class="ln dash c2" x1="222" y1="183" x2="236" y2="183" marker-end="url(#arr-c2)"/><line class="ln dash c2" x1="298" y1="183" x2="312" y2="183" marker-end="url(#arr-c2)"/><rect class="bnode" x="188.5" y="10" width="30" height="26" rx="4"/><text class="bkey" x="203.5" y="27.5">7</text><rect class="bnode" x="86" y="90" width="60" height="26" rx="4"/><text class="bkey" x="101" y="107.5">3</text><line class="bsep" x1="116" y1="90" x2="116" y2="116"/><text class="bkey" x="131" y="107.5">5</text><rect class="bnode" x="291" y="90" width="30" height="26" rx="4"/><text class="bkey" x="306" y="107.5">9</text><rect class="bnode leaf" x="10" y="170" width="60" height="26" rx="4"/><text class="bkey" x="25" y="187.5">1</text><line class="bsep" x1="40" y1="170" x2="40" y2="196"/><text class="bkey" x="55" y="187.5">2</text><rect class="bnode leaf" x="86" y="170" width="60" height="26" rx="4"/><text class="bkey" x="101" y="187.5">3</text><line class="bsep" x1="116" y1="170" x2="116" y2="196"/><text class="bkey" x="131" y="187.5">4</text><rect class="bnode leaf" x="162" y="170" width="60" height="26" rx="4"/><text class="bkey" x="177" y="187.5">5</text><line class="bsep" x1="192" y1="170" x2="192" y2="196"/><text class="bkey" x="207" y="187.5">6</text><rect class="bnode leaf" x="238" y="170" width="60" height="26" rx="4"/><text class="bkey" x="253" y="187.5">7</text><line class="bsep" x1="268" y1="170" x2="268" y2="196"/><text class="bkey" x="283" y="187.5">8</text><rect class="bnode leaf" x="314" y="170" width="60" height="26" rx="4"/><text class="bkey" x="329" y="187.5">9</text><line class="bsep" x1="344" y1="170" x2="344" y2="196"/><text class="bkey" x="359" y="187.5">10</text></svg>
+<figcaption><b>Figure 10.2</b> B+ tree of order 4 (≤ 3 keys per node) after inserting 1 … 10. Keys 3, 5, 7, 9 appear twice — as separators and in the leaves; the dashed arrows are the leaf chain used by range scans.</figcaption>
+</figure>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Aspect</th><th>B-tree</th><th>B+ tree</th></tr></thead>
+<tbody>
+<tr><td>Where keys live</td><td>each key once, in some node (internal or leaf)</td><td>all keys in leaves; internal keys are copies used as separators</td></tr>
+<tr><td>Data (record) pointers</td><td>in every node</td><td>only in leaves</td></tr>
+<tr><td>Internal fan-out for a given block</td><td>smaller (room taken by data pointers)</td><td><b>larger</b> → shorter tree</td></tr>
+<tr><td>Search cost</td><td>may stop early at an internal node; worst = height</td><td>always reaches a leaf = height</td></tr>
+<tr><td>Range query / ordered scan</td><td>in-order traversal up and down the tree</td><td>find the start leaf, then follow the leaf chain</td></tr>
+<tr><td>Deletion</td><td>harder (key may be in an internal node: replace by predecessor/successor)</td><td>always from a leaf; separators may stay</td></tr>
+<tr><td>Space</td><td>no duplication of keys</td><td>separator keys stored twice</td></tr>
+<tr><td>Used by DBMSs</td><td>rarely</td><td>almost always (the default index)</td></tr>
+</tbody></table></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="order">
+<h2>Order conventions and computing the order from the block size</h2>
+
+<div class="callout trap">
+  <div class="callout-title">"Order" means different things in different books — convert first</div>
+  <div class="tbl-wrap"><table class="tbl dense">
+  <thead><tr><th>Definition used in the question</th><th>Max children</th><th>Max keys</th><th>Min children (non-root)</th><th>Min keys (non-root)</th></tr></thead>
+  <tbody>
+  <tr><td><b>order p = max children</b> (Elmasri, Korth; these notes)</td><td>p</td><td>p − 1</td><td>⌈p/2⌉</td><td>⌈p/2⌉ − 1</td></tr>
+  <tr><td>"max keys per node = m"</td><td>m + 1</td><td>m</td><td>⌈(m+1)/2⌉</td><td>⌈(m+1)/2⌉ − 1</td></tr>
+  <tr><td>minimum degree t (CLRS)</td><td>2t</td><td>2t − 1</td><td>t</td><td>t − 1</td></tr>
+  <tr><td>order d = min keys (Bayer–McCreight, Comer)</td><td>2d + 1</td><td>2d</td><td>d + 1</td><td>d</td></tr>
+  <tr><td>B+ leaf "order" = max (key, record-pointer) pairs</td><td colspan="2">p<sub>leaf</sub> keys per leaf</td><td colspan="2">⌈p<sub>leaf</sub>/2⌉ keys</td></tr>
+  </tbody></table></div>
+</div>
+
+<div class="formula-grid">
+<div class="formula">
+  <div class="f-name">B+ internal node</div>
+  <div class="f-expr">p·P + (p − 1)·K ≤ B ⇒ p = ⌊(B + K) / (P + K)⌋</div>
+  <div class="f-where">max keys = p − 1.</div>
+</div>
+<div class="formula">
+  <div class="f-name">B+ leaf node</div>
+  <div class="f-expr">p<sub>leaf</sub>·(K + Pr) + P ≤ B ⇒ p<sub>leaf</sub> = ⌊(B − P) / (K + Pr)⌋</div>
+  <div class="f-where">one block pointer to the next leaf.</div>
+</div>
+<div class="formula">
+  <div class="f-name">B-tree node</div>
+  <div class="f-expr">p·P + (p − 1)(K + Pr) ≤ B ⇒ p = ⌊(B + K + Pr) / (P + K + Pr)⌋</div>
+  <div class="f-where">keys carry data pointers in every node.</div>
+</div>
+</div>
+
+<p>Elmasri's example: B = 512, K = 9, P = 6, Pr = 7 gives B+ internal p = ⌊521/15⌋ = 34, B+ leaf ⌊506/16⌋ = 31, B-tree ⌊528/22⌋ = 24
+(the book reserves a few bytes per node for bookkeeping and takes 23). Change the sizes:</p>
+
+<div class="idx-calc" data-mode="order" data-b="512" data-k="9" data-p="6" data-pr="7"></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="height">
+<h2>Capacity, height and disk accesses</h2>
+
+<p>Count <strong>levels</strong> as the number of nodes on a root-to-leaf path (a tree that is a single node has 1 level). Some questions say
+"height" and mean edges (= levels − 1): read the question's definition. Let d = ⌈p/2⌉ (minimum children of a non-root internal node) and
+m = p<sub>leaf</sub>.</p>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Quantity (L levels)</th><th>B-tree of order p</th><th>B+ tree of order p, leaf capacity m</th></tr></thead>
+<tbody>
+<tr><td>Max keys</td><td>p<sup>L</sup> − 1</td><td>p<sup>L−1</sup> · m</td></tr>
+<tr><td>Min keys</td><td>2d<sup>L−1</sup> − 1</td><td>2 d<sup>L−2</sup> ⌈m/2⌉ (L ≥ 2)</td></tr>
+<tr><td>Max nodes</td><td>1 + p + … + p<sup>L−1</sup> = (p<sup>L</sup> − 1)/(p − 1)</td><td>same count of nodes; leaves = p<sup>L−1</sup></td></tr>
+<tr><td>Min nodes</td><td>1 + 2(1 + d + … + d<sup>L−2</sup>)</td><td>same; leaves = 2d<sup>L−2</sup></td></tr>
+<tr><td>Min levels for n keys</td><td>⌈log<sub>p</sub>(n + 1)⌉</td><td>⌈log<sub>p</sub>(n / m)⌉ + 1</td></tr>
+<tr><td>Max levels for n keys</td><td>⌊log<sub>d</sub>((n + 1)/2)⌋ + 1</td><td>⌊log<sub>d</sub>(n / (2⌈m/2⌉))⌋ + 2</td></tr>
+</tbody></table></div>
+
+<p>Disk accesses to fetch a record through a B+ tree = levels (one node per level) + 1 (the data block), assuming nothing is cached.</p>
+
+<div class="idx-calc" data-mode="height" data-n="1000" data-p="5" data-leaf="4"></div>
+
+<h3>Fill factor: realistic capacity</h3>
+<p>Random insertions leave nodes about 69 % (ln 2) full on average. With Elmasri's p = 34 and p<sub>leaf</sub> = 31: an average internal node has
+0.69 × 34 ≈ 23 pointers (22 keys) and a leaf ≈ 21 keys.</p>
+<div class="tbl-wrap"><table class="tbl center-cols">
+<thead><tr><th>Level</th><th>Nodes</th><th>Keys / entries</th><th>Pointers to next level</th></tr></thead>
+<tbody>
+<tr><td>Root</td><td>1</td><td>22</td><td>23</td></tr>
+<tr><td>Level 1</td><td>23</td><td>506</td><td>529</td></tr>
+<tr><td>Level 2</td><td>529</td><td>11 638</td><td>12 167</td></tr>
+<tr><td>Leaf level</td><td>12 167</td><td>12 167 × 21 = <b>255 507</b> record pointers</td><td>—</td></tr>
+</tbody></table></div>
+<p>Four levels index a quarter of a million records; the top two levels (24 blocks) fit easily in memory, leaving 2 index reads + 1 data read.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="search">
+<h2>Search and range queries</h2>
+
+<ol class="steps">
+<li><b>Point search</b> for K: at each internal node follow the pointer P<sub>i</sub> with K<sub>i−1</sub> ≤ K &lt; K<sub>i</sub>; at the leaf look for K.
+Cost = number of levels (+ 1 data block).</li>
+<li><b>Range search</b> a ≤ K ≤ b: search for a, then scan leaves through the next-leaf pointers until a key &gt; b. Index cost = (levels − 1)
+internal nodes + number of leaves touched. Each match then costs one data block if the index is unclustered (records scattered), or about
+⌈matches / bfr⌉ blocks if clustered.</li>
+<li>In a <b>B-tree</b> a range query needs an in-order traversal that climbs back to internal nodes — one reason DBMSs use B+ trees.</li>
+</ol>
+</section>
+
+<!-- ============================================================ -->
+<section id="insert">
+<h2>Insertion in a B+ tree: split, copy up, push up</h2>
+
+<ol class="steps">
+<li>Search for the leaf where K belongs and insert K in sorted position.</li>
+<li>If the leaf now has m + 1 keys (m = p<sub>leaf</sub>), <b>split</b> it: the left leaf keeps the first ⌈(m+1)/2⌉ keys, the right leaf gets the rest,
+and the <b>first key of the right leaf is copied up</b> into the parent (it stays in the leaf — leaves must keep every key). Fix the leaf chain.</li>
+<li>If the parent (internal) now has p keys (one too many), split it: the left node keeps the first ⌈(p−1)/2⌉ keys, the <b>next key is pushed up</b>
+(moved, not copied — internal keys are only separators), the rest go to the right node with their pointers.</li>
+<li>If the root splits, a new root with one key is created: <b>the tree grows at the root</b>, so all leaves stay at the same depth.</li>
+</ol>
+
+<figure class="diagram">
+<svg viewBox="0 0 780 200" role="img" aria-label="Leaf split copies up, internal split pushes up">
+  <text class="txt small bold c2" x="10" y="18">Leaf split (leaf capacity 3): insert 4 into [1 2 3]</text>
+  <rect class="bnode leaf" x="20" y="34" width="120" height="26" rx="4"/><text class="bkey" x="35" y="51">1</text><text class="bkey" x="65" y="51">2</text><text class="bkey" x="95" y="51">3</text><text class="bkey hl" x="125" y="51">4</text>
+  <line class="ln" x1="150" y1="47" x2="190" y2="47" marker-end="url(#arr)"/>
+  <rect class="bnode" x="262" y="30" width="30" height="26" rx="4"/><text class="bkey hl" x="277" y="47">3</text>
+  <rect class="bnode leaf" x="200" y="100" width="60" height="26" rx="4"/><text class="bkey" x="215" y="117">1</text><text class="bkey" x="245" y="117">2</text>
+  <rect class="bnode leaf" x="290" y="100" width="60" height="26" rx="4"/><text class="bkey hl" x="305" y="117">3</text><text class="bkey" x="335" y="117">4</text>
+  <line class="ln thin" x1="264" y1="56" x2="230" y2="100"/><line class="ln thin" x1="290" y1="56" x2="320" y2="100"/>
+  <text class="txt tiny c2" x="200" y="150">3 is COPIED up: it stays in the right leaf</text>
+  <text class="txt small bold c1" x="420" y="18">Internal split (order 4, ≤ 3 keys): [3 5 7 9] overflows</text>
+  <rect class="bnode" x="430" y="34" width="120" height="26" rx="4"/><text class="bkey" x="445" y="51">3</text><text class="bkey" x="475" y="51">5</text><text class="bkey hl" x="505" y="51">7</text><text class="bkey" x="535" y="51">9</text>
+  <line class="ln" x1="560" y1="47" x2="600" y2="47" marker-end="url(#arr)"/>
+  <rect class="bnode" x="672" y="30" width="30" height="26" rx="4"/><text class="bkey hl" x="687" y="47">7</text>
+  <rect class="bnode" x="610" y="100" width="60" height="26" rx="4"/><text class="bkey" x="625" y="117">3</text><text class="bkey" x="655" y="117">5</text>
+  <rect class="bnode" x="710" y="100" width="30" height="26" rx="4"/><text class="bkey" x="725" y="117">9</text>
+  <line class="ln thin" x1="674" y1="56" x2="640" y2="100"/><line class="ln thin" x1="700" y1="56" x2="725" y2="100"/>
+  <text class="txt tiny c1" x="600" y="150">7 is PUSHED up: it leaves the internal level</text>
+  <text class="txt tiny muted" x="20" y="185">B-tree nodes split like B+ internal nodes (push up): a B-tree never keeps a key twice.</text>
+</svg>
+<figcaption><b>Figure 10.3</b> The one rule that decides most answers: leaves copy the middle key up, internal (and B-tree) nodes push it up.</figcaption>
+</figure>
+
+<div class="callout exam">
+  <div class="callout-title">Which half is bigger? (split bias)</div>
+  <p>An odd number of keys cannot be split evenly. These notes and the simulator default to <b>left-biased</b> splits (left node keeps the larger half:
+  ⌈(m+1)/2⌉ keys of an overflowing leaf; ⌈(p−1)/2⌉ keys of an overflowing internal node). Some books and some GATE keys use right-biased splits.
+  Node counts, split counts and the root can differ between the two, so if a question fixes the rule, use it — the simulator's "split" option
+  switches the bias.</p>
+</div>
+
+<h3>Worked sequence 1 — order 4 (≤ 3 keys), insert 1 … 10</h3>
+<p>Splits happen at 4 (leaf [1 2 3 4] → [1 2] [3 4], 3 copied up, new root), 6 (copy 5 up), 8 (copy 7 up), and 10, where the leaf split copies 9 up and
+the root [3 5 7 9] overflows: push 7 up into a new root. Result: Figure 10.2 — 3 levels, 8 nodes, 5 splits. Step through it:</p>
+<div class="bpt-sim" data-kind="bplus" data-order="4" data-leaf="3" data-ops="1 2 3 4 5 6 7 8 9 10"></div>
+
+<h3>Worked sequence 2 — internal order 3, leaf order 2: insert 10, 3, 6, 8, 4, 2, 1</h3>
+<div class="grid-2">
+<figure class="diagram"><svg class="bpt-svg" viewBox="0 0 310 210" style="max-width:341px" role="img" aria-label="g09"><line class="ln thin" x1="135.5" y1="36" x2="63" y2="89"/><line class="ln thin" x1="162.5" y1="36" x2="170" y2="89"/><line class="ln thin" x1="189.5" y1="36" x2="262" y2="89"/><line class="ln thin" x1="51" y1="116" x2="40" y2="169"/><line class="ln thin" x1="75" y1="116" x2="101" y2="169"/><line class="ln thin" x1="158" y1="116" x2="147" y2="169"/><line class="ln thin" x1="182" y1="116" x2="193" y2="169"/><line class="ln thin" x1="250" y1="116" x2="239" y2="169"/><line class="ln thin" x1="274" y1="116" x2="285" y2="169"/><line class="ln dash c2" x1="70" y1="183" x2="84" y2="183" marker-end="url(#arr-c2)"/><line class="ln dash c2" x1="116" y1="183" x2="130" y2="183" marker-end="url(#arr-c2)"/><line class="ln dash c2" x1="162" y1="183" x2="176" y2="183" marker-end="url(#arr-c2)"/><line class="ln dash c2" x1="208" y1="183" x2="222" y2="183" marker-end="url(#arr-c2)"/><line class="ln dash c2" x1="254" y1="183" x2="268" y2="183" marker-end="url(#arr-c2)"/><rect class="bnode" x="132.5" y="10" width="60" height="26" rx="4"/><text class="bkey" x="147.5" y="27.5">4</text><line class="bsep" x1="162.5" y1="10" x2="162.5" y2="36"/><text class="bkey" x="177.5" y="27.5">8</text><rect class="bnode" x="48" y="90" width="30" height="26" rx="4"/><text class="bkey" x="63" y="107.5">3</text><rect class="bnode" x="155" y="90" width="30" height="26" rx="4"/><text class="bkey" x="170" y="107.5">6</text><rect class="bnode" x="247" y="90" width="30" height="26" rx="4"/><text class="bkey" x="262" y="107.5">10</text><rect class="bnode leaf" x="10" y="170" width="60" height="26" rx="4"/><text class="bkey" x="25" y="187.5">1</text><line class="bsep" x1="40" y1="170" x2="40" y2="196"/><text class="bkey" x="55" y="187.5">2</text><rect class="bnode leaf" x="86" y="170" width="30" height="26" rx="4"/><text class="bkey" x="101" y="187.5">3</text><rect class="bnode leaf" x="132" y="170" width="30" height="26" rx="4"/><text class="bkey" x="147" y="187.5">4</text><rect class="bnode leaf" x="178" y="170" width="30" height="26" rx="4"/><text class="bkey" x="193" y="187.5">6</text><rect class="bnode leaf" x="224" y="170" width="30" height="26" rx="4"/><text class="bkey" x="239" y="187.5">8</text><rect class="bnode leaf" x="270" y="170" width="30" height="26" rx="4"/><text class="bkey" x="285" y="187.5">10</text></svg><figcaption><b>Left-biased</b> splits: every insertion after the second splits a leaf — 5 leaf splits (7 splits in total), 6 leaves, 10 nodes.</figcaption></figure>
+<figure class="diagram"><svg class="bpt-svg" viewBox="0 0 278 210" style="max-width:305.8px" role="img" aria-label="g09r"><line class="ln thin" x1="134.5" y1="36" x2="78" y2="89"/><line class="ln thin" x1="158.5" y1="36" x2="215" y2="89"/><line class="ln thin" x1="66" y1="116" x2="40" y2="169"/><line class="ln thin" x1="90" y1="116" x2="116" y2="169"/><line class="ln thin" x1="203" y1="116" x2="177" y2="169"/><line class="ln thin" x1="227" y1="116" x2="238" y2="169"/><line class="ln dash c2" x1="70" y1="183" x2="84" y2="183" marker-end="url(#arr-c2)"/><line class="ln dash c2" x1="146" y1="183" x2="160" y2="183" marker-end="url(#arr-c2)"/><line class="ln dash c2" x1="192" y1="183" x2="206" y2="183" marker-end="url(#arr-c2)"/><rect class="bnode" x="131.5" y="10" width="30" height="26" rx="4"/><text class="bkey" x="146.5" y="27.5">6</text><rect class="bnode" x="63" y="90" width="30" height="26" rx="4"/><text class="bkey" x="78" y="107.5">3</text><rect class="bnode" x="200" y="90" width="30" height="26" rx="4"/><text class="bkey" x="215" y="107.5">8</text><rect class="bnode leaf" x="10" y="170" width="60" height="26" rx="4"/><text class="bkey" x="25" y="187.5">1</text><line class="bsep" x1="40" y1="170" x2="40" y2="196"/><text class="bkey" x="55" y="187.5">2</text><rect class="bnode leaf" x="86" y="170" width="60" height="26" rx="4"/><text class="bkey" x="101" y="187.5">3</text><line class="bsep" x1="116" y1="170" x2="116" y2="196"/><text class="bkey" x="131" y="187.5">4</text><rect class="bnode leaf" x="162" y="170" width="30" height="26" rx="4"/><text class="bkey" x="177" y="187.5">6</text><rect class="bnode leaf" x="208" y="170" width="60" height="26" rx="4"/><text class="bkey" x="223" y="187.5">8</text><line class="bsep" x1="238" y1="170" x2="238" y2="196"/><text class="bkey" x="253" y="187.5">10</text></svg><figcaption><b>Right-biased</b> splits: only 3 leaf splits (4 in total), 4 leaves, 7 nodes.</figcaption></figure>
+</div>
+<div class="bpt-sim" data-kind="bplus" data-order="3" data-leaf="2" data-bias="left" data-ops="10 3 6 8 4 2 1"></div>
+
+<h3>Worked sequence 3 — order 4: insert 50, 10, 20, 30, 40, 60, 70, 80, 25, 15, 35</h3>
+<figure class="diagram"><svg class="bpt-svg" viewBox="0 0 414 210" style="max-width:455.40000000000003px" role="img" aria-label="s4"><line class="ln thin" x1="214" y1="36" x2="131" y2="89"/><line class="ln thin" x1="238" y1="36" x2="336" y2="89"/><line class="ln thin" x1="104" y1="116" x2="40" y2="169"/><line class="ln thin" x1="131" y1="116" x2="116" y2="169"/><line class="ln thin" x1="158" y1="116" x2="207" y2="169"/><line class="ln thin" x1="324" y1="116" x2="298" y2="169"/><line class="ln thin" x1="348" y1="116" x2="374" y2="169"/><line class="ln dash c2" x1="70" y1="183" x2="84" y2="183" marker-end="url(#arr-c2)"/><line class="ln dash c2" x1="146" y1="183" x2="160" y2="183" marker-end="url(#arr-c2)"/><line class="ln dash c2" x1="252" y1="183" x2="266" y2="183" marker-end="url(#arr-c2)"/><line class="ln dash c2" x1="328" y1="183" x2="342" y2="183" marker-end="url(#arr-c2)"/><rect class="bnode" x="211" y="10" width="30" height="26" rx="4"/><text class="bkey" x="226" y="27.5">50</text><rect class="bnode" x="101" y="90" width="60" height="26" rx="4"/><text class="bkey" x="116" y="107.5">20</text><line class="bsep" x1="131" y1="90" x2="131" y2="116"/><text class="bkey" x="146" y="107.5">30</text><rect class="bnode" x="321" y="90" width="30" height="26" rx="4"/><text class="bkey" x="336" y="107.5">70</text><rect class="bnode leaf" x="10" y="170" width="60" height="26" rx="4"/><text class="bkey" x="25" y="187.5">10</text><line class="bsep" x1="40" y1="170" x2="40" y2="196"/><text class="bkey" x="55" y="187.5">15</text><rect class="bnode leaf" x="86" y="170" width="60" height="26" rx="4"/><text class="bkey" x="101" y="187.5">20</text><line class="bsep" x1="116" y1="170" x2="116" y2="196"/><text class="bkey" x="131" y="187.5">25</text><rect class="bnode leaf" x="162" y="170" width="90" height="26" rx="4"/><text class="bkey" x="177" y="187.5">30</text><line class="bsep" x1="192" y1="170" x2="192" y2="196"/><text class="bkey" x="207" y="187.5">35</text><line class="bsep" x1="222" y1="170" x2="222" y2="196"/><text class="bkey" x="237" y="187.5">40</text><rect class="bnode leaf" x="268" y="170" width="60" height="26" rx="4"/><text class="bkey" x="283" y="187.5">50</text><line class="bsep" x1="298" y1="170" x2="298" y2="196"/><text class="bkey" x="313" y="187.5">60</text><rect class="bnode leaf" x="344" y="170" width="60" height="26" rx="4"/><text class="bkey" x="359" y="187.5">70</text><line class="bsep" x1="374" y1="170" x2="374" y2="196"/><text class="bkey" x="389" y="187.5">80</text></svg><figcaption><b>Figure 10.4</b> The leaf [10 15 20 25] split by 15 copies 20 up; the root [20 30 50 70] overflows and pushes 50 up. 5 splits, 3 levels, 8 nodes.</figcaption></figure>
+</section>
+
+<!-- ============================================================ -->
+<section id="btree-insert">
+<h2>Insertion in a B-tree</h2>
+
+<p>Same procedure, but there is only one kind of node: an overflowing node with p keys keeps ⌈(p−1)/2⌉ on the left, <b>pushes</b> the next key (with its
+data pointer) up and moves the rest right. Nothing is copied, so the tree holds each key exactly once.</p>
+
+<div class="grid-2">
+<figure class="diagram"><svg class="bpt-svg" viewBox="0 0 188 210" style="max-width:206.8px" role="img" aria-label="b3"><line class="ln thin" x1="82" y1="36" x2="48" y2="89"/><line class="ln thin" x1="106" y1="36" x2="140" y2="89"/><line class="ln thin" x1="36" y1="116" x2="25" y2="169"/><line class="ln thin" x1="60" y1="116" x2="71" y2="169"/><line class="ln thin" x1="128" y1="116" x2="117" y2="169"/><line class="ln thin" x1="152" y1="116" x2="163" y2="169"/><rect class="bnode" x="79" y="10" width="30" height="26" rx="4"/><text class="bkey" x="94" y="27.5">40</text><rect class="bnode" x="33" y="90" width="30" height="26" rx="4"/><text class="bkey" x="48" y="107.5">20</text><rect class="bnode" x="125" y="90" width="30" height="26" rx="4"/><text class="bkey" x="140" y="107.5">60</text><rect class="bnode leaf" x="10" y="170" width="30" height="26" rx="4"/><text class="bkey" x="25" y="187.5">10</text><rect class="bnode leaf" x="56" y="170" width="30" height="26" rx="4"/><text class="bkey" x="71" y="187.5">30</text><rect class="bnode leaf" x="102" y="170" width="30" height="26" rx="4"/><text class="bkey" x="117" y="187.5">50</text><rect class="bnode leaf" x="148" y="170" width="30" height="26" rx="4"/><text class="bkey" x="163" y="187.5">70</text></svg><figcaption><b>Order 3 (2-3 tree)</b>, insert 10 … 70: 4 splits, root 40, 7 nodes, 3 levels.</figcaption></figure>
+<figure class="diagram"><svg class="bpt-svg" viewBox="0 0 322 130" style="max-width:354.20000000000005px" role="img" aria-label="b5"><line class="ln thin" x1="134" y1="36" x2="70" y2="89"/><line class="ln thin" x1="161" y1="36" x2="191" y2="89"/><line class="ln thin" x1="188" y1="36" x2="282" y2="89"/><rect class="bnode" x="131" y="10" width="60" height="26" rx="4"/><text class="bkey" x="146" y="27.5">30</text><line class="bsep" x1="161" y1="10" x2="161" y2="36"/><text class="bkey" x="176" y="27.5">60</text><rect class="bnode leaf" x="10" y="90" width="120" height="26" rx="4"/><text class="bkey" x="25" y="107.5">10</text><line class="bsep" x1="40" y1="90" x2="40" y2="116"/><text class="bkey" x="55" y="107.5">15</text><line class="bsep" x1="70" y1="90" x2="70" y2="116"/><text class="bkey" x="85" y="107.5">20</text><line class="bsep" x1="100" y1="90" x2="100" y2="116"/><text class="bkey" x="115" y="107.5">25</text><rect class="bnode leaf" x="146" y="90" width="90" height="26" rx="4"/><text class="bkey" x="161" y="107.5">35</text><line class="bsep" x1="176" y1="90" x2="176" y2="116"/><text class="bkey" x="191" y="107.5">40</text><line class="bsep" x1="206" y1="90" x2="206" y2="116"/><text class="bkey" x="221" y="107.5">50</text><rect class="bnode leaf" x="252" y="90" width="60" height="26" rx="4"/><text class="bkey" x="267" y="107.5">70</text><line class="bsep" x1="282" y1="90" x2="282" y2="116"/><text class="bkey" x="297" y="107.5">80</text></svg><figcaption><b>Order 5</b>, insert 20, 10, 30, 50, 40, 60, 70, 80, 15, 25, 35: 40 splits [10 20 30 40 50] pushing 30 up, 80 splits [40 50 60 70 80] pushing 60 up — 2 splits.</figcaption></figure>
+</div>
+
+<div class="bpt-sim" data-kind="btree" data-order="3" data-ops="10 20 30 40 50 60 70"></div>
+
+<h3>Counting splits — the "maximum number of splits" pattern</h3>
+<p>Each split creates one new node, and the tree starts with one node, so <b>splits = final nodes − 1</b> (insertions only). To maximise splits,
+keep nodes as empty as possible: ascending keys with right-biased splits leave every left node minimal. For a B-tree of order 4 built by 10
+insertions an exhaustive search over all 10! orders (both biases) gives a maximum of <b>5</b> splits and a minimum of 2.</p>
+<figure class="diagram"><svg class="bpt-svg" viewBox="0 0 264 210" style="max-width:290.40000000000003px" role="img" aria-label="b4r"><line class="ln thin" x1="108.5" y1="36" x2="48" y2="89"/><line class="ln thin" x1="132.5" y1="36" x2="178" y2="89"/><line class="ln thin" x1="36" y1="116" x2="25" y2="169"/><line class="ln thin" x1="60" y1="116" x2="71" y2="169"/><line class="ln thin" x1="151" y1="116" x2="117" y2="169"/><line class="ln thin" x1="178" y1="116" x2="163" y2="169"/><line class="ln thin" x1="205" y1="116" x2="224" y2="169"/><rect class="bnode" x="105.5" y="10" width="30" height="26" rx="4"/><text class="bkey" x="120.5" y="27.5">4</text><rect class="bnode" x="33" y="90" width="30" height="26" rx="4"/><text class="bkey" x="48" y="107.5">2</text><rect class="bnode" x="148" y="90" width="60" height="26" rx="4"/><text class="bkey" x="163" y="107.5">6</text><line class="bsep" x1="178" y1="90" x2="178" y2="116"/><text class="bkey" x="193" y="107.5">8</text><rect class="bnode leaf" x="10" y="170" width="30" height="26" rx="4"/><text class="bkey" x="25" y="187.5">1</text><rect class="bnode leaf" x="56" y="170" width="30" height="26" rx="4"/><text class="bkey" x="71" y="187.5">3</text><rect class="bnode leaf" x="102" y="170" width="30" height="26" rx="4"/><text class="bkey" x="117" y="187.5">5</text><rect class="bnode leaf" x="148" y="170" width="30" height="26" rx="4"/><text class="bkey" x="163" y="187.5">7</text><rect class="bnode leaf" x="194" y="170" width="60" height="26" rx="4"/><text class="bkey" x="209" y="187.5">9</text><line class="bsep" x1="224" y1="170" x2="224" y2="196"/><text class="bkey" x="239" y="187.5">10</text></svg><figcaption><b>Figure 10.5</b> Order 4, insert 1 … 10 with right-biased splits: 5 splits (at 4, 6, 8 and twice at 10), 8 nodes.</figcaption></figure>
+</section>
+
+<!-- ============================================================ -->
+<section id="delete">
+<h2>Deletion: borrow or merge</h2>
+
+<ol class="steps">
+<li>Delete the key from its leaf (B-tree: if the key is in an internal node, replace it by its in-order predecessor — the largest key of its
+left subtree — and delete that from its leaf).</li>
+<li>If the node still has its minimum (⌈p<sub>leaf</sub>/2⌉ keys for a B+ leaf, ⌈p/2⌉ − 1 keys otherwise), stop. A B+ tree may leave a stale separator in
+an internal node — it still routes correctly — though many presentations (and the simulator) refresh it.</li>
+<li><b>Underflow → borrow (redistribute)</b> from an adjacent sibling that has more than the minimum: in a B+ leaf, move one key across and update the
+separator in the parent; in an internal / B-tree node, rotate through the parent (parent key comes down, sibling's key goes up).</li>
+<li><b>Otherwise merge (coalesce)</b> with a sibling: B+ leaves simply concatenate and the parent loses the separator; internal / B-tree nodes pull
+the separator down between them. The parent lost a key, so it may underflow in turn — repeat upward.</li>
+<li>If the root ends with no keys and one child, that child becomes the root: <b>the tree shrinks at the root</b>.</li>
+</ol>
+
+<div class="grid-2">
+<figure class="diagram"><svg class="bpt-svg" viewBox="0 0 384 210" style="max-width:422.40000000000003px" role="img" aria-label="s4d25"><line class="ln thin" x1="191.5" y1="36" x2="116" y2="89"/><line class="ln thin" x1="215.5" y1="36" x2="306" y2="89"/><line class="ln thin" x1="89" y1="116" x2="40" y2="169"/><line class="ln thin" x1="116" y1="116" x2="116" y2="169"/><line class="ln thin" x1="143" y1="116" x2="192" y2="169"/><line class="ln thin" x1="294" y1="116" x2="268" y2="169"/><line class="ln thin" x1="318" y1="116" x2="344" y2="169"/><line class="ln dash c2" x1="70" y1="183" x2="84" y2="183" marker-end="url(#arr-c2)"/><line class="ln dash c2" x1="146" y1="183" x2="160" y2="183" marker-end="url(#arr-c2)"/><line class="ln dash c2" x1="222" y1="183" x2="236" y2="183" marker-end="url(#arr-c2)"/><line class="ln dash c2" x1="298" y1="183" x2="312" y2="183" marker-end="url(#arr-c2)"/><rect class="bnode" x="188.5" y="10" width="30" height="26" rx="4"/><text class="bkey" x="203.5" y="27.5">50</text><rect class="bnode" x="86" y="90" width="60" height="26" rx="4"/><text class="bkey" x="101" y="107.5">20</text><line class="bsep" x1="116" y1="90" x2="116" y2="116"/><text class="bkey" x="131" y="107.5">35</text><rect class="bnode" x="291" y="90" width="30" height="26" rx="4"/><text class="bkey" x="306" y="107.5">70</text><rect class="bnode leaf" x="10" y="170" width="60" height="26" rx="4"/><text class="bkey" x="25" y="187.5">10</text><line class="bsep" x1="40" y1="170" x2="40" y2="196"/><text class="bkey" x="55" y="187.5">15</text><rect class="bnode leaf" x="86" y="170" width="60" height="26" rx="4"/><text class="bkey" x="101" y="187.5">20</text><line class="bsep" x1="116" y1="170" x2="116" y2="196"/><text class="bkey" x="131" y="187.5">30</text><rect class="bnode leaf" x="162" y="170" width="60" height="26" rx="4"/><text class="bkey" x="177" y="187.5">35</text><line class="bsep" x1="192" y1="170" x2="192" y2="196"/><text class="bkey" x="207" y="187.5">40</text><rect class="bnode leaf" x="238" y="170" width="60" height="26" rx="4"/><text class="bkey" x="253" y="187.5">50</text><line class="bsep" x1="268" y1="170" x2="268" y2="196"/><text class="bkey" x="283" y="187.5">60</text><rect class="bnode leaf" x="314" y="170" width="60" height="26" rx="4"/><text class="bkey" x="329" y="187.5">70</text><line class="bsep" x1="344" y1="170" x2="344" y2="196"/><text class="bkey" x="359" y="187.5">80</text></svg><figcaption><b>Borrow</b>: deleting 25 from Figure 10.4 leaves [20]; the right sibling [30 35 40] can spare 30; separator becomes 35.</figcaption></figure>
+<figure class="diagram"><svg class="bpt-svg" viewBox="0 0 292 130" style="max-width:321.20000000000005px" role="img" aria-label="s4shr"><line class="ln thin" x1="119" y1="36" x2="40" y2="89"/><line class="ln thin" x1="146" y1="36" x2="131" y2="89"/><line class="ln thin" x1="173" y1="36" x2="237" y2="89"/><line class="ln dash c2" x1="70" y1="103" x2="84" y2="103" marker-end="url(#arr-c2)"/><line class="ln dash c2" x1="176" y1="103" x2="190" y2="103" marker-end="url(#arr-c2)"/><rect class="bnode" x="116" y="10" width="60" height="26" rx="4"/><text class="bkey" x="131" y="27.5">30</text><line class="bsep" x1="146" y1="10" x2="146" y2="36"/><text class="bkey" x="161" y="27.5">50</text><rect class="bnode leaf" x="10" y="90" width="60" height="26" rx="4"/><text class="bkey" x="25" y="107.5">20</text><line class="bsep" x1="40" y1="90" x2="40" y2="116"/><text class="bkey" x="55" y="107.5">25</text><rect class="bnode leaf" x="86" y="90" width="90" height="26" rx="4"/><text class="bkey" x="101" y="107.5">30</text><line class="bsep" x1="116" y1="90" x2="116" y2="116"/><text class="bkey" x="131" y="107.5">35</text><line class="bsep" x1="146" y1="90" x2="146" y2="116"/><text class="bkey" x="161" y="107.5">40</text><rect class="bnode leaf" x="192" y="90" width="90" height="26" rx="4"/><text class="bkey" x="207" y="107.5">50</text><line class="bsep" x1="222" y1="90" x2="222" y2="116"/><text class="bkey" x="237" y="107.5">60</text><line class="bsep" x1="252" y1="90" x2="252" y2="116"/><text class="bkey" x="267" y="107.5">80</text></svg><figcaption><b>Merge cascade</b>: from Figure 10.4 delete 10, 15, 70. Deleting 70 merges [80] into [50 60], the internal node [70] becomes empty and merges with [30] (50 comes down), the root vanishes: 2 levels.</figcaption></figure>
+</div>
+
+<div class="bpt-sim" data-kind="bplus" data-order="4" data-leaf="3" data-ops="50 10 20 30 40 60 70 80 25 15 35 d25 d10 d70"></div>
+
+<figure class="diagram"><svg class="bpt-svg" viewBox="0 0 172 130" style="max-width:189.20000000000002px" role="img" aria-label="b3d"><line class="ln thin" x1="59" y1="36" x2="40" y2="89"/><line class="ln thin" x1="86" y1="36" x2="101" y2="89"/><line class="ln thin" x1="113" y1="36" x2="147" y2="89"/><rect class="bnode" x="56" y="10" width="60" height="26" rx="4"/><text class="bkey" x="71" y="27.5">30</text><line class="bsep" x1="86" y1="10" x2="86" y2="36"/><text class="bkey" x="101" y="27.5">60</text><rect class="bnode leaf" x="10" y="90" width="60" height="26" rx="4"/><text class="bkey" x="25" y="107.5">10</text><line class="bsep" x1="40" y1="90" x2="40" y2="116"/><text class="bkey" x="55" y="107.5">20</text><rect class="bnode leaf" x="86" y="90" width="30" height="26" rx="4"/><text class="bkey" x="101" y="107.5">50</text><rect class="bnode leaf" x="132" y="90" width="30" height="26" rx="4"/><text class="bkey" x="147" y="107.5">70</text></svg><figcaption><b>Figure 10.6</b> B-tree deletion: delete 40 (the root) from the 2-3 tree above. 40 is replaced by its predecessor 30; leaf [30] becomes empty and merges with [10] (20 comes down → [10 20]); the internal node [ ] merges with [60] (30 comes down → [30 60]); the old root is removed.</figcaption></figure>
+
+<h3>Bulk loading</h3>
+<p>Building an index on an existing file by repeated insertion costs one root-to-leaf path per key and leaves nodes about half full. <b>Bulk
+loading</b> sorts the entries first, packs leaves left to right to a chosen fill factor, then builds each internal level from the first keys of the
+level below — like constructing a multilevel index bottom-up. It is much faster and gives a compact tree.</p>
+
+<div class="drill" data-options="Copied up|Pushed up|Neither" data-title="Drill: what happens to the middle key?">
+  <div class="drill-item" data-a="Copied up" data-why="A B+ leaf must keep every key; only a copy goes to the parent.">A B+ tree <b>leaf</b> overflows and splits</div>
+  <div class="drill-item" data-a="Pushed up" data-why="Internal B+ keys are separators only, so the middle one moves up.">A B+ tree <b>internal node</b> overflows and splits</div>
+  <div class="drill-item" data-a="Pushed up" data-why="A B-tree stores each key once, with its data pointer.">A <b>B-tree</b> node overflows and splits</div>
+  <div class="drill-item" data-a="Neither" data-why="Borrowing moves one key across and only updates the separator.">A B+ leaf underflows and borrows from its sibling</div>
+  <div class="drill-item" data-a="Neither" data-why="The parent's separator is deleted (leaf merge) — nothing goes up.">Two B+ leaves merge after a deletion</div>
+  <div class="drill-item" data-a="Pushed up" data-why="The root is internal; its middle key becomes the new root.">The root of a B+ tree (an internal node) overflows</div>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="worked">
+<h2>Worked GATE-style problems</h2>
+<p class="small muted">Order p = maximum number of child pointers unless the problem defines it otherwise; levels count nodes on a root-to-leaf path.</p>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">W1</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Which is the key factor for preferring B+ trees to binary search trees for indexing database relations?</p>
+  <ol class="opts"><li>Database relations have a large number of records</li><li>Database relations are sorted on the primary key</li><li>B+ trees require less memory than binary search trees</li><li>Data transfer from disks is in blocks</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>A node the size of a block gives high fan-out, so few block transfers per search. <span class="ans">D</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="26">
+  <div class="q-head"><span class="q-num">W2</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>The order of an internal node of a B+ tree is the maximum number of children it can have. A child pointer takes 6 bytes, a search-field value 14 bytes, and the block size is 512 bytes. Order of the internal node?</p>
+  <details class="solution"><summary>Solution</summary><div><p>6p + 14(p − 1) ≤ 512 ⇒ 20p ≤ 526 ⇒ p = ⌊26.3⌋ = <span class="ans">26</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="63">
+  <div class="q-head"><span class="q-num">W3</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>The order of a B+ tree leaf is the maximum number of (value, record-pointer) pairs it can hold. Block 1 KB, record pointer 7 bytes, value 9 bytes, block pointer 6 bytes. Order of the leaf?</p>
+  <details class="solution"><summary>Solution</summary><div><p>16n + 6 ≤ 1024 ⇒ n = ⌊1018/16⌋ = ⌊63.6⌋ = <span class="ans">63</span>. (Do not forget the next-leaf pointer.)</p></div></details>
+</div>
+
+<div class="q nat" data-answer="50">
+  <div class="q-head"><span class="q-num">W4</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>In a B+ tree the search key is 12 bytes, block size 1024 bytes, record pointer 10 bytes, block pointer 8 bytes. Maximum number of keys in a non-leaf node?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Non-leaf nodes have no record pointers: 8p + 12(p − 1) ≤ 1024 ⇒ 20p ≤ 1036 ⇒ p = 51 children ⇒ <span class="ans">50</span> keys.
+  The record pointer is a distractor (a leaf would hold ⌊(1024 − 8)/22⌋ = 46 keys).</p></div></details>
+</div>
+
+<div class="q nat" data-answer="52">
+  <div class="q-head"><span class="q-num">W5</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>The search key is 8 bytes, the block size 512 bytes and the block pointer 2 bytes. Maximum order (children) of a B+ tree internal node?</p>
+  <details class="solution"><summary>Solution</summary><div><p>2p + 8(p − 1) ≤ 512 ⇒ 10p ≤ 520 ⇒ p = <span class="ans">52</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="24">
+  <div class="q-head"><span class="q-num">W6</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>B = 512 bytes, key 9 bytes, block pointer 6 bytes, record pointer 7 bytes. Order p of a B-tree node (maximum tree pointers)?</p>
+  <details class="solution"><summary>Solution</summary><div><p>6p + (p − 1)(9 + 7) ≤ 512 ⇒ 22p ≤ 528 ⇒ p = <span class="ans">24</span>. A B+ internal node with the same sizes has p = ⌊521/15⌋ = 34: removing data
+  pointers raises the fan-out by ≈ 40 %.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="2">
+  <div class="q-head"><span class="q-num">W7</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>In a B+ tree the maximum number of keys in a node is 5. What is the minimum number of keys in any non-root node?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Max 5 keys ⇒ p = 6 children. Internal non-root: ≥ ⌈6/2⌉ = 3 children ⇒ 2 keys. Leaves: ≥ ⌈5/2⌉ = 3 keys. The minimum over all
+  non-root nodes is <span class="ans">2</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="4">
+  <div class="q-head"><span class="q-num">W8</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>A B+ tree index is stored on a disk with 4 KB blocks; search key 12 bytes; tree/disk pointer 8 bytes. The database has 10⁶ records, each
+  fitting in one block. Nothing is cached. Minimum number of disk accesses to retrieve any record?</p>
+  <details class="solution"><summary>Solution</summary><div><ol class="steps"><li>Internal order ⌊(4096 + 12)/20⌋ = 205; leaf holds ⌊(4096 − 8)/20⌋ = 204 keys.</li>
+  <li>Leaves needed ≥ ⌈10⁶/204⌉ = 4902; one internal level indexes ≤ 205 leaves, two levels ≤ 205² = 42 025 ≥ 4902. So 3 levels (root, 1 internal, leaf);
+  2 levels hold at most 205 × 204 = 41 820 &lt; 10⁶ keys, while 4 levels would need at least 2 × 103² × 102 = 2 164 236 &gt; 10⁶ keys: exactly 3 levels.</li>
+  <li>3 index nodes + 1 data block = <span class="ans">4</span>.</li></ol></div></details>
+</div>
+
+<div class="q nat" data-answer="124">
+  <div class="q-head"><span class="q-num">W9</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Maximum number of keys in a B-tree of order 5 with 3 levels?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Nodes: 1 + 5 + 25 = 31, each with 4 keys = 124 = 5³ − 1 = <span class="ans">124</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="17">
+  <div class="q-head"><span class="q-num">W10</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>Minimum number of keys in a B-tree of order 5 with exactly 3 levels?</p>
+  <details class="solution"><summary>Solution</summary><div><p>d = ⌈5/2⌉ = 3. Root: 1 key, 2 children. Level 2: 2 nodes × 2 keys, 3 children each. Level 3: 6 nodes × 2 keys.
+  1 + 4 + 12 = 17 = 2·3² − 1 = <span class="ans">17</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="255507">
+  <div class="q-head"><span class="q-num">W11</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>A B+ tree has a root, two more internal levels and a leaf level. Every internal node has 23 child pointers and every leaf holds 21 record pointers. How many records can it index?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Leaves = 23³ = 12 167; records = 12 167 × 21 = <span class="ans">255507</span> (the 69 %-full version of p = 34, p<sub>leaf</sub> = 31).</p></div></details>
+</div>
+
+<div class="q nat" data-answer="5">
+  <div class="q-head"><span class="q-num">W12</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>Keys 10, 3, 6, 8, 4, 2, 1 are inserted in that order into an initially empty B+ tree whose internal nodes have order 3 (≤ 3 pointers) and whose
+  leaves hold at most 2 keys. When a leaf overflows, the left leaf keeps the larger half (2 keys). How many times is a leaf split?</p>
+  <details class="solution"><summary>Solution</summary><div><ol class="steps"><li>10, 3 → [3 10].</li><li>6 → [3 6 10] splits: [3 6] [10] (split 1).</li>
+  <li>8 → [3 6 8] splits: [3 6] [8] (2).</li><li>4 → [3 4 6] splits: [3 4] [6] (3).</li><li>2 → [2 3 4] splits: [2 3] [4] (4).</li><li>1 → [1 2 3] splits: [1 2] [3] (5).</li></ol>
+  <p><span class="ans">5</span> leaf splits (plus 2 internal splits). With the opposite rule (right leaf keeps 2 keys) only 3 leaf splits occur — when a question
+  does not fix the rule, answers can differ, so state the rule you use. See worked sequence 2.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="8">
+  <div class="q-head"><span class="q-num">W13</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>Keys 1, 2, …, 10 are inserted in increasing order into an empty B+ tree of order 4 (≤ 3 keys per internal node and per leaf, left-biased splits). How many nodes does the final tree have?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Root [7]; internal [3 5] and [9]; leaves [1 2] [3 4] [5 6] [7 8] [9 10]: 1 + 2 + 5 = <span class="ans">8</span> (5 splits = 8 − 1, as expected). Figure 10.2.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="5">
+  <div class="q-head"><span class="q-num">W14</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>A B-tree of order 4 is built from scratch by 10 successive insertions. What is the maximum number of node-splitting operations that may take place?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Splits = final nodes − 1, so make the final tree have as many nodes as possible. Ascending keys with right-biased splits leave every left node with a
+  single key (Figure 10.5): splits at keys 4, 6, 8 and two at 10 (leaf, then root) → 8 nodes. An exhaustive check of all 10! insertion orders under both split
+  rules confirms the maximum <span class="ans">5</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W15</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>The B-tree of order 3 obtained by inserting 10, 20, …, 70 has root [40], children [20] and [60], leaves [10] [30] [50] [70]. Key 40 is deleted
+  (replace by in-order predecessor; merge when no sibling can lend). The resulting tree is</p>
+  <ol class="opts"><li>root [30] with children [10 20] and [50 60 70]</li><li>root [30 60] with children [10 20], [50], [70]</li><li>root [50] with children [10 20 30] and [60 70]</li><li>root [20 60] with children [10], [30 50], [70]</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>30 replaces 40; leaf [30] is now empty and its sibling [10] has only the minimum, so they merge with 20 coming down: [10 20]; node [20] is now empty;
+  its sibling [60] cannot lend, so they merge with the root key 30: [30 60]; the empty root disappears. <span class="ans">B</span> (Figure 10.6).</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">W16</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>In the B+ tree of Figure 10.4 (order 4, leaves hold 2–3 keys) key 25 is deleted. Which describes the result?</p>
+  <ol class="opts"><li>leaves [10 15 20] and [30 35 40]; parent [30]</li><li>leaf [20] is left with one key</li><li>leaves [20 30] and [35 40]; parent separators [20 35]</li><li>the tree loses a level</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>[20] underflows; the left sibling [10 15] is at the minimum, the right sibling [30 35 40] can lend 30 → [20 30], [35 40], and the separator becomes 35.
+  <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="107">
+  <div class="q-head"><span class="q-num">W17</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>A secondary (unclustered) B+ tree has 3 levels; every leaf holds exactly 20 keys. A range query returns 100 consecutive keys, the first of
+  which is the first key of a leaf; each matching record is in a different data block. Total block accesses?</p>
+  <details class="solution"><summary>Solution</summary><div><p>2 internal nodes + ⌈100/20⌉ = 5 leaves (via the leaf chain) + 100 data blocks = <span class="ans">107</span>. With a clustered file the data part
+  would shrink to about ⌈100/bfr⌉ blocks.</p></div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="practice">
+<h2>Practice set</h2>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P1</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>B+ trees are considered balanced because</p>
+  <ol class="opts"><li>the lengths of the paths from the root to all leaf nodes are equal</li><li>the number of keys in every node is equal</li><li>left and right subtrees of every node have equal numbers of keys</li><li>every node is exactly half full</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">A</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="43">
+  <div class="q-head"><span class="q-num">P2</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>A B+ tree index on an 8-byte name field; disk blocks 512 bytes; index pointers 4 bytes. Best choice of degree (pointers per node)?</p>
+  <details class="solution"><summary>Solution</summary><div><p>4p + 8(p − 1) ≤ 512 ⇒ 12p ≤ 520 ⇒ p = <span class="ans">43</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="57">
+  <div class="q-head"><span class="q-num">P3</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>B = 1024, key 10 bytes, block pointer 8 bytes. Order of a B+ tree internal node?</p>
+  <details class="solution"><summary>Solution</summary><div><p>⌊(1024 + 10)/18⌋ = <span class="ans">57</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="56">
+  <div class="q-head"><span class="q-num">P4</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Same sizes, record pointer 8 bytes. Maximum keys in a B+ leaf?</p>
+  <details class="solution"><summary>Solution</summary><div><p>⌊(1024 − 8)/18⌋ = <span class="ans">56</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="40">
+  <div class="q-head"><span class="q-num">P5</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Same sizes. Order of a B-tree node?</p>
+  <details class="solution"><summary>Solution</summary><div><p>8p + 18(p − 1) ≤ 1024 ⇒ 26p ≤ 1042 ⇒ p = <span class="ans">40</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="137">
+  <div class="q-head"><span class="q-num">P6</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>B = 4096, key 20 bytes, pointer 10 bytes. Order of a B+ internal node?</p>
+  <details class="solution"><summary>Solution</summary><div><p>⌊4116/30⌋ = <span class="ans">137</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="100">
+  <div class="q-head"><span class="q-num">P7</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>A B+ tree has internal order 5 and leaves of at most 4 keys. Maximum number of keys with 3 levels?</p>
+  <details class="solution"><summary>Solution</summary><div><p>5² leaves × 4 = <span class="ans">100</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="12">
+  <div class="q-head"><span class="q-num">P8</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>Same tree. Minimum number of keys with exactly 3 levels?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Root 2 children, each internal ≥ 3 children → 6 leaves × ⌈4/2⌉ = 2 keys = <span class="ans">12</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="5">
+  <div class="q-head"><span class="q-num">P9</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>Same orders, n = 1000 keys. Minimum number of levels?</p>
+  <details class="solution"><summary>Solution</summary><div><p>4 levels hold at most 5³·4 = 500 &lt; 1000; 5 levels hold 2500: <span class="ans">5</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="7">
+  <div class="q-head"><span class="q-num">P10</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>Same orders, n = 1000 keys. Maximum number of levels?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Minimum keys with L levels = 2·3<sup>L−2</sup>·2: L = 7 → 972 ≤ 1000; L = 8 → 2916 &gt; 1000. <span class="ans">7</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="6">
+  <div class="q-head"><span class="q-num">P11</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>A B-tree of order 3 holds 100 keys. Maximum number of levels?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Minimum keys with L levels = 2·2<sup>L−1</sup> − 1: 63 for L = 6, 127 for L = 7. <span class="ans">6</span> (minimum: 3⁴ − 1 = 80 &lt; 100 ≤ 242 → 5).</p></div></details>
+</div>
+
+<div class="q nat" data-answer="31">
+  <div class="q-head"><span class="q-num">P12</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Maximum number of nodes in a B-tree of order 5 with 3 levels?</p>
+  <details class="solution"><summary>Solution</summary><div><p>1 + 5 + 25 = <span class="ans">31</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="9">
+  <div class="q-head"><span class="q-num">P13</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Minimum number of nodes in a B-tree of order 5 with 3 levels?</p>
+  <details class="solution"><summary>Solution</summary><div><p>1 + 2 + 2·3 = <span class="ans">9</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P14</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>In a B+ tree, record (data) pointers are stored in</p>
+  <ol class="opts"><li>every node</li><li>leaf nodes only</li><li>internal nodes only</li><li>the root only</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A,C">
+  <div class="q-head"><span class="q-num">P15</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>Which statements are true?</p>
+  <ol class="opts"><li>For the same block size a B+ tree internal node has at least the fan-out of a B-tree node</li><li>A B+ tree search can end at an internal node</li><li>B+ tree leaves form a linked list in key order</li><li>A B-tree stores some keys twice</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>B describes a B-tree; D describes a B+ tree. <span class="ans">A, C</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="8">
+  <div class="q-head"><span class="q-num">P16</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>Insert 8, 5, 1, 7, 3, 12, 9, 6 into an empty B+ tree with internal order 3 and leaves of at most 2 keys (left-biased splits). Number of nodes at the end?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Root [7]; internal [5] and [8 12]; leaves [1 3] [5 6] [7] [8 9] [12]: <span class="ans">8</span> nodes, 3 levels, 5 splits. Verify in the simulator.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P17</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Insert 1 … 10 in order into an empty B+ tree of order 4 (≤ 3 keys per node, left-biased). The root contains</p>
+  <ol class="opts"><li>[5]</li><li>[3 5 7]</li><li>[7]</li><li>[4 7]</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">C</span> (Figure 10.2).</p></div></details>
+</div>
+
+<div class="q nat" data-answer="2">
+  <div class="q-head"><span class="q-num">P18</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Insert 20, 10, 30, 50, 40, 60, 70, 80, 15, 25, 35 into an empty B-tree of order 5. How many splits occur?</p>
+  <details class="solution"><summary>Solution</summary><div><p>At 40 and at 80: <span class="ans">2</span>; final root [30 60].</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">P19</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>When a B+ tree leaf splits, the first key of the new right leaf is</p>
+  <ol class="opts"><li>moved to the parent and removed from the leaf</li><li>discarded</li><li>moved to the left sibling</li><li>copied to the parent and kept in the leaf</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">D</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="2">
+  <div class="q-head"><span class="q-num">P20</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>From the tree of Figure 10.4 delete 10, 15 and 70 (borrow if possible, else merge). How many levels remain?</p>
+  <details class="solution"><summary>Solution</summary><div><p>The merge after deleting 70 cascades to the root: final tree [30 50] over [20 25] [30 35 40] [50 60 80] — <span class="ans">2</span> levels.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="5">
+  <div class="q-head"><span class="q-num">P21</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>A B-tree has minimum degree t = 3 (CLRS definition). Maximum number of keys in a node?</p>
+  <details class="solution"><summary>Solution</summary><div><p>2t − 1 = <span class="ans">5</span> (max 6 children = order 6 in these notes' convention).</p></div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="revision">
+<h2>Traps and quick revision</h2>
+
+<div class="callout trap">
+  <div class="callout-title">Mistakes that cost marks</div>
+  <ul>
+    <li>Using the leaf formula for an internal node (or adding record pointers to B+ internal nodes).</li>
+    <li>Forgetting the next-leaf pointer in the leaf-order formula.</li>
+    <li>Reading "order" as max keys when the question means max children (or CLRS minimum degree) — off by one or by a factor of 2.</li>
+    <li>Rounding the order up: it is always ⌊…⌋.</li>
+    <li>Pushing up (removing) the middle key of a B+ leaf split — leaves keep every key.</li>
+    <li>Confusing levels and height-in-edges.</li>
+    <li>Forgetting the data-block access when counting disk accesses to a record.</li>
+    <li>Using ⌈p/2⌉ keys instead of ⌈p/2⌉ children (⌈p/2⌉ − 1 keys) for the internal-node minimum.</li>
+    <li>Ignoring the split bias in "number of splits / nodes" questions.</li>
+  </ul>
+</div>
+
+<div class="quick-rev">
+  <ul>
+    <li>One node = one disk block; cost = nodes visited.</li>
+    <li>Order p = max children; max keys p − 1.</li>
+    <li>Non-root internal ≥ ⌈p/2⌉ children; root ≥ 2 children; all leaves at one level.</li>
+    <li>B-tree: keys + data pointers in every node; each key once.</li>
+    <li>B+ tree: data pointers only in leaves; leaves linked; internal keys are copies.</li>
+    <li>B+ internal: p·P + (p−1)K ≤ B. B+ leaf: n(K + Pr) + P ≤ B. B-tree: p·P + (p−1)(K + Pr) ≤ B.</li>
+    <li>B+ fan-out ≥ B-tree fan-out → B+ tree is never taller.</li>
+    <li>B-tree max keys p<sup>L</sup> − 1; min keys 2⌈p/2⌉<sup>L−1</sup> − 1.</li>
+    <li>B+ max keys p<sup>L−1</sup>·m; min 2⌈p/2⌉<sup>L−2</sup>⌈m/2⌉.</li>
+    <li>Max nodes (p<sup>L</sup> − 1)/(p − 1).</li>
+    <li>Accesses to a record = levels + 1.</li>
+    <li>Average fill ≈ 69 % (ln 2).</li>
+    <li>Leaf split: copy up the first key of the right leaf.</li>
+    <li>Internal / B-tree split: push up the middle key.</li>
+    <li>Root split is the only way the tree grows taller.</li>
+    <li>Splits (insert only) = final nodes − 1.</li>
+    <li>Underflow: borrow from a sibling with spare keys, else merge; merges can cascade to the root.</li>
+    <li>B-tree delete from an internal node: swap with in-order predecessor, delete from the leaf.</li>
+    <li>Range query: find the start leaf, follow the chain; unclustered → one data block per match.</li>
+    <li>Bulk loading: sort, pack leaves, build upward.</li>
+    <li>CLRS minimum degree t: 2t children, 2t − 1 keys max, t − 1 keys min.</li>
+  </ul>
+</div>
+</section>
+
+
+</main>
+
+<aside id="toc" aria-label="On this page"></aside>
+</div>
+
+<script src="assets/db-core.js"></script>
+<script src="assets/db-rel.js"></script>
+<script src="assets/db-fd.js"></script>
+<script src="assets/db-store.js"></script>
+<script src="assets/db-tx.js"></script>
+</body>
+</html>

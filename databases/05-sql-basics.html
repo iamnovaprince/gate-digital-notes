@@ -1,0 +1,812 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>05 · SQL I: Queries, NULLs, Aggregation — GATE CSE Databases</title>
+<script>(function(){try{var t=localStorage.getItem('db-theme');if(!t)t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.setAttribute('data-theme',t);}catch(e){}})();</script>
+<link rel="stylesheet" href="assets/db.css">
+</head>
+<body data-page="05">
+<svg class="svg-defs" aria-hidden="true" focusable="false"><defs>
+  <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c1" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c2" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c3" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c4" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c5" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c6" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c6" d="M0,0 L10,5 L0,10 z"/></marker>
+</defs></svg>
+
+<script type="text/plain" class="db-data" id="co">
+Emp(eid, ename, dept, salary, mgr)
+1 | Ravi | CS | 50000 | NULL
+2 | Meena | CS | 40000 | 1
+3 | Arun | EE | 45000 | NULL
+4 | Kiran | EE | NULL | 3
+5 | Neha | ME | 30000 | 3
+6 | Om | NULL | 25000 | 1
+7 | Priya | CS | 40000 | 1
+
+Dept(dname, building, budget)
+CS | B1 | 100000
+EE | B2 | 80000
+ME | B1 | NULL
+CE | B3 | 50000
+</script>
+
+<div class="app">
+<nav id="sidebar" aria-label="Chapters"></nav>
+
+<main class="content">
+
+<header class="chapter-hero">
+  <div class="eyebrow">Chapter 05 · Query languages</div>
+  <h1>SQL I: Definitions, Single-Block Queries, NULLs and Aggregation</h1>
+  <p class="lede">SQL is the language every DBMS actually speaks, and GATE's favourite SQL question is an <em>output question</em>: here is a
+  database, here is a query, how many rows (or what value) does it return? Getting these right needs four precise mental models —
+  the conceptual evaluation order of a query block, bag (duplicate-keeping) semantics, three-valued logic with NULL, and the exact
+  NULL rules of the aggregate functions. This chapter builds all four, plus the DDL and DML you need to read a schema and predict the
+  effect of INSERT, UPDATE and DELETE. Nested queries, views and triggers follow in chapter 06.</p>
+  <div class="meta-row">
+    <span class="chip c1"><b>Syllabus</b> Relational model: SQL</span>
+    <span class="chip c4"><b>GATE weight</b> ≈ 1–2 questions / year (SQL overall)</span>
+    <span class="chip c2"><b>Reading</b> ~2.5 h</span>
+  </div>
+</header>
+
+<div class="radar">
+  <div class="radar-title">🎯 Exam radar: how GATE tests this chapter</div>
+  <ul>
+    <li><span class="r-topic">Output / row-count questions</span><span class="r-bar" style="--v:95%"></span><span class="r-note">Count rows or compute an aggregate for a given instance; GROUP BY / HAVING and joins are the usual twist.</span></li>
+    <li><span class="r-topic">NULL behaviour</span><span class="r-bar" style="--v:75%"></span><span class="r-note">Comparisons with NULL are UNKNOWN; COUNT(*) vs COUNT(col); AVG skips NULLs; NULL group.</span></li>
+    <li><span class="r-topic">Aggregation &amp; grouping rules</span><span class="r-bar" style="--v:60%"></span><span class="r-note">Which queries are legal; WHERE vs HAVING; aggregates on empty input.</span></li>
+    <li><span class="r-topic">Bag semantics &amp; set operations</span><span class="r-bar" style="--v:50%"></span><span class="r-note">DISTINCT; UNION vs UNION ALL; INTERSECT / EXCEPT ALL counts.</span></li>
+    <li><span class="r-topic">Join variants</span><span class="r-bar" style="--v:45%"></span><span class="r-note">NATURAL JOIN with no common column is a cross product; outer-join row counts.</span></li>
+    <li><span class="r-topic">DDL / DML semantics</span><span class="r-bar" style="--v:30%"></span><span class="r-note">Constraints, DELETE vs TRUNCATE vs DROP, set-at-a-time UPDATE / DELETE.</span></li>
+  </ul>
+</div>
+
+<!-- ============================================================ -->
+<section id="sql-overview">
+<h2>SQL at a glance</h2>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Sub-language</th><th>Statements</th><th>Purpose</th></tr></thead>
+<tbody>
+<tr><td><b>DDL</b> data definition</td><td>CREATE, ALTER, DROP, TRUNCATE, RENAME</td><td>define schemas, tables, constraints, views, indexes</td></tr>
+<tr><td><b>DML</b> data manipulation</td><td>SELECT, INSERT, UPDATE, DELETE</td><td>query and change data</td></tr>
+<tr><td><b>DCL</b> data control</td><td>GRANT, REVOKE</td><td>privileges (chapter 06)</td></tr>
+<tr><td><b>TCL</b> transaction control</td><td>COMMIT, ROLLBACK, SAVEPOINT</td><td>transactions (chapter 11)</td></tr>
+</tbody></table></div>
+
+<div class="callout exam">
+  <div class="callout-title">SQL is not relational algebra</div>
+  <ul>
+    <li><strong>Bags, not sets.</strong> A table may contain duplicate rows and SELECT keeps duplicates unless you write DISTINCT. Only
+    UNION / INTERSECT / EXCEPT (without ALL) remove them.</li>
+    <li><strong>NULL.</strong> A cell may hold NULL ("unknown / not applicable"); comparisons with it are UNKNOWN, a third truth value.</li>
+    <li><strong>Aggregation, ordering, outer joins</strong> are built in.</li>
+  </ul>
+</div>
+
+<p>All examples use the company database below (loaded into the widgets). Note the NULLs: Kiran's salary, Om's department,
+the managers of Ravi and Arun, the ME budget. Department <code>CE</code> has no employees.</p>
+<div class="rel-grid">
+<div class="tbl-wrap"><table class="tbl rel dense"><caption><b>Emp</b></caption><thead><tr><th><u>eid</u></th><th>ename</th><th>dept</th><th>salary</th><th>mgr</th></tr></thead><tbody>
+<tr><td>1</td><td>Ravi</td><td>CS</td><td>50000</td><td class="null">NULL</td></tr>
+<tr><td>2</td><td>Meena</td><td>CS</td><td>40000</td><td>1</td></tr>
+<tr><td>3</td><td>Arun</td><td>EE</td><td>45000</td><td class="null">NULL</td></tr>
+<tr><td>4</td><td>Kiran</td><td>EE</td><td class="null">NULL</td><td>3</td></tr>
+<tr><td>5</td><td>Neha</td><td>ME</td><td>30000</td><td>3</td></tr>
+<tr><td>6</td><td>Om</td><td class="null">NULL</td><td>25000</td><td>1</td></tr>
+<tr><td>7</td><td>Priya</td><td>CS</td><td>40000</td><td>1</td></tr></tbody></table></div>
+<div class="tbl-wrap"><table class="tbl rel dense"><caption><b>Dept</b></caption><thead><tr><th><u>dname</u></th><th>building</th><th>budget</th></tr></thead><tbody>
+<tr><td>CS</td><td>B1</td><td>100000</td></tr><tr><td>EE</td><td>B2</td><td>80000</td></tr><tr><td>ME</td><td>B1</td><td class="null">NULL</td></tr><tr><td>CE</td><td>B3</td><td>50000</td></tr></tbody></table></div>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="ddl">
+<h2>Data definition: CREATE, ALTER, DROP</h2>
+
+<pre><code class="sql">CREATE TABLE Dept (
+  dname    VARCHAR(10)   PRIMARY KEY,
+  building VARCHAR(5)    NOT NULL,
+  budget   NUMERIC(10,2) CHECK (budget &gt; 0)
+);
+
+CREATE TABLE Emp (
+  eid    INT           PRIMARY KEY,
+  ename  VARCHAR(30)   NOT NULL,
+  dept   VARCHAR(10)   REFERENCES Dept(dname) ON DELETE SET NULL ON UPDATE CASCADE,
+  salary NUMERIC(8,2)  DEFAULT 30000 CHECK (salary &gt;= 0),
+  mgr    INT,
+  email  VARCHAR(40)   UNIQUE,
+  FOREIGN KEY (mgr) REFERENCES Emp(eid)          -- self-reference; default action NO ACTION
+);</code></pre>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Element</th><th>Meaning</th><th>Exam point</th></tr></thead>
+<tbody>
+<tr><td>Types</td><td><code>CHAR(n)</code> fixed length (padded), <code>VARCHAR(n)</code> variable, <code>INT</code>, <code>SMALLINT</code>, <code>NUMERIC(p,d)</code> (p digits, d after the point), <code>REAL</code>, <code>FLOAT(n)</code>, <code>DATE</code>, <code>TIME</code>, <code>TIMESTAMP</code></td><td>NUMERIC(8,2) holds up to 999999.99</td></tr>
+<tr><td><code>PRIMARY KEY</code></td><td>UNIQUE + NOT NULL; one per table (may span columns)</td><td>a composite PK needs a table-level clause</td></tr>
+<tr><td><code>UNIQUE</code></td><td>no two rows with equal non-NULL values</td><td>several NULLs are allowed in a UNIQUE column (standard)</td></tr>
+<tr><td><code>NOT NULL</code></td><td>NULL rejected</td><td>—</td></tr>
+<tr><td><code>DEFAULT v</code></td><td>value used when an INSERT omits the column</td><td>without DEFAULT the omitted column gets NULL</td></tr>
+<tr><td><code>CHECK (P)</code></td><td>every row must not make P <b>FALSE</b></td><td>a row with budget NULL passes <code>CHECK (budget &gt; 0)</code>: UNKNOWN is accepted</td></tr>
+<tr><td><code>FOREIGN KEY … REFERENCES</code></td><td>value must be NULL or match a key of the referenced table</td><td>referenced columns must be PRIMARY KEY or UNIQUE</td></tr>
+<tr><td><code>ON DELETE / ON UPDATE</code></td><td>CASCADE, SET NULL, SET DEFAULT, RESTRICT, NO ACTION (default)</td><td>default rejects deleting a referenced row (chapter 02 simulator)</td></tr>
+</tbody></table></div>
+
+<pre><code class="sql">ALTER TABLE Emp ADD phone VARCHAR(12);          -- new column, NULL in existing rows
+ALTER TABLE Emp DROP COLUMN phone;
+ALTER TABLE Emp ADD CONSTRAINT chk_sal CHECK (salary &lt; 1000000);
+DROP TABLE Emp;          -- schema and data gone
+DELETE FROM Emp;         -- all rows gone, table remains; row-by-row, logged, can be rolled back, fires triggers
+TRUNCATE TABLE Emp;      -- all rows gone, table remains; deallocates pages, no WHERE, no row triggers</code></pre>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th></th><th>DELETE</th><th>TRUNCATE</th><th>DROP</th></tr></thead>
+<tbody>
+<tr><td>Kind</td><td>DML</td><td>DDL</td><td>DDL</td></tr>
+<tr><td>WHERE clause</td><td class="yes">yes</td><td class="no">no</td><td class="no">no</td></tr>
+<tr><td>Table definition kept</td><td class="yes">yes</td><td class="yes">yes</td><td class="no">no</td></tr>
+<tr><td>Row-level triggers fire</td><td class="yes">yes</td><td class="no">no</td><td class="no">no</td></tr>
+<tr><td>Speed on a large table</td><td>slow (per-row logging)</td><td>fast</td><td>fast</td></tr>
+</tbody></table></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="select-semantics">
+<h2>The SELECT–FROM–WHERE block and its meaning</h2>
+
+<pre><code class="sql">SELECT [DISTINCT] A1, A2, …      -- π  (without duplicate removal)
+FROM   R1, R2, …                  -- ×
+WHERE  P;                         -- σ</code></pre>
+
+<p>Meaning: form the Cartesian product of the FROM tables, keep the rows for which P is <strong>TRUE</strong>, and output the SELECT
+expressions for each kept row — <em>one output row per kept row</em>, duplicates included. In RA terms it is
+<span class="ra">π<sub>A1,A2,…</sub>(σ<sub>P</sub>(R1 × R2 × …))</span> evaluated on bags. A FROM table may get an alias
+(<code>Emp e</code> or <code>Emp AS e</code>), needed when a table appears twice (self-join).</p>
+
+<h3>Conceptual evaluation order</h3>
+<figure class="diagram">
+<svg viewBox="0 0 800 150" role="img" aria-label="Conceptual evaluation order of an SQL query">
+  <rect class="box c1" x="5" y="40" width="80" height="50" rx="6"/><text class="txt mid bold small" x="45" y="62">FROM</text><text class="txt mid tiny" x="45" y="80">× / joins</text>
+  <rect class="box c1" x="105" y="40" width="80" height="50" rx="6"/><text class="txt mid bold small" x="145" y="62">WHERE</text><text class="txt mid tiny" x="145" y="80">rows: TRUE only</text>
+  <rect class="box c4" x="205" y="40" width="90" height="50" rx="6"/><text class="txt mid bold small" x="250" y="62">GROUP BY</text><text class="txt mid tiny" x="250" y="80">form groups</text>
+  <rect class="box c4" x="315" y="40" width="80" height="50" rx="6"/><text class="txt mid bold small" x="355" y="62">HAVING</text><text class="txt mid tiny" x="355" y="80">groups: TRUE</text>
+  <rect class="box c3" x="415" y="40" width="80" height="50" rx="6"/><text class="txt mid bold small" x="455" y="62">SELECT</text><text class="txt mid tiny" x="455" y="80">expressions</text>
+  <rect class="box c3" x="515" y="40" width="85" height="50" rx="6"/><text class="txt mid bold small" x="557" y="62">DISTINCT</text><text class="txt mid tiny" x="557" y="80">drop dups</text>
+  <rect class="box c2" x="620" y="40" width="85" height="50" rx="6"/><text class="txt mid bold small" x="662" y="62">ORDER BY</text><text class="txt mid tiny" x="662" y="80">sort</text>
+  <rect class="box c2" x="725" y="40" width="70" height="50" rx="6"/><text class="txt mid bold small" x="760" y="62">LIMIT</text><text class="txt mid tiny" x="760" y="80">first k</text>
+  <line class="ln" x1="85" y1="65" x2="103" y2="65" marker-end="url(#arr)"/><line class="ln" x1="185" y1="65" x2="203" y2="65" marker-end="url(#arr)"/>
+  <line class="ln" x1="295" y1="65" x2="313" y2="65" marker-end="url(#arr)"/><line class="ln" x1="395" y1="65" x2="413" y2="65" marker-end="url(#arr)"/>
+  <line class="ln" x1="495" y1="65" x2="513" y2="65" marker-end="url(#arr)"/><line class="ln" x1="600" y1="65" x2="618" y2="65" marker-end="url(#arr)"/>
+  <line class="ln" x1="705" y1="65" x2="723" y2="65" marker-end="url(#arr)"/>
+  <text class="txt tiny muted mid" x="145" y="115">no aggregates here</text>
+  <text class="txt tiny muted mid" x="355" y="115">aggregates allowed</text>
+  <text class="txt tiny muted mid" x="455" y="115">aliases defined here</text>
+  <text class="txt tiny muted mid" x="662" y="115">may use aliases</text>
+  <text class="txt tiny c1" x="5" y="25">rows</text><text class="txt tiny c4" x="205" y="25">groups</text><text class="txt tiny c3" x="415" y="25">output rows</text>
+</svg>
+<figcaption><b>Figure 5.1</b> The order in which a query block is <em>conceptually</em> evaluated (the optimiser may reorder physically, but the result must be the same). It explains why WHERE cannot use an aggregate or a SELECT alias, while ORDER BY can use an alias.</figcaption>
+</figure>
+
+<div class="sql-run" data-db="co">---
+SELECT ename, salary * 12 AS annual FROM Emp WHERE dept = 'EE';
+SELECT dept FROM Emp;
+SELECT DISTINCT dept FROM Emp;
+SELECT e.ename, d.building FROM Emp e, Dept d WHERE e.dept = d.dname AND d.building = 'B1';</div>
+<p class="small muted">Arithmetic with NULL gives NULL (Kiran's annual salary). <code>SELECT dept</code> returns 7 rows with repeats;
+<code>DISTINCT</code> returns 4 (NULL counts as one value for DISTINCT).</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="where-predicates">
+<h2>WHERE predicates: comparisons, BETWEEN, IN, LIKE</h2>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Predicate</th><th>Meaning</th><th>Example on Emp</th><th>Rows</th></tr></thead>
+<tbody>
+<tr><td><code>=, &lt;&gt;, &lt;, &lt;=, &gt;, &gt;=</code></td><td>comparison (UNKNOWN if either side is NULL)</td><td><code>dept &lt;&gt; 'CS'</code></td><td>Arun, Kiran, Neha (Om's NULL is not "not CS")</td></tr>
+<tr><td><code>x BETWEEN a AND b</code></td><td>a ≤ x ≤ b, <b>inclusive</b></td><td><code>salary BETWEEN 30000 AND 45000</code></td><td>Meena, Arun, Neha, Priya</td></tr>
+<tr><td><code>x IN (v1, v2, …)</code></td><td>x = v1 OR x = v2 OR …</td><td><code>dept IN ('CS', 'ME')</code></td><td>Ravi, Meena, Neha, Priya</td></tr>
+<tr><td><code>s LIKE p</code></td><td><code>%</code> any string (also empty), <code>_</code> exactly one character; case-sensitive in standard SQL</td><td><code>ename LIKE '_e%'</code></td><td>Meena, Neha</td></tr>
+<tr><td></td><td></td><td><code>ename LIKE '%a'</code></td><td>Meena, Neha, Priya</td></tr>
+<tr><td></td><td></td><td><code>ename LIKE '____'</code> (four underscores)</td><td>Ravi, Arun, Neha</td></tr>
+<tr><td><code>LIKE … ESCAPE '\'</code></td><td>match a literal % or _</td><td><code>code LIKE '10\%%' ESCAPE '\'</code></td><td>strings starting with "10%"</td></tr>
+<tr><td><code>x IS [NOT] NULL</code></td><td>the only correct NULL test</td><td><code>mgr IS NULL</code></td><td>Ravi, Arun</td></tr>
+</tbody></table></div>
+
+<div class="callout note">
+  <div class="callout-title">Operator precedence</div>
+  <p>NOT binds tighter than AND, and AND tighter than OR. <code>salary &gt; 40000 AND dept = 'CS' OR mgr = 3</code> means
+  <code>(salary &gt; 40000 AND dept = 'CS') OR mgr = 3</code> → Ravi, Kiran, Neha (3 rows), whereas
+  <code>salary &gt; 40000 AND (dept = 'CS' OR mgr = 3)</code> → only Ravi (1 row). String functions: <code>||</code> concatenation,
+  <code>UPPER</code>, <code>LOWER</code>, <code>TRIM</code>, <code>SUBSTRING</code>, <code>CHAR_LENGTH</code>.</p>
+</div>
+
+<h3>ORDER BY and LIMIT</h3>
+<p><code>ORDER BY k1 [ASC|DESC], k2 [ASC|DESC], …</code> sorts by k1, breaking ties by k2, and so on; ASC is the default. The
+standard leaves the position of NULLs to the implementation (<code>NULLS FIRST / LAST</code> override it). <b>Convention in these
+notes and the widget: NULL sorts as the smallest value</b> — first in ASC, last in DESC (MySQL and SQL Server behave like this;
+PostgreSQL and Oracle put NULLs last in ASC). <code>LIMIT k</code> / <code>FETCH FIRST k ROWS ONLY</code> keeps the first k rows.</p>
+
+<div class="sql-run" data-db="co">---
+SELECT ename, salary FROM Emp ORDER BY salary DESC, ename;
+SELECT ename, dept, salary FROM Emp ORDER BY dept, salary DESC;
+SELECT ename FROM Emp ORDER BY salary DESC LIMIT 3;
+SELECT ename FROM Emp WHERE salary &gt; 40000 AND dept = 'CS' OR mgr = 3</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="nulls">
+<h2>NULL and three-valued logic</h2>
+
+<p>Any comparison involving NULL (including <code>NULL = NULL</code>) evaluates to <strong>UNKNOWN</strong>. Arithmetic with NULL
+gives NULL. The connectives extend to three values as follows (U = UNKNOWN):</p>
+
+<div class="grid-3">
+<div class="tbl-wrap"><table class="tbl center-cols dense"><caption><b>AND</b></caption><thead><tr><th></th><th>T</th><th>U</th><th>F</th></tr></thead><tbody>
+<tr><th>T</th><td>T</td><td>U</td><td>F</td></tr><tr><th>U</th><td>U</td><td>U</td><td>F</td></tr><tr><th>F</th><td>F</td><td>F</td><td>F</td></tr></tbody></table></div>
+<div class="tbl-wrap"><table class="tbl center-cols dense"><caption><b>OR</b></caption><thead><tr><th></th><th>T</th><th>U</th><th>F</th></tr></thead><tbody>
+<tr><th>T</th><td>T</td><td>T</td><td>T</td></tr><tr><th>U</th><td>T</td><td>U</td><td>U</td></tr><tr><th>F</th><td>T</td><td>U</td><td>F</td></tr></tbody></table></div>
+<div class="tbl-wrap"><table class="tbl center-cols dense"><caption><b>NOT</b></caption><thead><tr><th>x</th><th>NOT x</th></tr></thead><tbody>
+<tr><td>T</td><td>F</td></tr><tr><td>U</td><td>U</td></tr><tr><td>F</td><td>T</td></tr></tbody></table></div>
+</div>
+<p class="small">Memory aid: T = 1, U = ½, F = 0; AND = min, OR = max, NOT x = 1 − x.</p>
+
+<div class="callout def">
+  <div class="callout-title">Where the truth value is used</div>
+  <ul>
+    <li><b>WHERE, HAVING, ON, CASE WHEN</b> keep / take a row only if the condition is <b>TRUE</b> (UNKNOWN behaves like FALSE).</li>
+    <li><b>CHECK</b> rejects a row only if the condition is <b>FALSE</b> (UNKNOWN passes).</li>
+    <li><b>DISTINCT, GROUP BY, UNION / INTERSECT / EXCEPT</b> treat two NULLs as <em>the same</em> ("not distinct").</li>
+    <li><code>x IS NULL</code>, <code>x IS NOT NULL</code> are always TRUE or FALSE; <code>P IS UNKNOWN</code> tests a truth value.</li>
+  </ul>
+</div>
+
+<p>Consequences on Emp: <code>WHERE salary &gt; 40000 OR salary &lt;= 40000</code> returns 6 rows, not 7 — Kiran's NULL makes both
+sides UNKNOWN. <code>WHERE salary = salary</code> also returns 6. <code>WHERE mgr = NULL</code> returns nothing; write
+<code>mgr IS NULL</code>. <code>NOT (salary &gt; 40000)</code> returns 4 rows (NOT UNKNOWN is still UNKNOWN).</p>
+
+<div class="drill" data-options="TRUE|FALSE|UNKNOWN" data-title="Drill: value of the condition">
+  <div class="drill-item" data-a="UNKNOWN" data-why="Any comparison with NULL is UNKNOWN, even NULL = NULL.">NULL = NULL</div>
+  <div class="drill-item" data-a="TRUE" data-why="IS NULL is a two-valued test.">NULL IS NULL</div>
+  <div class="drill-item" data-a="TRUE" data-why="OR is TRUE as soon as one side is TRUE.">1 = 1 OR NULL = 1</div>
+  <div class="drill-item" data-a="FALSE" data-why="AND is FALSE as soon as one side is FALSE.">1 = 2 AND NULL = 1</div>
+  <div class="drill-item" data-a="UNKNOWN" data-why="NOT UNKNOWN = UNKNOWN.">NOT (NULL &gt; 5)</div>
+  <div class="drill-item" data-a="UNKNOWN" data-why="3 = 1 F, 3 = 2 F, 3 = NULL U; F OR F OR U = U.">3 IN (1, 2, NULL)</div>
+  <div class="drill-item" data-a="TRUE" data-why="1 = 1 is TRUE, so the OR is TRUE.">1 IN (1, NULL)</div>
+  <div class="drill-item" data-a="UNKNOWN" data-why="NOT IN = AND of ≠; 3 ≠ NULL is UNKNOWN, so the whole is at best UNKNOWN. Hence NOT IN over a list with NULL never returns TRUE.">3 NOT IN (1, 2, NULL)</div>
+  <div class="drill-item" data-a="UNKNOWN" data-why="BETWEEN = (NULL ≥ 1 AND NULL ≤ 5) = U AND U.">NULL BETWEEN 1 AND 5</div>
+  <div class="drill-item" data-a="UNKNOWN" data-why="TRUE AND UNKNOWN = UNKNOWN.">5 &gt; 3 AND NULL &lt; 2</div>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="aggregates">
+<h2>Aggregate functions and their NULL rules</h2>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Function</th><th>NULLs in the input</th><th>On empty input</th><th>On Emp</th></tr></thead>
+<tbody>
+<tr><td><code>COUNT(*)</code></td><td>counts rows, NULLs included</td><td>0</td><td>7</td></tr>
+<tr><td><code>COUNT(col)</code></td><td>counts non-NULL values</td><td>0</td><td>COUNT(salary) = 6, COUNT(dept) = 6, COUNT(mgr) = 5</td></tr>
+<tr><td><code>COUNT(DISTINCT col)</code></td><td>distinct non-NULL values</td><td>0</td><td>COUNT(DISTINCT dept) = 3, COUNT(DISTINCT salary) = 5, COUNT(DISTINCT mgr) = 2</td></tr>
+<tr><td><code>SUM(col)</code></td><td>ignored</td><td><b>NULL</b></td><td>230000</td></tr>
+<tr><td><code>AVG(col)</code></td><td>ignored (sum / count of non-NULLs)</td><td><b>NULL</b></td><td>230000 / 6 = 38333.33</td></tr>
+<tr><td><code>MIN / MAX(col)</code></td><td>ignored</td><td><b>NULL</b></td><td>25000 / 50000</td></tr>
+</tbody></table></div>
+
+<div class="callout trap">
+  <div class="callout-title">Trap: AVG(salary) ≠ SUM(salary) / COUNT(*)</div>
+  <p>AVG divides by the number of <em>non-NULL</em> salaries: 230000 / 6 = 38333.33. SUM(salary) / COUNT(*) divides by 7: 32857.14.
+  Only if the column has no NULLs are they equal. Similarly SUM(a + b) may differ from SUM(a) + SUM(b): a row where only b is
+  NULL contributes to SUM(a) but not to SUM(a + b).</p>
+</div>
+
+<p>Aggregates collapse their input to one row when there is no GROUP BY. A plain column cannot appear next to an aggregate then:
+<code>SELECT eid, MAX(salary) FROM Emp</code> is illegal. An aggregate cannot appear in WHERE (rows are filtered before
+aggregation), and standard SQL does not allow nesting, e.g. <code>MAX(COUNT(*))</code>.</p>
+
+<div class="sql-run" data-db="co">---
+SELECT COUNT(*), COUNT(salary), COUNT(dept), COUNT(DISTINCT dept), COUNT(DISTINCT salary) FROM Emp;
+SELECT SUM(salary), AVG(salary), MIN(salary), MAX(salary), SUM(salary) / COUNT(*) FROM Emp;
+SELECT COUNT(*), SUM(salary), MAX(salary) FROM Emp WHERE salary &gt; 100000;
+SELECT SUM(budget), AVG(budget), COUNT(budget), COUNT(*) FROM Dept</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="group-by">
+<h2>GROUP BY and HAVING</h2>
+
+<p><code>GROUP BY g1, g2</code> partitions the rows that survived WHERE into groups with equal (g1, g2); <strong>all NULLs of a grouping
+column fall into one group</strong>. Each group produces <em>one</em> output row, so the SELECT list may contain only grouping columns,
+aggregates, and constants / expressions over them. <code>HAVING</code> filters <em>groups</em> (it may use aggregates); WHERE filters
+<em>rows</em> before grouping.</p>
+
+<div class="sql-run" data-db="co" data-steps="1">---
+SELECT dept, COUNT(*) AS n, AVG(salary) AS avg_sal FROM Emp GROUP BY dept;
+SELECT dept, COUNT(*) FROM Emp WHERE salary &gt; 35000 GROUP BY dept HAVING COUNT(*) &gt;= 2;
+SELECT mgr, COUNT(*) FROM Emp GROUP BY mgr;
+SELECT dept, SUM(salary) FROM Emp GROUP BY dept HAVING SUM(salary) &gt; 50000</div>
+<p class="small muted">Open "Conceptual evaluation steps" under a result to see the rows after FROM / WHERE and each group.</p>
+
+<div class="grid-2">
+<div class="card c1"><h4>WHERE</h4>
+<ul><li>tests individual rows</li><li>runs before grouping</li><li>no aggregates</li><li>cheaper: discards rows early</li></ul></div>
+<div class="card c4"><h4>HAVING</h4>
+<ul><li>tests whole groups</li><li>runs after grouping</li><li>aggregates allowed (even ones not in SELECT)</li><li>without GROUP BY: the whole table is one group</li></ul></div>
+</div>
+
+<p>Trace of the second query: WHERE keeps salaries above 35000 → Ravi, Meena, Arun, Priya (Kiran's NULL fails). Groups: CS {Ravi, Meena,
+Priya}, EE {Arun}. HAVING COUNT(*) ≥ 2 keeps CS only → one row (CS, 3). Without the WHERE, EE would have 2 rows and qualify.</p>
+
+<div class="drill" data-options="Valid|Invalid" data-title="Drill: is the query legal standard SQL?">
+  <div class="drill-item" data-a="Invalid" data-why="ename is neither grouped nor aggregated: a group has many enames.">SELECT ename, dept FROM Emp GROUP BY dept</div>
+  <div class="drill-item" data-a="Valid" data-why="Grouping column plus an aggregate.">SELECT dept, COUNT(*) FROM Emp GROUP BY dept</div>
+  <div class="drill-item" data-a="Invalid" data-why="WHERE is evaluated per row, before groups exist.">SELECT dept FROM Emp WHERE COUNT(*) &gt; 1 GROUP BY dept</div>
+  <div class="drill-item" data-a="Valid" data-why="HAVING may use an aggregate that is not in the SELECT list.">SELECT dept FROM Emp GROUP BY dept HAVING MAX(salary) &gt; 40000</div>
+  <div class="drill-item" data-a="Valid" data-why="Without GROUP BY the whole table is one group; returns 7.">SELECT COUNT(*) FROM Emp HAVING COUNT(*) &gt; 2</div>
+  <div class="drill-item" data-a="Invalid" data-why="eid is not aggregated and there is no GROUP BY.">SELECT eid, MAX(salary) FROM Emp</div>
+  <div class="drill-item" data-a="Invalid" data-why="Standard SQL forbids nested aggregates (use a subquery / derived table).">SELECT MAX(COUNT(*)) FROM Emp GROUP BY dept</div>
+  <div class="drill-item" data-a="Valid" data-why="ORDER BY may use a column that is not selected (when there is no DISTINCT).">SELECT ename FROM Emp ORDER BY salary</div>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="set-operations">
+<h2>Set operations and bag semantics</h2>
+
+<p><code>UNION</code>, <code>INTERSECT</code>, <code>EXCEPT</code> (Oracle: MINUS) need union-compatible operands (same number of columns,
+compatible types) and <strong>remove duplicates</strong>. With <code>ALL</code> they work on bags: if a row occurs m times on the left and
+n times on the right, it occurs</p>
+<div class="formula">
+  <div class="f-name">Multiplicities with ALL</div>
+  <div class="f-expr">UNION ALL: m + n &nbsp;·&nbsp; INTERSECT ALL: min(m, n) &nbsp;·&nbsp; EXCEPT ALL: max(m − n, 0)</div>
+  <div class="f-where">Without ALL the result is a set: a row appears once if it appears in either (UNION), both (INTERSECT), or the left but not the right (EXCEPT). NULLs compare as equal here.</div>
+</div>
+
+<p>Example: R(a) = {1, 1, 1, 2, 3, NULL}, S(a) = {1, 1, 2, 2, 4, NULL}.</p>
+<div class="tbl-wrap"><table class="tbl center-cols">
+<thead><tr><th>Operation</th><th>Result</th><th>Rows</th></tr></thead>
+<tbody>
+<tr><td>R UNION S</td><td>{1, 2, 3, 4, NULL}</td><td>5</td></tr>
+<tr><td>R UNION ALL S</td><td>all 6 + 6 rows</td><td>12</td></tr>
+<tr><td>R INTERSECT S</td><td>{1, 2, NULL}</td><td>3</td></tr>
+<tr><td>R INTERSECT ALL S</td><td>{1, 1, 2, NULL}</td><td>4</td></tr>
+<tr><td>R EXCEPT S</td><td>{3}</td><td>1</td></tr>
+<tr><td>R EXCEPT ALL S</td><td>{1, 3} (1: 3 − 2 = 1; 2: 1 − 2 → 0)</td><td>2</td></tr>
+<tr><td>S EXCEPT ALL R</td><td>{2, 4}</td><td>2</td></tr>
+</tbody></table></div>
+
+<div class="sql-run">R(a)
+1
+1
+1
+2
+3
+NULL
+
+S(a)
+1
+1
+2
+2
+4
+NULL
+---
+SELECT a FROM R UNION SELECT a FROM S;
+SELECT a FROM R UNION ALL SELECT a FROM S;
+SELECT a FROM R INTERSECT ALL SELECT a FROM S;
+SELECT a FROM R EXCEPT ALL SELECT a FROM S;
+SELECT COUNT(*) FROM R JOIN S USING (a);
+SELECT COUNT(*) FROM R, S</div>
+<p class="small muted">The join on <code>a</code> gives 3·2 (value 1) + 1·2 (value 2) = 8 rows: duplicates multiply, and NULL never joins
+(NULL = NULL is UNKNOWN) even though INTERSECT matched the NULLs.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="joins">
+<h2>Joins in the FROM clause</h2>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Syntax</th><th>Meaning</th><th>Emp with Dept (on dept = dname)</th></tr></thead>
+<tbody>
+<tr><td><code>FROM Emp, Dept</code> / <code>CROSS JOIN</code></td><td>Cartesian product</td><td>7 × 4 = 28 rows</td></tr>
+<tr><td><code>Emp JOIN Dept ON Emp.dept = Dept.dname</code></td><td>inner (theta) join; same as product + WHERE</td><td>6 (Om's NULL dept matches nothing)</td></tr>
+<tr><td><code>R JOIN S USING (a)</code></td><td>equi-join on the named common columns, one copy of each</td><td>— (no common column name)</td></tr>
+<tr><td><code>Emp NATURAL JOIN Dept</code></td><td>equi-join on <em>all</em> same-named columns; none → cross product</td><td><b>28</b>! (dept ≠ dname)</td></tr>
+<tr><td><code>Emp LEFT JOIN Dept ON …</code></td><td>inner join + unmatched left rows padded with NULLs</td><td>7 (Om with NULL building)</td></tr>
+<tr><td><code>Emp RIGHT JOIN Dept ON …</code></td><td>inner join + unmatched right rows</td><td>7 (CE with NULL employee)</td></tr>
+<tr><td><code>Emp FULL JOIN Dept ON …</code></td><td>both</td><td>8</td></tr>
+</tbody></table></div>
+
+<figure class="diagram">
+<svg viewBox="0 0 780 150" role="img" aria-label="Row counts of join variants">
+  <rect class="box c1" x="20" y="30" width="150" height="80" rx="6"/><text class="txt mid bold" x="95" y="62">inner: 6</text><text class="txt mid tiny" x="95" y="82">matched pairs</text>
+  <rect class="box c4" x="210" y="30" width="150" height="80" rx="6"/><text class="txt mid bold" x="285" y="62">left: 6 + 1</text><text class="txt mid tiny" x="285" y="82">+ Om, Dept cols NULL</text>
+  <rect class="box c3" x="400" y="30" width="150" height="80" rx="6"/><text class="txt mid bold" x="475" y="62">right: 6 + 1</text><text class="txt mid tiny" x="475" y="82">+ CE, Emp cols NULL</text>
+  <rect class="box c2" x="590" y="30" width="170" height="80" rx="6"/><text class="txt mid bold" x="675" y="62">full: 6 + 1 + 1</text><text class="txt mid tiny" x="675" y="82">both kinds of padding</text>
+  <text class="txt tiny muted" x="20" y="140">|L ⟕ R| = |L ⋈ R| + (unmatched L rows);  |L ⟗ R| = |L ⋈ R| + unmatched L + unmatched R</text>
+</svg>
+<figcaption><b>Figure 5.2</b> Outer joins add the unmatched rows of one or both sides, padded with NULLs. Chapter 06 covers outer joins with WHERE vs ON in detail.</figcaption>
+</figure>
+
+<div class="sql-run" data-db="co">---
+SELECT COUNT(*) FROM Emp JOIN Dept ON Emp.dept = Dept.dname;
+SELECT COUNT(*) FROM Emp NATURAL JOIN Dept;
+SELECT e.ename, d.dname FROM Emp e FULL JOIN Dept d ON e.dept = d.dname;
+SELECT d.dname, COUNT(e.eid), COUNT(*) FROM Dept d LEFT JOIN Emp e ON e.dept = d.dname GROUP BY d.dname;
+SELECT e.ename, m.ename AS boss FROM Emp e, Emp m WHERE e.mgr = m.eid</div>
+<p class="small muted">Fourth query: for CE, COUNT(e.eid) = 0 but COUNT(*) = 1 — the padded row exists, its eid is NULL. Use
+COUNT(column-of-the-optional-side) to count matches. The last query is a self-join (5 employees have a manager).</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="dml">
+<h2>Modifying data: INSERT, UPDATE, DELETE</h2>
+
+<pre><code class="sql">INSERT INTO Dept VALUES ('IT', 'B4', NULL);                 -- all columns, schema order
+INSERT INTO Emp (eid, ename) VALUES (8, 'Zoya');            -- others get DEFAULT (salary 30000) or NULL
+INSERT INTO Archive SELECT * FROM Emp WHERE dept = 'ME';    -- insert a query result
+UPDATE Emp SET salary = salary * 1.1 WHERE dept = 'CS';
+DELETE FROM Emp WHERE salary &lt; (SELECT AVG(salary) FROM Emp);</code></pre>
+
+<div class="callout def">
+  <div class="callout-title">Set-at-a-time semantics</div>
+  <p>An UPDATE or DELETE first evaluates its WHERE clause (and any subquery in it) on the table <em>as it was before the statement</em>,
+  marks the qualifying rows, and only then changes them. The result never depends on the order in which rows are visited. Constraints
+  are checked at the end of the statement (or of the transaction, if deferred).</p>
+</div>
+
+<h3>DELETE below the average</h3>
+<p><code>DELETE FROM Emp WHERE salary &lt; (SELECT AVG(salary) FROM Emp)</code>: AVG is computed once, 38333.33, so Neha (30000) and
+Om (25000) are deleted — <b>2 rows</b>; Kiran's NULL salary gives UNKNOWN and stays. A naive row-at-a-time loop in eid order that
+recomputed the average after each deletion would delete Neha (average becomes 40000), then Om (average 43750), then Priya
+(40000 &lt; 43750): 3 rows. SQL forbids that behaviour.</p>
+
+<h3>UPDATE order and CASE</h3>
+<p>Policy: salaries ≥ 40000 get +1000, the others +12000. Running two UPDATEs low-first double-raises Neha: 30000 → 42000 by the first,
+then ≥ 40000 so +1000 → 43000 (total 259000). High-first gives the right totals (258000) — but a single UPDATE with CASE is
+order-independent by construction:</p>
+
+<div class="sql-run" data-db="co">---
+UPDATE Emp SET salary = CASE WHEN salary &gt;= 40000 THEN salary + 1000 ELSE salary + 12000 END;
+SELECT ename, salary FROM Emp;
+SELECT SUM(salary) FROM Emp</div>
+
+<div class="sql-run" data-db="co">---
+DELETE FROM Emp WHERE salary &lt; (SELECT AVG(salary) FROM Emp);
+SELECT COUNT(*) FROM Emp</div>
+
+<div class="sql-run" data-db="co">---
+INSERT INTO Emp (eid, ename) VALUES (8, 'Zoya');
+SELECT COUNT(*), COUNT(salary), COUNT(dept) FROM Emp</div>
+<p class="small muted">The widget has no DEFAULT clause, so Zoya's omitted columns are NULL. Each widget works on its own copy of the
+database, so the statements above do not affect each other.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="worked">
+<h2>Worked GATE-style problems</h2>
+<p>Unless stated otherwise, the questions refer to the Emp and Dept instance of §1.</p>
+
+<div class="q nat" data-answer="16">
+  <div class="q-head"><span class="q-num">W1</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Let x, y, z be the values of <code>COUNT(*)</code>, <code>COUNT(dept)</code> and <code>COUNT(DISTINCT dept)</code> on Emp. x + y + z = ____.</p>
+  <details class="solution"><summary>Solution</summary><div><p>x = 7 rows; y = 6 (Om's NULL skipped); z = 3 (CS, EE, ME). <span class="ans">16</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="38333,38334">
+  <div class="q-head"><span class="q-num">W2</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p><code>SELECT AVG(salary) FROM Emp;</code> returns ____ (to the nearest integer).</p>
+  <details class="solution"><summary>Solution</summary><div><p>Non-NULL salaries: 50000 + 40000 + 45000 + 30000 + 25000 + 40000 = 230000 over 6 values = 38333.33.
+  Dividing by 7 (32857.14) is the classic mistake. <span class="ans">38333</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="6">
+  <div class="q-head"><span class="q-num">W3</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p><code>SELECT COUNT(*) FROM Emp WHERE salary &gt; 40000 OR salary &lt;= 40000;</code> returns ____.</p>
+  <details class="solution"><summary>Solution</summary><div><p>For Kiran both comparisons are UNKNOWN; U OR U = U, and WHERE drops the row. <span class="ans">6</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">W4</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>How many rows does <code>SELECT dept, COUNT(*) FROM Emp GROUP BY dept;</code> return, and what is the count in the row for Om's department?</p>
+  <ol class="opts"><li>3 rows; Om is not counted</li><li>4 rows; count 0</li><li>4 rows; count 1</li><li>7 rows; count 1</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Groups CS (3), EE (2), ME (1) and the NULL group (Om) with COUNT(*) = 1. GROUP BY puts NULLs into one group. <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="1">
+  <div class="q-head"><span class="q-num">W5</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>Number of rows returned by</p>
+  <pre><code class="sql">SELECT dept, COUNT(*) FROM Emp
+WHERE salary &gt; 35000
+GROUP BY dept HAVING COUNT(*) &gt;= 2;</code></pre>
+  <details class="solution"><summary>Solution</summary><div><ol class="steps"><li>WHERE: Ravi, Meena, Arun, Priya (Neha 30000, Om 25000 fail; Kiran UNKNOWN).</li>
+  <li>Groups: CS 3, EE 1.</li><li>HAVING keeps CS.</li></ol><p><span class="ans">1</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W6</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Which query is <em>not</em> valid standard SQL?</p>
+  <ol class="opts"><li>SELECT dept, MAX(salary) FROM Emp GROUP BY dept</li><li>SELECT dept, ename, MAX(salary) FROM Emp GROUP BY dept</li><li>SELECT dept FROM Emp GROUP BY dept HAVING AVG(salary) &gt; 30000</li><li>SELECT COUNT(*) FROM Emp</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>ename is neither grouped nor aggregated. <span class="ans">B</span>. (MySQL with ONLY_FULL_GROUP_BY off accepts it and returns an arbitrary ename — not standard.)</p></div></details>
+</div>
+
+<div class="q nat" data-answer="4">
+  <div class="q-head"><span class="q-num">W7</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>R(a) = {1, 1, 1, 2, 3, NULL} and S(a) = {1, 1, 2, 2, 4, NULL} (bags). How many rows does <code>SELECT a FROM R INTERSECT ALL SELECT a FROM S</code> return?</p>
+  <details class="solution"><summary>Solution</summary><div><p>min(3, 2) ones + min(1, 2) twos + min(1, 1) NULLs = 2 + 1 + 1 = <span class="ans">4</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A,D">
+  <div class="q-head"><span class="q-num">W8</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>With R and S as in W7, which statements are correct?</p>
+  <ol class="opts"><li>R UNION S has 5 rows</li><li>R EXCEPT S has 2 rows</li><li>R EXCEPT ALL S has 1 row</li><li>R UNION ALL S has 12 rows</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>UNION = {1, 2, 3, 4, NULL} (5). EXCEPT = {3} (1 row, B false). EXCEPT ALL = {1, 3} (2 rows, C false). UNION ALL = 6 + 6.
+  <span class="ans">A, D</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="28">
+  <div class="q-head"><span class="q-num">W9</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p><code>SELECT COUNT(*) FROM Emp NATURAL JOIN Dept;</code> returns ____.</p>
+  <details class="solution"><summary>Solution</summary><div><p>Emp(eid, ename, dept, salary, mgr) and Dept(dname, building, budget) share no column name, so the natural join is the
+  Cartesian product: 7 × 4 = <span class="ans">28</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="0">
+  <div class="q-head"><span class="q-num">W10</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>In the output of <code>SELECT d.dname, COUNT(e.eid) FROM Dept d LEFT JOIN Emp e ON e.dept = d.dname GROUP BY d.dname;</code>, the value shown for CE is ____.</p>
+  <details class="solution"><summary>Solution</summary><div><p>CE has no employee; the left join keeps one padded row (CE, NULL, …). COUNT(e.eid) skips the NULL: <span class="ans">0</span>.
+  COUNT(*) would give 1.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W11</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>Q1: <code>SELECT COUNT(*) FROM Emp WHERE salary &gt; 40000 AND dept = 'CS' OR mgr = 3;</code><br>
+  Q2: <code>SELECT COUNT(*) FROM Emp WHERE salary &gt; 40000 AND (dept = 'CS' OR mgr = 3);</code><br>The outputs of Q1 and Q2 are</p>
+  <ol class="opts"><li>1 and 1</li><li>3 and 1</li><li>3 and 3</li><li>2 and 1</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Q1 = (salary &gt; 40000 ∧ CS) ∨ mgr = 3 → Ravi; Kiran, Neha → 3. Q2: salary &gt; 40000 → Ravi, Arun; Ravi is CS ✔; Arun is EE
+  and his mgr is NULL: F ∨ U = U → dropped. 1. <span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="2">
+  <div class="q-head"><span class="q-num">W12</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>How many rows does <code>DELETE FROM Emp WHERE salary &lt; (SELECT AVG(salary) FROM Emp);</code> delete?</p>
+  <details class="solution"><summary>Solution</summary><div><p>The subquery is evaluated once on the original table: 38333.33. Neha and Om qualify; Kiran is UNKNOWN. <span class="ans">2</span>
+  (a row-by-row recomputation would wrongly delete Priya too).</p></div></details>
+</div>
+
+<div class="q nat" data-answer="43000">
+  <div class="q-head"><span class="q-num">W13</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>The two statements run in this order:</p>
+  <pre><code class="sql">UPDATE Emp SET salary = salary + 12000 WHERE salary &lt; 40000;
+UPDATE Emp SET salary = salary + 1000  WHERE salary &gt;= 40000;</code></pre>
+  <p>Neha's salary afterwards is ____.</p>
+  <details class="solution"><summary>Solution</summary><div><p>First statement: 30000 → 42000. Second sees 42000 ≥ 40000 → 43000. <span class="ans">43000</span>. The intended 42000
+  needs the other order or one UPDATE with CASE.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">W14</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>The conceptual order in which the clauses of a single query block are evaluated is</p>
+  <ol class="opts"><li>SELECT, FROM, WHERE, GROUP BY, HAVING, ORDER BY</li><li>FROM, WHERE, SELECT, GROUP BY, HAVING, ORDER BY</li><li>FROM, GROUP BY, WHERE, HAVING, SELECT, ORDER BY</li><li>FROM, WHERE, GROUP BY, HAVING, SELECT, ORDER BY</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">D</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="4">
+  <div class="q-head"><span class="q-num">W15</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p><code>SELECT COUNT(*) FROM Emp WHERE NOT (salary &gt; 40000);</code> returns ____.</p>
+  <details class="solution"><summary>Solution</summary><div><p>Salaries ≤ 40000: Meena, Neha, Om, Priya. Kiran: NOT UNKNOWN = UNKNOWN → dropped. <span class="ans">4</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">W16</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Which statement removes all rows of a table but keeps its definition, cannot take a WHERE clause and does not fire row-level DELETE triggers?</p>
+  <ol class="opts"><li>DELETE FROM T</li><li>DROP TABLE T</li><li>TRUNCATE TABLE T</li><li>ALTER TABLE T DROP ALL</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">C</span>.</p></div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="practice">
+<h2>Practice set</h2>
+
+<div class="q nat" data-answer="5">
+  <div class="q-head"><span class="q-num">P1</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p><code>SELECT COUNT(DISTINCT salary) FROM Emp;</code></p>
+  <details class="solution"><summary>Solution</summary><div><p>{50000, 40000, 45000, 30000, 25000}; NULL ignored: <span class="ans">5</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="0">
+  <div class="q-head"><span class="q-num">P2</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Rows returned by <code>SELECT ename FROM Emp WHERE mgr = NULL;</code></p>
+  <details class="solution"><summary>Solution</summary><div><p>mgr = NULL is UNKNOWN for every row: <span class="ans">0</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="3">
+  <div class="q-head"><span class="q-num">P3</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Rows returned by <code>SELECT ename FROM Emp WHERE dept &lt;&gt; 'CS';</code></p>
+  <details class="solution"><summary>Solution</summary><div><p>Arun, Kiran, Neha; Om's NULL dept is UNKNOWN: <span class="ans">3</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="2">
+  <div class="q-head"><span class="q-num">P4</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Rows returned by <code>SELECT ename FROM Emp WHERE ename LIKE '_e%';</code></p>
+  <details class="solution"><summary>Solution</summary><div><p>Second letter e: Meena, Neha. <span class="ans">2</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="4">
+  <div class="q-head"><span class="q-num">P5</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Rows returned by <code>SELECT ename FROM Emp WHERE salary BETWEEN 30000 AND 45000;</code></p>
+  <details class="solution"><summary>Solution</summary><div><p>Inclusive: Meena 40000, Arun 45000, Neha 30000, Priya 40000: <span class="ans">4</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P6</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>The first four names produced by <code>SELECT ename FROM Emp ORDER BY salary DESC, ename;</code> (NULLs sort as smallest) are</p>
+  <ol class="opts"><li>Ravi, Arun, Meena, Priya</li><li>Ravi, Arun, Priya, Meena</li><li>Kiran, Ravi, Arun, Meena</li><li>Ravi, Meena, Arun, Priya</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>50000, 45000, then the tie at 40000 broken by name ascending (Meena before Priya). <span class="ans">A</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="5">
+  <div class="q-head"><span class="q-num">P7</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>With R and S of W7, rows in <code>SELECT a FROM R UNION SELECT a FROM S</code>?</p>
+  <details class="solution"><summary>Solution</summary><div><p>{1, 2, 3, 4, NULL}: <span class="ans">5</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="2">
+  <div class="q-head"><span class="q-num">P8</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>With R and S of W7, rows in <code>SELECT a FROM S EXCEPT ALL SELECT a FROM R</code>?</p>
+  <details class="solution"><summary>Solution</summary><div><p>1: 2 − 3 → 0; 2: 2 − 1 = 1; 4: 1; NULL: 1 − 1 = 0. {2, 4}: <span class="ans">2</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="6">
+  <div class="q-head"><span class="q-num">P9</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p><code>SELECT COUNT(*) FROM Emp JOIN Dept ON Emp.dept = Dept.dname;</code></p>
+  <details class="solution"><summary>Solution</summary><div><p>Every employee except Om matches one department: <span class="ans">6</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="8">
+  <div class="q-head"><span class="q-num">P10</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p><code>SELECT COUNT(*) FROM Emp FULL OUTER JOIN Dept ON Emp.dept = Dept.dname;</code></p>
+  <details class="solution"><summary>Solution</summary><div><p>6 matched + Om + CE = <span class="ans">8</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="76666,76667">
+  <div class="q-head"><span class="q-num">P11</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p><code>SELECT AVG(budget) FROM Dept;</code> (nearest integer)</p>
+  <details class="solution"><summary>Solution</summary><div><p>(100000 + 80000 + 50000) / 3 = 76666.67 (ME's NULL ignored). <span class="ans">76667</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P12</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p><code>SELECT COUNT(*), SUM(salary) FROM Emp WHERE salary &gt; 100000;</code> returns</p>
+  <ol class="opts"><li>no row</li><li>one row (0, 0)</li><li>one row (0, NULL)</li><li>one row (NULL, NULL)</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Without GROUP BY an aggregate query always returns one row; COUNT of nothing is 0, SUM of nothing is NULL. <span class="ans">C</span>.
+  (With GROUP BY, empty input gives no groups and therefore no rows.)</p></div></details>
+</div>
+
+<div class="q nat" data-answer="130000">
+  <div class="q-head"><span class="q-num">P13</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p><code>SELECT dept, SUM(salary) FROM Emp GROUP BY dept HAVING SUM(salary) &gt; 50000;</code> returns one row. Its SUM is ____.</p>
+  <details class="solution"><summary>Solution</summary><div><p>CS: 50000 + 40000 + 40000 = <span class="ans">130000</span>; EE: 45000 (Kiran NULL); ME 30000; NULL group 25000.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A,B,D">
+  <div class="q-head"><span class="q-num">P14</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>Which queries are valid standard SQL?</p>
+  <ol class="opts"><li>SELECT COUNT(*) FROM Emp HAVING COUNT(*) &gt; 2</li><li>SELECT dept FROM Emp GROUP BY dept HAVING MIN(salary) &gt; 20000</li><li>SELECT dept FROM Emp WHERE SUM(salary) &gt; 50000 GROUP BY dept</li><li>SELECT ename FROM Emp ORDER BY salary DESC</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>C puts an aggregate in WHERE. <span class="ans">A, B, D</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="5">
+  <div class="q-head"><span class="q-num">P15</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p><code>SELECT COUNT(*) FROM Emp e1, Emp e2 WHERE e1.mgr = e2.eid;</code></p>
+  <details class="solution"><summary>Solution</summary><div><p>Rows whose mgr is non-NULL each match exactly one eid: Meena, Kiran, Neha, Om, Priya → <span class="ans">5</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="3">
+  <div class="q-head"><span class="q-num">P16</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Rows returned by <code>SELECT mgr, COUNT(*) FROM Emp GROUP BY mgr;</code></p>
+  <details class="solution"><summary>Solution</summary><div><p>Groups NULL (Ravi, Arun), 1 (Meena, Om, Priya), 3 (Kiran, Neha): <span class="ans">3</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="8">
+  <div class="q-head"><span class="q-num">P17</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>With R and S of W7, <code>SELECT COUNT(*) FROM R, S WHERE R.a = S.a;</code></p>
+  <details class="solution"><summary>Solution</summary><div><p>Value 1: 3 × 2 = 6; value 2: 1 × 2 = 2; NULLs never satisfy =. <span class="ans">8</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">P18</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>In SQL's three-valued logic, which is correct?</p>
+  <ol class="opts"><li>TRUE AND UNKNOWN = TRUE</li><li>FALSE OR UNKNOWN = FALSE</li><li>NOT UNKNOWN = TRUE</li><li>FALSE AND UNKNOWN = FALSE</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>min(0, ½) = 0. <span class="ans">D</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P19</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Dept has <code>budget NUMERIC CHECK (budget &gt; 0)</code>. Which INSERT is rejected?</p>
+  <ol class="opts"><li>INSERT INTO Dept VALUES ('IT', 'B4', NULL)</li><li>INSERT INTO Dept VALUES ('IT', 'B4', 0)</li><li>INSERT INTO Dept VALUES ('IT', 'B4', 1)</li><li>none of them</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>CHECK rejects only FALSE: 0 &gt; 0 is FALSE; NULL &gt; 0 is UNKNOWN and passes. <span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="6">
+  <div class="q-head"><span class="q-num">P20</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p><code>SELECT COUNT(*) FROM Emp WHERE salary = salary;</code></p>
+  <details class="solution"><summary>Solution</summary><div><p>NULL = NULL is UNKNOWN, so Kiran is dropped: <span class="ans">6</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="3">
+  <div class="q-head"><span class="q-num">P21</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Rows returned by <code>SELECT ename FROM Emp WHERE ename LIKE '____';</code> (four underscores)</p>
+  <details class="solution"><summary>Solution</summary><div><p>Exactly four characters: Ravi, Arun, Neha. <span class="ans">3</span>.</p></div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="revision">
+<h2>Traps and quick revision</h2>
+
+<div class="callout trap">
+  <div class="callout-title">Mistakes that cost marks</div>
+  <ul>
+    <li>Writing <code>= NULL</code> instead of <code>IS NULL</code> (never TRUE).</li>
+    <li>Forgetting that <code>&lt;&gt; 'CS'</code> also drops rows where the column is NULL.</li>
+    <li>Using COUNT(*) where COUNT(col) is meant (outer joins, NULL columns) and vice versa.</li>
+    <li>Computing AVG as SUM / number of rows instead of SUM / number of non-NULL values.</li>
+    <li>Expecting a row from GROUP BY on empty input (none), or no row from an ungrouped aggregate on empty input (one row).</li>
+    <li>NATURAL JOIN on tables with no common column names is a Cartesian product; with extra common names it joins on all of them.</li>
+    <li>Treating SELECT as a set operation: duplicates stay unless DISTINCT.</li>
+    <li>Misreading AND/OR precedence (AND first).</li>
+    <li>Assuming row-at-a-time UPDATE / DELETE; SQL evaluates conditions on the old state first.</li>
+    <li>Thinking CHECK rejects NULLs: it rejects only FALSE.</li>
+  </ul>
+</div>
+
+<div class="quick-rev">
+  <ul>
+    <li>SELECT–FROM–WHERE = π(σ(×)) on bags; DISTINCT removes duplicates.</li>
+    <li>Order: FROM → WHERE → GROUP BY → HAVING → SELECT → DISTINCT → ORDER BY → LIMIT.</li>
+    <li>WHERE / HAVING / ON keep TRUE only; CHECK rejects FALSE only.</li>
+    <li>Any comparison with NULL is UNKNOWN, including NULL = NULL; arithmetic with NULL gives NULL.</li>
+    <li>3VL: AND = min, OR = max, NOT U = U (T = 1, U = ½, F = 0).</li>
+    <li>x IN (…, NULL) is TRUE or UNKNOWN; x NOT IN (…, NULL) is never TRUE.</li>
+    <li>BETWEEN is inclusive; LIKE: % any string, _ one character.</li>
+    <li>COUNT(*) counts rows; COUNT(col) skips NULLs; COUNT(DISTINCT col) distinct non-NULL values.</li>
+    <li>SUM / AVG / MIN / MAX skip NULLs; on empty input they return NULL, COUNT returns 0.</li>
+    <li>AVG(c) = SUM(c) / COUNT(c), not / COUNT(*).</li>
+    <li>GROUP BY puts all NULLs in one group; DISTINCT and set operations treat NULLs as equal.</li>
+    <li>SELECT with GROUP BY: only grouping columns and aggregates.</li>
+    <li>No aggregates in WHERE; HAVING may use aggregates not in SELECT; no nested aggregates.</li>
+    <li>Ungrouped aggregate query → exactly one row; grouped query on empty input → no rows.</li>
+    <li>UNION / INTERSECT / EXCEPT remove duplicates; ALL: m + n, min(m, n), max(m − n, 0).</li>
+    <li>Join on = never matches NULL; NATURAL JOIN without common columns = ×.</li>
+    <li>|L ⟕ R| = |L ⋈ R| + unmatched L rows; full adds both sides' unmatched rows.</li>
+    <li>ORDER BY default ASC; ties by later keys; NULL position is implementation-defined (notes: smallest).</li>
+    <li>PRIMARY KEY = UNIQUE + NOT NULL; UNIQUE allows several NULLs.</li>
+    <li>DELETE (DML, WHERE, triggers) vs TRUNCATE (DDL, all rows) vs DROP (table gone).</li>
+    <li>UPDATE / DELETE are set-at-a-time: subqueries see the old table; use CASE for multi-rule updates.</li>
+    <li>INSERT with a column list: omitted columns get DEFAULT or NULL.</li>
+  </ul>
+</div>
+</section>
+
+</main>
+
+<aside id="toc" aria-label="On this page"></aside>
+</div>
+
+<script src="assets/db-core.js"></script>
+<script src="assets/db-rel.js"></script>
+<script src="assets/db-fd.js"></script>
+<script src="assets/db-store.js"></script>
+<script src="assets/db-tx.js"></script>
+</body>
+</html>

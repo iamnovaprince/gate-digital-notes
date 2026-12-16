@@ -1,0 +1,776 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>08 · Normalization — GATE CSE Databases</title>
+<script>(function(){try{var t=localStorage.getItem('db-theme');if(!t)t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.setAttribute('data-theme',t);}catch(e){}})();</script>
+<link rel="stylesheet" href="assets/db.css">
+</head>
+<body data-page="08">
+<svg class="svg-defs" aria-hidden="true" focusable="false"><defs>
+  <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c1" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c2" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c3" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c4" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c5" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c6" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c6" d="M0,0 L10,5 L0,10 z"/></marker>
+</defs></svg>
+
+<div class="app">
+<nav id="sidebar" aria-label="Chapters"></nav>
+
+<main class="content">
+
+<header class="chapter-hero">
+  <div class="eyebrow">Chapter 08 · Design theory</div>
+  <h1>Normalization</h1>
+  <p class="lede">A badly designed table stores the same fact many times, and every copy is a chance for inconsistency. Normal forms
+  measure how much redundancy the functional dependencies allow; decomposition removes it by splitting the table. This chapter
+  covers anomalies, 1NF → 2NF → 3NF → BCNF with fast identification tests, the two properties every decomposition must be checked
+  for (<strong>lossless join</strong> and <strong>dependency preservation</strong>), the BCNF and 3NF algorithms, and the higher forms
+  4NF and 5NF built on multivalued and join dependencies.</p>
+  <div class="meta-row">
+    <span class="chip c1"><b>Syllabus</b> Integrity constraints, normal forms</span>
+    <span class="chip c4"><b>GATE weight</b> ≈ 1–2 questions / year (with chapter 07)</span>
+    <span class="chip c2"><b>Reading</b> ~3 h</span>
+  </div>
+</header>
+
+<div class="radar">
+  <div class="radar-title">🎯 Exam radar: how GATE tests this chapter</div>
+  <ul>
+    <li><span class="r-topic">Highest normal form</span><span class="r-bar" style="--v:95%"></span><span class="r-note">Given R and F, is it 1NF / 2NF / 3NF / BCNF? Needs all candidate keys first.</span></li>
+    <li><span class="r-topic">Lossless join</span><span class="r-bar" style="--v:75%"></span><span class="r-note">Binary test R₁ ∩ R₂ → R₁ or R₂; chase for three or more parts.</span></li>
+    <li><span class="r-topic">Dependency preservation</span><span class="r-bar" style="--v:65%"></span><span class="r-note">"Lossless and dependency preserving?" — the four combinations as options.</span></li>
+    <li><span class="r-topic">BCNF vs 3NF decomposition</span><span class="r-bar" style="--v:50%"></span><span class="r-note">BCNF may lose dependencies; 3NF synthesis never does. Number of relations produced.</span></li>
+    <li><span class="r-topic">Statements about NFs</span><span class="r-bar" style="--v:40%"></span><span class="r-note">"Every 2-attribute relation is BCNF", "BCNF ⇒ 3NF", "prime attributes …" MSQs.</span></li>
+    <li><span class="r-topic">4NF / 5NF</span><span class="r-bar" style="--v:15%"></span><span class="r-note">Definition-level: MVD, trivial MVD, join dependency.</span></li>
+  </ul>
+</div>
+
+<!-- ============================================================ -->
+<section id="anomalies">
+<h2>Why normalise: redundancy and anomalies</h2>
+
+<p>Consider one table holding employees and their departments, with FDs <span class="fd">eno → ename, dno</span> and
+<span class="fd">dno → dname, mgr</span>:</p>
+
+<div class="tbl-wrap"><table class="tbl rel dense">
+<thead><tr><th><u>eno</u></th><th>ename</th><th>dno</th><th>dname</th><th>mgr</th></tr></thead>
+<tbody>
+<tr><td>1</td><td>Asha</td><td>10</td><td>Research</td><td>Ravi</td></tr>
+<tr><td>2</td><td>Bilal</td><td>10</td><td>Research</td><td>Ravi</td></tr>
+<tr><td>3</td><td>Chen</td><td>10</td><td>Research</td><td>Ravi</td></tr>
+<tr><td>4</td><td>Divya</td><td>20</td><td>Sales</td><td>Meera</td></tr>
+</tbody></table></div>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Anomaly</th><th>In this table</th></tr></thead>
+<tbody>
+<tr><td><b>Redundancy</b></td><td>"10, Research, Ravi" is stored once per employee of department 10.</td></tr>
+<tr><td><b>Update anomaly</b></td><td>Changing Research's manager means updating 3 rows; updating only some leaves the data inconsistent.</td></tr>
+<tr><td><b>Insertion anomaly</b></td><td>A new department 30 with no employees cannot be stored: eno (the key) would be NULL.</td></tr>
+<tr><td><b>Deletion anomaly</b></td><td>Deleting Divya, the last Sales employee, also deletes the fact that department 20 is Sales, managed by Meera.</td></tr>
+</tbody></table></div>
+
+<p>The cause is <span class="fd">dno → dname, mgr</span>: a dependency whose left side is <em>not a key</em>. Splitting into
+Emp(<u>eno</u>, ename, dno) and Dept(<u>dno</u>, dname, mgr) stores each fact once. Normal forms classify exactly which
+non-key dependencies are allowed.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="normal-forms">
+<h2>1NF, 2NF, 3NF and BCNF</h2>
+
+<div class="callout def">
+  <div class="callout-title">First normal form (1NF)</div>
+  <p>Every attribute value is <strong>atomic</strong>: no sets, lists, repeating groups or nested relations in a cell. In the relational model
+  every relation is in 1NF by definition; a table with <code>phones = {98…, 99…}</code> is fixed by moving the set to its own table (chapter 01's
+  multivalued rule) or by one row per value.</p>
+</div>
+
+<div class="callout def">
+  <div class="callout-title">Second normal form (2NF)</div>
+  <p>1NF and no <strong>partial dependency</strong>: no non-prime attribute depends on a <em>proper subset</em> of a candidate key. Only
+  composite keys can cause a 2NF violation; a relation whose candidate keys are all single attributes is automatically in 2NF.</p>
+</div>
+
+<div class="callout def">
+  <div class="callout-title">Third normal form (3NF)</div>
+  <p>For every non-trivial FD X → A in F⁺: <strong>X is a superkey, or A is prime</strong>. Equivalently: 2NF and no non-prime attribute is
+  transitively dependent on a key.</p>
+</div>
+
+<div class="callout def">
+  <div class="callout-title">Boyce–Codd normal form (BCNF)</div>
+  <p>For every non-trivial FD X → A in F⁺: <strong>X is a superkey</strong>. Every determinant is a superkey; the "A is prime" escape of 3NF is gone.</p>
+</div>
+
+<figure class="diagram">
+<svg viewBox="0 0 780 230" role="img" aria-label="Nested normal forms">
+  <ellipse class="box c5" cx="300" cy="115" rx="290" ry="105"/>
+  <ellipse class="box c3" cx="330" cy="115" rx="225" ry="82"/>
+  <ellipse class="box c1" cx="360" cy="115" rx="160" ry="60"/>
+  <ellipse class="box c2" cx="390" cy="115" rx="95" ry="38"/>
+  <text class="txt bold" x="30" y="120">1NF</text><text class="txt bold" x="120" y="120">2NF</text><text class="txt bold" x="215" y="120">3NF</text>
+  <text class="txt mid bold" x="390" y="112">BCNF</text><text class="txt mid tiny" x="390" y="128">(4NF, 5NF inside)</text>
+  <text class="txt small" x="610" y="60">BCNF ⇒ 3NF ⇒ 2NF ⇒ 1NF</text>
+  <text class="txt small" x="610" y="90">converse fails at each step</text>
+  <text class="txt small c2" x="610" y="130">3NF + only one key, or</text>
+  <text class="txt small c2" x="610" y="146">no overlapping keys</text>
+  <text class="txt small c2" x="610" y="162">⇒ BCNF</text>
+</svg>
+<figcaption><b>Figure 8.1</b> Each normal form is a subset of the one before it.</figcaption>
+</figure>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Violation of FD X → A (non-trivial)</th><th>X</th><th>A</th><th>Breaks</th></tr></thead>
+<tbody>
+<tr><td>Partial dependency</td><td>proper subset of a candidate key</td><td>non-prime</td><td>2NF (and so 3NF, BCNF)</td></tr>
+<tr><td>Transitive dependency</td><td>not a superkey, not part of a key (or mixed)</td><td>non-prime</td><td>3NF (and BCNF)</td></tr>
+<tr><td>Prime attribute determined by a non-superkey</td><td>not a superkey</td><td>prime</td><td>BCNF only</td></tr>
+</tbody></table></div>
+
+<div class="callout tip">
+  <div class="callout-title">Facts that shortcut many questions</div>
+  <ul>
+    <li>Every relation with <b>two attributes</b> is in BCNF.</li>
+    <li>If <b>all attributes are prime</b>, the relation is at least in 3NF.</li>
+    <li>If every candidate key is a <b>single attribute</b>, the relation is at least in 2NF.</li>
+    <li>A 3NF relation that is not BCNF must have <b>two overlapping composite candidate keys</b> (X → A with A prime inside a key).</li>
+    <li>A relation with <b>no non-trivial FDs</b> (all-key relation) is in BCNF.</li>
+  </ul>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="highest-nf">
+<h2>Finding the highest normal form</h2>
+
+<figure class="diagram">
+<svg viewBox="0 0 780 300" role="img" aria-label="Normal form identification flowchart">
+  <rect class="box c6" x="10" y="20" width="180" height="56" rx="8"/><text class="txt mid bold small" x="100" y="44">1. Find ALL candidate keys</text><text class="txt mid tiny" x="100" y="62">mark prime attributes</text>
+  <rect class="box c6" x="10" y="110" width="180" height="56" rx="8"/><text class="txt mid bold small" x="100" y="134">2. Minimal cover of F</text><text class="txt mid tiny" x="100" y="152">single right sides</text>
+  <line class="ln" x1="100" y1="76" x2="100" y2="108" marker-end="url(#arr)"/>
+  <rect class="box c4" x="250" y="20" width="230" height="56" rx="8"/><text class="txt mid small" x="365" y="42">every left side a superkey?</text><text class="txt mid tiny" x="365" y="60">(after checking it is not trivial)</text>
+  <rect class="box c2" x="560" y="20" width="200" height="56" rx="8"/><text class="txt mid bold" x="660" y="53">BCNF</text>
+  <line class="ln" x1="190" y1="138" x2="248" y2="50" marker-end="url(#arr)"/>
+  <line class="ln" x1="480" y1="48" x2="558" y2="48" marker-end="url(#arr-c2)"/><text class="txt tiny c2" x="500" y="40">yes</text>
+  <rect class="box c4" x="250" y="110" width="230" height="56" rx="8"/><text class="txt mid small" x="365" y="132">each violating FD has a</text><text class="txt mid small" x="365" y="150">prime right side?</text>
+  <rect class="box c1" x="560" y="110" width="200" height="56" rx="8"/><text class="txt mid bold" x="660" y="143">3NF</text>
+  <line class="ln" x1="365" y1="76" x2="365" y2="108" marker-end="url(#arr)"/><text class="txt tiny c5" x="372" y="96">no</text>
+  <line class="ln" x1="480" y1="138" x2="558" y2="138" marker-end="url(#arr-c1)"/><text class="txt tiny c1" x="500" y="130">yes</text>
+  <rect class="box c4" x="250" y="200" width="230" height="56" rx="8"/><text class="txt mid small" x="365" y="222">some non-prime depends on a</text><text class="txt mid small" x="365" y="240">proper part of a key?</text>
+  <rect class="box c3" x="560" y="200" width="90" height="56" rx="8"/><text class="txt mid bold" x="605" y="233">1NF</text>
+  <rect class="box c3" x="670" y="200" width="90" height="56" rx="8"/><text class="txt mid bold" x="715" y="233">2NF</text>
+  <line class="ln" x1="365" y1="166" x2="365" y2="198" marker-end="url(#arr)"/><text class="txt tiny c5" x="372" y="186">no</text>
+  <line class="ln" x1="480" y1="220" x2="558" y2="220" marker-end="url(#arr-c3)"/><text class="txt tiny c3" x="500" y="212">yes</text>
+  <path class="ln" d="M 365 256 L 365 285 L 715 285 L 715 258" marker-end="url(#arr-c3)" fill="none"/><text class="txt tiny c3" x="540" y="280">no</text>
+</svg>
+<figcaption><b>Figure 8.2</b> Quick identification. Test from the strongest form down: the first test passed is the answer.</figcaption>
+</figure>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>#</th><th>R</th><th>F</th><th>Candidate keys</th><th>Highest NF</th><th>Reason</th></tr></thead>
+<tbody>
+<tr><td>1</td><td>R(ABC)</td><td>A → BC</td><td>A</td><td><b>BCNF</b></td><td>only determinant is a key</td></tr>
+<tr><td>2</td><td>R(ABC)</td><td>AB → C, C → B</td><td>AB, AC</td><td><b>3NF</b></td><td>C → B: C not a superkey, B prime</td></tr>
+<tr><td>3</td><td>R(ABC)</td><td>A → B, B → C</td><td>A</td><td><b>2NF</b></td><td>B → C transitive, C non-prime; key is single</td></tr>
+<tr><td>4</td><td>R(ABCD)</td><td>AB → C, B → D</td><td>AB</td><td><b>1NF</b></td><td>B → D partial</td></tr>
+<tr><td>5</td><td>R(ABCD)</td><td>AB → CD, D → A</td><td>AB, BD</td><td><b>3NF</b></td><td>D → A with A prime</td></tr>
+<tr><td>6</td><td>R(ABCDEF)</td><td>A → BC, CD → E, B → D, E → A</td><td>AF, EF, BCF, CDF</td><td><b>3NF</b></td><td>all attributes prime</td></tr>
+<tr><td>7</td><td>R(ABCDE)</td><td>AB → C, C → D, D → E</td><td>AB</td><td><b>2NF</b></td><td>C → D transitive</td></tr>
+<tr><td>8</td><td>R(ABCDE)</td><td>A → B, BC → E, ED → A</td><td>ACD, BCD, CDE</td><td><b>3NF</b></td><td>all prime</td></tr>
+<tr><td>9</td><td>R(ABCD)</td><td>AB → CD, C → A, D → B</td><td>AB, AD, BC, CD</td><td><b>3NF</b></td><td>C → A, D → B: prime right sides</td></tr>
+<tr><td>10</td><td>R(A…J)</td><td>AB → C, A → DE, B → F, F → GH, D → IJ</td><td>AB</td><td><b>1NF</b></td><td>A → DE partial</td></tr>
+<tr><td>11</td><td>R(ABCDE)</td><td>A → BCDE, BC → A, D → E</td><td>A, BC</td><td><b>2NF</b></td><td>D → E transitive; no partial (BC → nothing non-prime alone)</td></tr>
+<tr><td>12</td><td>R(ABCD)</td><td>A → B, B → C, C → D, D → A</td><td>A, B, C, D</td><td><b>BCNF</b></td><td>every left side is a key</td></tr>
+<tr><td>13</td><td>R(ABCD)</td><td>AB → C, C → A, C → D</td><td>AB, BC</td><td><b>1NF</b></td><td>C → D: C is part of key BC, D non-prime ⇒ partial</td></tr>
+<tr><td>14</td><td>R(ABCDEF)</td><td>AB → C, DC → AE, E → F</td><td>ABD, BCD</td><td><b>1NF</b></td><td>DC → E: DC ⊂ BCD, E non-prime</td></tr>
+<tr><td>15</td><td>R(ABCD)</td><td>AB → CD, BC → AD, CD → AB</td><td>AB, BC, CD</td><td><b>BCNF</b></td><td>all determinants are keys</td></tr>
+</tbody></table></div>
+
+<p>Type any schema below; the analyser lists keys, prime attributes and the violating FDs for each form.</p>
+<div class="fd-calc" data-show="keys nf" data-x="">R(A, B, C, D)
+AB -&gt; C
+C -&gt; A
+C -&gt; D</div>
+
+<div class="drill" data-options="1NF|2NF|3NF|BCNF" data-title="Drill: highest normal form">
+  <div class="drill-item" data-a="BCNF" data-why="Two attributes: always BCNF.">R(A, B) with A → B</div>
+  <div class="drill-item" data-a="1NF" data-why="Key AC; A → B and C → D are both partial.">R(A, B, C, D) with A → B, C → D</div>
+  <div class="drill-item" data-a="2NF" data-why="Key AB; C → D is transitive (C not a superkey, D non-prime) but no partial dependency.">R(A, B, C, D, E) with AB → C, C → D, D → E</div>
+  <div class="drill-item" data-a="3NF" data-why="Keys ABE, BCE, BDE: every attribute is prime, but C → D has a non-superkey left side.">R(A, B, C, D, E) with AB → C, DE → A, C → D</div>
+  <div class="drill-item" data-a="BCNF" data-why="Keys A and B; both left sides are keys.">R(A, B, C) with A → B, B → A, A → C</div>
+  <div class="drill-item" data-a="1NF" data-why="Key CE; C → A is partial.">R(A, B, C, D, E) with CE → D, D → B, C → A</div>
+  <div class="drill-item" data-a="3NF" data-why="Keys AB, BC; C → A has a prime right side.">R(A, B, C, D, E) with AB → CDE, C → A</div>
+  <div class="drill-item" data-a="BCNF" data-why="Keys AB, BC, CD; every left side is a key.">R(A, B, C, D) with AB → CD, BC → AD, CD → AB</div>
+  <div class="drill-item" data-a="2NF" data-why="Keys A, BC; D → E: D is not part of any key, E non-prime ⇒ transitive.">R(A, B, C, D, E) with A → BCDE, BC → A, D → E</div>
+  <div class="drill-item" data-a="1NF" data-why="Keys AB, BC; C → D is a partial dependency on key BC.">R(A, B, C, D) with AB → C, C → A, C → D</div>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="lossless">
+<h2>Lossless-join decomposition</h2>
+
+<p>Decomposing R into R₁, …, Rₙ (with R₁ ∪ … ∪ Rₙ = R) is <strong>lossless</strong> if for every legal instance r,
+<span class="ra">π<sub>R₁</sub>(r) ⋈ … ⋈ π<sub>Rₙ</sub>(r) = r</span>. The join always contains r; a <em>lossy</em> decomposition adds
+<strong>spurious tuples</strong> — "lossy" because information about which combinations were real is lost.</p>
+
+<p>Spurious tuples in action: R(A, B, C) with F = {A → B} split into AB and BC (common attribute B is not a key of either part):</p>
+<div class="ra-calc">R(A, B, C)
+1 | x | p
+2 | x | q
+3 | y | r
+---
+π[A, B](R) ⋈ π[B, C](R)</div>
+<p class="small">Five tuples come back instead of three: (1, x, q) and (2, x, p) are spurious. Change the expression to
+<code>π[A, B](R) ⋈ π[A, C](R)</code> (common attribute A, and A → B) and the original three return.</p>
+
+<div class="formula">
+  <div class="f-name">Binary lossless test</div>
+  <div class="f-expr">{R₁, R₂} is lossless ⇔ (R₁ ∩ R₂) → R₁ or (R₁ ∩ R₂) → R₂ is in F⁺</div>
+  <div class="f-where">i.e. the common attributes form a superkey of at least one part. Check with (R₁ ∩ R₂)⁺. If R₁ ∩ R₂ = ∅ the decomposition is lossy (cross product).</div>
+</div>
+
+<h3>Chase (tableau) test for any number of parts</h3>
+<ol class="steps">
+<li>Make a table with one row per Rᵢ and one column per attribute. Put a (distinguished) in the columns of Rᵢ and bᵢ elsewhere.</li>
+<li>For each FD X → Y: whenever two rows agree on X, make them agree on Y — if either has a, both become a; else use one b.</li>
+<li>Repeat until nothing changes. Lossless ⇔ some row becomes all a.</li>
+</ol>
+
+<div class="decomp-calc" data-into="AD; AB; BE; CDE; AE">R(A, B, C, D, E)
+A -&gt; C
+B -&gt; C
+C -&gt; D
+DE -&gt; C
+CE -&gt; A</div>
+<p class="small">Ullman's classic example: five parts, lossless. Edit the parts (try <code>AB; BC; CD</code>) or the FDs and re-run; the tableau steps are shown.</p>
+
+<div class="callout trap">
+  <div class="callout-title">Lossless with three or more parts</div>
+  <p>Do not test pairs blindly. Join parts in an order where each new part shares a key with what has been joined so far, or use the
+  chase. A decomposition can be lossless as a whole even though some pair of its parts is not.</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="dep-preservation">
+<h2>Dependency preservation</h2>
+
+<p>Let Fᵢ be the FDs of F⁺ that lie entirely inside Rᵢ. The decomposition <strong>preserves dependencies</strong> if
+<span class="ra">(F₁ ∪ … ∪ Fₙ)⁺ = F⁺</span>. Then every FD can be enforced by checking each table on its own, without joins.</p>
+
+<h3>Test, one FD at a time (no need to compute Fᵢ)</h3>
+<pre class="code">for each X → Y in F:
+    Z := X
+    repeat
+        for each part Ri:  Z := Z ∪ ((Z ∩ Ri)⁺ ∩ Ri)     // closure under the ORIGINAL F
+    until Z does not change
+    X → Y is preserved  ⇔  Y ⊆ Z</pre>
+
+<p>An FD whose attributes all lie inside one part is preserved immediately; others may still be preserved through a chain of parts.</p>
+
+<div class="grid-2">
+<div class="card c2"><h4>Preserved through a chain</h4>
+<p>R(ABCD), F = {A → B, B → C, C → D, D → A}, parts AB, BC, CD. D → A lies in no part, but in CD we get D → C (D⁺ = ABCD), in BC C → B,
+in AB B → A: Z grows D → CD → BCD → ABCD ⊇ A. Preserved.</p></div>
+<div class="card c5"><h4>Lost</h4>
+<p>R(ABC), F = {AB → C, C → B}, parts AC, BC. For AB → C: Z = AB; AB ∩ AC = A, A⁺ = A; AB ∩ BC = B, B⁺ = B. Z never gains C. Lost.</p></div>
+</div>
+
+<div class="decomp-calc" data-into="AB; AC; AD">R(A, B, C, D)
+A -&gt; B
+B -&gt; C
+C -&gt; D</div>
+<p class="small">A is a key, so the decomposition is lossless; but B → C and C → D are lost (A sits in every part, B, C, D are never together).
+Try <code>AB; BC; CD</code> to get both properties.</p>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Lossless?</th><th>Preserving?</th><th>Example</th></tr></thead>
+<tbody>
+<tr><td>✓</td><td>✓</td><td>R(ABCD), A → B → C → D into AB, BC, CD</td></tr>
+<tr><td>✓</td><td>✗</td><td>same F into AB, AC, AD</td></tr>
+<tr><td>✗</td><td>✓</td><td>R(ABCD), A → B, C → D into AB, CD</td></tr>
+<tr><td>✗</td><td>✗</td><td>R(ABCD), AB → C, C → D, D → A into AB, BC, CD</td></tr>
+</tbody></table></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="bcnf-algo">
+<h2>BCNF decomposition algorithm</h2>
+
+<pre class="code">result := { R }
+while some Ri in result is not in BCNF:
+    pick a non-trivial X → Y that holds on Ri with X not a superkey of Ri
+    replace Ri by  (X⁺ ∩ Ri)  and  (Ri − (X⁺ − X))</pre>
+
+<ul>
+<li>Each split is lossless (the common part X determines the first piece), so the result is <b>always lossless</b>.</li>
+<li>It <b>may not preserve dependencies</b>, and sometimes no BCNF decomposition can.</li>
+<li>The result depends on the order violations are picked; a question asks for "a" BCNF decomposition.</li>
+<li>To test whether a part Rᵢ is in BCNF, use the FDs projected onto Rᵢ (chapter 07), not just the written ones.</li>
+</ul>
+
+<div class="callout exam">
+  <div class="callout-title">The classic: R(A, B, C), F = {AB → C, C → B}</div>
+  <p>Keys AB, AC: 3NF, not BCNF (C → B). Splitting on C → B gives BC and AC: both BCNF, lossless (C → B, C is the common attribute), but
+  AB → C now spans two tables and is lost. Every BCNF decomposition of this schema loses AB → C. Real-life version: (student, course,
+  teacher) with student, course → teacher and teacher → course.</p>
+</div>
+
+<div class="decomp-calc" data-algo="bcnf">R(A, B, C, D, E, F)
+A -&gt; BC
+CD -&gt; E
+B -&gt; D
+E -&gt; A</div>
+<p class="small">This relation is already 3NF (all prime). BCNF produces BD (from B → D), ABCE and AF: three BCNF tables, lossless, but
+CD → E is lost.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="3nf-algo">
+<h2>3NF synthesis algorithm</h2>
+
+<pre class="code">Fc := a canonical (minimal) cover of F
+for each X → Y in Fc:  create a relation  XY
+if no relation contains a candidate key of R:  add one relation = some candidate key
+remove any relation contained in another</pre>
+
+<ul>
+<li>Always <b>lossless</b> (thanks to the key relation) and always <b>dependency preserving</b> (every FD of Fc lives in its own relation).</li>
+<li>Every relation produced is in 3NF; many are in BCNF.</li>
+<li>Count of relations = number of distinct left sides in Fc, plus 1 if no relation contains a key, minus absorbed relations.</li>
+</ul>
+
+<div class="decomp-calc" data-algo="3nf">R(A, B, C, D, E, F, G, H, I, J)
+AB -&gt; C
+A -&gt; DE
+B -&gt; F
+F -&gt; GH
+D -&gt; IJ</div>
+<p class="small">Gives ABC, ADE, BF, FGH, DIJ: five relations, ABC contains the key AB so no key relation is added; each part happens to be in BCNF.</p>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Property</th><th>BCNF decomposition</th><th>3NF synthesis</th></tr></thead>
+<tbody>
+<tr><td>Lossless join</td><td>always</td><td>always</td></tr>
+<tr><td>Dependency preserving</td><td>not guaranteed</td><td>always</td></tr>
+<tr><td>Redundancy left</td><td>none from FDs</td><td>possible (when X → A with A prime)</td></tr>
+<tr><td>Achievable for every schema</td><td>yes (lossless); not always with preservation</td><td>yes, with both properties</td></tr>
+</tbody></table></div>
+<p>Design goal: BCNF + lossless + dependency preserving; if impossible, settle for 3NF + lossless + preserving.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="higher-nf">
+<h2>Beyond BCNF: MVDs, 4NF, join dependencies and 5NF</h2>
+
+<h3>Multivalued dependencies and 4NF</h3>
+<p>CTB(course, teacher, book): every teacher of a course uses every book of that course. No non-trivial FDs hold, so the only key is
+{course, teacher, book} and CTB is in BCNF — yet it is redundant:</p>
+
+<div class="tbl-wrap"><table class="tbl rel dense">
+<thead><tr><th>course</th><th>teacher</th><th>book</th></tr></thead>
+<tbody>
+<tr><td>DB</td><td>Ravi</td><td>Korth</td></tr><tr><td>DB</td><td>Ravi</td><td>Navathe</td></tr>
+<tr><td>DB</td><td>Sita</td><td>Korth</td></tr><tr><td>DB</td><td>Sita</td><td>Navathe</td></tr>
+<tr><td>OS</td><td>Ravi</td><td>Galvin</td></tr>
+</tbody></table></div>
+
+<p>Adding a third DB teacher needs two rows, one per book. The cause is the MVD <span class="fd">course ↠ teacher</span> (and, by
+complementation, <span class="fd">course ↠ book</span>): the teacher set and the book set of a course are independent.</p>
+
+<div class="callout def">
+  <div class="callout-title">Fourth normal form (4NF)</div>
+  <p>For every non-trivial MVD X ↠ Y in the closure (Y ⊄ X, X ∪ Y ≠ R), X is a superkey. 4NF ⇒ BCNF (every FD is an MVD).
+  Decomposition rule: R into XY and R − Y is lossless <em>iff</em> X ↠ Y holds (the MVD version of the binary test). CTB splits into
+  CT(course, teacher) and CB(course, book).</p>
+</div>
+
+<h3>Join dependencies and 5NF</h3>
+<p>A <strong>join dependency</strong> ⋈(R₁, …, Rₙ) says R always equals the join of its projections on R₁ … Rₙ. An MVD is a JD with two
+components. Some relations decompose losslessly into three parts but not into any two:</p>
+
+<div class="ra-calc">SPJ(s, p, j)
+s1 | p1 | j2
+s1 | p2 | j1
+s2 | p1 | j1
+s1 | p1 | j1
+---
+π[s, p](SPJ) ⋈ π[p, j](SPJ) ⋈ π[s, j](SPJ)</div>
+<p class="small">The three-way join returns exactly the four tuples. Delete the last factor (<code>⋈ π[s, j](SPJ)</code>) and the two-way join
+gains the spurious (s2, p1, j2). This is the "if s supplies p, and j uses p, and s supplies j, then s supplies p to j" rule.</p>
+
+<div class="callout def">
+  <div class="callout-title">Fifth normal form (5NF, project–join NF)</div>
+  <p>Every non-trivial join dependency is implied by the candidate keys. 5NF ⇒ 4NF ⇒ BCNF. Rarely needed in practice and tested in GATE only
+  at the definition level.</p>
+</div>
+
+<h3>Denormalisation</h3>
+<p>Normalising removes redundancy but adds joins. For read-heavy workloads (reports, data warehouses) designers sometimes
+<strong>denormalise</strong> on purpose: store a join result, a derived total or a copied column, accepting update cost and the risk of
+inconsistency (managed by triggers or batch refresh) in exchange for faster queries. Materialised views are the controlled form of this.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="worked">
+<h2>Worked GATE-style problems</h2>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">W1</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>In Emp(eno, ename, dno, dname, mgr) with eno → ename, dno and dno → dname, mgr, deleting the last employee of a department also loses
+  the department's name. This is</p>
+  <ol class="opts"><li>an update anomaly</li><li>an insertion anomaly</li><li>a lossy join</li><li>a deletion anomaly</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">D</span>. Cause: dno → dname, mgr with dno not a key (2NF but not 3NF).</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W2</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>R(A, B, C) with F = {A → B, B → C}. The highest normal form of R is</p>
+  <ol class="opts"><li>1NF</li><li>2NF</li><li>3NF</li><li>BCNF</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Key A (single ⇒ no partial dependency ⇒ 2NF). B → C: B not a superkey, C non-prime ⇒ not 3NF. <span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">W3</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>R(A, B, C) with F = {AB → C, C → B} is in</p>
+  <ol class="opts"><li>1NF but not 2NF</li><li>2NF but not 3NF</li><li>3NF but not BCNF</li><li>BCNF</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Keys AB, AC ⇒ every attribute prime ⇒ 3NF. C → B has a non-superkey left side ⇒ not BCNF. <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">W4</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>R(A, B, C, D, E, F, G, H, I, J) with F = {AB → C, A → DE, B → F, F → GH, D → IJ}. R is in</p>
+  <ol class="opts"><li>1NF but not 2NF</li><li>2NF but not 3NF</li><li>3NF but not BCNF</li><li>BCNF</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Only key AB. A → DE: A ⊂ AB, D and E non-prime ⇒ partial dependency. <span class="ans">A</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">W5</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>R(A, B, C, D) with F = {A → BCD, BC → AD, D → B}. The highest normal form is</p>
+  <ol class="opts"><li>1NF</li><li>2NF</li><li>3NF</li><li>BCNF</li></ol>
+  <details class="solution"><summary>Solution</summary><div><ol class="steps"><li>C never on a right side. Keys: A, BC, and CD ((CD)⁺: D → B, BC → A ✓).</li>
+  <li>Prime: A, B, C, D — all attributes.</li><li>D → B: D not a superkey ⇒ not BCNF; B prime ⇒ 3NF holds.</li></ol><p><span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">W6</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>R(A, B, C, D, E, F) with F = {AB → C, DC → AE, E → F}. R is in</p>
+  <ol class="opts"><li>1NF only</li><li>2NF but not 3NF</li><li>3NF but not BCNF</li><li>BCNF</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>B and D are essential; (BD)⁺ = BD. Keys ABD and BCD ((ABD)⁺: AB → C, DC → AE, E → F; (BCD)⁺: DC → AE, AB → C …).
+  Non-prime: E, F. DC → E with DC a proper subset of key BCD ⇒ partial. <span class="ans">A</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B,C">
+  <div class="q-head"><span class="q-num">W7</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>R(A, B, C, D) with F = {AB → CD, C → A, D → B}. Which statements are true?</p>
+  <ol class="opts"><li>AB is the only candidate key</li><li>R is in 3NF</li><li>R is not in BCNF</li><li>R is not in 2NF</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Keys AB, AD (D → B), BC (C → A), CD. All attributes prime ⇒ 3NF (so 2NF). C → A has non-superkey C ⇒ not BCNF.
+  <span class="ans">B, C</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">W8</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>R(A, B, C, D, E) with F = {A → BC, CD → E, B → D, E → A}. Consider D₁ = {ABC, ADE} and D₂ = {ABC, CDE}.</p>
+  <ol class="opts"><li>D₁ is lossless, D₂ is lossy</li><li>D₁ is lossy, D₂ is lossless</li><li>both are lossless</li><li>both are lossy</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>D₁: ABC ∩ ADE = A; A⁺ = ABCDE ⊇ ABC ⇒ lossless. D₂: ABC ∩ CDE = C; C⁺ = C ⇒ lossy. <span class="ans">A</span>.
+  (D₁ still loses CD → E and B → D.)</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">W9</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>R(A, B, C, D, E), F = {A → C, B → C, C → D, DE → C, CE → A}, decomposed into AD, AB, BE, CDE, AE. Using the chase,</p>
+  <ol class="opts"><li>the decomposition is lossless</li><li>it is lossy: no row becomes all a</li><li>it is lossy because AD ∩ BE = ∅</li><li>the chase cannot decide with five parts</li></ol>
+  <details class="solution"><summary>Solution</summary><div><ol class="steps"><li>A → C: rows AD, AB, AE agree on A ⇒ same C symbol.</li><li>B → C: rows AB, BE agree on B ⇒ same C.</li>
+  <li>C → D: those rows all share C now; AD has a in D ⇒ all get a in D.</li><li>DE → C: rows BE, AE, CDE agree on D (a) and E (a); CDE has a in C ⇒ C becomes a.</li>
+  <li>CE → A: rows with C = a, E = a; AE has a in A ⇒ row BE becomes a in A — row BE is now all a.</li></ol><p><span class="ans">A</span> (see the widget in §4).</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W10</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>R(A, B, C) with F = {AB → C, C → B} is decomposed into AC and BC. The decomposition is</p>
+  <ol class="opts"><li>lossless and dependency preserving</li><li>lossless but not dependency preserving</li><li>dependency preserving but lossy</li><li>lossy and not dependency preserving</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>AC ∩ BC = C, C⁺ = BC ⊇ BC ⇒ lossless. AB → C spans both parts and cannot be rebuilt ⇒ lost. <span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W11</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>R(A, B, C, D) with F = {A → B, B → C, C → D} is decomposed into AB, AC, AD. Then</p>
+  <ol class="opts"><li>lossless and dependency preserving</li><li>lossless but not dependency preserving</li><li>lossy but dependency preserving</li><li>lossy and not dependency preserving</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>A is a key and appears in every part ⇒ lossless. B → C: from B the parts reach only B (B⁺ ∩ AB = B) ⇒ lost; C → D likewise.
+  <span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">W12</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>R(A, B, C, D) with F = {AB → C, C → D, D → A} is decomposed into AB, BC, CD. The decomposition is</p>
+  <ol class="opts"><li>lossless and dependency preserving</li><li>lossless but not dependency preserving</li><li>lossy but dependency preserving</li><li>lossy and not dependency preserving</li></ol>
+  <details class="solution"><summary>Solution</summary><div><ol class="steps"><li>Tableau rows: AB = (a, a, b₁, b₁), BC = (b₂, a, a, b₂), CD = (b₃, b₃, a, a).</li>
+  <li>C → D: rows BC and CD agree on C ⇒ BC gets a in D. D → A: now BC and CD agree on D ⇒ their A symbols are equated (both b, stays b).</li>
+  <li>AB → C: no two rows agree on both A and B. Nothing else changes and no row is all a ⇒ <b>lossy</b>.</li>
+  <li>Preservation: AB → C — from AB the parts reach only AB (B⁺ = B in BC) ⇒ lost. D → A — inside CD, D⁺ ∩ CD = D ⇒ lost.</li></ol>
+  <p><span class="ans">D</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="4">
+  <div class="q-head"><span class="q-num">W13</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>R(A, B, C, D, E) with F = {A → B, B → C, C → D, D → E} is decomposed into BCNF by repeatedly splitting on a violating FD.
+  How many relations result?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Split on D → E: DE, ABCD. ABCD splits on C → D: CD, ABC. ABC splits on B → C: BC, AB. Result AB, BC, CD, DE:
+  <span class="ans">4</span> (any order gives four here; dependency preserving too).</p></div></details>
+</div>
+
+<div class="q nat" data-answer="5">
+  <div class="q-head"><span class="q-num">W14</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>Apply the 3NF synthesis algorithm to R(A, …, J) with F = {AB → C, A → DE, B → F, F → GH, D → IJ}. Number of relations?</p>
+  <details class="solution"><summary>Solution</summary><div><p>F is already a canonical cover with left sides AB, A, B, F, D ⇒ ABC, ADE, BF, FGH, DIJ. ABC contains the key AB, nothing is
+  contained in another: <span class="ans">5</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">W15</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>CTB(course, teacher, book) has no non-trivial FDs but course ↠ teacher holds. Which is true?</p>
+  <ol class="opts"><li>CTB is not in BCNF</li><li>CTB is in 4NF</li><li>CTB is in BCNF but not 4NF; decompose into (course, teacher), (course, book)</li><li>CTB must be decomposed into three binary relations</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>The only key is all three attributes, so no FD violates BCNF. course ↠ teacher is non-trivial with course not a superkey ⇒ not 4NF.
+  The MVD makes the two-way split lossless. <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">W16</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>Lots(pid, county, lot, area, price, rate) with pid → all, (county, lot) → all, county → rate, area → price. R is in</p>
+  <ol class="opts"><li>1NF but not 2NF</li><li>2NF but not 3NF</li><li>3NF but not BCNF</li><li>BCNF</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Keys pid and (county, lot). county → rate: county is part of a key, rate non-prime ⇒ partial dependency. (area → price would
+  break 3NF too.) <span class="ans">A</span>. Elmasri's fix: split off (county, rate) for 2NF, then (area, price) for 3NF.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W17</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>R(A, B, C, D, E) with F = {A → BCDE, BC → A, D → E}. R is in</p>
+  <ol class="opts"><li>1NF but not 2NF</li><li>2NF but not 3NF</li><li>3NF but not BCNF</li><li>BCNF</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Keys A and BC; prime A, B, C. No subset B or C alone determines D or E ⇒ 2NF. D → E: D not a superkey, E non-prime ⇒ not 3NF.
+  <span class="ans">B</span>. Decomposing into ABCD and DE gives two BCNF tables, lossless and preserving.</p></div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="practice">
+<h2>Practice set</h2>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">P1</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Any relation with exactly two attributes is always in</p>
+  <ol class="opts"><li>1NF only</li><li>2NF but possibly not 3NF</li><li>3NF but possibly not BCNF</li><li>BCNF</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Possible non-trivial FDs are A → B or B → A, whose left side is then a key. <span class="ans">D</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P2</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>R(A, B, C, D) with F = {AB → C, B → D}. Highest normal form?</p>
+  <ol class="opts"><li>1NF</li><li>2NF</li><li>3NF</li><li>BCNF</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Key AB, B → D partial. <span class="ans">A</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P3</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>R(A, B, C, D) with F = {AB → CD, D → A}. Highest normal form?</p>
+  <ol class="opts"><li>1NF</li><li>2NF</li><li>3NF</li><li>BCNF</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Keys AB, BD; D → A with A prime. C non-prime but only AB, BD → C. <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">P4</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>R(A, B, C, D) with F = {A → B, B → C, C → D, D → A}. Highest normal form?</p>
+  <ol class="opts"><li>1NF</li><li>2NF</li><li>3NF</li><li>BCNF</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Every single attribute is a key. <span class="ans">D</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P5</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>R(A, B, C, D) with F = {A → B, C → D}. Highest normal form?</p>
+  <ol class="opts"><li>1NF</li><li>2NF</li><li>3NF</li><li>BCNF</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Key AC; A → B and C → D are partial. <span class="ans">A</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P6</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>R(A, B, C, D, E) with F = {CE → D, D → B, C → A}. Highest normal form?</p>
+  <ol class="opts"><li>1NF</li><li>2NF</li><li>3NF</li><li>BCNF</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Key CE (C, E essential, (CE)⁺ = all). C → A partial. <span class="ans">A</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P7</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>R(A, B, C, D) with F = {AB → C, C → A, C → D}. Highest normal form?</p>
+  <ol class="opts"><li>1NF</li><li>2NF</li><li>3NF</li><li>BCNF</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Keys AB and BC. D is non-prime and C → D with C ⊂ BC: a partial dependency (easy to misread as transitive). <span class="ans">A</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">P8</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>R(A, B, C, D) with F = {AB → CD, BC → AD, CD → AB}. Highest normal form?</p>
+  <ol class="opts"><li>1NF</li><li>2NF</li><li>3NF</li><li>BCNF</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>AB, BC, CD are all keys. <span class="ans">D</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P9</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>R(A, B, C, D, E) with F = {AB → C, BC → D, CD → E, DE → A}. Highest normal form?</p>
+  <ol class="opts"><li>1NF</li><li>2NF</li><li>3NF</li><li>BCNF</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>B essential. Keys AB, BC, BDE ⇒ all attributes prime ⇒ 3NF. CD → E: CD not a superkey ⇒ not BCNF. <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P10</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>R(A, B, C, D), F = {A → B, B → C, C → D} into AB and CD is</p>
+  <ol class="opts"><li>lossless</li><li>lossy</li><li>lossless only if A → D</li><li>not a decomposition</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>No common attribute: the join is a cross product. <span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A,D">
+  <div class="q-head"><span class="q-num">P11</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>R(A, B, C) with F = {A → B}. Which decompositions are lossless?</p>
+  <ol class="opts"><li>{AB, AC}</li><li>{AB, BC}</li><li>{AC, BC}</li><li>{AB, BC, AC}</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>A: common A, A → B ⇒ lossless. B: common B, B⁺ = B ⇒ lossy. C: common C ⇒ lossy. D contains AB and AC, so joining those two already
+  gives R, and joining BC (a projection of R) cannot remove real tuples ⇒ lossless. <span class="ans">A, D</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P12</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>R(A, B, C, D, E, F) with F = {A → B, C → DE, AC → F}. Which decomposition is lossless?</p>
+  <ol class="opts"><li>{AB, CDE, ACF}</li><li>{AB, CDE, AF}</li><li>{ABCD, EF}</li><li>{AB, CD, EF}</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>ACF contains the key AC; AB joins on A (A → B) and CDE on C (C → DE). B lacks a part containing the key AC. <span class="ans">A</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P13</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>R(A, B, C, D, E, G) with F = {AB → C, AC → B, AD → E, B → D, BC → A, E → G} is decomposed into ABC, ACDE, ADG. It is</p>
+  <ol class="opts"><li>lossless and dependency preserving</li><li>lossless but not dependency preserving</li><li>dependency preserving but lossy</li><li>lossy and not dependency preserving</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>ABC ∩ ACDE = AC, (AC)⁺ ⊇ B ⇒ ABC ⋈ ACDE lossless; with ADG the common part AD → E → G ⇒ lossless. B → D: B with D never together;
+  from B the parts reach nothing new ⇒ lost. E → G likewise. <span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P14</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>R(A, B, C, D) with F = {A → B, B → C, C → D, D → A} into AB, BC, CD. Then</p>
+  <ol class="opts"><li>lossless and dependency preserving</li><li>lossless, D → A lost</li><li>lossy, all FDs preserved</li><li>lossy, D → A lost</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Every attribute is a key, so each join is lossless. D → A is preserved through CD, BC, AB (§5). <span class="ans">A</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P15</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Which statement about R(A, B, C) with F = {AB → C, C → B} is true?</p>
+  <ol class="opts"><li>R is in BCNF</li><li>R has a BCNF decomposition that preserves all dependencies</li><li>Every BCNF decomposition of R loses AB → C</li><li>R is not in 3NF</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Any BCNF split must separate C and B from A, and AB → C needs all three. <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="3">
+  <div class="q-head"><span class="q-num">P16</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>3NF synthesis on R(A, B, C, D) with F = {A → B, C → D}. Number of relations?</p>
+  <details class="solution"><summary>Solution</summary><div><p>AB, CD; neither contains the key AC ⇒ add AC: <span class="ans">3</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A,B,D">
+  <div class="q-head"><span class="q-num">P17</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>Which statements are true?</p>
+  <ol class="opts"><li>Every BCNF relation is in 3NF</li><li>A relation in which every attribute is prime is in 3NF</li><li>Every 3NF relation is in BCNF</li><li>A lossless, dependency-preserving decomposition into 3NF always exists</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>C fails (AB → C, C → B). D is the 3NF synthesis guarantee. <span class="ans">A, B, D</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P18</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>A relation is in 4NF if for every non-trivial multivalued dependency X ↠ Y</p>
+  <ol class="opts"><li>Y is prime</li><li>X is a superkey</li><li>X is a candidate key and Y is a single attribute</li><li>X ∪ Y = R</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">B</span>. (X ∪ Y = R would make the MVD trivial.)</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">P19</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Fifth normal form deals with</p>
+  <ol class="opts"><li>partial dependencies</li><li>transitive dependencies</li><li>multivalued dependencies only</li><li>join dependencies not implied by candidate keys</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">D</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="2">
+  <div class="q-head"><span class="q-num">P20</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>3NF synthesis on R(A, B, C, D) with F = {AB → C, C → A, C → D}. Number of relations?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Canonical cover {AB → C, C → AD} ⇒ ABC, ACD. ABC contains key AB. <span class="ans">2</span>. (ABC is 3NF, not BCNF, because of C → A;
+  a BCNF decomposition ACD, BC would lose AB → C.)</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P21</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Denormalisation is done mainly to</p>
+  <ol class="opts"><li>remove update anomalies</li><li>guarantee lossless joins</li><li>speed up frequent queries by avoiding joins, at the cost of redundancy</li><li>enforce dependencies without triggers</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P22</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>R(A, B) where B is a set-valued attribute (B = {b₁, b₂}). R is</p>
+  <ol class="opts"><li>in BCNF because it has two attributes</li><li>not in 1NF</li><li>in 2NF</li><li>in 3NF</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Non-atomic values violate 1NF; the "two attributes" rule assumes atomic values. <span class="ans">B</span>.</p></div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="revision">
+<h2>Traps and quick revision</h2>
+
+<div class="callout trap">
+  <div class="callout-title">Mistakes that cost marks</div>
+  <ul>
+    <li>Deciding the normal form before finding <em>all</em> candidate keys (prime attributes change the answer).</li>
+    <li>Calling C → D "transitive" when C is part of some key and D non-prime: it is a partial dependency (1NF).</li>
+    <li>Saying "not 3NF" for X → A with A prime: 3NF allows it.</li>
+    <li>Testing the parts of a decomposition with only the written FDs instead of the projected ones.</li>
+    <li>Using the binary lossless test pairwise on three or more parts.</li>
+    <li>Assuming BCNF decomposition preserves dependencies, or that 3NF synthesis might be lossy.</li>
+    <li>Forgetting the key relation in 3NF synthesis.</li>
+    <li>Thinking BCNF means no redundancy at all (MVDs can remain: 4NF).</li>
+  </ul>
+</div>
+
+<div class="quick-rev">
+  <ul>
+    <li>Anomalies: update, insertion, deletion — caused by FDs whose left side is not a key.</li>
+    <li>1NF: atomic values.</li>
+    <li>2NF: no non-prime attribute depends on a proper subset of a candidate key.</li>
+    <li>3NF: every non-trivial X → A has X superkey or A prime.</li>
+    <li>BCNF: every non-trivial X → A has X superkey.</li>
+    <li>BCNF ⇒ 3NF ⇒ 2NF ⇒ 1NF; converses fail.</li>
+    <li>Two attributes ⇒ BCNF. All attributes prime ⇒ ≥ 3NF. All keys single ⇒ ≥ 2NF.</li>
+    <li>3NF but not BCNF needs overlapping composite keys.</li>
+    <li>Procedure: all keys → prime set → test BCNF, then 3NF, then 2NF.</li>
+    <li>Lossless binary: (R₁ ∩ R₂)⁺ ⊇ R₁ or ⊇ R₂.</li>
+    <li>Chase: a in own columns, b elsewhere, equate by FDs; lossless ⇔ an all-a row.</li>
+    <li>Lossy join adds spurious tuples, never loses real ones.</li>
+    <li>Preservation: (∪ Fᵢ)⁺ = F⁺; test each FD with the Z-growing closure over parts.</li>
+    <li>BCNF decomposition: always lossless, may lose FDs (AB → C, C → B).</li>
+    <li>3NF synthesis: canonical cover → one relation per left side → add key → drop subsets; lossless + preserving.</li>
+    <li>MVD X ↠ Y: Y-set independent of the rest; every FD is an MVD.</li>
+    <li>4NF: every non-trivial MVD has a superkey left side; 4NF ⇒ BCNF.</li>
+    <li>{XY, R − Y} lossless ⇔ X ↠ Y.</li>
+    <li>JD ⋈(R₁…Rₙ); 5NF: every JD implied by keys. Some relations are lossless only in three parts.</li>
+    <li>Denormalise for read speed, accepting redundancy.</li>
+  </ul>
+</div>
+</section>
+
+</main>
+
+<aside id="toc" aria-label="On this page"></aside>
+</div>
+
+<script src="assets/db-core.js"></script>
+<script src="assets/db-rel.js"></script>
+<script src="assets/db-fd.js"></script>
+<script src="assets/db-store.js"></script>
+<script src="assets/db-tx.js"></script>
+</body>
+</html>

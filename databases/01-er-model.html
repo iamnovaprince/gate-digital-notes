@@ -1,0 +1,934 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>01 · ER Model — GATE CSE Databases</title>
+<script>(function(){try{var t=localStorage.getItem('db-theme');if(!t)t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.setAttribute('data-theme',t);}catch(e){}})();</script>
+<link rel="stylesheet" href="assets/db.css">
+</head>
+<body data-page="01">
+<svg class="svg-defs" aria-hidden="true" focusable="false"><defs>
+  <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c1" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c2" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c3" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c4" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c5" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c6" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c6" d="M0,0 L10,5 L0,10 z"/></marker>
+</defs></svg>
+
+<div class="app">
+<nav id="sidebar" aria-label="Chapters"></nav>
+
+<main class="content">
+
+<header class="chapter-hero">
+  <div class="eyebrow">Chapter 01 · Modelling</div>
+  <h1>The Entity–Relationship Model</h1>
+  <p class="lede">Before a single table exists, a designer draws the world: the <em>things</em> the database must remember (entities), their
+  <em>properties</em> (attributes) and the <em>associations</em> between them (relationships), together with how many of each may be linked
+  (cardinality) and whether linking is compulsory (participation). This chapter teaches the Chen ER notation symbol by symbol, the
+  extended features (weak entities, ISA, aggregation), and then the part GATE actually tests: converting an ER diagram into relations and
+  counting the <strong>minimum number of tables</strong>.</p>
+  <div class="meta-row">
+    <span class="chip c1"><b>Syllabus</b> ER-model</span>
+    <span class="chip c4"><b>GATE weight</b> ≈ 0–1 question / year (mostly 1–2 marks)</span>
+    <span class="chip c2"><b>Reading</b> ~2 h</span>
+  </div>
+</header>
+
+<div class="radar">
+  <div class="radar-title">🎯 Exam radar: how GATE tests this chapter</div>
+  <ul>
+    <li><span class="r-topic">Minimum number of tables</span><span class="r-bar" style="--v:90%"></span><span class="r-note">Given entities, relationships (1:1, 1:N, M:N), participation and multivalued attributes, count relations after mapping.</span></li>
+    <li><span class="r-topic">Cardinality &amp; participation reading</span><span class="r-bar" style="--v:60%"></span><span class="r-note">What 1:N means for instances, total vs partial, (min,max) notation and maximum number of relationship instances.</span></li>
+    <li><span class="r-topic">Weak entities</span><span class="r-bar" style="--v:50%"></span><span class="r-note">Partial key, identifying relationship, why participation is total, primary key of the weak table.</span></li>
+    <li><span class="r-topic">Keys of relationship sets / mapped tables</span><span class="r-bar" style="--v:45%"></span><span class="r-note">Primary key of the relation created for an M:N or ternary relationship; where the foreign key goes.</span></li>
+    <li><span class="r-topic">Attribute kinds &amp; notation</span><span class="r-bar" style="--v:35%"></span><span class="r-note">Composite, multivalued, derived, key; double ellipse / dashed ellipse / double line.</span></li>
+    <li><span class="r-topic">EER: ISA, aggregation</span><span class="r-bar" style="--v:20%"></span><span class="r-note">Disjoint/overlapping, total/partial specialization, mapping options; rarely asked directly.</span></li>
+  </ul>
+</div>
+
+<!-- ============================================================ -->
+<section id="design-process">
+<h2>Where the ER model fits</h2>
+
+<p>Database design moves from the problem to bytes on disk in four stages. The ER model is the language of the second stage: it is
+<em>conceptual</em> (independent of any DBMS) and <em>diagrammatic</em> (end users can read it), which is why it is used to agree on what the
+database must store before deciding how.</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 780 190" role="img" aria-label="Database design process">
+  <rect class="box c6" x="10" y="60" width="150" height="66" rx="8"/><text class="txt mid bold" x="85" y="88">Requirements</text><text class="txt mid tiny" x="85" y="106">interviews, forms, reports</text>
+  <rect class="box c1" x="210" y="60" width="160" height="66" rx="8"/><text class="txt mid bold" x="290" y="88">Conceptual design</text><text class="txt mid tiny" x="290" y="106">ER / EER diagram</text>
+  <rect class="box c4" x="420" y="60" width="160" height="66" rx="8"/><text class="txt mid bold" x="500" y="88">Logical design</text><text class="txt mid tiny" x="500" y="106">relations, keys, FKs → normalise</text>
+  <rect class="box c2" x="630" y="60" width="140" height="66" rx="8"/><text class="txt mid bold" x="700" y="88">Physical design</text><text class="txt mid tiny" x="700" y="106">files, indexes, B+ trees</text>
+  <line class="ln" x1="160" y1="93" x2="208" y2="93" marker-end="url(#arr)"/>
+  <line class="ln" x1="370" y1="93" x2="418" y2="93" marker-end="url(#arr)"/>
+  <line class="ln" x1="580" y1="93" x2="628" y2="93" marker-end="url(#arr)"/>
+  <text class="txt tiny c1 mid" x="290" y="150">this chapter</text>
+  <text class="txt tiny c4 mid" x="500" y="150">ch. 02, 07, 08</text>
+  <text class="txt tiny c2 mid" x="700" y="150">ch. 09, 10</text>
+  <text class="txt tiny muted mid" x="390" y="30">DBMS-independent  ←──────────→  DBMS-specific</text>
+</svg>
+<figcaption><b>Figure 1.1</b> The four stages of database design. The ER diagram is mapped mechanically to relations (§8), which are then normalised.</figcaption>
+</figure>
+
+<div class="callout def">
+  <div class="callout-title">ER model (Chen, 1976)</div>
+  <p>A high-level data model that describes data as <strong>entities</strong> (distinguishable real-world objects), <strong>attributes</strong>
+  (properties of entities or relationships) and <strong>relationships</strong> (associations among entities), together with
+  <strong>constraints</strong>: keys, mapping cardinalities and participation.</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="entities-attributes">
+<h2>Entities and attributes</h2>
+
+<p>An <strong>entity</strong> is a "thing" that exists independently and can be told apart from others (a particular student, a particular
+course). An <strong>entity set</strong> (entity type) is the collection of all entities of the same kind; the ER diagram draws entity
+<em>sets</em>, never single entities. Each entity has a value for each <strong>attribute</strong>; the set of allowed values of an attribute is
+its <strong>domain</strong>.</p>
+
+<h3>Kinds of attributes</h3>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Kind</th><th>Meaning</th><th>Example</th><th>Chen symbol</th><th>When mapped to a table</th></tr></thead>
+<tbody>
+<tr><td><strong>Simple</strong> (atomic)</td><td>Cannot be divided further</td><td><code>roll_no</code>, <code>salary</code></td><td>ellipse</td><td>one column</td></tr>
+<tr><td><strong>Composite</strong></td><td>Made of component attributes</td><td><code>name(first, middle, last)</code>, <code>address(street, city, pin)</code></td><td>ellipse with child ellipses</td><td>only the leaf components become columns</td></tr>
+<tr><td><strong>Single-valued</strong></td><td>One value per entity</td><td><code>dob</code></td><td>ellipse</td><td>column</td></tr>
+<tr><td><strong>Multivalued</strong></td><td>A set of values per entity</td><td><code>{phone}</code>, <code>{email}</code>, <code>{skill}</code></td><td><b>double</b> ellipse</td><td><b>separate table</b> (entity key + value)</td></tr>
+<tr><td><strong>Derived</strong></td><td>Computable from other data</td><td><code>age</code> from <code>dob</code>, <code>#employees</code> from a relationship</td><td><b>dashed</b> ellipse</td><td>not stored (computed in queries / views)</td></tr>
+<tr><td><strong>Key</strong></td><td>Values unique across the entity set</td><td><code>roll_no</code></td><td>name <u>underlined</u></td><td>primary key</td></tr>
+<tr><td><strong>Complex</strong></td><td>Nesting of composite and multivalued</td><td><code>{address(street, city)}</code></td><td>braces + parentheses</td><td>separate table with all leaf components</td></tr>
+<tr><td><strong>NULL-able</strong></td><td>Value unknown or not applicable</td><td><code>apartment_no</code></td><td>—</td><td>nullable column</td></tr>
+</tbody></table></div>
+
+<figure class="diagram">
+<svg viewBox="0 0 800 330" role="img" aria-label="Chen notation legend">
+  <!-- entity -->
+  <rect class="er-ent" x="20" y="20" width="120" height="44"/><text class="txt mid bold" x="80" y="47">Student</text>
+  <text class="txt small" x="155" y="40">Entity set (strong)</text><text class="txt tiny muted" x="155" y="56">rectangle</text>
+  <!-- weak -->
+  <rect class="er-ent" x="20" y="84" width="120" height="44"/><rect class="er-ent" x="25" y="89" width="110" height="34"/><text class="txt mid bold" x="80" y="111">Dependent</text>
+  <text class="txt small" x="155" y="104">Weak entity set</text><text class="txt tiny muted" x="155" y="120">double rectangle</text>
+  <!-- relationship -->
+  <polygon class="er-rel" points="80,148 140,172 80,196 20,172"/><text class="txt mid bold small" x="80" y="176">Takes</text>
+  <text class="txt small" x="155" y="168">Relationship set</text><text class="txt tiny muted" x="155" y="184">diamond</text>
+  <!-- identifying -->
+  <polygon class="er-rel" points="80,212 140,236 80,260 20,236"/><polygon class="er-rel" points="80,219 130,236 80,253 30,236"/><text class="txt mid bold tiny" x="80" y="240">has</text>
+  <text class="txt small" x="155" y="232">Identifying relationship</text><text class="txt tiny muted" x="155" y="248">double diamond (weak ↔ owner)</text>
+  <!-- participation lines -->
+  <line class="ln" x1="20" y1="290" x2="140" y2="290"/><text class="txt small" x="155" y="294">partial participation (single line)</text>
+  <line class="ln" x1="20" y1="312" x2="140" y2="312"/><line class="ln" x1="20" y1="317" x2="140" y2="317"/><text class="txt small" x="155" y="318">total participation (double line)</text>
+  <!-- attributes column 2 -->
+  <ellipse class="er-attr" cx="470" cy="42" rx="62" ry="20"/><text class="txt mid small" x="470" y="46">name</text>
+  <text class="txt small" x="545" y="40">Attribute</text><text class="txt tiny muted" x="545" y="56">ellipse</text>
+  <ellipse class="er-attr" cx="470" cy="96" rx="62" ry="20"/><text class="txt mid small key" x="470" y="100">roll_no</text>
+  <text class="txt small" x="545" y="94">Key attribute</text><text class="txt tiny muted" x="545" y="110">underlined</text>
+  <ellipse class="er-attr" cx="470" cy="150" rx="62" ry="20"/><ellipse class="er-attr" cx="470" cy="150" rx="56" ry="15"/><text class="txt mid small" x="470" y="154">phone</text>
+  <text class="txt small" x="545" y="148">Multivalued</text><text class="txt tiny muted" x="545" y="164">double ellipse</text>
+  <ellipse class="er-attr der" cx="470" cy="204" rx="62" ry="20"/><text class="txt mid small" x="470" y="208">age</text>
+  <text class="txt small" x="545" y="202">Derived</text><text class="txt tiny muted" x="545" y="218">dashed ellipse</text>
+  <ellipse class="er-attr" cx="470" cy="262" rx="62" ry="20"/><text class="txt mid small pkey" x="470" y="266">dname</text>
+  <text class="txt small" x="545" y="256">Partial key (discriminator)</text><text class="txt tiny muted" x="545" y="272">dashed underline, weak entities</text>
+  <!-- composite -->
+  <ellipse class="er-attr" cx="445" cy="298" rx="40" ry="14"/><text class="txt mid tiny" x="445" y="302">address</text>
+  <ellipse class="er-attr" cx="400" cy="322" rx="28" ry="9"/><text class="txt mid tiny" x="400" y="325">city</text>
+  <ellipse class="er-attr" cx="490" cy="322" rx="28" ry="9"/><text class="txt mid tiny" x="490" y="325">pin</text>
+  <line class="ln thin" x1="425" y1="310" x2="412" y2="314"/><line class="ln thin" x1="465" y1="310" x2="478" y2="314"/>
+  <text class="txt small" x="545" y="306">Composite (children are components)</text>
+</svg>
+<figcaption><b>Figure 1.2</b> Chen notation. Learn the six "double / dashed" variants: they carry most of the meaning.</figcaption>
+</figure>
+
+<div class="callout trap">
+  <div class="callout-title">Trap: composite ≠ multivalued</div>
+  <p><code>address(street, city)</code> is <em>one</em> address with parts → flattened into columns. <code>{phone}</code> is <em>many</em> values of
+  one kind → needs its own table because a relation cannot hold a set in a cell (1NF). <code>{address(street, city)}</code> is both: a separate
+  table with columns <code>(key, street, city)</code>.</p>
+</div>
+
+<h3>Keys of an entity set</h3>
+<p>A <strong>superkey</strong> is any set of attributes whose values identify an entity uniquely; a <strong>candidate key</strong> is a minimal
+superkey; the designer picks one candidate key as the <strong>primary key</strong> (underlined). An entity set that has a key of its own is
+<strong>strong</strong>; one that does not is <strong>weak</strong> (§5). Chapter 02 counts superkeys and treats keys formally.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="relationships">
+<h2>Relationships, degree and roles</h2>
+
+<p>A <strong>relationship</strong> is an association among entities, e.g. <em>Ann takes DBMS</em>. A <strong>relationship set</strong> R among
+entity sets E₁, …, Eₙ is a subset of E₁ × … × Eₙ: each relationship instance picks exactly one entity from each participating set. So, unless
+the relationship has extra identifying attributes, the same combination of entities appears <strong>at most once</strong> in R.</p>
+
+<div class="grid-2">
+<div class="card c1"><h4>Degree</h4>
+<ul>
+<li><b>Unary / recursive</b> (degree 1 entity set, used twice): Employee <em>supervises</em> Employee. Needs <strong>role names</strong>
+(supervisor, subordinate) to say which side is which.</li>
+<li><b>Binary</b> (degree 2): Student <em>takes</em> Course. By far the most common.</li>
+<li><b>Ternary</b> (degree 3): Supplier <em>supplies</em> Part to Project.</li>
+<li><b>n-ary</b>: any degree; mapped to its own table.</li>
+</ul></div>
+<div class="card c3"><h4>Relationship attributes</h4>
+<p>A relationship may carry descriptive attributes: <code>grade</code> on <em>Takes</em>, <code>since</code> on <em>WorksIn</em>. The
+attribute describes the <em>pair</em>, not either entity: Ann's grade in DBMS.</p>
+<p>For 1:1 and 1:N relationships such an attribute can be <em>moved</em> to an entity (to the N side for 1:N); for M:N it cannot, because
+neither entity alone determines the value.</p></div>
+</div>
+
+<figure class="diagram">
+<svg viewBox="0 0 780 200" role="img" aria-label="Binary, recursive and ternary relationships">
+  <!-- binary -->
+  <rect class="er-ent" x="10" y="40" width="90" height="36"/><text class="txt mid bold small" x="55" y="63">Student</text>
+  <polygon class="er-rel" points="160,34 205,58 160,82 115,58"/><text class="txt mid tiny bold" x="160" y="62">Takes</text>
+  <rect class="er-ent" x="220" y="40" width="80" height="36"/><text class="txt mid bold small" x="260" y="63">Course</text>
+  <line class="ln" x1="100" y1="58" x2="115" y2="58"/><line class="ln" x1="205" y1="58" x2="220" y2="58"/>
+  <ellipse class="er-attr" cx="160" cy="118" rx="30" ry="13"/><text class="txt mid tiny" x="160" y="122">grade</text><line class="ln thin" x1="160" y1="82" x2="160" y2="105"/>
+  <text class="txt small mid muted" x="155" y="170">binary, with a relationship attribute</text>
+  <!-- recursive -->
+  <rect class="er-ent" x="350" y="40" width="100" height="36"/><text class="txt mid bold small" x="400" y="63">Employee</text>
+  <polygon class="er-rel" points="400,104 455,126 400,148 345,126"/><text class="txt mid tiny bold" x="400" y="130">Supervises</text>
+  <line class="ln" x1="370" y1="76" x2="360" y2="119"/><line class="ln" x1="430" y1="76" x2="440" y2="119"/>
+  <text class="txt tiny c1" x="318" y="98">supervisor</text><text class="txt tiny c1" x="440" y="98">subordinate</text>
+  <text class="txt small mid muted" x="400" y="170">recursive (unary), with roles</text>
+  <!-- ternary -->
+  <rect class="er-ent" x="510" y="20" width="80" height="32"/><text class="txt mid bold small" x="550" y="41">Supplier</text>
+  <rect class="er-ent" x="690" y="20" width="70" height="32"/><text class="txt mid bold small" x="725" y="41">Part</text>
+  <rect class="er-ent" x="600" y="122" width="80" height="32"/><text class="txt mid bold small" x="640" y="143">Project</text>
+  <polygon class="er-rel" points="640,52 690,76 640,100 590,76"/><text class="txt mid tiny bold" x="640" y="80">Supplies</text>
+  <line class="ln" x1="560" y1="52" x2="605" y2="66"/><line class="ln" x1="712" y1="52" x2="676" y2="66"/><line class="ln" x1="640" y1="100" x2="640" y2="122"/>
+  <text class="txt small mid muted" x="640" y="180">ternary</text>
+</svg>
+<figcaption><b>Figure 1.3</b> Degree of a relationship: binary, recursive (same entity set twice, distinguished by role names) and ternary.</figcaption>
+</figure>
+</section>
+
+<!-- ============================================================ -->
+<section id="cardinality">
+<h2>Mapping cardinality and participation</h2>
+
+<p>For a binary relationship R between A and B, the <strong>mapping cardinality ratio</strong> says how many entities of one side an entity of
+the other side can be related to:</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 800 230" role="img" aria-label="Instance diagrams for 1:1, 1:N, N:1 and M:N">
+  <g>
+    <ellipse class="box plain" cx="45" cy="105" rx="30" ry="70"/><ellipse class="box plain" cx="140" cy="105" rx="30" ry="70"/>
+    <circle class="box c1" cx="45" cy="60" r="5"/><circle class="box c1" cx="45" cy="95" r="5"/><circle class="box c1" cx="45" cy="130" r="5"/><circle class="box c1" cx="45" cy="160" r="5"/>
+    <circle class="box c3" cx="140" cy="60" r="5"/><circle class="box c3" cx="140" cy="95" r="5"/><circle class="box c3" cx="140" cy="130" r="5"/>
+    <line class="ln thin" x1="50" y1="60" x2="135" y2="60"/><line class="ln thin" x1="50" y1="95" x2="135" y2="130"/><line class="ln thin" x1="50" y1="130" x2="135" y2="95"/>
+    <text class="txt mid bold" x="92" y="205">1 : 1</text><text class="txt mid tiny muted" x="92" y="222">each a ≤ 1 b, each b ≤ 1 a</text>
+  </g>
+  <g transform="translate(200,0)">
+    <ellipse class="box plain" cx="45" cy="105" rx="30" ry="70"/><ellipse class="box plain" cx="140" cy="105" rx="30" ry="70"/>
+    <circle class="box c1" cx="45" cy="70" r="5"/><circle class="box c1" cx="45" cy="140" r="5"/>
+    <circle class="box c3" cx="140" cy="50" r="5"/><circle class="box c3" cx="140" cy="85" r="5"/><circle class="box c3" cx="140" cy="120" r="5"/><circle class="box c3" cx="140" cy="155" r="5"/>
+    <line class="ln thin" x1="50" y1="70" x2="135" y2="50"/><line class="ln thin" x1="50" y1="70" x2="135" y2="85"/><line class="ln thin" x1="50" y1="140" x2="135" y2="120"/>
+    <text class="txt mid bold" x="92" y="205">1 : N</text><text class="txt mid tiny muted" x="92" y="222">a has many b; each b ≤ 1 a</text>
+  </g>
+  <g transform="translate(400,0)">
+    <ellipse class="box plain" cx="45" cy="105" rx="30" ry="70"/><ellipse class="box plain" cx="140" cy="105" rx="30" ry="70"/>
+    <circle class="box c1" cx="45" cy="50" r="5"/><circle class="box c1" cx="45" cy="85" r="5"/><circle class="box c1" cx="45" cy="120" r="5"/><circle class="box c1" cx="45" cy="155" r="5"/>
+    <circle class="box c3" cx="140" cy="70" r="5"/><circle class="box c3" cx="140" cy="140" r="5"/>
+    <line class="ln thin" x1="50" y1="50" x2="135" y2="70"/><line class="ln thin" x1="50" y1="85" x2="135" y2="70"/><line class="ln thin" x1="50" y1="155" x2="135" y2="140"/>
+    <text class="txt mid bold" x="92" y="205">N : 1</text><text class="txt mid tiny muted" x="92" y="222">each a ≤ 1 b; b has many a</text>
+  </g>
+  <g transform="translate(600,0)">
+    <ellipse class="box plain" cx="45" cy="105" rx="30" ry="70"/><ellipse class="box plain" cx="140" cy="105" rx="30" ry="70"/>
+    <circle class="box c1" cx="45" cy="60" r="5"/><circle class="box c1" cx="45" cy="105" r="5"/><circle class="box c1" cx="45" cy="150" r="5"/>
+    <circle class="box c3" cx="140" cy="60" r="5"/><circle class="box c3" cx="140" cy="105" r="5"/><circle class="box c3" cx="140" cy="150" r="5"/>
+    <line class="ln thin" x1="50" y1="60" x2="135" y2="60"/><line class="ln thin" x1="50" y1="60" x2="135" y2="105"/><line class="ln thin" x1="50" y1="105" x2="135" y2="60"/><line class="ln thin" x1="50" y1="150" x2="135" y2="105"/><line class="ln thin" x1="50" y1="150" x2="135" y2="150"/>
+    <text class="txt mid bold" x="92" y="205">M : N</text><text class="txt mid tiny muted" x="92" y="222">no restriction on either side</text>
+  </g>
+  <text class="txt tiny c1" x="15" y="22">A</text><text class="txt tiny c3" x="160" y="22">B</text>
+</svg>
+<figcaption><b>Figure 1.4</b> Instance diagrams (dots = entities, lines = relationship instances). Partial participation shows up as unconnected dots.</figcaption>
+</figure>
+
+<div class="callout def">
+  <div class="callout-title">Participation constraint</div>
+  <p>Participation of entity set E in R is <strong>total</strong> (double line) if <em>every</em> entity of E takes part in at least one instance
+  of R, and <strong>partial</strong> (single line) otherwise. Total participation is an <em>existence dependency</em>: a loan cannot exist without
+  a borrower. Cardinality bounds the <em>maximum</em>; participation fixes the <em>minimum</em> (0 or ≥ 1).</p>
+</div>
+
+<h3>(min, max) structural constraints and the reading-direction trap</h3>
+<p>Elmasri–Navathe write a pair <strong>(min, max)</strong> on the line between E and R: each entity of E takes part in at least min and at most
+max instances of R. Chen's 1 / N labels and (min, max) pairs are written on <em>opposite</em> sides for the same meaning:</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 170" role="img" aria-label="Chen versus min-max notation">
+  <rect class="er-ent" x="20" y="25" width="110" height="36"/><text class="txt mid bold small" x="75" y="48">Employee</text>
+  <polygon class="er-rel" points="270,19 320,43 270,67 220,43"/><text class="txt mid tiny bold" x="270" y="47">WorksFor</text>
+  <rect class="er-ent" x="420" y="25" width="110" height="36"/><text class="txt mid bold small" x="475" y="48">Dept</text>
+  <line class="ln" x1="130" y1="41" x2="221" y2="41"/><line class="ln" x1="130" y1="46" x2="221" y2="46"/><line class="ln" x1="319" y1="43" x2="420" y2="43"/>
+  <text class="txt bold c1" x="150" y="33">N</text><text class="txt bold c1" x="395" y="35">1</text>
+  <text class="txt small c1" x="560" y="40">Chen: label next to Employee is N →</text><text class="txt small c1" x="560" y="56">many employees per department</text>
+  <rect class="er-ent" x="20" y="105" width="110" height="36"/><text class="txt mid bold small" x="75" y="128">Employee</text>
+  <polygon class="er-rel" points="270,99 320,123 270,147 220,123"/><text class="txt mid tiny bold" x="270" y="127">WorksFor</text>
+  <rect class="er-ent" x="420" y="105" width="110" height="36"/><text class="txt mid bold small" x="475" y="128">Dept</text>
+  <line class="ln" x1="130" y1="123" x2="221" y2="123"/><line class="ln" x1="319" y1="123" x2="420" y2="123"/>
+  <text class="txt bold c3" x="150" y="115">(1,1)</text><text class="txt bold c3" x="360" y="115">(0,N)</text>
+  <text class="txt small c3" x="560" y="120">(min,max): (1,1) next to Employee →</text><text class="txt small c3" x="560" y="136">each employee in exactly one dept</text>
+</svg>
+<figcaption><b>Figure 1.5</b> The same constraint twice. Employee: total participation, at most one department ⇒ Chen N:1 (Employee : Dept), (min,max) = (1,1) on the Employee side.</figcaption>
+</figure>
+
+<div class="callout trap">
+  <div class="callout-title">Trap: which side does "1" sit on?</div>
+  <p>In Chen notation the "1" next to Dept means "<em>one Dept</em> per Employee"; in (min,max) notation the "(1,1)" next to Employee means
+  "each <em>Employee</em> participates once". Read the convention the question states. With (min,max): min = 0 ⇔ partial, min ≥ 1 ⇔ total;
+  max = 1 on E's side ⇔ E is on the "many" side of a 1:N (its entities appear in at most one instance).</p>
+</div>
+
+<h3>Counting relationship instances</h3>
+<p>Let |A| = m and |B| = n. The largest possible size of R:</p>
+<div class="tbl-wrap"><table class="tbl center-cols">
+<thead><tr><th>Cardinality A : B</th><th>Max |R|</th><th>Min |R| if A total</th><th>Min |R| if both total</th><th>Why</th></tr></thead>
+<tbody>
+<tr><td>1 : 1</td><td>min(m, n)</td><td>m (needs m ≤ n)</td><td>m = n required</td><td>each entity in at most one pair</td></tr>
+<tr><td>1 : N</td><td>n</td><td>m (each a needs a distinct b)</td><td>n</td><td>each b in at most one pair</td></tr>
+<tr><td>N : 1</td><td>m</td><td>m</td><td>m</td><td>each a in at most one pair</td></tr>
+<tr><td>M : N</td><td>m · n</td><td>m</td><td>max(m, n)</td><td>any subset of A × B</td></tr>
+</tbody></table></div>
+
+<h3>Key of a relationship set</h3>
+<p>If K(A) and K(B) are the primary keys, the relationship set R is identified by:</p>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>R is</th><th>Candidate key(s) of R</th><th>Reason</th></tr></thead>
+<tbody>
+<tr><td>M : N</td><td>K(A) ∪ K(B)</td><td>an a pairs with many b and vice versa: only the pair is unique</td></tr>
+<tr><td>1 : N (A one, B many)</td><td>K(B)</td><td>each b appears in at most one instance</td></tr>
+<tr><td>N : 1 (A many, B one)</td><td>K(A)</td><td>each a appears at most once</td></tr>
+<tr><td>1 : 1</td><td>K(A) <em>or</em> K(B) (two candidate keys)</td><td>both appear at most once</td></tr>
+<tr><td>ternary A–B–C, all "many"</td><td>K(A) ∪ K(B) ∪ K(C)</td><td>only the triple is unique</td></tr>
+<tr><td>ternary with C on the "1" side</td><td>K(A) ∪ K(B)</td><td>(a, b) determines c</td></tr>
+</tbody></table></div>
+
+<div class="drill" data-options="1:1|1:N|N:1|M:N" data-title="Drill: cardinality of the first entity set to the second">
+  <div class="drill-item" data-a="1:N" data-why="A department has many employees; each employee belongs to one department. Department : Employee = 1 : N."><b>Department – Employee</b> (an employee works in exactly one department)</div>
+  <div class="drill-item" data-a="M:N" data-why="A student takes many courses and a course has many students.">Student – Course (enrolment)</div>
+  <div class="drill-item" data-a="1:1" data-why="Each department has one head; a professor heads at most one department.">Department – Professor via <em>Heads</em> (one head per department, a professor heads at most one)</div>
+  <div class="drill-item" data-a="N:1" data-why="Many loans may belong to one branch; each loan is issued by exactly one branch.">Loan – Branch (each loan is issued by one branch)</div>
+  <div class="drill-item" data-a="1:N" data-why="A customer places many orders; an order belongs to one customer.">Customer – Order</div>
+  <div class="drill-item" data-a="M:N" data-why="An author writes many books and a book may have many authors.">Author – Book</div>
+  <div class="drill-item" data-a="N:1" data-why="Many players play for one team; each player in one team at a time.">Player – Team (current team)</div>
+  <div class="drill-item" data-a="1:1" data-why="Each country has one capital city and each capital belongs to one country.">Country – Capital city</div>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="weak-entities">
+<h2>Weak entity sets</h2>
+
+<p>A <strong>weak entity set</strong> has no key of its own: its entities are identified only <em>together with</em> an entity of another
+(owner, identifying) entity set. The classic example is <em>Dependent</em> of an <em>Employee</em>: two employees can both have a dependent
+called "Asha", so <code>dname</code> alone identifies nothing.</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 190" role="img" aria-label="Weak entity Dependent identified by Employee">
+  <rect class="er-ent" x="20" y="70" width="120" height="44"/><text class="txt mid bold" x="80" y="97">Employee</text>
+  <ellipse class="er-attr" cx="50" cy="30" rx="38" ry="15"/><text class="txt mid small key" x="50" y="34">eid</text><line class="ln thin" x1="55" y1="45" x2="62" y2="70"/>
+  <ellipse class="er-attr" cx="130" cy="30" rx="38" ry="15"/><text class="txt mid small" x="130" y="34">ename</text><line class="ln thin" x1="122" y1="45" x2="110" y2="70"/>
+  <polygon class="er-rel" points="330,58 400,92 330,126 260,92"/><polygon class="er-rel" points="330,66 386,92 330,118 274,92"/><text class="txt mid small bold" x="330" y="96">has</text>
+  <rect class="er-ent" x="500" y="70" width="130" height="44"/><rect class="er-ent" x="505" y="75" width="120" height="34"/><text class="txt mid bold" x="565" y="97">Dependent</text>
+  <ellipse class="er-attr" cx="520" cy="160" rx="40" ry="15"/><text class="txt mid small pkey" x="520" y="164">dname</text><line class="ln thin" x1="530" y1="145" x2="545" y2="114"/>
+  <ellipse class="er-attr" cx="620" cy="160" rx="40" ry="15"/><text class="txt mid small" x="620" y="164">age</text><line class="ln thin" x1="610" y1="145" x2="595" y2="114"/>
+  <line class="ln" x1="140" y1="92" x2="261" y2="92"/>
+  <line class="ln" x1="399" y1="89" x2="500" y2="89"/><line class="ln" x1="399" y1="95" x2="500" y2="95"/>
+  <text class="txt bold c1" x="160" y="84">1</text><text class="txt bold c1" x="478" y="84">N</text>
+  <text class="txt tiny c3" x="405" y="125">total (always)</text>
+  <text class="txt tiny muted" x="20" y="172">table: Dependent(<tspan text-decoration="underline">eid, dname</tspan>, age)</text>
+</svg>
+<figcaption><b>Figure 1.6</b> Weak entity set (double rectangle), identifying relationship (double diamond), total participation (double line), partial key (dashed underline).</figcaption>
+</figure>
+
+<ul>
+<li>The <strong>partial key</strong> (discriminator) distinguishes weak entities that belong to the <em>same</em> owner.</li>
+<li><strong>Primary key of a weak entity set</strong> = primary key of the owner + partial key.</li>
+<li>The weak entity set always has <strong>total participation</strong> in the identifying relationship (no dependent without an employee),
+and the identifying relationship is normally <strong>1 : N</strong> from owner to weak entity (one owner, many dependents).</li>
+<li>The identifying relationship needs <strong>no separate table</strong>: the owner key inside the weak entity's table already records it.
+The foreign key is declared <code>ON DELETE CASCADE</code>: deleting the employee deletes the dependents.</li>
+<li>A weak entity set can own another weak entity set (chains), and can take part in other, non-identifying relationships.</li>
+</ul>
+
+<div class="callout tip">
+  <div class="callout-title">Weak vs strong: a design choice</div>
+  <p>Giving Dependent a surrogate key (<code>dep_id</code>) turns it into a strong entity with an ordinary 1:N relationship. Modelling it as weak
+  documents the existence dependency and gives the composite key for free. Total participation alone does <em>not</em> make an entity weak:
+  every loan may need a branch, yet a loan has its own <code>loan_no</code>.</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="ternary">
+<h2>Ternary relationships vs binary ones</h2>
+
+<p>A ternary relationship <em>Supplies(Supplier, Part, Project)</em> records facts like "s supplies p <strong>to</strong> j". Replacing it by three
+binary relationships (<em>CanSupply(s, p)</em>, <em>Uses(j, p)</em>, <em>SuppliesTo(s, j)</em>) is <strong>not equivalent</strong>:</p>
+
+<div class="grid-2">
+<div class="card c1"><h4>Ternary instance</h4>
+<div class="tbl-wrap"><table class="tbl rel dense"><thead><tr><th>s</th><th>p</th><th>j</th></tr></thead><tbody>
+<tr><td>s1</td><td>p1</td><td>j2</td></tr><tr><td>s2</td><td>p1</td><td>j1</td></tr><tr><td>s1</td><td>p2</td><td>j1</td></tr></tbody></table></div>
+</div>
+<div class="card c5"><h4>Its three binary projections</h4>
+<p class="small">(s,p) = {s1p1, s2p1, s1p2}, (p,j) = {p1j2, p1j1, p2j1}, (s,j) = {s1j2, s2j1, s1j1}. Joining them back also produces
+<b>(s1, p1, j1)</b>: s1 can supply p1, j1 uses p1, s1 supplies j1 — but s1 never supplied p1 <em>to</em> j1. A spurious fact.</p>
+</div>
+</div>
+
+<p>The faithful binary replacement creates an entity set E for the relationship itself (each instance gets an identifier) and three
+relationships E–Supplier, E–Part, E–Project, each N:1 with total participation of E. This is also how n-ary relationships are mapped to
+relations: one table holding the keys of all participants.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="eer">
+<h2>Extended ER: specialization, generalization, aggregation</h2>
+
+<h3>Specialization and generalization (ISA)</h3>
+<p><strong>Specialization</strong> (top-down) defines sub-classes of an entity set that have extra attributes or relationships: Person →
+Student, Employee. <strong>Generalization</strong> (bottom-up) finds the common superclass of several sets: Car, Truck → Vehicle. Both
+produce the same ISA hierarchy; sub-classes <strong>inherit</strong> every attribute and relationship of the superclass.</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 220" role="img" aria-label="ISA hierarchy">
+  <rect class="er-ent" x="300" y="14" width="140" height="40"/><text class="txt mid bold" x="370" y="39">Person</text>
+  <ellipse class="er-attr" cx="190" cy="34" rx="44" ry="15"/><text class="txt mid small key" x="190" y="38">pid</text><line class="ln thin" x1="234" y1="34" x2="300" y2="34"/>
+  <ellipse class="er-attr" cx="550" cy="34" rx="44" ry="15"/><text class="txt mid small" x="550" y="38">name</text><line class="ln thin" x1="506" y1="34" x2="440" y2="34"/>
+  <polygon class="er-isa" points="370,84 410,130 330,130"/><text class="txt mid small bold" x="370" y="122">ISA</text>
+  <line class="ln" x1="368" y1="54" x2="368" y2="84"/><line class="ln" x1="373" y1="54" x2="373" y2="84"/>
+  <text class="txt tiny c4" x="420" y="100">total (double line), disjoint {d}</text>
+  <rect class="er-ent" x="170" y="160" width="130" height="40"/><text class="txt mid bold" x="235" y="185">Student</text>
+  <rect class="er-ent" x="440" y="160" width="130" height="40"/><text class="txt mid bold" x="505" y="185">Employee</text>
+  <line class="ln" x1="345" y1="130" x2="250" y2="160"/><line class="ln" x1="395" y1="130" x2="490" y2="160"/>
+  <ellipse class="er-attr" cx="90" cy="180" rx="44" ry="15"/><text class="txt mid small" x="90" y="184">cgpa</text><line class="ln thin" x1="134" y1="180" x2="170" y2="180"/>
+  <ellipse class="er-attr" cx="660" cy="180" rx="44" ry="15"/><text class="txt mid small" x="660" y="184">salary</text><line class="ln thin" x1="616" y1="180" x2="570" y2="180"/>
+</svg>
+<figcaption><b>Figure 1.7</b> ISA hierarchy. Student and Employee inherit <code>pid</code> and <code>name</code>; <code>pid</code> is also their key.</figcaption>
+</figure>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Constraint</th><th>Values</th><th>Meaning</th></tr></thead>
+<tbody>
+<tr><td>Disjointness</td><td><b>disjoint</b> (d) / <b>overlapping</b> (o)</td><td>Can one entity belong to two sub-classes? (a person who is both a student and an employee needs overlapping)</td></tr>
+<tr><td>Completeness</td><td><b>total</b> / <b>partial</b></td><td>Must every superclass entity belong to some sub-class? (double line = total)</td></tr>
+<tr><td>Membership</td><td>attribute-defined / user-defined</td><td>Is the sub-class decided by a condition such as <code>job_type = 'engineer'</code>?</td></tr>
+</tbody></table></div>
+
+<h4>Mapping an ISA hierarchy to relations</h4>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Option</th><th>Tables</th><th>Good when</th><th>Cost</th></tr></thead>
+<tbody>
+<tr><td>A. One table per entity set (E/R style)</td><td>Person(<u>pid</u>, name), Student(<u>pid</u>, cgpa), Employee(<u>pid</u>, salary)</td><td>always works (overlapping, partial)</td><td>joins to see a full student</td></tr>
+<tr><td>B. Only sub-class tables</td><td>Student(<u>pid</u>, name, cgpa), Employee(<u>pid</u>, name, salary)</td><td>specialization is <b>total and disjoint</b></td><td>a person in no sub-class is lost; overlapping duplicates name</td></tr>
+<tr><td>C. One table with a type field</td><td>Person(<u>pid</u>, name, type, cgpa, salary)</td><td>few sub-class attributes</td><td>many NULLs</td></tr>
+</tbody></table></div>
+
+<h3>Aggregation</h3>
+<p>The ER model cannot draw a relationship whose participant is another <em>relationship</em>. <strong>Aggregation</strong> treats a
+relationship set together with its entity sets as a higher-level entity set. Example: Employee <em>works-on</em> Project, and each
+(employee, project) assignment is <em>monitored-by</em> a Manager. Without aggregation one would need a ternary relationship
+<em>Monitors(Employee, Project, Manager)</em>, which wrongly allows a monitor for a pair that never worked together.</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 200" role="img" aria-label="Aggregation">
+  <rect class="er-agg" x="15" y="15" width="470" height="80" rx="10"/>
+  <rect class="er-ent" x="35" y="36" width="110" height="38"/><text class="txt mid bold small" x="90" y="60">Employee</text>
+  <polygon class="er-rel" points="250,30 305,55 250,80 195,55"/><text class="txt mid tiny bold" x="250" y="59">WorksOn</text>
+  <rect class="er-ent" x="355" y="36" width="110" height="38"/><text class="txt mid bold small" x="410" y="60">Project</text>
+  <line class="ln" x1="145" y1="55" x2="195" y2="55"/><line class="ln" x1="305" y1="55" x2="355" y2="55"/>
+  <polygon class="er-rel" points="250,122 310,146 250,170 190,146"/><text class="txt mid tiny bold" x="250" y="150">MonitoredBy</text>
+  <line class="ln" x1="250" y1="95" x2="250" y2="122"/>
+  <rect class="er-ent" x="400" y="128" width="110" height="38"/><text class="txt mid bold small" x="455" y="152">Manager</text>
+  <line class="ln" x1="310" y1="146" x2="400" y2="146"/>
+  <text class="txt tiny c6" x="500" y="40">dashed box = aggregation:</text><text class="txt tiny c6" x="500" y="54">WorksOn treated as an entity</text>
+  <text class="txt tiny muted" x="530" y="140">MonitoredBy(eid, pno, mid)</text><text class="txt tiny muted" x="530" y="154">FK (eid, pno) → WorksOn</text>
+</svg>
+<figcaption><b>Figure 1.8</b> Aggregation: only existing (employee, project) pairs can be monitored.</figcaption>
+</figure>
+</section>
+
+<!-- ============================================================ -->
+<section id="er-to-relational">
+<h2>Mapping an ER diagram to relations</h2>
+
+<p>The mapping is mechanical. Apply the rules in this order (entities first, then relationships, then multivalued attributes):</p>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>#</th><th>ER construct</th><th>Relational result</th><th>Primary key</th></tr></thead>
+<tbody>
+<tr><td>1</td><td>Strong entity set E</td><td>Table E with all <em>simple</em> attributes; composite → leaf components; derived → dropped</td><td>key of E</td></tr>
+<tr><td>2</td><td>Weak entity set W (owner O)</td><td>Table W(O.key, partial key, other attributes); FK O.key → O ON DELETE CASCADE; identifying relationship absorbed</td><td>O.key + partial key</td></tr>
+<tr><td>3</td><td>Binary 1:1</td><td>FK (UNIQUE) to the other side, placed preferably in the side with <b>total</b> participation (avoids NULLs). If <b>both</b> sides are total, the two entity sets can be <b>merged into one table</b></td><td>unchanged (merged: either key)</td></tr>
+<tr><td>4</td><td>Binary 1:N</td><td>FK in the table of the <b>N side</b> referencing the 1 side; relationship attributes go with it; NOT NULL if the N side is total</td><td>unchanged</td></tr>
+<tr><td>5</td><td>Binary M:N</td><td><b>New table</b> R(K(A), K(B), relationship attributes) with two FKs</td><td>K(A) ∪ K(B)</td></tr>
+<tr><td>6</td><td>n-ary (n ≥ 3)</td><td>New table with the keys of all participants + attributes</td><td>keys of the "many" sides</td></tr>
+<tr><td>7</td><td>Multivalued attribute M of E</td><td>New table E_M(K(E), M) (composite M: all its components)</td><td>K(E) ∪ M</td></tr>
+<tr><td>8</td><td>Recursive relationship</td><td>As 1:1 / 1:N / M:N above, with the key repeated under role names (<code>mgr_id</code>)</td><td>as above</td></tr>
+<tr><td>9</td><td>ISA</td><td>Options A / B / C of §7</td><td>superclass key</td></tr>
+<tr><td>10</td><td>Aggregation</td><td>The aggregated relationship's table is referenced like an entity's table</td><td>—</td></tr>
+</tbody></table></div>
+
+<div class="callout exam">
+  <div class="callout-title">Why the FK goes on the N side</div>
+  <p>For Dept (1) – Employee (N), each employee has at most one department, so <code>Employee.dno</code> is a single value per row. Putting the FK
+  on the Dept side would need a <em>set</em> of employee ids per department row, violating 1NF. M:N has "many" on both sides, so neither entity
+  can hold the FK: hence the separate table.</p>
+</div>
+
+<h3>Worked mapping: a university schema</h3>
+<p>Student(<u>roll</u>, name(first, last), {phone}, [age], dob), Course(<u>cid</u>, title, credits), Instructor(<u>iid</u>, iname, salary),
+Dept(<u>dname</u>, building); weak entity Section(secno, sem, year) owned by Course; Takes (Student M:N Section, attribute grade);
+Teaches (Instructor M:N Section, Section total); Advisor (Student N:1 Instructor); StuDept and InstDept (N:1 to Dept, total on the N side);
+recursive Prereq (Course M:N Course). Edit and re-run:</p>
+
+<div class="er-map">entity Student(roll*, name(first, last), {phone}, [age], dob)
+entity Course(cid*, title, credits)
+entity Instructor(iid*, iname, salary)
+entity Dept(dname*, building)
+weak entity Section(secno*, sem*, year*) owner Course via sec_of
+rel sec_of(Course 1 partial, Section N total)
+rel Takes(Student N partial, Section M partial; grade)
+rel Teaches(Instructor N partial, Section M total)
+rel Advisor(Student N partial, Instructor 1 partial)
+rel StuDept(Student N total, Dept 1 partial)
+rel InstDept(Instructor N total, Dept 1 partial)
+rel Prereq(Course:course N partial, Course:prereq M partial)</div>
+
+<p>Result: <b>9 tables</b> — four strong entities, Section (key <code>cid, secno, sem, year</code>), Student_phone, and the three M:N tables
+Takes, Teaches, Prereq. Advisor, StuDept and InstDept become foreign keys (<code>Student.iid</code>, <code>Student.dname</code>,
+<code>Instructor.dname</code>); <code>age</code> disappears; <code>name</code> becomes <code>first, last</code>.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="min-tables">
+<h2>The "minimum number of tables" pattern</h2>
+
+<p>GATE gives a small ER diagram and asks for the <strong>minimum</strong> number of relations needed in a correct (normalised,
+1NF) relational schema. Count with these rules:</p>
+
+<div class="formula">
+  <div class="f-name">Minimum tables</div>
+  <div class="f-expr">#strong entities + #weak entities + #multivalued attributes + #M:N relationships + #n-ary (n ≥ 3) relationships − #(1:1 relationships with total participation on both sides)</div>
+  <div class="f-where">1:N and 1:1 (not both total) relationships add 0 tables (foreign key). Identifying relationships add 0. Derived and composite attributes add 0.</div>
+</div>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>#</th><th>ER fragment</th><th>Minimum tables</th><th>Tables</th></tr></thead>
+<tbody>
+<tr><td>1</td><td>A —1:1, both partial— B</td><td><b>2</b></td><td>A(<u>a</u>, b), B(<u>b</u>) (FK in either side)</td></tr>
+<tr><td>2</td><td>A —1:1, A total, B partial— B</td><td><b>2</b></td><td>A(<u>a</u>, b NOT NULL UNIQUE), B(<u>b</u>)</td></tr>
+<tr><td>3</td><td>A —1:1, both total— B</td><td><b>1</b></td><td>AB(<u>a</u>, b, …) (b is an alternate key)</td></tr>
+<tr><td>4</td><td>A —1:N— B (any participation)</td><td><b>2</b></td><td>A(<u>a</u>), B(<u>b</u>, a)</td></tr>
+<tr><td>5</td><td>A —M:N— B</td><td><b>3</b></td><td>A, B, R(<u>a, b</u>)</td></tr>
+<tr><td>6</td><td>A with two multivalued attributes —M:N— B with one</td><td><b>6</b></td><td>A, A_x, A_y, B, B_z, R</td></tr>
+<tr><td>7</td><td>Ternary A, B, C (all many)</td><td><b>4</b></td><td>A, B, C, R(<u>a, b, c</u>)</td></tr>
+<tr><td>8</td><td>Employee + weak Dependent with multivalued {hobby}</td><td><b>3</b></td><td>Emp, Dep(<u>eid, dname</u>), Dep_hobby(<u>eid, dname, hobby</u>)</td></tr>
+<tr><td>9</td><td>Recursive 1:N on Employee (supervises)</td><td><b>1</b></td><td>Emp(<u>eid</u>, boss_eid)</td></tr>
+<tr><td>10</td><td>A –1:1 total/total– B –1:1 total/total– C</td><td><b>1</b></td><td>ABC(<u>a</u>, b, c)</td></tr>
+</tbody></table></div>
+
+<p>Try the GATE-style diagram below: E1(<u>a1</u>, a2, {a3}), E2(<u>b1</u>, b2), R1 one-to-many from E1 to E2, R2 many-to-many between E1
+and E2. The multivalued attribute and the M:N relationship each cost a table; R1 is a foreign key in E2. Answer: <b>4</b>.</p>
+
+<div class="er-map">entity E1(a1*, a2, {a3})
+entity E2(b1*, b2)
+rel R1(E1 1 partial, E2 N partial)
+rel R2(E1 N partial, E2 M partial)</div>
+
+<div class="callout trap">
+  <div class="callout-title">Traps in table counting</div>
+  <ul>
+    <li>Counting a table for a 1:N relationship: it is a foreign key. (A separate table is <em>possible</em> but not minimum.)</li>
+    <li>Merging for 1:1 when only one side is total: merging would force NULLs (or lose B-entities with no partner); minimum stays 2.</li>
+    <li>Forgetting the multivalued attribute's table, or giving a <em>composite</em> attribute its own table.</li>
+    <li>Counting the identifying relationship of a weak entity.</li>
+    <li>Merging a 1:N relationship's two entities: not allowed (one A row would need many B values).</li>
+  </ul>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="design">
+<h2>Design choices and a second case study</h2>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Question</th><th>Guideline</th></tr></thead>
+<tbody>
+<tr><td>Entity or attribute? (phone)</td><td>Attribute if it is just a value; entity if it has its own attributes (type, location) or is shared by several people.</td></tr>
+<tr><td>Entity or relationship? (loan)</td><td>A relationship describes an action <em>between</em> entities; if the "action" has its own identity and many attributes, make it an entity.</td></tr>
+<tr><td>Binary or n-ary?</td><td>Use n-ary when the fact involves all participants at once (supplier–part–project); otherwise binary relationships are clearer.</td></tr>
+<tr><td>Where does a relationship attribute go?</td><td>1:1 → either side; 1:N → the N side; M:N → must stay on the relationship.</td></tr>
+<tr><td>Weak or strong?</td><td>Weak when the entity cannot exist or be identified without its owner.</td></tr>
+</tbody></table></div>
+
+<h3>Case study: a hospital</h3>
+<p>Requirements: each patient (pid, name, several phone numbers) is admitted to at most one ward at a time; a ward (wno, floor) has many
+patients; doctors (did, name, speciality) treat many patients and a patient may see many doctors, with a date per treatment; each doctor belongs
+to exactly one department, and each department has exactly one doctor as head who heads only that department; tests are recorded per patient
+as (test_no within the patient, type, result) and are meaningless without the patient.</p>
+
+<div class="er-map">entity Patient(pid*, name, {phone})
+entity Ward(wno*, floor)
+entity Doctor(did*, dname, speciality)
+entity Department(deptno*, title)
+weak entity Test(test_no*, type, result) owner Patient via undergoes
+rel undergoes(Patient 1 partial, Test N total)
+rel AdmittedTo(Patient N partial, Ward 1 partial)
+rel Treats(Doctor N partial, Patient M partial; tdate)
+rel MemberOf(Doctor N total, Department 1 partial)
+rel Heads(Doctor 1 partial, Department 1 total)</div>
+<p>Seven tables: Patient (with FK <code>wno</code>), Patient_phone, Ward, Doctor (FK <code>deptno</code>), Department (FK <code>did</code> of the
+head, NOT NULL because every department has a head), Test(<u>pid, test_no</u>, …), Treats(<u>did, pid</u>, tdate). Note: if a doctor may
+treat the same patient on several dates, <code>tdate</code> must join the key — a design decision the ER diagram alone cannot show.</p>
+
+<h3>ER vs UML class diagrams</h3>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>ER (Chen)</th><th>UML class diagram</th></tr></thead>
+<tbody>
+<tr><td>Entity set</td><td>Class (box with attributes)</td></tr>
+<tr><td>Relationship set</td><td>Association (line, name on it)</td></tr>
+<tr><td>Cardinality 1:N</td><td>Multiplicity <code>1</code> and <code>0..*</code> / <code>1..*</code> written at the far ends</td></tr>
+<tr><td>Relationship attribute</td><td>Association class (dashed line to a class)</td></tr>
+<tr><td>Weak entity</td><td>Qualified association / composition (filled diamond)</td></tr>
+<tr><td>ISA</td><td>Generalization (hollow triangle arrow)</td></tr>
+<tr><td>Aggregation</td><td>Aggregation (hollow diamond) — UML's word is used loosely</td></tr>
+</tbody></table></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="worked">
+<h2>Worked GATE-style problems</h2>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W1</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>In an ER diagram, a weak entity set</p>
+  <ol class="opts"><li>must have a primary key of its own</li><li>always has total participation in its identifying relationship</li><li>can never take part in a relationship other than the identifying one</li><li>is drawn as a double ellipse</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>A weak entity cannot exist without its owner, so every weak entity is related to some owner: total participation.
+  It has only a partial key (A false), can take part in other relationships (C false) and is drawn as a double rectangle (double ellipse = multivalued, D false). <span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="4">
+  <div class="q-head"><span class="q-num">W2</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>Entity sets E1(<u>a1</u>, a2, {a3}) and E2(<u>b1</u>, b2), where a3 is multivalued. Relationship R1 is one-to-many from E1 to E2 (an E1 entity
+  relates to many E2 entities) and R2 is many-to-many between E1 and E2. Neither relationship has attributes. The minimum number of tables
+  for a relational model in 1NF is ____.</p>
+  <details class="solution"><summary>Solution</summary><div><ol class="steps"><li>E1(<u>a1</u>, a2) and E2(<u>b1</u>, b2, a1): R1 becomes FK <code>a1</code> on the N side (E2).</li>
+  <li>{a3} → E1_a3(<u>a1, a3</u>).</li><li>R2 is M:N → R2(<u>a1, b1</u>).</li></ol><p>Total <span class="ans">4</span> (checked with the mapper in §9).</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">W3</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>The attribute <em>age</em> of an Employee, stored alongside <em>date_of_birth</em>, is best modelled as a</p>
+  <ol class="opts"><li>multivalued attribute</li><li>composite attribute</li><li>derived attribute</li><li>key attribute</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Age can be computed from the date of birth and today's date, so it is derived (dashed ellipse) and is not stored. <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">W4</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Student(<u>roll</u>, …) and Course(<u>cid</u>, …) are related by the many-to-many relationship <em>Enrols</em> with attribute <em>grade</em>.
+  The primary key of the table created for Enrols is</p>
+  <ol class="opts"><li>{roll, cid}</li><li>{roll}</li><li>{roll, cid, grade}</li><li>{cid, grade}</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>In an M:N relationship a student appears with many courses and a course with many students, so only the
+  pair identifies an instance; grade is determined by the pair, so it is not part of the key. <span class="ans">A</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="3">
+  <div class="q-head"><span class="q-num">W5</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>Entity sets E1, E2, E3 each have a single-attribute key and only simple attributes. R12 is a one-to-one relationship between E1 and E2 with
+  <strong>total participation on both sides</strong>; R23 is a many-to-many relationship between E2 and E3. Minimum number of tables?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Every E1 entity has exactly one E2 partner and vice versa, so E1 and E2 merge into one table
+  E1E2(<u>a</u>, b, …). E3 is a table and R23 (M:N) is a table referencing <code>b</code>. Total <span class="ans">3</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A,C">
+  <div class="q-head"><span class="q-num">W6</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>Relationship <em>Manages</em> is one-to-one between Employee and Department; every department has a manager, but most employees manage
+  nothing. Which statements are correct?</p>
+  <ol class="opts"><li>Department participates totally, Employee partially</li><li>Employee and Department should be merged into one table</li><li>The best place for the foreign key is the Department table, NOT NULL and UNIQUE</li><li>A separate Manages table is needed in a minimal design</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Every department has a manager: total on Department; most employees manage nothing: partial on Employee (A). Merging needs
+  both sides total (B false). Put the FK in the total side so it is never NULL; UNIQUE keeps it 1:1 (C). A 1:1 relationship never needs its own table (D false). <span class="ans">A, C</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">W7</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Using (min, max) notation, the pair (1, 1) is written between Employee and <em>WorksFor</em>, and (0, N) between Department and <em>WorksFor</em>. Which statement is true?</p>
+  <ol class="opts"><li>Each department has exactly one employee</li><li>An employee may work for no department</li><li>Department : Employee is M : N</li><li>Every employee works for exactly one department, and a department may have zero or many employees</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>(1,1) on the Employee side: each employee takes part in at least 1 and at most 1 instance. (0,N) on the Department side: a
+  department takes part in 0 to N instances. In Chen terms this is Department 1 : N Employee with Employee total. <span class="ans">D</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="3">
+  <div class="q-head"><span class="q-num">W8</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Employee(<u>eid</u>, name) owns the weak entity set Dependent(dname — partial key, {hobby} — multivalued) through the identifying relationship
+  <em>has</em>. Minimum number of tables?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Employee(<u>eid</u>, name); Dependent(<u>eid, dname</u>) — the identifying relationship is absorbed;
+  Dependent_hobby(<u>eid, dname, hobby</u>) — the multivalued attribute of a weak entity needs the weak entity's full key. <span class="ans">3</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W9</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>A ternary relationship <em>Assigned(Doctor, Patient, Ward)</em> has the constraint: for a given doctor and patient there is exactly one ward.
+  The other two sides are "many". Keys are did, pid, wno. The primary key of the Assigned table is</p>
+  <ol class="opts"><li>{did, pid, wno}</li><li>{did, pid}</li><li>{wno}</li><li>{pid, wno}</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Ward is on the "1" side: (did, pid) → wno. The pair is unique and minimal, so it is the key; including wno would make a
+  superkey that is not minimal. <span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="200">
+  <div class="q-head"><span class="q-num">W10</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>|A| = 10 and |B| = 20. R is a many-to-many relationship between A and B with no attributes. The maximum possible number of instances of R is ____.</p>
+  <details class="solution"><summary>Solution</summary><div><p>R ⊆ A × B and each pair appears at most once: 10 × 20 = <span class="ans">200</span>. (If R were 1:N from A to B, the maximum would be 20; if 1:1, 10.)</p></div></details>
+</div>
+
+<div class="q nat" data-answer="5">
+  <div class="q-head"><span class="q-num">W11</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>Entity sets: A(<u>a</u>, x, {m}), B(<u>b</u>, y), C(<u>c</u>, z(z1, z2)). Relationships: R1 is 1:N from A to B with B total; R2 is M:N between B
+  and C; R3 is 1:1 between A and C with A total and C partial. Minimum number of tables?</p>
+  <details class="solution"><summary>Solution</summary><div><ol class="steps"><li>A, B, C → 3 tables (z is composite: columns z1, z2, no table).</li>
+  <li>{m} → A_m: +1.</li><li>R1 (1:N) → FK a in B: +0. R3 (1:1, only A total) → FK c in A: +0, no merge.</li><li>R2 (M:N) → +1.</li></ol>
+  <p>Total <span class="ans">5</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">W12</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Employee(<u>eid</u>, name) has a recursive relationship <em>Supervises</em>: every employee has at most one supervisor, and a supervisor
+  supervises many employees. The minimal relational design is</p>
+  <ol class="opts"><li>Employee(<u>eid</u>, name), Supervises(<u>eid, sup_eid</u>)</li><li>Employee(<u>eid</u>, name), Supervises(<u>sup_eid</u>, eid)</li><li>Employee(<u>eid</u>, name, sup_eid) with sup_eid → Employee(eid)</li><li>Employee(<u>eid, sup_eid</u>, name)</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Recursive 1:N: the "many" role (subordinate) holds a foreign key to the "one" role (supervisor) in the same table. <span class="ans">C</span>.
+  Option A works but is not minimal; D makes the key wrong.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A,B,D">
+  <div class="q-head"><span class="q-num">W13</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>Person is specialised into Student and Employee. Which statements are correct?</p>
+  <ol class="opts"><li>If a person can be both a student and an employee, the specialization is overlapping</li><li>Student and Employee inherit all attributes of Person</li><li>Mapping with only sub-class tables is safe for a partial specialization</li><li>A total specialization means every Person belongs to at least one sub-class</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>A, B and D are definitions. C is false: with only sub-class tables, a person who is neither a student nor an employee has
+  nowhere to go. <span class="ans">A, B, D</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">W14</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Aggregation in the ER model is used to</p>
+  <ol class="opts"><li>combine several attributes into a composite attribute</li><li>compute derived attributes</li><li>merge entity sets that have the same key</li><li>let a relationship set take part in another relationship set</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Aggregation treats a relationship (with its entities) as a higher-level entity, so it can participate in another relationship. <span class="ans">D</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="6">
+  <div class="q-head"><span class="q-num">W15</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>A(<u>a</u>, {x}, {y}) and B(<u>b</u>, {z}) are related by an M:N relationship R. x, y, z are multivalued. Minimum number of tables?</p>
+  <details class="solution"><summary>Solution</summary><div><p>A, B (2) + one table per multivalued attribute (3) + R (1) = <span class="ans">6</span>. Putting x and y in one table
+  A_xy(a, x, y) would store a cross product of the two sets (a multivalued-dependency problem, chapter 08), so they get separate tables.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W16</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>Supplier–Part–Project facts "s supplies p to j" are stored only as three binary relations (s, p), (p, j), (s, j). Which is true?</p>
+  <ol class="opts"><li>The three binary relations always reconstruct the ternary facts exactly</li><li>Their natural join may contain triples that were never ternary facts</li><li>Their natural join may lose some of the original ternary facts</li><li>A ternary relationship can always be replaced by two binary ones</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Each original triple survives the join (its three projections are present), but spurious triples can appear (§6 example:
+  (s1, p1, j1)). <span class="ans">B</span>.</p></div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="practice">
+<h2>Practice set</h2>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P1</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>A double ellipse in a Chen ER diagram denotes a</p>
+  <ol class="opts"><li>derived attribute</li><li>key attribute</li><li>multivalued attribute</li><li>weak entity set</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">C</span>. Derived = dashed ellipse; key = underline; weak entity = double rectangle.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="2">
+  <div class="q-head"><span class="q-num">P2</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>A and B are related by a 1:1 relationship; participation of both is partial; neither has multivalued attributes. Minimum tables?</p>
+  <details class="solution"><summary>Solution</summary><div><p>FK in either side; no merge without total participation on both sides: <span class="ans">2</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="1">
+  <div class="q-head"><span class="q-num">P3</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>A and B are related by a 1:1 relationship with total participation on both sides. Minimum tables?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Merge into one table: <span class="ans">1</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P4</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Dept (1) – Employee (N) via WorksIn with attribute <em>since</em>. In the minimal mapping, <em>since</em> is stored in</p>
+  <ol class="opts"><li>Dept</li><li>Employee</li><li>a separate WorksIn table</li><li>both Dept and Employee</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>The relationship is represented by the FK on the N side (Employee), and its attributes travel with it. <span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P5</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>The primary key of a weak entity set's table is</p>
+  <ol class="opts"><li>the owner's primary key together with the partial key</li><li>the partial key alone</li><li>the owner's primary key alone</li><li>a system-generated surrogate</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">A</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="4">
+  <div class="q-head"><span class="q-num">P6</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>A ternary relationship R connects A, B and C (all "many" sides); entities have only simple attributes. Minimum tables?</p>
+  <details class="solution"><summary>Solution</summary><div><p>A, B, C, R: <span class="ans">4</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">P7</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Which attribute is composite?</p>
+  <ol class="opts"><li>{skill}</li><li>age</li><li>roll_no</li><li>address(street, city, pin)</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">D</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="15">
+  <div class="q-head"><span class="q-num">P8</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>|Branch| = 5 and |Loan| = 15. Each loan is issued by exactly one branch (Branch 1 : N Loan, Loan total). How many instances does <em>IssuedBy</em> have?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Every loan appears exactly once (max 1 by cardinality, min 1 by total participation): <span class="ans">15</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P9</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Total participation of E in R means</p>
+  <ol class="opts"><li>every instance of R involves every entity of E</li><li>each entity of E is in exactly one instance of R</li><li>each entity of E is in at least one instance of R</li><li>R is one-to-one</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Total = minimum 1. The maximum is set by the cardinality. <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P10</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>A relationship between an entity set and itself is called</p>
+  <ol class="opts"><li>identifying</li><li>recursive (unary)</li><li>ternary</li><li>aggregated</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">B</span>. Role names distinguish the two ends.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="1">
+  <div class="q-head"><span class="q-num">P11</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Person(<u>pid</u>, name) has a recursive one-to-one relationship <em>MarriedTo</em> (partial). Minimum tables?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Person(<u>pid</u>, name, spouse_pid UNIQUE): <span class="ans">1</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A,D">
+  <div class="q-head"><span class="q-num">P12</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>Which constructs always need a table of their own in a minimal mapping?</p>
+  <ol class="opts"><li>a many-to-many relationship</li><li>a one-to-many relationship with attributes</li><li>a composite attribute</li><li>a multivalued attribute</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>1:N relationships (with or without attributes) become FKs; composite attributes become columns. <span class="ans">A, D</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="6">
+  <div class="q-head"><span class="q-num">P13</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>Strong entities Author(<u>aid</u>, {email}), Book(<u>isbn</u>, title), Publisher(<u>pid</u>, name). Writes: Author M:N Book. PublishedBy: Book N:1 Publisher.
+  Reviews: a ternary relationship among Author, Book and Publisher (all many). Minimum tables?</p>
+  <details class="solution"><summary>Solution</summary><div><p>3 entities + Author_email + Writes + Reviews = <span class="ans">6</span>; PublishedBy is an FK in Book.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P14</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Which situation does <em>not</em> require a weak entity set?</p>
+  <ol class="opts"><li>Rooms numbered 101, 102 … inside each building</li><li>Installments 1, 2, 3 … of each loan</li><li>Employees with company-wide employee numbers</li><li>Lines 1, 2, 3 … of each invoice</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Employee numbers are unique on their own: a strong entity. The others repeat across owners. <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P15</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Generalization is a</p>
+  <ol class="opts"><li>top-down process splitting an entity set into sub-classes</li><li>bottom-up process combining entity sets with common features into a superclass</li><li>way to represent multivalued attributes</li><li>relationship among relationships</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">B</span> (specialization is the top-down one).</p></div></details>
+</div>
+
+<div class="q nat" data-answer="2">
+  <div class="q-head"><span class="q-num">P16</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Customer (1) – Order (N) via Places, Order total. Both entities have simple attributes only. Minimum tables?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Customer, Order(… , cust_id NOT NULL): <span class="ans">2</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P17</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>Relationship R between A (key a) and B (key b) is many-to-one from A to B (each a with at most one b). The candidate key(s) of R are</p>
+  <ol class="opts"><li>{a}</li><li>{b}</li><li>{a, b} only</li><li>{a} and {b}</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Each a appears in at most one instance, so a is unique in R. <span class="ans">A</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="1">
+  <div class="q-head"><span class="q-num">P18</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>A, B, C have single keys. A–B is 1:1 with both total, and B–C is 1:1 with both total. Minimum tables?</p>
+  <details class="solution"><summary>Solution</summary><div><p>A and B merge; the merged table and C merge again: <span class="ans">1</span> table (a, b, c, …).</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">P19</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Which is the best reason to make <em>phone</em> an entity set instead of an attribute of Employee?</p>
+  <ol class="opts"><li>An employee has exactly one phone</li><li>Phones are numbers</li><li>Phone numbers are short</li><li>Phones have their own attributes (type, location) and may be shared by several employees</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">D</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="7">
+  <div class="q-head"><span class="q-num">P20</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>In the hospital case study (§10), how many tables does the minimal mapping produce?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Patient, Patient_phone, Ward, Doctor, Department, Test, Treats: <span class="ans">7</span>.</p></div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="revision">
+<h2>Traps and quick revision</h2>
+
+<div class="callout trap">
+  <div class="callout-title">Mistakes that cost marks</div>
+  <ul>
+    <li>Giving a 1:N relationship its own table when the question asks for the <em>minimum</em>.</li>
+    <li>Putting the 1:N foreign key on the "1" side.</li>
+    <li>Merging a 1:1 relationship's entity sets when only one side is total.</li>
+    <li>Forgetting that a multivalued attribute of a <em>weak</em> entity needs the owner key + partial key.</li>
+    <li>Treating composite attributes as needing a table, or derived attributes as stored.</li>
+    <li>Reading (min,max) labels with Chen's side convention.</li>
+    <li>Including the "1" side's key in the primary key of a ternary relationship table.</li>
+    <li>Thinking total participation makes an entity weak.</li>
+    <li>Replacing a ternary relationship by three binary ones as if they were equivalent.</li>
+  </ul>
+</div>
+
+<div class="quick-rev">
+  <ul>
+    <li>Entity = object; entity set = collection; drawn as a rectangle.</li>
+    <li>Attribute kinds: simple/composite, single/multivalued (double ellipse), stored/derived (dashed ellipse), key (underlined).</li>
+    <li>Relationship set ⊆ E₁ × … × Eₙ; degree = number of participating entity sets.</li>
+    <li>Recursive relationships need role names.</li>
+    <li>Cardinality: 1:1, 1:N, N:1, M:N (maximum participation).</li>
+    <li>Participation: total (double line, min ≥ 1) or partial (min 0).</li>
+    <li>(min,max) is written on the entity's own side; Chen 1/N labels on the opposite side.</li>
+    <li>Key of R: M:N → both keys; 1:N → key of the N side; 1:1 → either key.</li>
+    <li>Weak entity: double rectangle, partial key (dashed underline), identifying relationship (double diamond), total participation.</li>
+    <li>Weak entity PK = owner PK + partial key; FK ON DELETE CASCADE.</li>
+    <li>Max |R|: M:N → mn; 1:N → n; 1:1 → min(m, n).</li>
+    <li>Mapping: entity → table; 1:N → FK on N side; 1:1 → FK on total side, merge if both total; M:N → new table.</li>
+    <li>Multivalued attribute → new table (key + value). Composite → flatten. Derived → drop.</li>
+    <li>n-ary → new table; PK = keys of the "many" participants.</li>
+    <li>Min tables = strong + weak + multivalued + M:N + n-ary − merged 1:1 (both total).</li>
+    <li>Ternary ≠ three binaries (spurious triples on join).</li>
+    <li>ISA: disjoint/overlapping × total/partial; sub-classes inherit attributes and the key.</li>
+    <li>ISA mapping: table per entity (always), sub-classes only (total + disjoint), single table (NULLs).</li>
+    <li>Aggregation lets a relationship take part in a relationship.</li>
+    <li>Relationship attribute: 1:N → N side; M:N → stays on the relationship.</li>
+  </ul>
+</div>
+</section>
+
+</main>
+
+<aside id="toc" aria-label="On this page"></aside>
+</div>
+
+<script src="assets/db-core.js"></script>
+<script src="assets/db-rel.js"></script>
+<script src="assets/db-fd.js"></script>
+<script src="assets/db-store.js"></script>
+<script src="assets/db-tx.js"></script>
+</body>
+</html>

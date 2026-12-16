@@ -1,0 +1,898 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>12 · Concurrency Control &amp; Recovery — GATE CSE Databases</title>
+<script>(function(){try{var t=localStorage.getItem('db-theme');if(!t)t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.setAttribute('data-theme',t);}catch(e){}})();</script>
+<link rel="stylesheet" href="assets/db.css">
+</head>
+<body data-page="12">
+<svg class="svg-defs" aria-hidden="true" focusable="false"><defs>
+  <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c1" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c2" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c3" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c4" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c5" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c6" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c6" d="M0,0 L10,5 L0,10 z"/></marker>
+</defs></svg>
+
+<div class="app">
+<nav id="sidebar" aria-label="Chapters"></nav>
+
+<main class="content">
+
+<header class="chapter-hero">
+  <div class="eyebrow">Chapter 12 · Transactions</div>
+  <h1>Concurrency Control and Recovery</h1>
+  <p class="lede">Chapter 11 said <em>which</em> schedules are acceptable. This chapter is about the <em>protocols</em> that produce only those
+  schedules — locking with two-phase locking (2PL) and its strict and rigorous variants, deadlock handling (wait-for graphs, wait-die,
+  wound-wait), timestamp ordering and the Thomas write rule, optimistic validation, multiversion schemes and multiple-granularity
+  locking — and about the <em>log</em> that lets the system undo and redo work after a crash.</p>
+  <div class="meta-row">
+    <span class="chip c1"><b>Syllabus</b> Transactions and concurrency control</span>
+    <span class="chip c4"><b>GATE weight</b> ≈ 1 question / year (1–2 marks)</span>
+    <span class="chip c2"><b>Reading</b> ~3 h</span>
+  </div>
+</header>
+
+<div class="radar">
+  <div class="radar-title">🎯 Exam radar: how GATE tests this chapter</div>
+  <ul>
+    <li><span class="r-topic">2PL variants &amp; their guarantees</span><span class="r-bar" style="--v:90%"></span><span class="r-note">Does 2PL ensure CSR / deadlock freedom / cascadelessness? Can this schedule come from (strict) 2PL?</span></li>
+    <li><span class="r-topic">Timestamp ordering</span><span class="r-bar" style="--v:70%"></span><span class="r-note">Trace R-TS / W-TS, which transaction is rolled back; Thomas write rule.</span></li>
+    <li><span class="r-topic">Deadlock prevention</span><span class="r-bar" style="--v:60%"></span><span class="r-note">Wait-die vs wound-wait decisions; wait-for graph cycles.</span></li>
+    <li><span class="r-topic">Log-based recovery</span><span class="r-bar" style="--v:55%"></span><span class="r-note">Undo and redo lists after a crash with a checkpoint; values after recovery.</span></li>
+    <li><span class="r-topic">Protocol property tables</span><span class="r-bar" style="--v:45%"></span><span class="r-note">Which protocol is deadlock-free, starvation-free, cascadeless.</span></li>
+    <li><span class="r-topic">Granularity, validation, MVCC</span><span class="r-bar" style="--v:20%"></span><span class="r-note">Intention-lock compatibility matrix, optimistic validation test.</span></li>
+  </ul>
+</div>
+
+<!-- ============================================================ -->
+<section id="locks">
+<h2>Lock-based protocols</h2>
+
+<p>A transaction must hold a lock on an item before accessing it. Two modes:</p>
+<ul>
+  <li><b>Shared (S)</b>, <code>lock-S(X)</code>: needed to read X. Many transactions can share it.</li>
+  <li><b>Exclusive (X)</b>, <code>lock-X(X)</code>: needed to write (and read) X. Nobody else may hold any lock on X.</li>
+</ul>
+
+<div class="grid-2">
+<div class="card c1"><h4>Compatibility matrix</h4>
+<div class="tbl-wrap"><table class="tbl center-cols">
+<thead><tr><th>held ↓ / requested →</th><th>S</th><th>X</th></tr></thead>
+<tbody><tr><td>S</td><td class="yes">yes</td><td class="no">no</td></tr><tr><td>X</td><td class="no">no</td><td class="no">no</td></tr></tbody></table></div>
+<p class="small">A request is granted if it is compatible with every lock other transactions hold on the item (and, to avoid starvation, with
+every earlier <em>waiting</em> request).</p></div>
+<div class="card c3"><h4>The lock manager</h4>
+<p class="small">Keeps a <b>lock table</b>: a hash table on item names; each entry holds a queue of requests (transaction, mode, granted or
+waiting). A request goes to the end of the queue and is granted when compatible with all earlier requests; an unlock removes the
+entry and re-tests the waiters; an abort removes all of the transaction's requests.</p></div>
+</div>
+
+<div class="callout trap">
+  <div class="callout-title">Locking alone is not enough</div>
+  <p>If T1 locks A, writes it, unlocks it, then locks B, another transaction can see the new A with the old B between the two (the
+  incorrect-summary problem). Unlocking too early breaks serializability; unlocking too late causes deadlocks. A <em>locking protocol</em>
+  restricts when locks may be acquired and released.</p>
+</div>
+
+<h3>Starvation in locking</h3>
+<p>T2 waits for X(A) while T1 holds S(A); T3, T4 … keep asking for S(A). If each S were granted immediately, T2 would wait forever. The lock
+manager avoids this by granting a request only if no earlier waiting request conflicts with it.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="two-phase-locking">
+<h2>Two-phase locking (2PL)</h2>
+
+<div class="callout def">
+  <div class="callout-title">2PL</div>
+  <p>Each transaction issues its lock and unlock requests in two phases:</p>
+  <ol>
+    <li><b>Growing phase</b>: may acquire locks (and upgrade S → X), may not release any.</li>
+    <li><b>Shrinking phase</b>: may release locks (and downgrade X → S), may not acquire any.</li>
+  </ol>
+  <p>The <strong>lock point</strong> is the moment a transaction obtains its final lock (end of its growing phase).</p>
+</div>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 230" role="img" aria-label="Number of locks held over time under 2PL and strict 2PL">
+  <line class="ln" x1="50" y1="190" x2="350" y2="190" marker-end="url(#arr)"/><line class="ln" x1="50" y1="190" x2="50" y2="30" marker-end="url(#arr)"/>
+  <text class="txt tiny" x="300" y="208">time</text><text class="txt tiny" x="58" y="38"># locks held</text>
+  <polyline class="ln c1 thick" points="50,190 80,160 120,160 140,120 180,120 200,70 230,70 260,110 280,110 300,150 320,190" fill="none"/>
+  <line class="ln dash" x1="215" y1="60" x2="215" y2="190"/><text class="txt tiny c2 mid" x="215" y="55">lock point</text>
+  <text class="txt small c1 mid" x="130" y="215">growing</text><text class="txt small c1 mid" x="280" y="215">shrinking</text>
+  <text class="txt bold mid" x="200" y="20">Basic 2PL</text>
+  <line class="ln" x1="430" y1="190" x2="730" y2="190" marker-end="url(#arr)"/><line class="ln" x1="430" y1="190" x2="430" y2="30" marker-end="url(#arr)"/>
+  <polyline class="ln c3 thick" points="430,190 460,160 500,160 520,120 560,120 580,70 670,70 670,190" fill="none"/>
+  <line class="ln dash" x1="670" y1="60" x2="670" y2="190"/><text class="txt tiny c2 mid" x="670" y="55">commit</text>
+  <text class="txt bold mid" x="580" y="20">Strict / rigorous 2PL</text>
+  <text class="txt tiny muted" x="440" y="215">locks (X, or all) released together at commit</text>
+</svg>
+<figcaption><b>Figure 12.1</b> Basic 2PL releases locks gradually after the lock point; strict 2PL keeps X locks (rigorous: all locks) until commit.</figcaption>
+</figure>
+
+<div class="callout thm">
+  <div class="callout-title">Theorem: 2PL ⇒ conflict serializability</div>
+  <p>If Ti → Tj is an edge of the precedence graph, Ti released a lock on some X that Tj later acquired, so LP(Ti) &lt; LP(Tj). A cycle would
+  give LP(T1) &lt; LP(T1). Hence every 2PL schedule is CSR, and ordering transactions by <b>lock point</b> gives an equivalent serial
+  schedule. The converse is false: some CSR schedules cannot be produced by 2PL.</p>
+</div>
+
+<h3>Variants</h3>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Variant</th><th>Rule</th><th>CSR</th><th>Deadlock-free</th><th>Cascadeless</th><th>Strict schedules</th><th>Serial order</th></tr></thead>
+<tbody>
+<tr><td>Basic 2PL</td><td>growing then shrinking</td><td class="yes">yes</td><td class="no">no</td><td class="no">no</td><td class="no">no</td><td>lock points</td></tr>
+<tr><td>Conservative (static) 2PL</td><td>acquire <b>all</b> locks before the first operation (predeclare read/write sets)</td><td class="yes">yes</td><td class="yes">yes</td><td class="no">no</td><td class="no">no</td><td>lock points</td></tr>
+<tr><td>Strict 2PL</td><td>2PL + hold all <b>X</b> locks until commit/abort</td><td class="yes">yes</td><td class="no">no</td><td class="yes">yes</td><td class="yes">yes</td><td>lock points</td></tr>
+<tr><td>Rigorous (strong strict) 2PL</td><td>2PL + hold <b>all</b> locks until commit/abort</td><td class="yes">yes</td><td class="no">no</td><td class="yes">yes</td><td class="yes">yes</td><td>commit order</td></tr>
+</tbody></table></div>
+
+<h3>Lock conversions</h3>
+<p><b>Upgrade</b> S → X is allowed only in the growing phase; <b>downgrade</b> X → S only in the shrinking phase. Practical systems use
+<em>automatic</em> locking: <code>read(X)</code> issues lock-S, <code>write(X)</code> issues lock-X or upgrades, and all locks are released at
+commit/abort (strict/rigorous 2PL).</p>
+
+<h3>Can this schedule be produced by 2PL?</h3>
+<ol class="steps">
+  <li>If it is not CSR → no (2PL ⇒ CSR).</li>
+  <li>For each conflicting pair Ti … Tj on X, Ti must <b>release</b> X before Tj's operation, so all of Ti's lock <em>acquisitions</em> must happen
+  before that point. If Ti needs a new lock on Y later, and that lock cannot be taken early because another transaction holds a conflicting
+  lock on Y in between, 2PL is impossible.</li>
+  <li>Strict 2PL also needs: whenever Ti <b>wrote</b> X and Tj later accesses X, Ci comes before Tj's access. Rigorous: Ci before Tj's access for
+  <b>every</b> conflicting pair.</li>
+</ol>
+
+<div class="grid-2">
+<div class="card c1"><h4><span class="sch">R1(A) W2(A) R3(B) W1(B) C1 C2 C3</span></h4>
+<p class="small">CSR (T1 → T2, T3 → T1: order T3 T1 T2). T1 must release A before W2(A) (position 2), so it must already own X(B). But R3(B) at
+position 3 needs S(B), which conflicts with T1's X(B). So T1 can take X(B) only after R3(B) — after it has released A. <b>Not 2PL.</b></p></div>
+<div class="card c3"><h4><span class="sch">R1(X) W2(X) W2(Y) R3(Y) R1(Z) W3(Z) C1 C2 C3</span></h4>
+<p class="small">T1 takes S(Z) together with S(X) at the start (nobody touches Z before R1(Z)), releases X before W2(X). T2 locks X, Y, releases Y
+before R3(Y). T3 locks Y and Z after T1 has released Z. <b>2PL</b>, lock-point order T1 T2 T3; not strict 2PL because R3(Y) reads Y before C2.</p></div>
+</div>
+
+<div class="sched-calc" data-show="2pl">R1(A) W2(A) R3(B) W1(B) C1 C2 C3</div>
+<div class="sched-calc" data-show="2pl csr">R1(A) R2(A) W1(A) C1 C2</div>
+<p class="small">The second schedule is producible by basic and strict 2PL (T2 releases its S lock on A before W1(A)), but not by rigorous 2PL
+(that would need C2 before W1(A)).</p>
+
+<div class="tbl-wrap"><table class="tbl center-cols">
+<thead><tr><th>Schedule</th><th>CSR</th><th>2PL</th><th>Strict 2PL</th><th>Rigorous</th></tr></thead>
+<tbody>
+<tr><td><span class="sch">R1(A) W1(A) R2(A) W2(A) C1 C2</span></td><td class="yes">yes</td><td class="yes">yes</td><td class="no">no</td><td class="no">no</td></tr>
+<tr><td><span class="sch">R1(A) W1(A) C1 R2(A) W2(A) C2</span></td><td class="yes">yes</td><td class="yes">yes</td><td class="yes">yes</td><td class="yes">yes</td></tr>
+<tr><td><span class="sch">R1(A) R2(A) W1(A) C1 C2</span></td><td class="yes">yes</td><td class="yes">yes</td><td class="yes">yes</td><td class="no">no</td></tr>
+<tr><td><span class="sch">R1(A) R2(A) C2 W1(A) C1</span></td><td class="yes">yes</td><td class="yes">yes</td><td class="yes">yes</td><td class="yes">yes</td></tr>
+<tr><td><span class="sch">R1(A) R2(A) W2(A) C2 W1(B) C1</span></td><td class="yes">yes</td><td class="yes">yes</td><td class="yes">yes</td><td class="no">no</td></tr>
+<tr><td><span class="sch">R1(X) R2(X) W1(Y) C1 W2(X) C2</span></td><td class="yes">yes</td><td class="yes">yes</td><td class="yes">yes</td><td class="yes">yes</td></tr>
+<tr><td><span class="sch">R1(A) W2(A) R3(B) W1(B) C1 C2 C3</span></td><td class="yes">yes</td><td class="no">no</td><td class="no">no</td><td class="no">no</td></tr>
+<tr><td><span class="sch">R2(X) W3(X) C3 W1(Y) C1 R2(Y) W2(Z) C2</span></td><td class="yes">yes</td><td class="no">no</td><td class="no">no</td><td class="no">no</td></tr>
+<tr><td><span class="sch">R1(A) R2(B) W1(B) C1 W2(A) C2</span></td><td class="no">no</td><td class="no">no</td><td class="no">no</td><td class="no">no</td></tr>
+</tbody></table></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="deadlocks">
+<h2>Deadlocks</h2>
+
+<p>2PL can deadlock: <span class="sch">T1 X(A), T2 X(B), T1 requests X(B), T2 requests X(A)</span> — each waits for the other forever. A
+<strong>deadlock</strong> is a set of transactions each waiting for a lock held by another in the set.</p>
+
+<h3>Detection: the wait-for graph</h3>
+<p>Nodes are active transactions; edge Ti → Tj when Ti waits for a lock held by Tj. A deadlock exists <b>iff the wait-for graph has a
+cycle</b>. The system checks periodically (or on each wait), picks a <b>victim</b> (least work done, fewest locks, fewest rollbacks so far —
+including the rollback count avoids starving the same victim), rolls it back (totally, or partially to a savepoint) and lets the others proceed.</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 190" role="img" aria-label="Wait-for graph with a cycle">
+  <circle class="box c1" cx="100" cy="95" r="28"/><text class="txt mid bold" x="100" y="100">T1</text>
+  <circle class="box c4" cx="260" cy="35" r="28"/><text class="txt mid bold" x="260" y="40">T2</text>
+  <circle class="box c3" cx="260" cy="155" r="28"/><text class="txt mid bold" x="260" y="160">T3</text>
+  <line class="ln c2" x1="125" y1="82" x2="232" y2="45" marker-end="url(#arr-c2)"/><text class="txt tiny" x="140" y="52">waits for B</text>
+  <line class="ln c2" x1="260" y1="63" x2="260" y2="125" marker-end="url(#arr-c2)"/><text class="txt tiny" x="268" y="98">waits for C</text>
+  <line class="ln c2" x1="234" y1="145" x2="127" y2="108" marker-end="url(#arr-c2)"/><text class="txt tiny" x="130" y="148">waits for A</text>
+  <text class="txt small" x="360" y="50">T1 X(A), T2 X(B), T3 X(C)</text>
+  <text class="txt small" x="360" y="72">T1 req X(B), T2 req X(C), T3 req X(A)</text>
+  <text class="txt small c2" x="360" y="104">cycle T1 → T2 → T3 → T1: deadlock</text>
+  <text class="txt tiny muted" x="360" y="130">wait-die (TS = subscript): T3 dies at its request</text>
+  <text class="txt tiny muted" x="360" y="148">wound-wait: T1 wounds T2 at its request</text>
+</svg>
+<figcaption><b>Figure 12.2</b> A three-transaction deadlock and how each prevention scheme breaks it.</figcaption>
+</figure>
+
+<h3>Prevention</h3>
+<ul>
+  <li><b>Pre-declaration</b> (conservative 2PL): lock everything at the start, all or nothing. No hold-and-wait → no deadlock; poor concurrency.</li>
+  <li><b>Ordering</b>: lock items in a fixed global order (e.g. the tree protocol, or sorted item ids). No circular wait.</li>
+  <li><b>Timestamp-based preemption</b>: each transaction gets a timestamp when it <em>first</em> starts (older = smaller), kept on restart.</li>
+</ul>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Ti requests a lock held by Tj</th><th>Wait-die (non-preemptive)</th><th>Wound-wait (preemptive)</th></tr></thead>
+<tbody>
+<tr><td>Ti <b>older</b> (TS(Ti) &lt; TS(Tj))</td><td>Ti <b>waits</b></td><td>Ti <b>wounds</b> Tj (Tj rolled back), Ti gets the lock</td></tr>
+<tr><td>Ti <b>younger</b> (TS(Ti) &gt; TS(Tj))</td><td>Ti <b>dies</b> (rolled back, restarts with the same TS)</td><td>Ti <b>waits</b></td></tr>
+<tr><td>Who is aborted</td><td>always the requester (younger)</td><td>always the holder (younger)</td></tr>
+<tr><td>Waiting direction</td><td>only older waits for younger</td><td>only younger waits for older</td></tr>
+<tr><td>Rollbacks</td><td>more (a young one may die repeatedly)</td><td>fewer</td></tr>
+</tbody></table></div>
+<p>Both are deadlock-free (waits go in one direction of timestamps, so no cycle) and starvation-free (a restarted transaction keeps its
+timestamp, eventually becomes the oldest, and is then never rolled back). Mnemonic: in both schemes the <b>older transaction never dies</b>.</p>
+
+<div class="dl-sim" data-scheme="both" data-ts="T1=5 T2=10 T3=15">T1 X(A)
+T2 X(B)
+T3 X(C)
+T1 X(B)
+T2 X(C)
+T3 X(A)</div>
+
+<div class="dl-sim" data-scheme="both" data-ts="T1=5 T2=10 T3=15">T2 X(A)
+T1 S(A)
+T3 S(A)
+T2 commit</div>
+<p class="small">Second example: wait-die — T1 (older) waits for T2, T3 (younger) dies; after C2, T1 gets S(A). Wound-wait — T1 wounds T2 and
+gets S(A); T3's S(A) is compatible with T1's S lock, so it is granted.</p>
+
+<h3>Timeouts</h3>
+<p>A transaction that waits longer than a timeout is rolled back. Simple, no graph needed, but it may abort transactions that were not
+deadlocked (wasted work) or wait too long before acting; starvation is possible.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="timestamp-ordering">
+<h2>Timestamp-ordering (TO) protocol</h2>
+
+<p>Each transaction gets a unique timestamp TS(Ti) when it starts; the schedule must be equivalent to the serial order of timestamps. Every
+item X keeps <b>W-TS(X)</b> (largest TS of a successful write) and <b>R-TS(X)</b> (largest TS of a successful read).</p>
+
+<div class="grid-2">
+<div class="card c1"><h4>Ti issues read(X)</h4>
+<ul class="small">
+  <li>If TS(Ti) &lt; W-TS(X): a younger transaction already overwrote X → <b>reject, roll back Ti</b>.</li>
+  <li>Else execute; R-TS(X) ← max(R-TS(X), TS(Ti)).</li>
+</ul></div>
+<div class="card c4"><h4>Ti issues write(X)</h4>
+<ul class="small">
+  <li>If TS(Ti) &lt; R-TS(X): a younger transaction already read the old value → <b>roll back Ti</b>.</li>
+  <li>If TS(Ti) &lt; W-TS(X): Ti would write an obsolete value → <b>roll back Ti</b> (basic TO) or <b>ignore the write</b> (Thomas write rule).</li>
+  <li>Else execute; W-TS(X) ← TS(Ti).</li>
+</ul></div>
+</div>
+<p>A rolled-back transaction restarts with a <b>new</b> (larger) timestamp. Properties: conflict serializable (edges always go from older to
+younger), <b>deadlock-free</b> (nobody waits), but <b>starvation</b> is possible (a long transaction keeps being restarted) and schedules may
+not be recoverable or cascadeless unless writes are buffered until commit.</p>
+
+<h3>Thomas write rule</h3>
+<p>If TS(Ti) &lt; W-TS(X) and TS(Ti) ≥ R-TS(X), Ti's write is obsolete — a younger transaction has already written X and nobody needed Ti's
+value — so it is simply skipped. The rule accepts some schedules that are <b>view serializable but not conflict serializable</b> (they contain
+blind writes), e.g. <span class="sch">R1(A) W2(A) W1(A)</span>: basic TO rolls back T1, Thomas ignores W1(A).</p>
+
+<div class="ts-sim" data-rule="basic" data-ts="T1=10 T2=20 T3=30">R1(X) R2(Y) W3(X) R2(X) W1(Y)</div>
+<p class="small">Trace: R2(X) fails because W-TS(X) = 30 &gt; 20 (T2 rolled back); W1(Y) fails because R-TS(Y) = 20 &gt; 10 (T1 rolled back).
+Two rollbacks, T3 survives.</p>
+
+<div class="ts-sim" data-rule="thomas">R1(A) W2(A) W1(A) R3(A) W1(B) C1 C2 C3</div>
+<p class="small">With Thomas, W1(A) is ignored and nobody is rolled back; with <code>data-rule="basic"</code> T1 would be rolled back at W1(A) and
+W1(B) skipped. Change the rule in the box and re-run.</p>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>#</th><th>Schedule (TS)</th><th>Basic TO</th><th>Thomas</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><span class="sch">R1(A) W2(A) W1(A)</span> (subscripts)</td><td>T1 rolled back at W1(A)</td><td>W1(A) ignored; none rolled back</td></tr>
+<tr><td>2</td><td><span class="sch">R1(A) R2(A) W1(A) W2(A)</span></td><td>T1 rolled back (R-TS(A) = 2)</td><td>same (read conflict, not obsolete write)</td></tr>
+<tr><td>3</td><td><span class="sch">R2(A) W2(A) R1(A) W1(A)</span></td><td>T1 rolled back at R1(A) (W-TS = 2)</td><td>same</td></tr>
+<tr><td>4</td><td><span class="sch">R2(A) W1(B) R1(A) W2(B) W3(A) R2(B)</span>, TS 100/200/300</td><td>no rollback</td><td>no rollback</td></tr>
+<tr><td>5</td><td><span class="sch">W1(A) R2(A) W3(A) W2(A) R1(B) W3(B)</span>, TS T1=3 T2=2 T3=1</td><td>T2 (R2(A)) and T3 (W3(A)) rolled back</td><td>T2 rolled back; W3(A) ignored; T3 rolled back later at W3(B) (R-TS(B) = 3)</td></tr>
+<tr><td>6</td><td><span class="sch">R1(A) W3(A) W2(A) R2(B) W1(B)</span></td><td>T2 rolled back at W2(A); W1(B) then succeeds</td><td>W2(A) ignored; T1 rolled back at W1(B) (R-TS(B) = 2)</td></tr>
+</tbody></table></div>
+<p class="small">Row 6, basic TO: W2(A) has TS 2 &lt; W-TS(A) = 3 → T2 rolled back, so R2(B) is skipped, R-TS(B) stays 0 and W1(B) succeeds.
+Only T2 is rolled back. Under Thomas, T2 survives, reads B and that read makes T1's later write fail. (All rows traced with the simulator.)</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="validation">
+<h2>Validation-based (optimistic) protocol</h2>
+
+<p>When conflicts are rare, checking each operation is wasted effort. An <strong>optimistic</strong> transaction runs in three phases:</p>
+<ol class="steps">
+  <li><b>Read phase</b>: reads the database, writes only to private local copies.</li>
+  <li><b>Validation phase</b>: checks that applying its writes keeps serializability; if not, it is rolled back.</li>
+  <li><b>Write phase</b>: copies its local writes to the database.</li>
+</ol>
+<p>TS(Ti) = Validation(Ti). For every Tj with TS(Tj) &lt; TS(Ti), validation of Ti succeeds if either</p>
+<ul>
+  <li>Finish(Tj) &lt; Start(Ti) (Tj completely before Ti), or</li>
+  <li>Start(Ti) &lt; Finish(Tj) &lt; Validation(Ti) and WriteSet(Tj) ∩ ReadSet(Ti) = ∅ (Tj's writes did not affect Ti's reads, and do not
+  overlap Ti's writes in time).</li>
+</ul>
+<p>Properties: serializable (order = validation order), no deadlocks, <b>cascadeless</b> (writes happen only after validation), but long
+transactions may <b>starve</b> by failing validation repeatedly.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="multiversion">
+<h2>Multiversion schemes and snapshot isolation</h2>
+
+<div class="grid-2">
+<div class="card c1"><h4>Multiversion timestamp ordering (MVTO)</h4>
+<p class="small">Each write creates a new version Qₖ with W-TS(Qₖ) and R-TS(Qₖ). <b>read(Q)</b> by Ti returns the version with the largest
+W-TS ≤ TS(Ti) — <b>reads never wait and never fail</b>. <b>write(Q)</b> by Ti: let Qₖ be that version; if TS(Ti) &lt; R-TS(Qₖ), roll back Ti;
+if TS(Ti) = W-TS(Qₖ), overwrite; otherwise create a new version. Old versions are garbage-collected when no active transaction can need them.</p></div>
+<div class="card c3"><h4>Multiversion 2PL (MV2PL)</h4>
+<p class="small">Update transactions use rigorous 2PL and stamp versions with a commit counter; <b>read-only</b> transactions take a timestamp
+at start and read the matching versions without any locks, so they never block updaters.</p></div>
+</div>
+
+<div class="callout note">
+  <div class="callout-title">Snapshot isolation (SI)</div>
+  <p>Each transaction reads from a snapshot of committed data as of its start and buffers its writes; at commit, <b>first-committer-wins</b>:
+  it aborts if a concurrent transaction already committed a write to an item it also wrote. SI prevents dirty reads, unrepeatable reads and
+  lost updates, but allows <b>write skew</b>: T1 reads A, B and writes A; T2 reads A, B and writes B — no common write, both commit, and a
+  constraint such as A + B ≥ 0 can break. So SI is <em>not</em> serializable (PostgreSQL's SERIALIZABLE adds checks: SSI).</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="granularity">
+<h2>Multiple-granularity locking</h2>
+
+<p>Locking a whole file record by record is slow; locking the database for one record kills concurrency. Data is organised as a tree
+(database → areas → files → records) and a lock on a node <b>implicitly</b> locks its whole subtree. To make a coarse lock request cheap to
+check, <strong>intention locks</strong> are placed on all ancestors:</p>
+<ul>
+  <li><b>IS</b>: intends to take S locks below. <b>IX</b>: intends to take X (or S) locks below.</li>
+  <li><b>SIX</b> = S + IX: reads the whole subtree and will update some parts (e.g. scan a file, update a few records).</li>
+</ul>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 210" role="img" aria-label="Granularity hierarchy with intention locks">
+  <rect class="box c1" x="330" y="15" width="100" height="32" rx="6"/><text class="txt mid bold small" x="380" y="36">DB</text>
+  <rect class="box c4" x="170" y="75" width="100" height="32" rx="6"/><text class="txt mid bold small" x="220" y="96">Area A1</text>
+  <rect class="box c4" x="490" y="75" width="100" height="32" rx="6"/><text class="txt mid bold small" x="540" y="96">Area A2</text>
+  <rect class="box c3" x="90" y="135" width="90" height="30" rx="6"/><text class="txt mid small" x="135" y="155">File Fa</text>
+  <rect class="box c3" x="260" y="135" width="90" height="30" rx="6"/><text class="txt mid small" x="305" y="155">File Fb</text>
+  <rect class="box c3" x="495" y="135" width="90" height="30" rx="6"/><text class="txt mid small" x="540" y="155">File Fc</text>
+  <line class="ln" x1="360" y1="47" x2="240" y2="75"/><line class="ln" x1="400" y1="47" x2="520" y2="75"/>
+  <line class="ln" x1="200" y1="107" x2="150" y2="135"/><line class="ln" x1="240" y1="107" x2="290" y2="135"/><line class="ln" x1="540" y1="107" x2="540" y2="135"/>
+  <text class="txt tiny" x="60" y="190">records ra1 … ran</text><text class="txt tiny" x="260" y="190">records rb1 … rbn</text><text class="txt tiny" x="495" y="190">records rc1 …</text>
+  <text class="txt tiny c2" x="440" y="30">T1: IX</text><text class="txt tiny c2" x="120" y="88">T1: IX</text><text class="txt tiny c2" x="60" y="128">T1: IX</text><text class="txt tiny c2" x="15" y="175">T1: X on ra5</text>
+  <text class="txt tiny c6" x="440" y="44">T2: IS</text><text class="txt tiny c6" x="600" y="88">T2: IS</text><text class="txt tiny c6" x="600" y="155">T2: S on Fc</text>
+</svg>
+<figcaption><b>Figure 12.3</b> T1 updates one record (IX, IX, IX, X); T2 reads all of Fc (IS, IS, S). Compatible: they proceed concurrently.</figcaption>
+</figure>
+
+<div class="tbl-wrap"><table class="tbl center-cols">
+<thead><tr><th>held ↓ / requested →</th><th>IS</th><th>IX</th><th>S</th><th>SIX</th><th>X</th></tr></thead>
+<tbody>
+<tr><td>IS</td><td class="yes">✓</td><td class="yes">✓</td><td class="yes">✓</td><td class="yes">✓</td><td class="no">✗</td></tr>
+<tr><td>IX</td><td class="yes">✓</td><td class="yes">✓</td><td class="no">✗</td><td class="no">✗</td><td class="no">✗</td></tr>
+<tr><td>S</td><td class="yes">✓</td><td class="no">✗</td><td class="yes">✓</td><td class="no">✗</td><td class="no">✗</td></tr>
+<tr><td>SIX</td><td class="yes">✓</td><td class="no">✗</td><td class="no">✗</td><td class="no">✗</td><td class="no">✗</td></tr>
+<tr><td>X</td><td class="no">✗</td><td class="no">✗</td><td class="no">✗</td><td class="no">✗</td><td class="no">✗</td></tr>
+</tbody></table></div>
+
+<h3>Rules (Ti locking node Q)</h3>
+<ol class="steps">
+  <li>Observe the compatibility matrix; lock the <b>root first</b>, in any mode.</li>
+  <li>Lock Q in S or IS only if the parent is held in IX or IS.</li>
+  <li>Lock Q in X, SIX or IX only if the parent is held in IX or SIX.</li>
+  <li>Follow 2PL, and unlock Q only if none of its children are locked (locks go <b>top-down</b>, unlocks <b>bottom-up</b>).</li>
+</ol>
+<p>Lock escalation: when a transaction holds too many fine locks under one node, the system replaces them by one coarse lock.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="other-protocols">
+<h2>Tree protocol, phantoms, and a comparison</h2>
+
+<h3>Tree (graph-based) protocol</h3>
+<p>Items form a rooted tree and only X locks are used. Ti's first lock may be on any node; afterwards Ti may lock Q only if it currently holds
+the lock on Q's parent; locks can be released at any time; a node once unlocked cannot be relocked by Ti. It ensures conflict
+serializability and is <b>deadlock-free</b>, allows early unlocking (shorter waits), but is not 2PL, does not guarantee recoverability or
+cascadelessness (needs commit dependencies), and may lock nodes the transaction does not access.</p>
+
+<h3>The phantom problem and index locking</h3>
+<p>Locking existing tuples cannot stop an <em>insert</em> that satisfies a predicate another transaction scanned. Fixes: <b>predicate
+locking</b> (lock the condition itself; expensive), or <b>index locking</b>: every relation has an index; a scan locks (S) the index leaf
+pages it uses, and an insert/delete must lock (X) the leaf pages it changes, so the conflict appears on the index page. Next-key locking is
+the refined form used in practice.</p>
+
+<div class="tbl-wrap"><table class="tbl center-cols">
+<thead><tr><th>Protocol</th><th>Serializable</th><th>Deadlock-free</th><th>Starvation-free</th><th>Cascadeless</th></tr></thead>
+<tbody>
+<tr><td>Basic 2PL</td><td>CSR</td><td class="no">no</td><td class="no">no</td><td class="no">no</td></tr>
+<tr><td>Strict 2PL</td><td>CSR</td><td class="no">no</td><td class="no">no</td><td class="yes">yes (strict)</td></tr>
+<tr><td>Rigorous 2PL</td><td>CSR (commit order)</td><td class="no">no</td><td class="no">no</td><td class="yes">yes (strict)</td></tr>
+<tr><td>Conservative 2PL</td><td>CSR</td><td class="yes">yes</td><td class="no">no</td><td class="no">no (unless also strict)</td></tr>
+<tr><td>2PL + wait-die / wound-wait</td><td>CSR</td><td class="yes">yes</td><td class="yes">yes</td><td>as the 2PL variant</td></tr>
+<tr><td>Tree protocol</td><td>CSR</td><td class="yes">yes</td><td class="no">no</td><td class="no">no</td></tr>
+<tr><td>Basic timestamp ordering</td><td>CSR</td><td class="yes">yes</td><td class="no">no</td><td class="no">no</td></tr>
+<tr><td>TO + Thomas write rule</td><td>VSR (not always CSR)</td><td class="yes">yes</td><td class="no">no</td><td class="no">no</td></tr>
+<tr><td>Validation (optimistic)</td><td>CSR (validation order)</td><td class="yes">yes</td><td class="no">no</td><td class="yes">yes</td></tr>
+<tr><td>MVTO</td><td>multiversion serializable</td><td class="yes">yes</td><td class="no">no</td><td class="no">no</td></tr>
+</tbody></table></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="recovery">
+<h2>Recovery basics: logs, WAL, checkpoints</h2>
+
+<div class="grid-3">
+<div class="card c2"><h4>Transaction failure</h4><p class="small">Logical error (bad input) or system error (deadlock victim). Undo that transaction only.</p></div>
+<div class="card c4"><h4>System crash</h4><p class="small">Power / OS failure: main memory lost, disk intact (fail-stop). Undo uncommitted, redo committed.</p></div>
+<div class="card c5"><h4>Disk failure</h4><p class="small">Head crash: restore from an archival dump, then redo from the archived log.</p></div>
+</div>
+
+<p><b>Stable storage</b> (approximated by replicated disks) holds the <b>log</b>, a sequence of records:</p>
+<ul>
+  <li><code>&lt;Ti start&gt;</code>; <code>&lt;Ti, X, V1, V2&gt;</code> — Ti changed X from old value V1 (for undo) to new value V2 (for redo);
+  <code>&lt;Ti commit&gt;</code>; <code>&lt;Ti abort&gt;</code>; <code>&lt;checkpoint L&gt;</code> with L = transactions active at the checkpoint.</li>
+  <li>A transaction is <b>committed</b> exactly when its commit record reaches stable storage.</li>
+</ul>
+
+<div class="callout def">
+  <div class="callout-title">Write-ahead logging (WAL)</div>
+  <ol>
+    <li>Before a data page is written to disk, all log records describing changes to it must be on stable storage (enables <b>undo</b>).</li>
+    <li>Before a transaction commits, all its log records (including <code>&lt;Ti commit&gt;</code>) must be on stable storage (enables <b>redo</b>).</li>
+  </ol>
+</div>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Scheme</th><th>When data reaches the database</th><th>Log needs</th><th>After a crash</th></tr></thead>
+<tbody>
+<tr><td><b>Deferred update</b> (no-undo / redo)</td><td>only after commit</td><td>new values only <code>&lt;Ti, X, V2&gt;</code></td><td>redo committed; ignore uncommitted (nothing reached disk)</td></tr>
+<tr><td><b>Immediate update</b> (undo / redo)</td><td>any time before or after commit (WAL)</td><td>old and new values</td><td>undo uncommitted (backwards), redo committed (forwards)</td></tr>
+</tbody></table></div>
+
+<div class="tbl-wrap"><table class="tbl center-cols">
+<thead><tr><th>Buffer policy</th><th>force (flush at commit)</th><th>no-force</th></tr></thead>
+<tbody>
+<tr><td><b>no-steal</b> (uncommitted pages never written)</td><td>no undo, no redo</td><td>redo only</td></tr>
+<tr><td><b>steal</b> (uncommitted pages may be written)</td><td>undo only</td><td>undo + redo (used by real systems)</td></tr>
+</tbody></table></div>
+
+<h3>Checkpoints</h3>
+<p>Without checkpoints the whole log must be scanned and committed work redone from the beginning. A (quiescent) checkpoint: stop updates,
+write all log records and all modified buffer blocks to disk, write <code>&lt;checkpoint L&gt;</code>. After a crash:</p>
+<ol class="steps">
+  <li>Transactions that committed <b>before</b> the checkpoint: ignore (their updates are on disk).</li>
+  <li><b>Redo list</b>: transactions in L or started after the checkpoint that have a <code>&lt;commit&gt;</code> (or <code>&lt;abort&gt;</code>, in
+  Korth's repeat-history scheme) record.</li>
+  <li><b>Undo list</b>: transactions in L or started after the checkpoint with no commit/abort record.</li>
+  <li>Undo the undo list scanning the log backwards (restore old values), redo the redo list scanning forwards (apply new values). Modern
+  algorithms redo (repeat history) first, then undo; for exam logs both orders give the same final values.</li>
+</ol>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 210" role="img" aria-label="Transactions relative to a checkpoint and a crash">
+  <line class="ln" x1="40" y1="185" x2="720" y2="185" marker-end="url(#arr)"/><text class="txt tiny" x="690" y="202">time</text>
+  <line class="ln dash c4" x1="330" y1="20" x2="330" y2="185"/><text class="txt small c4 mid" x="330" y="15">checkpoint {T2}</text>
+  <line class="ln thick c2" x1="640" y1="20" x2="640" y2="185"/><text class="txt small c2 mid" x="640" y="15">crash</text>
+  <line class="ln thick c6" x1="70" y1="45" x2="260" y2="45"/><circle class="box c6" cx="260" cy="45" r="5"/><text class="txt small" x="70" y="38">T1 (commit before ckpt) → ignore</text>
+  <line class="ln thick c3" x1="200" y1="80" x2="500" y2="80"/><circle class="box c3" cx="500" cy="80" r="5"/><text class="txt small" x="200" y="73">T2 (active at ckpt, commits) → redo</text>
+  <line class="ln thick c5" x1="380" y1="115" x2="640" y2="115"/><text class="txt small" x="380" y="108">T3 (no commit) → undo</text>
+  <line class="ln thick c5" x1="540" y1="150" x2="640" y2="150"/><text class="txt small" x="430" y="143">T4 (no commit) → undo</text>
+  <text class="txt tiny muted" x="660" y="80">● = commit</text>
+</svg>
+<figcaption><b>Figure 12.4</b> The classic picture: the same log as the widget below.</figcaption>
+</figure>
+
+<div class="log-recover">init A=100 B=200 C=300
+&lt;T1 start&gt;
+&lt;T1, A, 100, 50&gt;
+&lt;T1 commit&gt;
+&lt;T2 start&gt;
+&lt;T2, B, 200, 250&gt;
+&lt;checkpoint {T2}&gt;
+&lt;T3 start&gt;
+&lt;T3, C, 300, 350&gt;
+&lt;T2 commit&gt;
+&lt;T4 start&gt;
+&lt;T4, A, 50, 60&gt;
+CRASH</div>
+<p class="small">Result: ignore T1; redo T2 (B = 250); undo T3 (C = 300) and T4 (A = 50). Final A = 50, B = 250, C = 300.
+The widget's <code>init</code> line gives the values before the log's first record; updates of ignored transactions (committed before the
+checkpoint) are taken as already on disk, updates of aborted transactions as already rolled back.</p>
+
+<div class="log-recover">init A=50 B=20 C=30 D=40
+&lt;T1 start&gt;
+&lt;T1, A, 50, 60&gt;
+&lt;T2 start&gt;
+&lt;T1 commit&gt;
+&lt;T2, B, 20, 25&gt;
+&lt;checkpoint {T2}&gt;
+&lt;T3 start&gt;
+&lt;T3, C, 30, 35&gt;
+&lt;T4 start&gt;
+&lt;T4, D, 40, 45&gt;
+&lt;T3 commit&gt;
+&lt;T2, A, 60, 70&gt;
+CRASH</div>
+<p class="small">Undo T2 and T4 (backwards: A ← 60, D ← 40, B ← 20), redo T3 (C ← 35). Final A = 60, B = 20, C = 35, D = 40. T2 is undone even
+though it began before the checkpoint — it is in the checkpoint's active list and never committed.</p>
+
+<h3>ARIES and shadow paging (one paragraph each)</h3>
+<p><b>ARIES</b> (used by DB2, SQL Server) gives every log record a log sequence number (LSN), stores the LSN of the last change in each page
+(pageLSN) to make redo idempotent, takes <em>fuzzy</em> checkpoints (dirty-page table + transaction table, no quiescing), and recovers in
+three passes: <b>analysis</b> (find dirty pages and active transactions), <b>redo</b> (repeat history from the oldest recLSN, including losers),
+<b>undo</b> (roll back losers, writing compensation log records, CLRs, so undo is never repeated).</p>
+<p><b>Shadow paging</b> keeps two page tables: the current table is modified (copy-on-write of pages) during the transaction while the shadow
+table stays untouched on disk; commit atomically swaps a pointer to the new table. No log is needed for a single transaction and recovery
+is instant, but data gets fragmented, garbage collection is needed, and concurrency is awkward — so it is rarely used for databases (the
+related shadow-copy idea is used by text editors when saving a file).</p>
+
+<div class="drill" data-options="Undo|Redo|Ignore" data-title="Drill: what happens to the transaction at restart? (immediate update, checkpoint present)">
+  <div class="drill-item" data-a="Ignore" data-why="Its updates were forced to disk by the checkpoint.">T committed before the checkpoint</div>
+  <div class="drill-item" data-a="Redo" data-why="Committed after the checkpoint; some updates may still be only in the buffer.">T active at the checkpoint, committed before the crash</div>
+  <div class="drill-item" data-a="Undo" data-why="No commit record: atomicity requires rolling it back.">T active at the checkpoint, no commit record</div>
+  <div class="drill-item" data-a="Redo" data-why="Started and committed after the checkpoint.">T started after the checkpoint and committed</div>
+  <div class="drill-item" data-a="Undo" data-why="Started after the checkpoint and still running at the crash.">T started after the checkpoint, no commit record</div>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="worked">
+<h2>Worked GATE-style problems</h2>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">W1</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>T1 holds a shared lock on A. T2 then requests S(A), and after that T3 requests X(A). With the standard compatibility matrix:</p>
+  <ol class="opts"><li>T2 is granted, T3 waits</li><li>both wait</li><li>T2 waits, T3 is granted</li><li>both are granted</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>S is compatible with S; X is compatible with nothing. <span class="ans">A</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">W2</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Basic two-phase locking guarantees</p>
+  <ol class="opts"><li>conflict serializability and freedom from deadlock</li><li>freedom from deadlock and cascading rollback</li><li>conflict serializability only</li><li>strict schedules</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>2PL ⇒ CSR, but it can deadlock and, because locks may be released before commit, can produce cascading
+  rollbacks. <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A,C">
+  <div class="q-head"><span class="q-num">W3</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>For S: <span class="sch">R1(A) W1(A) R2(A) W2(A) C1 C2</span>, which are true?</p>
+  <ol class="opts"><li>S can be produced by basic 2PL</li><li>S can be produced by strict 2PL</li><li>S is conflict serializable</li><li>S is cascadeless</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>T1 locks X(A), writes, and releases it (in its shrinking phase) before R2(A): basic 2PL works, CSR with T1 → T2.
+  Strict 2PL would keep X(A) until C1, which comes after R2(A); the same dirty read makes it not cascadeless. <span class="ans">A, C</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W4</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>S: <span class="sch">R1(A) W2(A) R3(B) W1(B) C1 C2 C3</span>. Which is true?</p>
+  <ol class="opts"><li>S is conflict serializable and allowed by 2PL</li><li>S is conflict serializable but not allowed by 2PL</li><li>S is not conflict serializable</li><li>S is allowed by 2PL but not conflict serializable</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Edges T1 → T2 (A) and T3 → T1 (B): order T3 T1 T2. T1 must unlock A before W2(A) yet obtain X(B) after R3(B)
+  — a lock after an unlock. D is impossible since 2PL ⇒ CSR. <span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A,B,D">
+  <div class="q-head"><span class="q-num">W5</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>S: <span class="sch">R1(A) R2(A) W1(A) C1 C2</span>. Which are true?</p>
+  <ol class="opts"><li>S can be produced by basic 2PL</li><li>S can be produced by strict 2PL</li><li>S can be produced by rigorous 2PL</li><li>S is conflict equivalent to T2 T1</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>T2 takes S(A), reads, and releases it before W1(A); T1 upgrades to X(A). T2 wrote nothing, so strict 2PL allows the
+  early release; rigorous would need C2 before W1(A). The R2(A)–W1(A) conflict gives T2 → T1. <span class="ans">A, B, D</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">W6</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>S: <span class="sch">R2(X) W3(X) C3 W1(Y) C1 R2(Y) W2(Z) C2</span>. Which is correct?</p>
+  <ol class="opts"><li>S is not conflict serializable</li><li>S is allowed by strict 2PL</li><li>S is conflict serializable (T1 T2 T3) but not allowed by 2PL</li><li>S is allowed by basic 2PL only</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Edges T2 → T3 (X) and T1 → T2 (Y): order T1 T2 T3. T2 must release S(X) before W3(X) (position 2) but can get S(Y)
+  only after T1 releases X(Y), which T1 acquires later (position 4). <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W7</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>TS(T1) &lt; TS(T2). Sequence: T1 gets X(A); T2 gets X(B); T1 requests X(B); T2 requests X(A). Under <b>wait-die</b>:</p>
+  <ol class="opts"><li>T1 dies, T2 waits</li><li>T1 waits, T2 dies</li><li>both wait (deadlock)</li><li>T1 wounds T2</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>T1 is older than the holder T2 → waits. T2 is younger than holder T1 → dies (restarts with the same timestamp),
+  releasing B, so T1 proceeds. <span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">W8</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Same situation as W7 under <b>wound-wait</b>. What happens when T1 requests X(B)?</p>
+  <ol class="opts"><li>T1 waits</li><li>T1 is rolled back</li><li>both T1 and T2 are rolled back</li><li>T2 is rolled back and T1 gets X(B)</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>The older requester wounds the younger holder. T2's later request is never issued (it restarts). <span class="ans">D</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A,D">
+  <div class="q-head"><span class="q-num">W9</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>TS(T1) &lt; TS(T2) &lt; TS(T3). T1, T2, T3 hold X(A), X(B), X(C); then T1 requests X(B), T2 requests X(C), T3 requests X(A). Which are true?</p>
+  <ol class="opts"><li>Under wait-die, T3 is the only transaction rolled back</li><li>Under wait-die, T1 is rolled back</li><li>Under wound-wait, T3 is rolled back</li><li>Under wound-wait, T2 is rolled back when T1 requests X(B)</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Wait-die: T1 waits (older than T2), T2 waits (older than T3), T3 dies (younger than T1). Wound-wait: T1 wounds T2;
+  T2's request is skipped; T3 waits for the older T1. <span class="ans">A, D</span> (the dl-sim in §3 shows both traces).</p></div></details>
+</div>
+
+<div class="q nat" data-answer="2">
+  <div class="q-head"><span class="q-num">W10</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>Basic timestamp ordering, TS(T1) = 10, TS(T2) = 20, TS(T3) = 30, all R-TS and W-TS initially 0. Schedule:
+  <span class="sch">R1(X) R2(Y) W3(X) R2(X) W1(Y)</span>. How many transactions are rolled back?</p>
+  <details class="solution"><summary>Solution</summary><div><ol class="steps"><li>R1(X): R-TS(X) = 10. R2(Y): R-TS(Y) = 20. W3(X): 30 ≥ R-TS 10, ≥ W-TS 0 → W-TS(X) = 30.</li>
+  <li>R2(X): 20 &lt; W-TS(X) = 30 → T2 rolled back.</li><li>W1(Y): 10 &lt; R-TS(Y) = 20 → T1 rolled back (R-TS(Y) is not reset by T2's rollback).</li></ol>
+  <p><span class="ans">2</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">W11</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>Timestamp ordering with the Thomas write rule, TS(Ti) = i: <span class="sch">R1(A) W3(A) W2(A) R2(B) W1(B)</span>. What happens?</p>
+  <ol class="opts"><li>No transaction is rolled back</li><li>T2 is rolled back at W2(A)</li><li>W2(A) is ignored and T1 is rolled back at W1(B)</li><li>T3 is rolled back</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>W2(A): TS 2 ≥ R-TS(A) = 1 but &lt; W-TS(A) = 3 → obsolete, ignored. R2(B): R-TS(B) = 2. W1(B): 1 &lt; R-TS(B) = 2 → T1 rolled
+  back (Thomas helps only with the W-TS test). <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A,C,D">
+  <div class="q-head"><span class="q-num">W12</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>TS(T1) = 3, TS(T2) = 2, TS(T3) = 1. Schedule <span class="sch">W1(A) R2(A) W3(A) W2(A) R1(B) W3(B)</span>. Which are true?</p>
+  <ol class="opts"><li>Basic TO rolls back T2 and T3</li><li>With the Thomas rule only T2 is rolled back</li><li>With the Thomas rule W3(A) is ignored</li><li>T1 is not rolled back under either rule</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>W1(A): W-TS(A) = 3. R2(A): 2 &lt; 3 → T2 rolled back (both rules). W3(A): 1 &lt; W-TS 3 → basic: roll back T3; Thomas:
+  R-TS(A) = 0 so ignore. R1(B): R-TS(B) = 3. W3(B) (Thomas only): 1 &lt; R-TS(B) = 3 → T3 rolled back anyway. <span class="ans">A, C, D</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">W13</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>A node is held in IX mode by T1. Which mode can T2 be granted on the same node?</p>
+  <ol class="opts"><li>S</li><li>SIX</li><li>IS</li><li>X</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>IX is compatible only with IS and IX. <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B,C">
+  <div class="q-head"><span class="q-num">W14</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>Immediate-update log: <code>&lt;T1 start&gt; &lt;T1, A, 100, 50&gt; &lt;T1 commit&gt; &lt;T2 start&gt; &lt;T2, B, 200, 250&gt; &lt;checkpoint {T2}&gt;
+  &lt;T3 start&gt; &lt;T3, C, 300, 350&gt; &lt;T2 commit&gt; &lt;T4 start&gt; &lt;T4, A, 50, 60&gt;</code> — crash. Which are true?</p>
+  <ol class="opts"><li>T1 must be redone</li><li>T2 must be redone</li><li>T3 and T4 must be undone</li><li>T2 must be undone because it started before the checkpoint</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>T1 committed before the checkpoint → ignored. T2 committed after it → redo. T3, T4 have no commit → undo. Final
+  A = 50, B = 250, C = 300. <span class="ans">B, C</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="155">
+  <div class="q-head"><span class="q-num">W15</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>For the second log in §9 (initial A = 50, B = 20, C = 30, D = 40), what is A + B + C + D after recovery?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Undo T2 (B ← 20, A ← 60) and T4 (D ← 40); redo T3 (C ← 35). T1's A = 60 stays. 60 + 20 + 35 + 40 =
+  <span class="ans">155</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">W16</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>With deferred database modification, recovery after a crash needs</p>
+  <ol class="opts"><li>redo of committed transactions only</li><li>undo of uncommitted transactions only</li><li>both undo and redo</li><li>neither</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Nothing reaches the database before commit, so there is nothing to undo. <span class="ans">A</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W17</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>Optimistic validation. T1: Start 1, Validation 5, Finish 7, WriteSet {A}. T2: Start 3, Validation 9, ReadSet {A, B}. Validating T2:</p>
+  <ol class="opts"><li>succeeds because T1 finished before T2 validated</li><li>fails because T1 finished after T2 started and wrote A, which T2 read</li><li>succeeds because T1 validated first</li><li>fails because T2 started after T1</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Finish(T1) = 7 is not before Start(T2) = 3, so the second test applies: 3 &lt; 7 &lt; 9 holds but WS(T1) ∩ RS(T2) = {A} ≠ ∅.
+  <span class="ans">B</span>.</p></div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="practice">
+<h2>Practice set</h2>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">P1</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>An exclusive lock on X is compatible with</p>
+  <ol class="opts"><li>a shared lock on X</li><li>an exclusive lock on X</li><li>both</li><li>neither</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">D</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P2</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>In 2PL, the lock point of a transaction is</p>
+  <ol class="opts"><li>the time of its first lock</li><li>the time it obtains its final lock</li><li>the time of its first unlock</li><li>its commit time</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P3</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Under rigorous 2PL, the equivalent serial order of the transactions is their order of</p>
+  <ol class="opts"><li>start</li><li>first lock</li><li>commit</li><li>timestamps</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>All locks are held until commit, so the lock point coincides with commit. <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A,B,C">
+  <div class="q-head"><span class="q-num">P4</span><span class="q-tag msq">MSQ</span><span class="q-marks">1 mark</span></div>
+  <p><span class="sch">R1(A) W1(A) C1 R2(A) W2(A) C2</span> can be produced by</p>
+  <ol class="opts"><li>basic 2PL</li><li>strict 2PL</li><li>rigorous 2PL</li><li>none of these, since it is not conflict serializable</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>It is serial. <span class="ans">A, B, C</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">P5</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p><span class="sch">R1(A) R2(B) W1(B) C1 W2(A) C2</span>:</p>
+  <ol class="opts"><li>is allowed by 2PL</li><li>is allowed by strict 2PL</li><li>is conflict serializable</li><li>cannot be produced by any 2PL variant</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>R2(B) before W1(B): T2 → T1; R1(A) before W2(A): T1 → T2. Not CSR, so not 2PL. <span class="ans">D</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A,B,D">
+  <div class="q-head"><span class="q-num">P6</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p><span class="sch">R1(A) R2(A) W2(A) C2 W1(B) C1</span>. Which are true?</p>
+  <ol class="opts"><li>Allowed by basic 2PL</li><li>Allowed by strict 2PL</li><li>Allowed by rigorous 2PL</li><li>Conflict equivalent to T1 T2</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>T1 takes S(A) and X(B) at the start, releases S(A) before W2(A). Strict: T1 wrote nothing T2 touches. Rigorous would
+  need C1 before W2(A). <span class="ans">A, B, D</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P7</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p><span class="sch">R1(X) W2(X) W2(Y) R3(Y) R1(Z) W3(Z) C1 C2 C3</span> is</p>
+  <ol class="opts"><li>not conflict serializable</li><li>allowed by 2PL but not by strict 2PL</li><li>allowed by strict 2PL</li><li>conflict serializable but not allowed by 2PL</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>CSR with order T1 T2 T3. T1 can lock Z early, so 2PL works. R3(Y) reads Y before C2 (T2 wrote Y) → not strict.
+  <span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P8</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Wait-die: an older transaction requests a lock held by a younger one. It</p>
+  <ol class="opts"><li>waits</li><li>dies</li><li>wounds the holder</li><li>is granted the lock immediately</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">A</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P9</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Wound-wait: a younger transaction requests a lock held by an older one. It</p>
+  <ol class="opts"><li>waits</li><li>dies</li><li>wounds the holder</li><li>is granted the lock immediately</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">A</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P10</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>TS: T1 = 5, T2 = 10, T3 = 15. T2 holds X(A). Then T1 requests S(A) and T3 requests S(A). Under wait-die:</p>
+  <ol class="opts"><li>both wait</li><li>T1 dies, T3 waits</li><li>T1 waits, T3 dies</li><li>both die</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>T1 is older than T2 → waits; T3 is younger → dies. After T2 commits, T1 gets S(A). <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P11</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>Same as P10 under wound-wait:</p>
+  <ol class="opts"><li>T1 waits, T3 waits</li><li>T1 wounds T2 and gets S(A); T3 then gets S(A)</li><li>T1 waits, T3 wounds T2</li><li>T3 dies</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Older T1 wounds younger T2. Then only T1's S(A) is held, compatible with T3's S request. <span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P12</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Basic TO, TS(Ti) = i: <span class="sch">R1(A) R2(A) W1(A) W2(A)</span>. Which transaction is rolled back?</p>
+  <ol class="opts"><li>T1, at W1(A)</li><li>T2, at W2(A)</li><li>both</li><li>neither</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>R-TS(A) = 2 when W1(A) arrives; 1 &lt; 2 → T1 rolled back. W2(A) then succeeds. <span class="ans">A</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P13</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Basic TO, TS(Ti) = i: <span class="sch">R2(A) W2(A) R1(A) W1(A)</span>. What happens?</p>
+  <ol class="opts"><li>no rollback</li><li>T2 rolled back at W2(A)</li><li>T1 rolled back at R1(A)</li><li>T1 rolled back at W1(A)</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>W-TS(A) = 2 &gt; TS(T1): T1 would read a value from its future. <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="200">
+  <div class="q-head"><span class="q-num">P14</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>Basic TO with TS(T1) = 100, TS(T2) = 200, TS(T3) = 300: <span class="sch">R2(A) W1(B) R1(A) W2(B) W3(A) R2(B)</span>. What is R-TS(A) at the end?</p>
+  <details class="solution"><summary>Solution</summary><div><p>R2(A) sets R-TS(A) = 200; R1(A) keeps max(200, 100) = 200; W3(A) succeeds (300 ≥ 200) but changes only W-TS.
+  No rollbacks. <span class="ans">200</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P15</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Schedules accepted by timestamp ordering with the Thomas write rule are always</p>
+  <ol class="opts"><li>conflict serializable</li><li>view serializable</li><li>strict</li><li>serial</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Ignoring obsolete writes yields view-serializable schedules that may not be CSR. <span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">P16</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>T1 S(A), T2 S(A), T3 requests X(A), T1 X(B), T2 requests X(B). With plain waiting, the wait-for graph</p>
+  <ol class="opts"><li>has the cycle T2 → T1 → T2</li><li>has the cycle T3 → T2 → T3</li><li>is empty</li><li>has edges T3 → T1, T3 → T2, T2 → T1 and no cycle</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>T3 waits for both S holders; T2 waits for T1 (holder of X(B)). T1 waits for nobody: no deadlock. <span class="ans">D</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P17</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Under multiple-granularity locking, to update a single record, a transaction must hold</p>
+  <ol class="opts"><li>IX on the database, area and file, and X on the record</li><li>X on the database</li><li>IS on all ancestors and X on the record</li><li>S on the file and X on the record</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>X on a node requires IX (or SIX) on its parent, recursively. <span class="ans">A</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P18</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>The write-ahead logging rule requires that</p>
+  <ol class="opts"><li>data pages are written before log records</li><li>the log is written only at checkpoints</li><li>log records for a page reach stable storage before the page is written to disk</li><li>all pages are flushed at commit</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="3700">
+  <div class="q-head"><span class="q-num">P19</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>Initial A = 1000, B = 2000, C = 700. Log (immediate update): <code>&lt;T0 start&gt; &lt;T0, A, 1000, 950&gt; &lt;T0, B, 2000, 2050&gt;
+  &lt;T0 commit&gt; &lt;T1 start&gt; &lt;T1, C, 700, 600&gt;</code> — crash. What is A + B + C after recovery?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Redo T0 (A = 950, B = 2050), undo T1 (C = 700): <span class="ans">3700</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A,B,C">
+  <div class="q-head"><span class="q-num">P20</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>Which protocols are free from deadlock?</p>
+  <ol class="opts"><li>Basic timestamp ordering</li><li>Conservative 2PL</li><li>Tree protocol</li><li>Strict 2PL</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>TO never waits; conservative 2PL never holds-and-waits; the tree protocol locks in tree order. Strict 2PL can
+  deadlock. <span class="ans">A, B, C</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">P21</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Snapshot isolation can still allow</p>
+  <ol class="opts"><li>dirty reads</li><li>lost updates</li><li>unrepeatable reads</li><li>write skew</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>First-committer-wins stops lost updates; snapshots stop the read anomalies; write skew remains. <span class="ans">D</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P22</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Why do wait-die and wound-wait restart an aborted transaction with its <em>original</em> timestamp?</p>
+  <ol class="opts"><li>to make the schedule strict</li><li>to prevent starvation</li><li>to detect deadlocks</li><li>to reduce the number of locks</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>It eventually becomes the oldest transaction, which is never rolled back. <span class="ans">B</span>.</p></div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="revision">
+<h2>Traps and quick revision</h2>
+
+<div class="callout trap">
+  <div class="callout-title">Mistakes that cost marks</div>
+  <ul>
+    <li>Believing 2PL prevents deadlocks or cascading rollbacks — it guarantees only conflict serializability.</li>
+    <li>Answering "allowed by 2PL" for a schedule that is not CSR.</li>
+    <li>Mixing up wait-die and wound-wait: in both, the <em>younger</em> one is the one rolled back; only the moment differs.</li>
+    <li>Forgetting that a rolled-back TO transaction gets a <b>new</b> timestamp, while wait-die/wound-wait keep the old one.</li>
+    <li>Applying the Thomas rule to the R-TS test: it only ignores writes that fail the <b>W-TS</b> test.</li>
+    <li>Resetting R-TS / W-TS when a transaction rolls back — the timestamps stay.</li>
+    <li>Redoing transactions that committed before the checkpoint, or ignoring one that was active at the checkpoint.</li>
+    <li>Thinking deferred update needs undo.</li>
+    <li>IX is compatible with IS and IX only; S is compatible with IS and S only.</li>
+  </ul>
+</div>
+
+<div class="quick-rev">
+  <ul>
+    <li>S–S compatible; any pair involving X is not.</li>
+    <li>2PL: growing then shrinking; lock point = last lock acquired.</li>
+    <li>2PL ⇒ CSR, equivalent serial order = lock-point order; not every CSR schedule is 2PL.</li>
+    <li>Strict 2PL: X locks until commit → strict, cascadeless schedules.</li>
+    <li>Rigorous 2PL: all locks until commit → serial order = commit order.</li>
+    <li>Conservative 2PL: all locks up front → deadlock-free.</li>
+    <li>Upgrade only in the growing phase, downgrade only in the shrinking phase.</li>
+    <li>Deadlock ⇔ cycle in the wait-for graph; victim selection should count earlier rollbacks.</li>
+    <li>Wait-die: older waits, younger dies. Wound-wait: older wounds, younger waits.</li>
+    <li>Both schemes are deadlock- and starvation-free (restart keeps the old timestamp).</li>
+    <li>TO read: reject if TS &lt; W-TS. TO write: reject if TS &lt; R-TS or TS &lt; W-TS.</li>
+    <li>Thomas: TS &lt; W-TS (and ≥ R-TS) → ignore the write; gives VSR schedules.</li>
+    <li>TO: CSR and deadlock-free, may starve, not necessarily recoverable.</li>
+    <li>Validation: read → validate → write; cascadeless, may starve long transactions.</li>
+    <li>MVTO: reads never fail; writes fail if a younger transaction read the version.</li>
+    <li>Snapshot isolation allows write skew → not serializable.</li>
+    <li>Intention locks: IS, IX, SIX; lock top-down, unlock bottom-up.</li>
+    <li>Tree protocol: CSR and deadlock-free, not 2PL, not necessarily recoverable.</li>
+    <li>Phantoms need predicate or index (next-key) locking.</li>
+    <li>WAL: log before data page; commit record before acknowledging commit.</li>
+    <li>Deferred update: redo only. Immediate update: undo + redo.</li>
+    <li>Checkpoint: ignore earlier committers; redo committed in L or later; undo the rest of L and later starters.</li>
+    <li>ARIES: analysis, redo (repeat history), undo with CLRs; pageLSN makes redo idempotent.</li>
+  </ul>
+</div>
+</section>
+
+</main>
+
+<aside id="toc" aria-label="On this page"></aside>
+</div>
+
+<script src="assets/db-core.js"></script>
+<script src="assets/db-rel.js"></script>
+<script src="assets/db-fd.js"></script>
+<script src="assets/db-store.js"></script>
+<script src="assets/db-tx.js"></script>
+</body>
+</html>

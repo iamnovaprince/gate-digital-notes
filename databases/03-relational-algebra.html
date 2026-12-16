@@ -1,0 +1,852 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>03 · Relational Algebra — GATE CSE Databases</title>
+<script>(function(){try{var t=localStorage.getItem('db-theme');if(!t)t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.setAttribute('data-theme',t);}catch(e){}})();</script>
+<link rel="stylesheet" href="assets/db.css">
+</head>
+<body data-page="03">
+<svg class="svg-defs" aria-hidden="true" focusable="false"><defs>
+  <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c1" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c2" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c3" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c4" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c5" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c6" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c6" d="M0,0 L10,5 L0,10 z"/></marker>
+</defs></svg>
+
+<script type="text/plain" class="db-data" id="uni3">
+Student(sid, name, dept, age)
+1 | Ann | CS | 20
+2 | Bob | EE | 22
+3 | Cid | CS | 21
+4 | Dee | ME | 23
+5 | Eva | CS | 22
+6 | Fay | EE | 21
+
+Course(cid, title, dept, credits)
+C1 | DB | CS | 4
+C2 | OS | CS | 4
+C3 | Circuits | EE | 3
+C4 | Thermo | ME | 3
+C5 | Signals | EE | 4
+
+Enroll(sid, cid, grade)
+1 | C1 | 9
+1 | C2 | 8
+1 | C3 | 7
+2 | C3 | 8
+3 | C1 | 6
+3 | C2 | 9
+4 | C4 | 7
+5 | C1 | 10
+</script>
+
+<script type="text/plain" class="db-data" id="rs">
+R(A, B)
+1 | 2
+2 | 3
+3 | 3
+4 | 1
+
+S(B, C)
+2 | 5
+3 | 6
+3 | 7
+5 | 8
+
+T(A, B)
+1 | 2
+2 | 3
+5 | 5
+</script>
+
+<div class="app">
+<nav id="sidebar" aria-label="Chapters"></nav>
+
+<main class="content">
+
+<header class="chapter-hero">
+  <div class="eyebrow">Chapter 03 · Query languages</div>
+  <h1>Relational Algebra</h1>
+  <p class="lede">Relational algebra is the assembly language of databases: a handful of operators that take relations and return a
+  relation, so they compose into expressions. Every SQL query is translated into an algebra tree before it is optimised and run. GATE asks
+  you to read an expression and compute its output on a small instance, to bound the number of tuples it can return, to recognise which
+  expression answers an English query — especially the "for all" queries that need division — and to know which rewrites are legal.</p>
+  <div class="meta-row">
+    <span class="chip c1"><b>Syllabus</b> Relational model: relational algebra</span>
+    <span class="chip c4"><b>GATE weight</b> ≈ 1–2 questions / year</span>
+    <span class="chip c2"><b>Reading</b> ~3 h</span>
+  </div>
+</header>
+
+<div class="radar">
+  <div class="radar-title">🎯 Exam radar: how GATE tests this chapter</div>
+  <ul>
+    <li><span class="r-topic">Output of an expression on a given instance</span><span class="r-bar" style="--v:90%"></span><span class="r-note">Joins, differences, projections and divisions evaluated by hand; count the result tuples.</span></li>
+    <li><span class="r-topic">Which expression answers the query</span><span class="r-bar" style="--v:75%"></span><span class="r-note">"All", "none", "only", "at least two", "the maximum": spot the right combination of −, ÷ and self-joins.</span></li>
+    <li><span class="r-topic">Tuple-count bounds</span><span class="r-bar" style="--v:65%"></span><span class="r-note">Min / max size of joins with keys and foreign keys, unions, differences, outer joins.</span></li>
+    <li><span class="r-topic">Division</span><span class="r-bar" style="--v:55%"></span><span class="r-note">Definition through π, × and −; what R ÷ S returns.</span></li>
+    <li><span class="r-topic">Equivalences</span><span class="r-bar" style="--v:40%"></span><span class="r-note">σ commutes and cascades; π does not distribute over −; natural join with no common attribute is ×.</span></li>
+  </ul>
+</div>
+
+<!-- ============================================================ -->
+<section id="overview">
+<h2>What relational algebra is</h2>
+
+<p>Relational algebra (RA) is a <strong>procedural</strong> query language: an expression says <em>which operations to apply in which
+order</em>. (Relational calculus, chapter 04, is the declarative counterpart: it only describes the result.) RA has the
+<strong>closure property</strong>: every operator takes one or two relations and produces a relation, so the output of one operator can feed
+another and queries nest arbitrarily.</p>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Group</th><th>Operator</th><th>Symbol</th><th>Arity</th><th>Result schema</th></tr></thead>
+<tbody>
+<tr><td rowspan="6"><b>Fundamental</b><br><span class="small muted">(relationally complete set)</span></td><td>Selection</td><td><span class="ra">σ<sub>θ</sub>(R)</span></td><td>unary</td><td>same as R</td></tr>
+<tr><td>Projection</td><td><span class="ra">π<sub>L</sub>(R)</span></td><td>unary</td><td>attributes L</td></tr>
+<tr><td>Union</td><td><span class="ra">R ∪ S</span></td><td>binary</td><td>R's (union-compatible)</td></tr>
+<tr><td>Set difference</td><td><span class="ra">R − S</span></td><td>binary</td><td>R's (union-compatible)</td></tr>
+<tr><td>Cartesian product</td><td><span class="ra">R × S</span></td><td>binary</td><td>R's then S's attributes</td></tr>
+<tr><td>Rename</td><td><span class="ra">ρ<sub>S(B₁,…,Bₙ)</sub>(R)</span></td><td>unary</td><td>renamed</td></tr>
+<tr><td rowspan="4"><b>Derived</b></td><td>Intersection</td><td><span class="ra">R ∩ S = R − (R − S)</span></td><td>binary</td><td>R's</td></tr>
+<tr><td>Joins (θ, equi, natural)</td><td><span class="ra">R ⋈<sub>θ</sub> S = σ<sub>θ</sub>(R × S)</span></td><td>binary</td><td>both (natural: common once)</td></tr>
+<tr><td>Division</td><td><span class="ra">R ÷ S</span></td><td>binary</td><td>attributes of R not in S</td></tr>
+<tr><td>Assignment</td><td><span class="ra">T ← E</span></td><td>—</td><td>names a temporary result</td></tr>
+<tr><td rowspan="4"><b>Extended</b></td><td>Outer joins</td><td><span class="ra">⟕ ⟖ ⟗</span></td><td>binary</td><td>both, NULL-padded</td></tr>
+<tr><td>Semijoin / antijoin</td><td><span class="ra">R ⋉ S</span>, <span class="ra">R ▷ S</span></td><td>binary</td><td>R's</td></tr>
+<tr><td>Generalised projection</td><td><span class="ra">π<sub>A, B·1.1 → C</sub>(R)</span></td><td>unary</td><td>computed columns</td></tr>
+<tr><td>Aggregation / grouping</td><td><span class="ra">γ<sub>G; f(A)</sub>(R)</span></td><td>unary</td><td>G + aggregates</td></tr>
+</tbody></table></div>
+
+<div class="callout remember">
+  <div class="callout-title">Set semantics</div>
+  <p>In RA a relation is a <em>set</em>, so every result is a set: <span class="ra">π</span> and <span class="ra">∪</span> remove duplicates
+  automatically. SQL works on <em>bags</em> (multisets) and keeps duplicates unless told otherwise (§11). When a GATE question says
+  "relational algebra", count distinct tuples.</p>
+</div>
+
+<p>Most of this chapter uses one small university database. Every calculator below runs on it; you can edit the expression and press Run.</p>
+
+<div class="tbl-wrap"><table class="tbl rel dense">
+<caption><b>Student</b></caption>
+<thead><tr><th><u>sid</u></th><th>name</th><th>dept</th><th>age</th></tr></thead><tbody>
+<tr><td>1</td><td>Ann</td><td>CS</td><td>20</td></tr><tr><td>2</td><td>Bob</td><td>EE</td><td>22</td></tr><tr><td>3</td><td>Cid</td><td>CS</td><td>21</td></tr>
+<tr><td>4</td><td>Dee</td><td>ME</td><td>23</td></tr><tr><td>5</td><td>Eva</td><td>CS</td><td>22</td></tr><tr><td>6</td><td>Fay</td><td>EE</td><td>21</td></tr></tbody></table></div>
+<div class="grid-2">
+<div class="tbl-wrap"><table class="tbl rel dense">
+<caption><b>Course</b></caption>
+<thead><tr><th><u>cid</u></th><th>title</th><th>dept</th><th>credits</th></tr></thead><tbody>
+<tr><td>C1</td><td>DB</td><td>CS</td><td>4</td></tr><tr><td>C2</td><td>OS</td><td>CS</td><td>4</td></tr><tr><td>C3</td><td>Circuits</td><td>EE</td><td>3</td></tr>
+<tr><td>C4</td><td>Thermo</td><td>ME</td><td>3</td></tr><tr><td>C5</td><td>Signals</td><td>EE</td><td>4</td></tr></tbody></table></div>
+<div class="tbl-wrap"><table class="tbl rel dense">
+<caption><b>Enroll</b></caption>
+<thead><tr><th><u>sid</u></th><th><u>cid</u></th><th>grade</th></tr></thead><tbody>
+<tr><td>1</td><td>C1</td><td>9</td></tr><tr><td>1</td><td>C2</td><td>8</td></tr><tr><td>1</td><td>C3</td><td>7</td></tr><tr><td>2</td><td>C3</td><td>8</td></tr>
+<tr><td>3</td><td>C1</td><td>6</td></tr><tr><td>3</td><td>C2</td><td>9</td></tr><tr><td>4</td><td>C4</td><td>7</td></tr><tr><td>5</td><td>C1</td><td>10</td></tr></tbody></table></div>
+</div>
+<p class="small muted">Note: Fay (6) takes nothing; C5 has no students; Student and Course share the attribute name <code>dept</code>.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="select-project">
+<h2>Selection σ and projection π</h2>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 180" role="img" aria-label="Selection picks rows, projection picks columns">
+  <g>
+    <text class="txt bold c1" x="40" y="22">σ: keep rows</text>
+    <rect class="box plain" x="40" y="32" width="240" height="24"/><rect class="box c1" x="40" y="56" width="240" height="24"/><rect class="box plain" x="40" y="80" width="240" height="24"/><rect class="box c1" x="40" y="104" width="240" height="24"/><rect class="box plain" x="40" y="128" width="240" height="24"/>
+    <text class="txt tiny muted" x="40" y="170">rows satisfying θ survive; schema unchanged</text>
+  </g>
+  <g>
+    <text class="txt bold c3" x="420" y="22">π: keep columns (then drop duplicates)</text>
+    <rect class="box plain" x="420" y="32" width="300" height="120"/>
+    <rect class="box c3" x="480" y="32" width="60" height="120"/><rect class="box c3" x="600" y="32" width="60" height="120"/>
+    <line class="ln thin" x1="480" y1="56" x2="720" y2="56"/><line class="ln thin" x1="420" y1="80" x2="720" y2="80"/><line class="ln thin" x1="420" y1="104" x2="720" y2="104"/><line class="ln thin" x1="420" y1="128" x2="720" y2="128"/>
+    <text class="txt tiny muted" x="420" y="170">schema shrinks to L; equal rows merge, so |π| ≤ |R|</text>
+  </g>
+</svg>
+<figcaption><b>Figure 3.1</b> σ is horizontal (row) filtering; π is vertical (column) filtering.</figcaption>
+</figure>
+
+<div class="grid-2">
+<div class="card c1"><h4>Selection <span class="ra">σ<sub>θ</sub>(R)</span></h4>
+<p>θ is a Boolean combination (∧, ∨, ¬) of comparisons <code>A op B</code> or <code>A op constant</code>, op ∈ {=, ≠, &lt;, ≤, &gt;, ≥}.</p>
+<ul>
+<li><span class="ra">σ<sub>θ₁∧θ₂</sub>(R) = σ<sub>θ₁</sub>(σ<sub>θ₂</sub>(R))</span> (cascade) — and selections commute.</li>
+<li><span class="ra">σ<sub>θ₁∨θ₂</sub>(R) = σ<sub>θ₁</sub>(R) ∪ σ<sub>θ₂</sub>(R)</span>.</li>
+<li>0 ≤ |σ(R)| ≤ |R|.</li>
+</ul></div>
+<div class="card c3"><h4>Projection <span class="ra">π<sub>L</sub>(R)</span></h4>
+<ul>
+<li>Keeps the attributes in list L, in that order, and removes duplicate tuples.</li>
+<li><span class="ra">π<sub>L₁</sub>(π<sub>L₂</sub>(R)) = π<sub>L₁</sub>(R)</span> if L₁ ⊆ L₂ (only the outermost projection matters).</li>
+<li>1 ≤ |π(R)| ≤ |R| for non-empty R; = |R| if L contains a key.</li>
+<li>π and σ commute only if σ's condition uses attributes kept by π.</li>
+</ul></div>
+</div>
+
+<p>Example: <span class="ra">π<sub>dept</sub>(Student)</span> has <b>3</b> tuples (CS, EE, ME), not 6. <span class="ra">π<sub>credits</sub>(Course)</span> has 2 (4, 3).
+<span class="ra">π<sub>name</sub>(σ<sub>age &gt; 21 ∧ dept = 'CS'</sub>(Student))</span> = {Eva}.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="set-operations">
+<h2>Union, intersection, difference</h2>
+
+<p>R ∪ S, R ∩ S and R − S are defined only when R and S are <strong>union-compatible</strong> (type-compatible): the same number of
+attributes, and the i-th attributes of both have the same domain. The result takes R's attribute names.</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 150" role="img" aria-label="Venn diagrams of union, intersection and difference">
+  <g><circle class="box c1" cx="90" cy="70" r="45"/><circle class="box c1" cx="140" cy="70" r="45"/><text class="txt mid bold" x="115" y="140">R ∪ S</text></g>
+  <g><circle class="box plain" cx="290" cy="70" r="45"/><circle class="box plain" cx="340" cy="70" r="45"/>
+    <path class="box c3" d="M315,32 A45,45 0 0,1 315,108 A45,45 0 0,1 315,32 z"/><text class="txt mid bold" x="315" y="140">R ∩ S</text></g>
+  <g><path class="box c4" d="M515,32 A45,45 0 1,0 515,108 A45,45 0 0,1 515,32 z"/><circle class="box plain" cx="540" cy="70" r="45" style="fill:none"/><circle class="box plain" cx="490" cy="70" r="45" style="fill:none"/><text class="txt mid bold" x="515" y="140">R − S</text></g>
+  <text class="txt small" x="620" y="50">∪, ∩ commutative</text><text class="txt small" x="620" y="72">− not commutative</text><text class="txt small" x="620" y="94">∩ = R − (R − S)</text>
+</svg>
+<figcaption><b>Figure 3.2</b> Set operators on union-compatible relations.</figcaption>
+</figure>
+
+<div class="grid-2">
+<div class="tbl-wrap"><table class="tbl rel dense"><caption>R(A, B)</caption><thead><tr><th>A</th><th>B</th></tr></thead><tbody>
+<tr><td>1</td><td>2</td></tr><tr><td>2</td><td>3</td></tr><tr><td>3</td><td>3</td></tr><tr><td>4</td><td>1</td></tr></tbody></table></div>
+<div class="tbl-wrap"><table class="tbl rel dense"><caption>T(A, B)</caption><thead><tr><th>A</th><th>B</th></tr></thead><tbody>
+<tr><td>1</td><td>2</td></tr><tr><td>2</td><td>3</td></tr><tr><td>5</td><td>5</td></tr></tbody></table></div>
+</div>
+<p>R ∪ T has 5 tuples, R ∩ T = {(1,2), (2,3)}, R − T = {(3,3), (4,1)}, T − R = {(5,5)}. Note also R ⋈ T (natural join on both A and B) = R ∩ T:
+<b>natural join of two relations with the same schema is intersection.</b></p>
+
+<div class="formula">
+  <div class="f-name">Size bounds, |R| = m, |S| = n</div>
+  <div class="f-expr">max(m, n) ≤ |R ∪ S| ≤ m + n · 0 ≤ |R ∩ S| ≤ min(m, n) · 0 ≤ |R − S| ≤ m</div>
+  <div class="f-where">|R ∪ S| + |R ∩ S| = m + n (inclusion–exclusion on sets).</div>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="product-rename">
+<h2>Cartesian product and rename</h2>
+
+<p><span class="ra">R × S</span> pairs every tuple of R with every tuple of S: degree = deg(R) + deg(S), cardinality = |R| · |S|. If both
+have an attribute with the same name, the result qualifies them (R.B, S.B). <span class="ra">ρ</span> gives a relation (and optionally its
+attributes) a new name; it is indispensable for <strong>self-joins</strong>, where a relation is combined with itself:</p>
+
+<p><span class="ra">ρ<sub>S1</sub>(Student) ⋈<sub>S1.dept = S2.dept ∧ S1.sid &lt; S2.sid</sub> ρ<sub>S2</sub>(Student)</span> lists pairs of different students in
+the same department (each pair once): (1,3), (1,5), (2,6), (3,5).</p>
+
+<div class="callout tip">
+  <div class="callout-title">Why "S1.sid &lt; S2.sid" and not "≠"</div>
+  <p>With ≠ each pair appears twice, (1,3) and (3,1); with &lt; only once. With no condition at all every student pairs with itself too.</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="joins">
+<h2>Joins: θ, equi, natural, outer, semi and anti</h2>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Join</th><th>Definition</th><th>Columns kept</th></tr></thead>
+<tbody>
+<tr><td>θ-join <span class="ra">R ⋈<sub>θ</sub> S</span></td><td><span class="ra">σ<sub>θ</sub>(R × S)</span></td><td>all of R and S</td></tr>
+<tr><td>Equi-join</td><td>θ-join whose θ uses only = (conjunctions)</td><td>all (both copies of the join columns)</td></tr>
+<tr><td>Natural join <span class="ra">R ⋈ S</span></td><td>equi-join on <b>all</b> attributes with the same name, then keep one copy of each</td><td>R ∪ S attributes</td></tr>
+<tr><td>Left outer <span class="ra">R ⟕ S</span></td><td>R ⋈ S plus R tuples with no partner, padded with NULL</td><td>R ∪ S</td></tr>
+<tr><td>Right outer <span class="ra">R ⟖ S</span></td><td>R ⋈ S plus unmatched S tuples, NULL-padded</td><td>R ∪ S</td></tr>
+<tr><td>Full outer <span class="ra">R ⟗ S</span></td><td>both</td><td>R ∪ S</td></tr>
+<tr><td>Semijoin <span class="ra">R ⋉ S</span></td><td><span class="ra">π<sub>attrs(R)</sub>(R ⋈ S)</span>: R tuples that <em>have</em> a partner</td><td>R only</td></tr>
+<tr><td>Antijoin <span class="ra">R ▷ S</span></td><td><span class="ra">R − (R ⋉ S)</span>: R tuples with <em>no</em> partner</td><td>R only</td></tr>
+</tbody></table></div>
+
+<p>Worked on R(A, B) and S(B, C) (common attribute B):</p>
+<div class="grid-3">
+<div class="tbl-wrap"><table class="tbl rel dense"><caption>R</caption><thead><tr><th>A</th><th>B</th></tr></thead><tbody>
+<tr><td>1</td><td>2</td></tr><tr><td>2</td><td>3</td></tr><tr><td>3</td><td>3</td></tr><tr><td>4</td><td>1</td></tr></tbody></table></div>
+<div class="tbl-wrap"><table class="tbl rel dense"><caption>S</caption><thead><tr><th>B</th><th>C</th></tr></thead><tbody>
+<tr><td>2</td><td>5</td></tr><tr><td>3</td><td>6</td></tr><tr><td>3</td><td>7</td></tr><tr><td>5</td><td>8</td></tr></tbody></table></div>
+<div class="tbl-wrap"><table class="tbl rel dense"><caption>R ⟗ S (7 tuples)</caption><thead><tr><th>A</th><th>B</th><th>C</th></tr></thead><tbody>
+<tr><td>1</td><td>2</td><td>5</td></tr><tr><td>2</td><td>3</td><td>6</td></tr><tr><td>2</td><td>3</td><td>7</td></tr><tr><td>3</td><td>3</td><td>6</td></tr><tr><td>3</td><td>3</td><td>7</td></tr>
+<tr class="rel-row"><td>4</td><td>1</td><td class="null">NULL</td></tr><tr class="rel-row"><td class="null">NULL</td><td>5</td><td>8</td></tr></tbody></table></div>
+</div>
+<p>|R ⋈ S| = 5 (B = 3 matches twice on each side: 2 × 2 = 4, plus B = 2), |R ⟕ S| = 6, |R ⟖ S| = 6, |R ⟗ S| = 7, |R ⋉ S| = 3,
+|R ▷ S| = 1 (the tuple (4,1)). Change the operator in the calculator to check each of these:</p>
+
+<div class="ra-calc" data-db="rs">---
+R ⟗ S</div>
+
+<div class="callout trap">
+  <div class="callout-title">Natural-join traps</div>
+  <ul>
+    <li><b>No common attribute ⇒ natural join = Cartesian product.</b> |R ⋈ S| = |R|·|S|.</li>
+    <li><b>Same schema ⇒ natural join = intersection.</b></li>
+    <li><b>Unintended common attributes.</b> Student and Course both have <code>dept</code>, so <span class="ra">Student ⋈ Course</span> pairs each
+    student with the courses <em>of their department</em> (11 tuples here) — it has nothing to do with enrolment. To join through Enroll,
+    project away Course.dept first or use a θ-join.</li>
+    <li>A natural join is associative and commutative (up to column order); θ-joins with conditions referring to both sides are too, if the
+    conditions are moved appropriately.</li>
+  </ul>
+</div>
+
+<div class="ra-calc" data-db="uni3">---
+Student ⋈ Course</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="division">
+<h2>Division: the "for all" operator</h2>
+
+<div class="callout def">
+  <div class="callout-title">Division</div>
+  <p>Let R have attributes X ∪ Y and S have attributes Y. Then <span class="ra">R ÷ S</span> is the set of X-values x such that for
+  <em>every</em> tuple y in S, the tuple (x, y) is in R. Its schema is X = attrs(R) − attrs(S).</p>
+</div>
+
+<div class="grid-3">
+<div class="tbl-wrap"><table class="tbl rel dense"><caption>Takes(sid, cid)</caption><thead><tr><th>sid</th><th>cid</th></tr></thead><tbody>
+<tr><td>1</td><td>C1</td></tr><tr><td>1</td><td>C2</td></tr><tr><td>1</td><td>C3</td></tr><tr><td>2</td><td>C1</td></tr><tr><td>2</td><td>C2</td></tr><tr><td>3</td><td>C2</td></tr>
+<tr><td>3</td><td>C3</td></tr><tr><td>4</td><td>C1</td></tr><tr><td>4</td><td>C2</td></tr><tr><td>4</td><td>C3</td></tr><tr><td>4</td><td>C4</td></tr></tbody></table></div>
+<div class="card c1"><h4>÷ Req = {C1, C2}</h4><p>Students whose course set ⊇ {C1, C2}: <b>1, 2, 4</b>. Student 3 lacks C1.</p></div>
+<div class="card c3"><h4>÷ Req2 = {C1, C2, C3}</h4><p>Course set ⊇ {C1, C2, C3}: <b>1, 4</b>. Taking <em>extra</em> courses (4 takes C4) does not hurt.</p></div>
+</div>
+
+<h3>Division from the basic operators</h3>
+<ol class="steps">
+<li><span class="ra">π<sub>X</sub>(R)</span> — every candidate x (here every student who takes anything).</li>
+<li><span class="ra">π<sub>X</sub>(R) × S</span> — what R would contain if every candidate qualified.</li>
+<li><span class="ra">(π<sub>X</sub>(R) × S) − R</span> — the missing pairs: (x, y) with y required but not taken.</li>
+<li><span class="ra">π<sub>X</sub>((π<sub>X</sub>(R) × S) − R)</span> — the disqualified candidates.</li>
+<li><span class="ra">R ÷ S = π<sub>X</sub>(R) − π<sub>X</sub>((π<sub>X</sub>(R) × S) − R)</span>.</li>
+</ol>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 190" role="img" aria-label="Division as candidates minus disqualified">
+  <rect class="box c6" x="20" y="60" width="140" height="60" rx="8"/><text class="txt mid bold small" x="90" y="86">π_X(R)</text><text class="txt mid tiny" x="90" y="104">candidates {1,2,3,4}</text>
+  <rect class="box c2" x="210" y="20" width="160" height="60" rx="8"/><text class="txt mid bold small" x="290" y="46">π_X(R) × S</text><text class="txt mid tiny" x="290" y="64">all required pairs (12)</text>
+  <rect class="box c5" x="420" y="20" width="160" height="60" rx="8"/><text class="txt mid bold small" x="500" y="46">… − R</text><text class="txt mid tiny" x="500" y="64">missing: (2,C3) (3,C1)</text>
+  <rect class="box c5" x="420" y="110" width="160" height="60" rx="8"/><text class="txt mid bold small" x="500" y="136">π_X(missing)</text><text class="txt mid tiny" x="500" y="154">disqualified {2, 3}</text>
+  <rect class="box c1" x="620" y="60" width="120" height="60" rx="8"/><text class="txt mid bold small" x="680" y="86">R ÷ S</text><text class="txt mid tiny" x="680" y="104">{1, 4}</text>
+  <line class="ln" x1="160" y1="80" x2="208" y2="55" marker-end="url(#arr)"/><line class="ln" x1="370" y1="50" x2="418" y2="50" marker-end="url(#arr)"/>
+  <line class="ln" x1="500" y1="80" x2="500" y2="108" marker-end="url(#arr)"/>
+  <path class="ln dash" d="M90,120 C90,185 600,185 640,122" marker-end="url(#arr)"/><text class="txt tiny muted" x="300" y="182">candidates − disqualified</text>
+  <line class="ln" x1="580" y1="140" x2="640" y2="112" marker-end="url(#arr)"/>
+</svg>
+<figcaption><b>Figure 3.3</b> R ÷ S with S = {C1, C2, C3}: every candidate minus those missing some required course.</figcaption>
+</figure>
+
+<p>On the university database, "students who take <b>every CS course</b>" (C1, C2): edit it to use the derivation instead of ÷ and compare.</p>
+<div class="ra-calc" data-db="uni3">---
+π[name](Student ⋈ (π[sid, cid](Enroll) ÷ π[cid](σ[dept = 'CS'](Course))))</div>
+
+<div class="callout trap">
+  <div class="callout-title">Division traps</div>
+  <ul>
+    <li>Divide by the <b>projected</b> relations: <span class="ra">Enroll ÷ …</span> with the <code>grade</code> column still present asks for
+    (sid, grade) pairs that cover all courses — almost never what you want.</li>
+    <li>If S is empty, R ÷ S = π<sub>X</sub>(R) (every candidate vacuously qualifies). Students who take nothing are never candidates.</li>
+    <li>R ÷ S is a subset of π<sub>X</sub>(R); |R ÷ S| ≤ ⌊|R| / |S|⌋ for non-empty S.</li>
+    <li>÷ is not commutative and not associative; (R ÷ S) × S ⊆ R.</li>
+  </ul>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="extended">
+<h2>Extended operators: generalised projection, aggregation, assignment</h2>
+
+<div class="grid-2">
+<div class="card c4"><h4>Generalised projection</h4>
+<p><span class="ra">π<sub>title, credits·2 → hours</sub>(Course)</span> allows arithmetic on attributes in the projection list.</p></div>
+<div class="card c2"><h4>Assignment</h4>
+<p><span class="ra">CS ← σ<sub>dept='CS'</sub>(Course)</span> stores an intermediate result under a name, so long queries read as a sequence of
+steps. It adds no expressive power.</p></div>
+</div>
+
+<h3>Aggregation γ</h3>
+<p><span class="ra">γ<sub>G₁,…,Gₖ; F₁(A₁), …</sub>(R)</span> groups R by G and computes aggregates per group (count, sum, avg, min, max). With no
+grouping attributes it returns one tuple. In the calculator write <code>γ[g; count(*) as n](R)</code>.</p>
+
+<div class="ra-calc" data-db="uni3">---
+γ[cid; count(*) as n, max(grade) as top](Enroll)</div>
+
+<p class="small">Result: C1 (3 students, top 10), C2 (2, 9), C3 (2, 8), C4 (1, 7). C5 does not appear: a group exists only if it has a tuple.
+Basic RA (without γ) cannot count; "at least two" must be written with a self-join (§10).</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="counts">
+<h2>Tuple-count bounds</h2>
+
+<p>Let |R| = m and |S| = n, both non-empty.</p>
+<div class="tbl-wrap"><table class="tbl center-cols">
+<thead><tr><th>Expression</th><th>Minimum</th><th>Maximum</th><th>Note</th></tr></thead>
+<tbody>
+<tr><td><span class="ra">σ(R)</span></td><td>0</td><td>m</td><td></td></tr>
+<tr><td><span class="ra">π<sub>L</sub>(R)</span></td><td>1</td><td>m</td><td>= m if L contains a key</td></tr>
+<tr><td><span class="ra">R × S</span></td><td>mn</td><td>mn</td><td>exact</td></tr>
+<tr><td><span class="ra">R ∪ S</span></td><td>max(m, n)</td><td>m + n</td><td>union-compatible</td></tr>
+<tr><td><span class="ra">R ∩ S</span></td><td>0</td><td>min(m, n)</td><td></td></tr>
+<tr><td><span class="ra">R − S</span></td><td>0</td><td>m</td><td></td></tr>
+<tr><td><span class="ra">R ⋈ S</span> (general)</td><td>0</td><td>mn</td><td>mn when no common attributes, or all share one value</td></tr>
+<tr><td><span class="ra">R ⋈ S</span>, common attrs = key of S</td><td>0</td><td>m</td><td>each R tuple matches ≤ 1 S tuple</td></tr>
+<tr><td><span class="ra">R ⋈ S</span>, R.fk → S.pk, fk NOT NULL</td><td>m</td><td>m</td><td>exactly one partner each</td></tr>
+<tr><td><span class="ra">R ⟕ S</span></td><td>m</td><td>mn</td><td>every R tuple appears at least once</td></tr>
+<tr><td><span class="ra">R ⟗ S</span></td><td>max(m, n)</td><td>mn (or m + n if nothing matches)</td><td>max is max(mn, m + n)</td></tr>
+<tr><td><span class="ra">R ⋉ S</span>, <span class="ra">R ▷ S</span></td><td>0</td><td>m</td><td>|R ⋉ S| + |R ▷ S| = m</td></tr>
+<tr><td><span class="ra">R ÷ S</span></td><td>0</td><td>⌊m / n⌋</td><td></td></tr>
+</tbody></table></div>
+
+<div class="callout exam">
+  <div class="callout-title">Joins through keys — the most asked case</div>
+  <p>Enroll(sid, …) with sid a NOT NULL FK to Student(<u>sid</u>): <span class="ra">Enroll ⋈ Student</span> has exactly |Enroll| tuples,
+  whatever the size of Student. <span class="ra">Student ⟕ Enroll</span> has |Enroll| + (number of students with no enrolment) tuples.</p>
+</div>
+
+<div class="drill" data-options="0|m|n|mn|m + n" data-title="Drill: |R| = m, |S| = n — which value is the MAXIMUM size?">
+  <div class="drill-item" data-a="mn" data-why="Every pair is produced.">R × S</div>
+  <div class="drill-item" data-a="m + n" data-why="Disjoint union-compatible relations.">R ∪ S</div>
+  <div class="drill-item" data-a="m" data-why="Each R tuple has at most one partner when the join attribute is a key of S.">R ⋈ S where the common attributes form a key of S</div>
+  <div class="drill-item" data-a="m" data-why="Nothing of S is subtracted from R.">R − S</div>
+  <div class="drill-item" data-a="mn" data-why="All tuples share one join value: every pair matches.">R ⋈ S on a common attribute that is a key of neither</div>
+  <div class="drill-item" data-a="m" data-why="A semijoin only filters R.">R ⋉ S</div>
+  <div class="drill-item" data-a="n" data-why="A selection on S returns at most |S| tuples.">σ<sub>θ</sub>(S)</div>
+  <div class="drill-item" data-a="mn" data-why="No common attributes: natural join = product.">R(A, B) ⋈ S(C, D)</div>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="equivalences">
+<h2>Equivalences and query optimisation</h2>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>#</th><th>Rule</th><th>Condition</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><span class="ra">σ<sub>θ₁∧θ₂</sub>(E) = σ<sub>θ₁</sub>(σ<sub>θ₂</sub>(E))</span></td><td>always (cascade)</td></tr>
+<tr><td>2</td><td><span class="ra">σ<sub>θ₁</sub>(σ<sub>θ₂</sub>(E)) = σ<sub>θ₂</sub>(σ<sub>θ₁</sub>(E))</span></td><td>always (commute)</td></tr>
+<tr><td>3</td><td><span class="ra">π<sub>L₁</sub>(π<sub>L₂</sub>(E)) = π<sub>L₁</sub>(E)</span></td><td>L₁ ⊆ L₂</td></tr>
+<tr><td>4</td><td><span class="ra">σ<sub>θ</sub>(E₁ × E₂) = E₁ ⋈<sub>θ</sub> E₂</span></td><td>definition</td></tr>
+<tr><td>5</td><td><span class="ra">E₁ ⋈ E₂ = E₂ ⋈ E₁</span>; <span class="ra">(E₁ ⋈ E₂) ⋈ E₃ = E₁ ⋈ (E₂ ⋈ E₃)</span></td><td>natural / θ joins</td></tr>
+<tr><td>6</td><td><span class="ra">σ<sub>θ</sub>(E₁ ⋈ E₂) = σ<sub>θ</sub>(E₁) ⋈ E₂</span></td><td>θ uses only E₁'s attributes (push selection down)</td></tr>
+<tr><td>7</td><td><span class="ra">π<sub>L</sub>(E₁ ⋈<sub>θ</sub> E₂) = π<sub>L</sub>(π<sub>L₁</sub>(E₁) ⋈<sub>θ</sub> π<sub>L₂</sub>(E₂))</span></td><td>L₁, L₂ keep L's attributes and θ's attributes</td></tr>
+<tr><td>8</td><td><span class="ra">σ<sub>θ</sub>(E₁ ∪ E₂) = σ<sub>θ</sub>(E₁) ∪ σ<sub>θ</sub>(E₂)</span> (also ∩, −)</td><td>always</td></tr>
+<tr><td>9</td><td><span class="ra">π<sub>L</sub>(E₁ ∪ E₂) = π<sub>L</sub>(E₁) ∪ π<sub>L</sub>(E₂)</span></td><td>always</td></tr>
+<tr><td>10</td><td><span class="ra">π<sub>L</sub>(E₁ − E₂) ≠ π<sub>L</sub>(E₁) − π<sub>L</sub>(E₂)</span> in general</td><td>also ∩: projection does <b>not</b> distribute</td></tr>
+<tr><td>11</td><td>∪ and ∩ are commutative and associative; − and ÷ are neither</td><td></td></tr>
+</tbody></table></div>
+
+<p>Counter-example for rule 10: P = {(1, 2)}, Q = {(1, 3)}. <span class="ra">π<sub>A</sub>(P − Q)</span> = {1}, but
+<span class="ra">π<sub>A</sub>(P) − π<sub>A</sub>(Q)</span> = {1} − {1} = ∅.</p>
+
+<h3>Heuristic optimisation</h3>
+<figure class="diagram">
+<svg viewBox="0 0 760 260" role="img" aria-label="Pushing selections below the join">
+  <g>
+    <text class="txt bold small" x="40" y="20">Initial tree</text>
+    <rect class="box c3" x="60" y="34" width="180" height="28" rx="6"/><text class="txt mid small" x="150" y="53">π name</text>
+    <rect class="box c1" x="40" y="86" width="220" height="28" rx="6"/><text class="txt mid small" x="150" y="105">σ dept='CS' ∧ grade ≥ 9</text>
+    <rect class="box c4" x="110" y="138" width="80" height="28" rx="6"/><text class="txt mid small" x="150" y="157">⋈</text>
+    <rect class="box plain" x="40" y="200" width="90" height="28" rx="6"/><text class="txt mid small" x="85" y="219">Student</text>
+    <rect class="box plain" x="170" y="200" width="90" height="28" rx="6"/><text class="txt mid small" x="215" y="219">Enroll</text>
+    <line class="ln" x1="150" y1="62" x2="150" y2="86"/><line class="ln" x1="150" y1="114" x2="150" y2="138"/>
+    <line class="ln" x1="135" y1="166" x2="90" y2="200"/><line class="ln" x1="165" y1="166" x2="210" y2="200"/>
+    <text class="txt tiny muted" x="40" y="250">join all 6 × 8 candidates, then filter</text>
+  </g>
+  <line class="ln thick c2" x1="300" y1="130" x2="380" y2="130" marker-end="url(#arr-c2)"/><text class="txt tiny c2 mid" x="340" y="120">rules 1, 6</text>
+  <g>
+    <text class="txt bold small" x="420" y="20">Optimised tree</text>
+    <rect class="box c3" x="500" y="34" width="160" height="28" rx="6"/><text class="txt mid small" x="580" y="53">π name</text>
+    <rect class="box c4" x="540" y="86" width="80" height="28" rx="6"/><text class="txt mid small" x="580" y="105">⋈</text>
+    <rect class="box c1" x="420" y="138" width="150" height="28" rx="6"/><text class="txt mid small" x="495" y="157">σ dept='CS'</text>
+    <rect class="box c1" x="590" y="138" width="150" height="28" rx="6"/><text class="txt mid small" x="665" y="157">σ grade ≥ 9</text>
+    <rect class="box plain" x="450" y="200" width="90" height="28" rx="6"/><text class="txt mid small" x="495" y="219">Student</text>
+    <rect class="box plain" x="620" y="200" width="90" height="28" rx="6"/><text class="txt mid small" x="665" y="219">Enroll</text>
+    <line class="ln" x1="580" y1="62" x2="580" y2="86"/><line class="ln" x1="565" y1="114" x2="500" y2="138"/><line class="ln" x1="595" y1="114" x2="660" y2="138"/>
+    <line class="ln" x1="495" y1="166" x2="495" y2="200"/><line class="ln" x1="665" y1="166" x2="665" y2="200"/>
+    <text class="txt tiny muted" x="420" y="250">filter first (3 students, 3 enrolments), then join</text>
+  </g>
+</svg>
+<figcaption><b>Figure 3.4</b> Pushing selections down: split the conjunction (rule 1), push each part to the side it mentions (rule 6).</figcaption>
+</figure>
+<ol>
+<li>Split conjunctive selections and push each σ as far down as possible.</li>
+<li>Replace σ over × by a join.</li>
+<li>Push projections down, keeping attributes needed later.</li>
+<li>Order joins so the most selective (smallest result) joins happen first; avoid Cartesian products.</li>
+</ol>
+</section>
+
+<!-- ============================================================ -->
+<section id="english-to-ra">
+<h2>From English to relational algebra</h2>
+
+<p>The patterns below cover almost every GATE "which expression" question. Each result was produced by the calculator on the university
+database; paste any expression into the playground at the end to see its step tree.</p>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>#</th><th>Query</th><th>Expression</th><th>Result</th></tr></thead>
+<tbody>
+<tr><td>Q1</td><td>Names of CS students</td><td><span class="ra">π<sub>name</sub>(σ<sub>dept='CS'</sub>(Student))</span></td><td>Ann, Cid, Eva</td></tr>
+<tr><td>Q2</td><td>sids enrolled in C1 <b>or</b> C3</td><td><span class="ra">π<sub>sid</sub>(σ<sub>cid='C1' ∨ cid='C3'</sub>(Enroll))</span></td><td>1, 2, 3, 5</td></tr>
+<tr><td>Q3</td><td>sids enrolled in C1 <b>and</b> C2</td><td><span class="ra">π<sub>sid</sub>(σ<sub>cid='C1'</sub>(Enroll)) ∩ π<sub>sid</sub>(σ<sub>cid='C2'</sub>(Enroll))</span></td><td>1, 3</td></tr>
+<tr><td>Q4</td><td>Students enrolled in <b>nothing</b></td><td><span class="ra">π<sub>sid</sub>(Student) − π<sub>sid</sub>(Enroll)</span></td><td>6</td></tr>
+<tr><td>Q5</td><td>Courses with no students</td><td><span class="ra">π<sub>cid</sub>(Course) − π<sub>cid</sub>(Enroll)</span></td><td>C5</td></tr>
+<tr><td>Q6</td><td><b>Maximum</b> age</td><td><span class="ra">π<sub>age</sub>(Student) − π<sub>S1.age</sub>(ρ<sub>S1</sub>(Student) ⋈<sub>S1.age &lt; S2.age</sub> ρ<sub>S2</sub>(Student))</span></td><td>23</td></tr>
+<tr><td>Q7</td><td>Students in <b>at least two</b> courses</td><td><span class="ra">π<sub>E1.sid</sub>(ρ<sub>E1</sub>(Enroll) ⋈<sub>E1.sid = E2.sid ∧ E1.cid ≠ E2.cid</sub> ρ<sub>E2</sub>(Enroll))</span></td><td>1, 3</td></tr>
+<tr><td>Q8</td><td>Students in <b>exactly one</b> course</td><td><span class="ra">π<sub>sid</sub>(Enroll) − (Q7)</span></td><td>2, 4, 5</td></tr>
+<tr><td>Q9</td><td>Students in <b>all</b> CS courses</td><td><span class="ra">π<sub>sid,cid</sub>(Enroll) ÷ π<sub>cid</sub>(σ<sub>dept='CS'</sub>(Course))</span></td><td>1, 3</td></tr>
+<tr><td>Q10</td><td>Enrolled students who <b>never</b> scored below 8</td><td><span class="ra">π<sub>sid</sub>(Enroll) − π<sub>sid</sub>(σ<sub>grade &lt; 8</sub>(Enroll))</span></td><td>2, 5</td></tr>
+<tr><td>Q11</td><td>Students taking <b>no</b> CS course</td><td><span class="ra">π<sub>sid</sub>(Student) − π<sub>sid</sub>(Enroll ⋈ π<sub>cid</sub>(σ<sub>dept='CS'</sub>(Course)))</span></td><td>2, 4, 6</td></tr>
+<tr><td>Q12</td><td>Students taking a course <b>outside</b> their department</td><td><span class="ra">π<sub>name</sub>(σ<sub>Student.dept ≠ Course.dept</sub>(Student ⋈<sub>Student.sid=Enroll.sid</sub> Enroll ⋈<sub>Enroll.cid=Course.cid</sub> Course))</span></td><td>Ann</td></tr>
+<tr><td>Q13</td><td>Pairs of students in the same department</td><td><span class="ra">π<sub>S1.sid, S2.sid</sub>(ρ<sub>S1</sub>(Student) ⋈<sub>S1.dept = S2.dept ∧ S1.sid &lt; S2.sid</sub> ρ<sub>S2</sub>(Student))</span></td><td>(1,3) (1,5) (2,6) (3,5)</td></tr>
+</tbody></table></div>
+
+<div class="callout trap">
+  <div class="callout-title">The vacuous-truth trap (Q10)</div>
+  <p>Writing Q10 as <span class="ra">π<sub>sid</sub>(Student) − π<sub>sid</sub>(σ<sub>grade &lt; 8</sub>(Enroll))</span> returns 2, 5 <b>and 6</b>:
+  Fay never scored below 8 because she has no grades at all. Decide whether "students who never …" should include those with no
+  tuples, then pick the minuend (Student or Enroll) accordingly. The same choice appears in division with an empty divisor.</p>
+</div>
+
+<div class="callout tip">
+  <div class="callout-title">How "max" works (Q6)</div>
+  <p>The self-join produces every age that is <em>smaller than some other age</em>; subtracting those from all ages leaves the ages that are
+  smaller than none — the maximum. Swap &lt; for &gt; to get the minimum. If several students share the maximum, all of them survive.</p>
+</div>
+
+<p><b>Playground</b> — the assignment form, step by step (Q8 written in two lines). Try any row of the table:</p>
+<div class="ra-calc" data-db="uni3">---
+Two ← π[E1.sid](ρ[E1](Enroll) ⋈[E1.sid = E2.sid and E1.cid &lt;&gt; E2.cid] ρ[E2](Enroll))
+π[sid](Enroll) − Two</div>
+
+<div class="ra-calc" data-db="uni3">---
+π[age](Student) − π[S1.age](ρ[S1](Student) ⋈[S1.age &lt; S2.age] ρ[S2](Student))</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="ra-vs-sql">
+<h2>Relational algebra vs SQL</h2>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Aspect</th><th>Relational algebra</th><th>SQL</th></tr></thead>
+<tbody>
+<tr><td>Collections</td><td>sets</td><td>bags (multisets)</td></tr>
+<tr><td><span class="ra">π<sub>A</sub>(R)</span></td><td>distinct values</td><td><code>SELECT A FROM R</code> keeps duplicates; <code>SELECT DISTINCT A</code> = π</td></tr>
+<tr><td>∪, ∩, −</td><td>set operators</td><td><code>UNION</code>, <code>INTERSECT</code>, <code>EXCEPT</code> remove duplicates; <code>… ALL</code> keep them</td></tr>
+<tr><td>σ</td><td>σ<sub>θ</sub></td><td><code>WHERE θ</code></td></tr>
+<tr><td>×, ⋈</td><td>×, ⋈</td><td><code>FROM R, S</code>, <code>JOIN … ON</code>, <code>NATURAL JOIN</code></td></tr>
+<tr><td>÷</td><td>÷</td><td>no operator: double <code>NOT EXISTS</code> (chapter 06)</td></tr>
+<tr><td>Aggregation, ordering</td><td>γ (extended RA); no ordering</td><td><code>GROUP BY</code>, <code>ORDER BY</code></td></tr>
+<tr><td>Recursion</td><td>impossible (no transitive closure)</td><td><code>WITH RECURSIVE</code></td></tr>
+<tr><td>NULL</td><td>not part of basic RA (outer joins introduce it)</td><td>three-valued logic</td></tr>
+</tbody></table></div>
+
+<p>The basic SQL block <code>SELECT DISTINCT L FROM R₁, …, Rₖ WHERE θ</code> is exactly <span class="ra">π<sub>L</sub>(σ<sub>θ</sub>(R₁ × … × Rₖ))</span>.
+A language that can express every RA query is called <strong>relationally complete</strong>; the set {σ, π, ∪, −, ×, ρ} is a minimal
+complete set, and safe tuple / domain calculus have exactly the same power (chapter 04).</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="worked">
+<h2>Worked GATE-style problems</h2>
+
+<div class="q nat" data-answer="5">
+  <div class="q-head"><span class="q-num">W1</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>R(A, B) = {(1,2), (2,3), (3,3), (4,1)} and S(B, C) = {(2,5), (3,6), (3,7), (5,8)}. Number of tuples in <span class="ra">R ⋈ S</span>?</p>
+  <details class="solution"><summary>Solution</summary><div><p>B = 2: 1 × 1 = 1 tuple; B = 3: 2 R tuples × 2 S tuples = 4; B = 1 and B = 5 have no partner. Total <span class="ans">5</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="7">
+  <div class="q-head"><span class="q-num">W2</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Same R and S. Number of tuples in <span class="ra">R ⟗ S</span>?</p>
+  <details class="solution"><summary>Solution</summary><div><p>5 matched + (4,1,NULL) from R + (NULL,5,8) from S = <span class="ans">7</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W3</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Same R and S. <span class="ra">π<sub>A</sub>(R) − π<sub>A</sub>(R ⋈ S)</span> returns</p>
+  <ol class="opts"><li>∅</li><li>{4}</li><li>{1, 4}</li><li>{1, 2, 3}</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>A-values with a join partner: 1, 2, 3. The remaining one is 4 — this is the antijoin R ▷ S projected on A. <span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="2">
+  <div class="q-head"><span class="q-num">W4</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>Takes(sid, cid) is the relation of §6 (11 tuples) and Req2(cid) = {C1, C2, C3}. Number of tuples in <span class="ra">Takes ÷ Req2</span>?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Course sets: 1 → {C1,C2,C3} ✔, 2 → {C1,C2} ✘, 3 → {C2,C3} ✘, 4 → {C1,C2,C3,C4} ✔. Answer <span class="ans">2</span> (students 1 and 4).</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">W5</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>R(X, Y) and S(Y). Which expression equals <span class="ra">R ÷ S</span>?</p>
+  <ol class="opts"><li><span class="ra">π<sub>X</sub>(R) − π<sub>X</sub>(R × S)</span></li><li><span class="ra">π<sub>X</sub>(R ⋈ S)</span></li><li><span class="ra">π<sub>X</sub>(R) − π<sub>X</sub>((π<sub>X</sub>(R) × S) − R)</span></li><li><span class="ra">π<sub>X</sub>((π<sub>X</sub>(R) × S) − R)</span></li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Candidates minus those with a missing pair (§6). B gives "x related to <em>some</em> y in S"; D gives the disqualified x's. <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="12">
+  <div class="q-head"><span class="q-num">W6</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>R(A, B) has 3 tuples and S(C, D) has 4 tuples. How many tuples are in <span class="ra">R ⋈ S</span> (natural join)?</p>
+  <details class="solution"><summary>Solution</summary><div><p>No common attribute: natural join = Cartesian product, 3 × 4 = <span class="ans">12</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="50">
+  <div class="q-head"><span class="q-num">W7</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Dept(<u>dno</u>, …) has 100 tuples; Emp(eid, dno, …) has 50 tuples, and Emp.dno is a NOT NULL foreign key to Dept. Number of tuples in
+  <span class="ra">Emp ⋈ Dept</span>?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Every employee has exactly one department: <span class="ans">50</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="149">
+  <div class="q-head"><span class="q-num">W8</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>Same Dept (100) and Emp (50) as W7. What is the <em>maximum</em> possible number of tuples in <span class="ra">Dept ⟕ Emp</span>?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Every employee contributes one joined tuple (50); each department without employees adds one padded tuple. Put all 50
+  employees in one department: 50 + 99 = <span class="ans">149</span>. (Minimum: employees in 50 different departments: 50 + 50 = 100.)</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">W9</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>|R| = m and |S| = n, union-compatible. The minimum and maximum of |R ∪ S| are</p>
+  <ol class="opts"><li>0 and m + n</li><li>min(m, n) and m + n</li><li>max(m, n) and mn</li><li>max(m, n) and m + n</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">D</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W10</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>Which equivalence does <em>not</em> hold in general?</p>
+  <ol class="opts"><li><span class="ra">σ<sub>c₁</sub>(σ<sub>c₂</sub>(R)) = σ<sub>c₂</sub>(σ<sub>c₁</sub>(R))</span></li><li><span class="ra">π<sub>A</sub>(R − S) = π<sub>A</sub>(R) − π<sub>A</sub>(S)</span></li><li><span class="ra">σ<sub>c</sub>(R ∪ S) = σ<sub>c</sub>(R) ∪ σ<sub>c</sub>(S)</span></li><li><span class="ra">π<sub>A</sub>(R ∪ S) = π<sub>A</sub>(R) ∪ π<sub>A</sub>(S)</span></li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>R = {(1,2)}, S = {(1,3)}: left side {1}, right side ∅. <span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">W11</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>On the university database, which expression gives the sids of students enrolled in <b>at least two</b> courses?</p>
+  <ol class="opts"><li><span class="ra">π<sub>E1.sid</sub>(ρ<sub>E1</sub>(Enroll) ⋈<sub>E1.sid = E2.sid ∧ E1.cid ≠ E2.cid</sub> ρ<sub>E2</sub>(Enroll))</span></li><li><span class="ra">π<sub>E1.sid</sub>(ρ<sub>E1</sub>(Enroll) ⋈<sub>E1.sid = E2.sid</sub> ρ<sub>E2</sub>(Enroll))</span></li><li><span class="ra">π<sub>sid</sub>(Enroll) − π<sub>sid</sub>(Enroll)</span></li><li><span class="ra">π<sub>sid</sub>(Enroll ⋈ Enroll)</span></li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Two enrolment tuples of the same student with different courses. B and D join each tuple with itself, giving every enrolled student. <span class="ans">A</span> (result 1, 3).</p></div></details>
+</div>
+
+<div class="q nat" data-answer="23">
+  <div class="q-head"><span class="q-num">W12</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>On the university database, what does <span class="ra">π<sub>age</sub>(Student) − π<sub>S1.age</sub>(ρ<sub>S1</sub>(Student) ⋈<sub>S1.age &lt; S2.age</sub> ρ<sub>S2</sub>(Student))</span> return?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Every age except the largest is smaller than some other age. Result {23}: <span class="ans">23</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">W13</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Which set of operators is relationally complete (all others derivable)?</p>
+  <ol class="opts"><li>{σ, π, ⋈, ∩}</li><li>{σ, π, ∪, ∩, ÷}</li><li>{σ, π, ∪, −, ×} (with ρ)</li><li>{π, ×, ÷}</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>None of A, B, D can express set difference. <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="11">
+  <div class="q-head"><span class="q-num">W14</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>On the university database, how many tuples are in <span class="ra">Student ⋈ Course</span> (natural join)?</p>
+  <details class="solution"><summary>Solution</summary><div><p>The common attribute is <code>dept</code>. CS: 3 students × 2 courses = 6; EE: 2 × 2 = 4; ME: 1 × 1 = 1. Total <span class="ans">11</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A,C">
+  <div class="q-head"><span class="q-num">W15</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>Which statements are true?</p>
+  <ol class="opts"><li><span class="ra">R ⋉ S = π<sub>attrs(R)</sub>(R ⋈ S)</span></li><li><span class="ra">R ⋉ S = S ⋉ R</span></li><li><span class="ra">R ∩ S = R − (R − S)</span></li><li><span class="ra">R − S = S − R</span> whenever |R| = |S|</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>A, C are identities. Semijoin returns tuples of its left operand, so it is not commutative. <span class="ans">A, C</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="2">
+  <div class="q-head"><span class="q-num">W16</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>With R(A, B) and S(B, C) of W1: how many tuples are in <span class="ra">π<sub>C</sub>(S ⋈ π<sub>B</sub>(σ<sub>A &gt; 1</sub>(R)))</span>?</p>
+  <details class="solution"><summary>Solution</summary><div><p>σ<sub>A&gt;1</sub>(R) = {(2,3), (3,3), (4,1)}; π<sub>B</sub> = {3, 1}; S tuples with B ∈ {3, 1}: (3,6), (3,7); π<sub>C</sub> = {6, 7}: <span class="ans">2</span>.</p></div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="practice">
+<h2>Practice set</h2>
+
+<div class="q nat" data-answer="6">
+  <div class="q-head"><span class="q-num">P1</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>R and S of W1. |<span class="ra">R ⟕ S</span>| = ?</p>
+  <details class="solution"><summary>Solution</summary><div><p>5 + 1 (tuple (4,1) padded) = <span class="ans">6</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="3">
+  <div class="q-head"><span class="q-num">P2</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>R and S of W1. |<span class="ra">R ⋉ S</span>| = ?</p>
+  <details class="solution"><summary>Solution</summary><div><p>R tuples with B ∈ {2, 3, 5}: (1,2), (2,3), (3,3): <span class="ans">3</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="9">
+  <div class="q-head"><span class="q-num">P3</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>R and S of W1. Number of tuples in <span class="ra">R ⋈<sub>R.B &lt; S.B</sub> S</span>?</p>
+  <details class="solution"><summary>Solution</summary><div><p>R.B = 2 (one tuple): S.B ∈ {3, 3, 5} → 3. R.B = 3 (two tuples): S.B = 5 → 2. R.B = 1: S.B ∈ {2, 3, 3, 5} → 4. Total <span class="ans">9</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="3">
+  <div class="q-head"><span class="q-num">P4</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Takes of §6 and Req = {C1, C2}. |<span class="ra">Takes ÷ Req</span>| = ?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Students 1, 2, 4: <span class="ans">3</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P5</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>R(A, B) and T(A, B) have the same schema. <span class="ra">R ⋈ T</span> equals</p>
+  <ol class="opts"><li>R × T</li><li>R ∩ T</li><li>R ∪ T</li><li>R − T</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Joining on every attribute keeps only identical tuples. <span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P6</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Which operator is <em>not</em> fundamental?</p>
+  <ol class="opts"><li>−</li><li>×</li><li>⋈</li><li>ρ</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>⋈ = π(σ(×)). <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="100">
+  <div class="q-head"><span class="q-num">P7</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>R has 100 tuples and S has 20 tuples, union-compatible, with S ⊆ R. |R ∪ S| = ?</p>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">100</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="80">
+  <div class="q-head"><span class="q-num">P8</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Same as P7. |R − S| = ?</p>
+  <details class="solution"><summary>Solution</summary><div><p>100 − 20 = <span class="ans">80</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">P9</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>R(A, B, C) has 10 tuples and A is its key. |<span class="ra">π<sub>A, B</sub>(R)</span>| is</p>
+  <ol class="opts"><li>at most 10, could be 1</li><li>at least 1, at most 10</li><li>unknown</li><li>exactly 10</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>The projection keeps the key, so no two tuples collapse. <span class="ans">D</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="1">
+  <div class="q-head"><span class="q-num">P10</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>On the university database, how many tuples does <span class="ra">π<sub>sid</sub>(Student) − π<sub>sid</sub>(Enroll)</span> return?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Only Fay (6): <span class="ans">1</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="3">
+  <div class="q-head"><span class="q-num">P11</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>On the university database, |<span class="ra">π<sub>sid</sub>(Student) − π<sub>sid</sub>(σ<sub>grade &lt; 8</sub>(Enroll))</span>| = ?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Students with a grade below 8: 1 (7), 3 (6), 4 (7). Remaining: 2, 5, 6 — Fay included vacuously. <span class="ans">3</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P12</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>"Find students who take <b>every</b> course offered by the EE department" on the university database gives</p>
+  <ol class="opts"><li>{2}</li><li>∅</li><li>{1, 2}</li><li>{2, 6}</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>EE courses are C3 and C5; nobody takes C5. <span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="4">
+  <div class="q-head"><span class="q-num">P13</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>On the university database, |<span class="ra">π<sub>S1.sid, S2.sid</sub>(ρ<sub>S1</sub>(Student) ⋈<sub>S1.dept = S2.dept ∧ S1.sid &lt; S2.sid</sub> ρ<sub>S2</sub>(Student))</span>| = ?</p>
+  <details class="solution"><summary>Solution</summary><div><p>CS {1,3,5}: 3 pairs; EE {2,6}: 1 pair; ME: 0. <span class="ans">4</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P14</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Relational algebra cannot express</p>
+  <ol class="opts"><li>the transitive closure of a parent–child relation</li><li>set difference</li><li>"for all" queries</li><li>the maximum value of an attribute</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Max uses a self-join and difference; "for all" uses ÷. Unbounded recursion is impossible. <span class="ans">A</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="0">
+  <div class="q-head"><span class="q-num">P15</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>|R| = 4 and |S| = 6. What is the maximum size of <span class="ra">R ÷ S</span> if every S tuple must be paired?
+  (R has attributes X ∪ Y, S has Y.)</p>
+  <details class="solution"><summary>Solution</summary><div><p>A qualifying x needs 6 tuples in R, but R has only 4: ⌊4/6⌋ = <span class="ans">0</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P16</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>SQL <code>SELECT dept FROM Student</code> on the university database returns how many rows, and <span class="ra">π<sub>dept</sub>(Student)</span> how many tuples?</p>
+  <ol class="opts"><li>3 and 3</li><li>6 and 6</li><li>6 and 3</li><li>3 and 6</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>SQL keeps duplicates; RA does not. <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A,B,D">
+  <div class="q-head"><span class="q-num">P17</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>Which are always valid rewrites?</p>
+  <ol class="opts"><li><span class="ra">σ<sub>A=1 ∧ B=2</sub>(R) = σ<sub>A=1</sub>(σ<sub>B=2</sub>(R))</span></li><li><span class="ra">σ<sub>R.A=1</sub>(R ⋈ S) = σ<sub>R.A=1</sub>(R) ⋈ S</span></li><li><span class="ra">π<sub>A</sub>(R ∩ S) = π<sub>A</sub>(R) ∩ π<sub>A</sub>(S)</span></li><li><span class="ra">R ⋈ (S ⋈ T) = (R ⋈ S) ⋈ T</span></li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>C fails: R = {(1,2)}, S = {(1,3)} gives ∅ on the left and {1} on the right. <span class="ans">A, B, D</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="4">
+  <div class="q-head"><span class="q-num">P18</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>On the university database, how many tuples does <span class="ra">γ<sub>cid; count(*)</sub>(Enroll)</span> have?</p>
+  <details class="solution"><summary>Solution</summary><div><p>One per course that appears in Enroll: C1–C4 (C5 absent). <span class="ans">4</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">P19</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>The antijoin <span class="ra">R ▷ S</span> can be written as</p>
+  <ol class="opts"><li><span class="ra">S − R</span></li><li><span class="ra">π<sub>attrs(R)</sub>(R ⋈ S)</span></li><li><span class="ra">R ⟕ S</span></li><li><span class="ra">R − π<sub>attrs(R)</sub>(R ⋈ S)</span></li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>R minus the semijoin. <span class="ans">D</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="2">
+  <div class="q-head"><span class="q-num">P20</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>With R and T of §3: |<span class="ra">π<sub>R.A</sub>(R ⋈<sub>R.B = T.A</sub> T)</span>| = ?</p>
+  <details class="solution"><summary>Solution</summary><div><p>T.A ∈ {1, 2, 5}. R tuples with B ∈ {1, 2, 5}: (1,2), (4,1). Projected: {1, 4}: <span class="ans">2</span>.</p></div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="revision">
+<h2>Traps and quick revision</h2>
+
+<div class="callout trap">
+  <div class="callout-title">Mistakes that cost marks</div>
+  <ul>
+    <li>Counting duplicates after π or ∪ — RA results are sets.</li>
+    <li>Forgetting that a natural join joins on <em>every</em> common attribute name (Student ⋈ Course on dept).</li>
+    <li>Natural join with no common attribute is ×, not ∅.</li>
+    <li>Dividing a relation that still has extra columns.</li>
+    <li>"Never" queries: subtracting from Student instead of Enroll (or the reverse) changes whether non-participants appear.</li>
+    <li>Self-join with ≠ instead of &lt; double-counts pairs; without ρ the attributes clash.</li>
+    <li>Distributing π over − or ∩.</li>
+    <li>Max of |R ⟕ S| is not m + n; min of |R ∪ S| is max(m, n), not 0.</li>
+  </ul>
+</div>
+
+<div class="quick-rev">
+  <ul>
+    <li>RA: procedural, closed (relation in → relation out), set semantics.</li>
+    <li>Fundamental: σ, π, ∪, −, ×, ρ. Derived: ∩, ⋈, ÷, ←.</li>
+    <li>σ: rows, schema unchanged, |σ| ≤ m. π: columns, duplicates removed, 1 ≤ |π| ≤ m.</li>
+    <li>∪, ∩, − need union compatibility; result uses R's names.</li>
+    <li>R ∩ S = R − (R − S).</li>
+    <li>|R × S| = mn; degree adds.</li>
+    <li>θ-join = σ<sub>θ</sub>(R × S); natural join = equi-join on all same-named attributes, one copy kept.</li>
+    <li>No common attributes ⇒ ⋈ = ×; identical schemas ⇒ ⋈ = ∩.</li>
+    <li>Outer joins pad unmatched tuples with NULL; |R ⟕ S| ≥ m.</li>
+    <li>R ⋉ S = π<sub>R</sub>(R ⋈ S); R ▷ S = R − R ⋉ S.</li>
+    <li>R ÷ S = π<sub>X</sub>(R) − π<sub>X</sub>((π<sub>X</sub>(R) × S) − R): x paired with every y.</li>
+    <li>Empty divisor ⇒ R ÷ S = π<sub>X</sub>(R).</li>
+    <li>FK → PK join (NOT NULL): exactly m tuples.</li>
+    <li>|R ∪ S| ∈ [max(m,n), m+n]; |R ∩ S| ∈ [0, min]; |R − S| ∈ [0, m].</li>
+    <li>Max: all − (values smaller than some other value) via self-join.</li>
+    <li>At least two: self-join on same key, different second attribute; exactly one = all − at least two.</li>
+    <li>For all: ÷ (or double negation).</li>
+    <li>σ cascades, commutes, distributes over ∪, ∩, −; π distributes over ∪ only.</li>
+    <li>Optimise: push σ and π down, replace σ(×) with ⋈, smallest joins first.</li>
+    <li>γ groups and aggregates; groups exist only for present values.</li>
+    <li>RA cannot express transitive closure; SQL needs WITH RECURSIVE.</li>
+    <li>SELECT DISTINCT L FROM R₁…Rₖ WHERE θ ≡ π<sub>L</sub>(σ<sub>θ</sub>(R₁ × … × Rₖ)).</li>
+  </ul>
+</div>
+</section>
+
+</main>
+
+<aside id="toc" aria-label="On this page"></aside>
+</div>
+
+<script src="assets/db-core.js"></script>
+<script src="assets/db-rel.js"></script>
+<script src="assets/db-fd.js"></script>
+<script src="assets/db-store.js"></script>
+<script src="assets/db-tx.js"></script>
+</body>
+</html>

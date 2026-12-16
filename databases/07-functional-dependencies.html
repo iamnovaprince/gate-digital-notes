@@ -1,0 +1,733 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>07 · Functional Dependencies — GATE CSE Databases</title>
+<script>(function(){try{var t=localStorage.getItem('db-theme');if(!t)t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.setAttribute('data-theme',t);}catch(e){}})();</script>
+<link rel="stylesheet" href="assets/db.css">
+</head>
+<body data-page="07">
+<svg class="svg-defs" aria-hidden="true" focusable="false"><defs>
+  <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c1" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c2" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c3" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c4" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c5" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c6" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c6" d="M0,0 L10,5 L0,10 z"/></marker>
+</defs></svg>
+
+<div class="app">
+<nav id="sidebar" aria-label="Chapters"></nav>
+
+<main class="content">
+
+<header class="chapter-hero">
+  <div class="eyebrow">Chapter 07 · Design theory</div>
+  <h1>Functional Dependencies</h1>
+  <p class="lede">A functional dependency says that one group of attributes <em>decides</em> another: knowing a student's roll number fixes their
+  name. Every normal form, every decomposition test and every key question in GATE is built from FDs and one tiny algorithm,
+  the <strong>attribute closure X⁺</strong>. This chapter covers what an FD means, Armstrong's axioms, closures, candidate keys
+  (finding and counting them), superkey counting, equivalence of FD sets, minimal covers and projection of FDs onto a sub-schema.</p>
+  <div class="meta-row">
+    <span class="chip c1"><b>Syllabus</b> Normal forms (foundations)</span>
+    <span class="chip c4"><b>GATE weight</b> ≈ 1–2 questions / year with chapter 08</span>
+    <span class="chip c2"><b>Reading</b> ~2.5 h</span>
+  </div>
+</header>
+
+<div class="radar">
+  <div class="radar-title">🎯 Exam radar: how GATE tests this chapter</div>
+  <ul>
+    <li><span class="r-topic">Candidate keys</span><span class="r-bar" style="--v:95%"></span><span class="r-note">"How many candidate keys?", "which is a key?", prime attributes. Comes almost every year, often inside a normal-form question.</span></li>
+    <li><span class="r-topic">Attribute closure</span><span class="r-bar" style="--v:85%"></span><span class="r-note">The engine behind every other question: superkey test, implication test, equivalence, projection.</span></li>
+    <li><span class="r-topic">Counting superkeys</span><span class="r-bar" style="--v:60%"></span><span class="r-note">2^(n−k) for one key, inclusion–exclusion for several (NAT).</span></li>
+    <li><span class="r-topic">Implied FDs / equivalence</span><span class="r-bar" style="--v:55%"></span><span class="r-note">"Which FD is NOT implied by F?", "Are F and G equivalent?"</span></li>
+    <li><span class="r-topic">Minimal cover</span><span class="r-bar" style="--v:45%"></span><span class="r-note">Remove extraneous attributes and redundant FDs; pick the right cover from options.</span></li>
+    <li><span class="r-topic">FD in an instance</span><span class="r-bar" style="--v:35%"></span><span class="r-note">"Which FDs does this table satisfy?" An instance can refute an FD, never prove one.</span></li>
+  </ul>
+</div>
+
+<!-- ============================================================ -->
+<section id="fd-definition">
+<h2>What a functional dependency says</h2>
+
+<div class="callout def">
+  <div class="callout-title">Functional dependency X → Y</div>
+  <p>Let X and Y be sets of attributes of schema R. R satisfies <strong>X → Y</strong> ("X functionally determines Y") if for
+  <em>every legal instance</em> r of R and every two tuples t₁, t₂ ∈ r:
+  <span class="ra">t₁[X] = t₂[X] ⇒ t₁[Y] = t₂[Y]</span>. X is the <strong>determinant</strong> (left side), Y the dependent (right side).</p>
+</div>
+
+<p>Two tuples that agree on X must agree on Y; equivalently, each X-value has exactly one Y-value attached. FDs come from the
+<em>meaning</em> of the data (business rules: "each employee works in one department"), not from looking at today's rows.</p>
+
+<div class="grid-2">
+<div class="card c1"><h4>Kinds of FDs</h4>
+<ul>
+<li><b>Trivial</b>: Y ⊆ X, e.g. <span class="fd">AB → A</span>. Holds in every relation.</li>
+<li><b>Non-trivial</b>: Y ⊄ X, e.g. <span class="fd">AB → AC</span>.</li>
+<li><b>Completely non-trivial</b>: X ∩ Y = ∅, e.g. <span class="fd">AB → C</span>.</li>
+<li><b>Full</b> (fully functional): no proper subset of X determines Y. <b>Partial</b>: some proper subset already does (needed for 2NF).</li>
+<li><b>Transitive</b>: X → Z obtained through X → Y, Y → Z with Y ↛ X (needed for 3NF).</li>
+</ul></div>
+<div class="card c3"><h4>Schema vs instance</h4>
+<p>An FD is a constraint on <em>all</em> legal instances. Looking at one instance you can only:</p>
+<ul>
+<li><b>refute</b> it: find two rows equal on X and different on Y;</li>
+<li>say it is <b>satisfied by this instance</b>: no such pair exists. That does not prove it holds on the schema.</li>
+</ul>
+<p class="small">Corollary: if X is a key (or the table has one row), X → anything is satisfied trivially in that instance.</p></div>
+</div>
+
+<h3>Checking an FD against an instance</h3>
+<p>Group the rows by their X-value; the FD is satisfied exactly when every group has a single Y-value. Try it: edit the rows or the FDs,
+and tick the box to list every minimal FD the instance happens to satisfy.</p>
+
+<div class="fd-inst">R(A, B, C, D)
+1 | x | p | 10
+1 | y | p | 10
+2 | x | q | 20
+3 | y | q | 20
+2 | x | p | 30
+---
+A -&gt; C
+C -&gt; D
+A, B -&gt; C
+D -&gt; C
+A, C -&gt; D
+C, D -&gt; A</div>
+
+<p>Rows 3 and 5 share A = 2 (and AB = 2x) but differ on C, so <span class="fd">A → C</span> and <span class="fd">AB → C</span> fail. Rows 1 and 5
+share C = p with D = 10 vs 30, killing <span class="fd">C → D</span>. <span class="fd">D → C</span> and <span class="fd">AC → D</span> survive: they are
+<em>possible</em> FDs, nothing more.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="armstrong">
+<h2>Armstrong's axioms and derived rules</h2>
+
+<p>Given a set F of FDs, other FDs follow logically. <strong>F⁺</strong> (the closure of F) is the set of all FDs implied by F. Armstrong's
+three axioms generate exactly F⁺:</p>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Rule</th><th>Statement</th><th>Why it is sound</th></tr></thead>
+<tbody>
+<tr><td><b>A1 Reflexivity</b></td><td>If Y ⊆ X then X → Y</td><td>tuples equal on X are equal on any part of X</td></tr>
+<tr><td><b>A2 Augmentation</b></td><td>If X → Y then XZ → YZ</td><td>equal on XZ ⇒ equal on X ⇒ equal on Y; and equal on Z</td></tr>
+<tr><td><b>A3 Transitivity</b></td><td>If X → Y and Y → Z then X → Z</td><td>equal on X ⇒ equal on Y ⇒ equal on Z</td></tr>
+<tr><td>Union (additivity)</td><td>X → Y, X → Z ⊢ X → YZ</td><td>X → XY (A2 with X), XY → YZ (A2 with Y), A3</td></tr>
+<tr><td>Decomposition (projectivity)</td><td>X → YZ ⊢ X → Y</td><td>YZ → Y (A1), A3</td></tr>
+<tr><td>Pseudotransitivity</td><td>X → Y, WY → Z ⊢ WX → Z</td><td>WX → WY (A2 with W), A3</td></tr>
+<tr><td>Composition</td><td>X → Y, Z → W ⊢ XZ → YW</td><td>augment each, then union</td></tr>
+<tr><td>Self-determination</td><td>X → X</td><td>A1</td></tr>
+</tbody></table></div>
+
+<div class="callout def">
+  <div class="callout-title">Sound and complete</div>
+  <p><b>Sound</b>: every FD derived by the axioms really holds in every relation that satisfies F. <b>Complete</b>: every FD that holds in all
+  relations satisfying F can be derived by the axioms. So "F implies X → Y" and "X → Y is derivable from F" mean the same thing,
+  and both are decided by the closure test of §3.</p>
+</div>
+
+<div class="callout trap">
+  <div class="callout-title">Unsound "rules" that appear as wrong options</div>
+  <ul>
+    <li><span class="fd">XY → Z ⊢ X → Z</span> — left sides cannot be split (AB → C does not mean A → C).</li>
+    <li><span class="fd">X → Z, Y → Z ⊢ ... X ∩ Y → Z</span> — false; only <span class="fd">XY → Z</span> follows.</li>
+    <li><span class="fd">X → Y ⊢ Y → X</span> — FDs are not symmetric.</li>
+    <li><span class="fd">XY → Z, Z → X ⊢ Z → Y</span> — false.</li>
+  </ul>
+</div>
+
+<h3>A derivation, step by step</h3>
+<p>F = {A → B, A → C, CG → H, CG → I, B → H}. Derive <span class="fd">AG → I</span>: A → C (given) ⇒ AG → CG (augment by G) ⇒ with CG → I,
+transitivity gives AG → I. Derive <span class="fd">CG → HI</span>: union of CG → H and CG → I. Derive <span class="fd">A → H</span>: A → B, B → H, transitivity.</p>
+
+<h3>How big is F⁺?</h3>
+<p>F⁺ contains every trivial FD too, so it is large. Counting FDs X → Y with X and Y non-empty subsets of R:</p>
+<div class="formula">
+  <div class="f-name">Size of F⁺</div>
+  <div class="f-expr">|F⁺| = Σ over non-empty X ⊆ R of (2<sup>|X⁺|</sup> − 1)</div>
+  <div class="f-where">For each left side X, any non-empty subset of X⁺ can be the right side. With no FDs (X⁺ = X) this is Σ C(n,k)(2ᵏ − 1) = 3ⁿ − 2ⁿ: 5 for n = 2, 19 for n = 3.</div>
+</div>
+<p>Example: R(A, B), F = {A → B}: A⁺ = AB gives 3, B⁺ = B gives 1, (AB)⁺ = AB gives 3, total <b>7</b>. For R(A, B, C) with
+F = {A → B, B → C}: A⁺ = ABC (7), B⁺ = BC (3), C (1), AB (7), AC (7), BC (3), ABC (7): total <b>35</b>.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="closure">
+<h2>Attribute closure X⁺</h2>
+
+<div class="callout def">
+  <div class="callout-title">Closure of an attribute set</div>
+  <p>X⁺ (under F) is the set of all attributes A such that X → A is in F⁺. It is computed by repeatedly firing FDs whose left side is already
+  inside the result:</p>
+</div>
+
+<pre class="code">result := X
+repeat
+    for each FD  L → R  in F:
+        if L ⊆ result then result := result ∪ R
+until result does not change
+return result          // O(|F| · |R|) passes, each linear: fast enough by hand</pre>
+
+<figure class="diagram">
+<svg viewBox="0 0 780 170" role="img" aria-label="Closure of A under A->BC, CD->E, B->D, E->A">
+  <rect class="box c1" x="10" y="60" width="90" height="44" rx="8"/><text class="txt mid bold" x="55" y="87">{A}</text>
+  <rect class="box c1" x="180" y="60" width="120" height="44" rx="8"/><text class="txt mid bold" x="240" y="87">{A, B, C}</text>
+  <rect class="box c1" x="380" y="60" width="140" height="44" rx="8"/><text class="txt mid bold" x="450" y="87">{A, B, C, D}</text>
+  <rect class="box c2" x="600" y="60" width="170" height="44" rx="8"/><text class="txt mid bold" x="685" y="87">{A, B, C, D, E}</text>
+  <line class="ln" x1="100" y1="82" x2="178" y2="82" marker-end="url(#arr)"/><text class="txt mid small c3" x="140" y="50">A → BC</text>
+  <line class="ln" x1="300" y1="82" x2="378" y2="82" marker-end="url(#arr)"/><text class="txt mid small c3" x="340" y="50">B → D</text>
+  <line class="ln" x1="520" y1="82" x2="598" y2="82" marker-end="url(#arr)"/><text class="txt mid small c3" x="560" y="50">CD → E</text>
+  <text class="txt mid small muted" x="685" y="130">E → A adds nothing; F is never</text>
+  <text class="txt mid small muted" x="685" y="146">reached ⇒ A is not a superkey</text>
+</svg>
+<figcaption><b>Figure 7.1</b> A⁺ under F = {A → BC, CD → E, B → D, E → A} on R(A, B, C, D, E, F). Each arrow fires one FD whose left side is already inside.</figcaption>
+</figure>
+
+<h3>What the closure answers</h3>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Question</th><th>Test</th></tr></thead>
+<tbody>
+<tr><td>Is X a superkey of R?</td><td>X⁺ = R</td></tr>
+<tr><td>Is X a candidate key?</td><td>X⁺ = R and (X − A)⁺ ≠ R for every A ∈ X</td></tr>
+<tr><td>Does F imply X → Y?</td><td>Y ⊆ X⁺ (under F)</td></tr>
+<tr><td>Is F equivalent to G?</td><td>every FD of G passes the implication test under F, and vice versa</td></tr>
+<tr><td>Is attribute A extraneous in the left side of XA → Y?</td><td>Y ⊆ X⁺ (under F)</td></tr>
+<tr><td>Is X → Y redundant in F?</td><td>Y ⊆ X⁺ under F − {X → Y}</td></tr>
+<tr><td>FDs of a projection onto S</td><td>for each X ⊆ S: X → (X⁺ ∩ S)</td></tr>
+</tbody></table></div>
+
+<div class="fd-calc" data-show="closure keys superkeys" data-x="BF">R(A, B, C, D, E, F)
+A -&gt; BC
+CD -&gt; E
+B -&gt; D
+E -&gt; A</div>
+<p class="small">Change the "Closure of" box to <code>A</code>, <code>CD</code>, <code>EF</code> and watch which FDs fire. (BF)⁺ = BDF; (CD)⁺ = ABCDE; (EF)⁺ = everything.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="keys">
+<h2>Candidate keys: finding and counting them</h2>
+
+<p>A <strong>superkey</strong> is any X with X⁺ = R. A <strong>candidate key</strong> is a minimal superkey. Attributes that belong to at least one
+candidate key are <strong>prime</strong>; the rest are <strong>non-prime</strong>. Normal forms (chapter 08) talk only about prime vs
+non-prime, so finding <em>all</em> keys matters.</p>
+
+<h3>The classification shortcut</h3>
+<figure class="diagram">
+<svg viewBox="0 0 780 200" role="img" aria-label="Attribute classification for keys">
+  <rect class="box c2" x="10" y="20" width="240" height="150" rx="10"/>
+  <text class="txt mid bold" x="130" y="48">Only on left sides / nowhere</text>
+  <text class="txt mid small" x="130" y="76">(never on a right side)</text>
+  <text class="txt mid small" x="130" y="108">nothing can produce them</text>
+  <text class="txt mid bold c2" x="130" y="142">⇒ in EVERY key</text>
+  <rect class="box c4" x="270" y="20" width="240" height="150" rx="10"/>
+  <text class="txt mid bold" x="390" y="48">On both sides</text>
+  <text class="txt mid small" x="390" y="76">may or may not be needed</text>
+  <text class="txt mid small" x="390" y="108">try adding them one at a time,</text>
+  <text class="txt mid small" x="390" y="124">then in pairs …</text>
+  <text class="txt mid bold c4" x="390" y="152">⇒ in SOME keys</text>
+  <rect class="box c5" x="530" y="20" width="240" height="150" rx="10"/>
+  <text class="txt mid bold" x="650" y="48">Only on right sides</text>
+  <text class="txt mid small" x="650" y="76">always produced by others</text>
+  <text class="txt mid small" x="650" y="108">including them breaks minimality</text>
+  <text class="txt mid bold c5" x="650" y="142">⇒ in NO key</text>
+</svg>
+<figcaption><b>Figure 7.2</b> Split the attributes into three groups before computing any closure.</figcaption>
+</figure>
+
+<ol class="steps">
+<li>Let <b>E</b> = attributes on no right side (essential). If E⁺ = R, E is the <em>only</em> candidate key: stop.</li>
+<li>Otherwise extend E with attributes from the "both sides" group: first single attributes, then pairs, …, keeping every
+superset that reaches R and is not a superset of a key already found.</li>
+<li>Attributes only on right sides never need to be tried.</li>
+<li>Shortcut for "more keys": if K is a key and some FD X → A has A ∈ K, then (K − A) ∪ X is a superkey; reduce it to find another key.</li>
+</ol>
+
+<h3>Example: R(A, B, C, D, E, F), F = {A → BC, CD → E, B → D, E → A}</h3>
+<p>F is on no right side ⇒ in every key. No attribute is only on the right (A, B, C, D, E are all on both sides). F⁺ = F, so try F + one
+attribute: (AF)⁺ = ABCDEF ✓, (EF)⁺ = ABCDEF ✓ (E → A), (BF)⁺ = BDF ✗, (CF)⁺ = CF ✗, (DF)⁺ = DF ✗. Pairs not containing A or E:
+(BCF)⁺ ✓, (CDF)⁺ ✓, (BDF)⁺ = BDF ✗. Keys: <b>AF, EF, BCF, CDF</b> (4); every attribute is prime.</p>
+
+<h3>Counting superkeys</h3>
+<div class="formula">
+  <div class="f-name">Number of superkeys</div>
+  <div class="f-expr">one key K of size k in n attributes: 2<sup>n − k</sup> &nbsp;·&nbsp; two keys K₁, K₂: 2<sup>n−|K₁|</sup> + 2<sup>n−|K₂|</sup> − 2<sup>n−|K₁∪K₂|</sup></div>
+  <div class="f-where">A superkey is any superset of some key. For more keys use inclusion–exclusion: Σ 2^(n−|Kᵢ|) − Σ 2^(n−|Kᵢ∪Kⱼ|) + Σ 2^(n−|Kᵢ∪Kⱼ∪Kₗ|) − …</div>
+</div>
+
+<div class="tbl-wrap"><table class="tbl center-cols">
+<thead><tr><th>Schema</th><th>Candidate keys</th><th>Superkeys</th><th>Working</th></tr></thead>
+<tbody>
+<tr><td>R(A₁ … Aₙ), key A₁</td><td>A₁</td><td>2ⁿ⁻¹</td><td>A₁ plus any subset of the other n − 1</td></tr>
+<tr><td>R(ABCDE), key AB</td><td>AB</td><td>8</td><td>2⁵⁻²</td></tr>
+<tr><td>R(ABCDE), keys A, B</td><td>A, B</td><td>24</td><td>16 + 16 − 8</td></tr>
+<tr><td>R(ABCDEF), keys AB, CD</td><td>AB, CD</td><td>28</td><td>16 + 16 − 4</td></tr>
+<tr><td>R(ABCD), keys A, B, C, D</td><td>4 singles</td><td>15</td><td>every non-empty subset</td></tr>
+<tr><td>R(ABCDEF) of the example</td><td>AF, EF, BCF, CDF</td><td>27</td><td>widget above (inclusion–exclusion)</td></tr>
+</tbody></table></div>
+
+<div class="fd-calc" data-show="keys superkeys" data-x="">R(A, B, C, D, E, F, G, H)
+CH -&gt; G
+A -&gt; BC
+B -&gt; CFH
+E -&gt; A
+F -&gt; EG</div>
+<p class="small">GATE 2013: D is essential (never on a right side); D alone is not a key, but AD, BD, DE, DF are. Four candidate keys, 120 superkeys.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="equivalence">
+<h2>Equivalence and covers of FD sets</h2>
+
+<p>F <strong>covers</strong> G if every FD in G is implied by F (G ⊆ F⁺). F and G are <strong>equivalent</strong> (F ≡ G, F⁺ = G⁺) if each covers
+the other. Equivalent sets describe exactly the same constraint, so either can be used for design.</p>
+
+<ol class="steps">
+<li>For each X → Y in G compute X⁺ under F; if Y ⊄ X⁺ then F does not cover G.</li>
+<li>Repeat with the roles swapped.</li>
+<li>Both directions pass ⇔ F ≡ G.</li>
+</ol>
+
+<div class="fd-calc" data-show="equiv" data-x="" data-g="A → CD; E → AH">R(A, C, D, E, H)
+A -&gt; C
+AC -&gt; D
+E -&gt; AD
+E -&gt; H</div>
+<p class="small">Classic textbook pair: F = {A → C, AC → D, E → AD, E → H} and G = {A → CD, E → AH} are equivalent. Edit G (for example drop
+<code>E → AH</code> to <code>E → H</code>) to see one direction fail.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="minimal-cover">
+<h2>Minimal (canonical) cover</h2>
+
+<div class="callout def">
+  <div class="callout-title">Minimal cover F<sub>c</sub></div>
+  <p>A set equivalent to F in which (1) every right side is a single attribute, (2) no left side has an <b>extraneous</b> attribute, and
+  (3) no FD is <b>redundant</b>. The <em>canonical</em> cover additionally merges FDs with the same left side (A → B, A → C becomes A → BC).</p>
+</div>
+
+<ol class="steps">
+<li><b>Split</b> right sides: X → AB becomes X → A, X → B.</li>
+<li><b>Remove extraneous left attributes</b>: in XB → A, B is extraneous if A ∈ X⁺ under the <em>full</em> current F. Do this before step 3.</li>
+<li><b>Remove redundant FDs</b>: X → A is redundant if A ∈ X⁺ computed under F <em>without</em> that FD.</li>
+<li>(Canonical form) merge FDs with equal left sides.</li>
+</ol>
+
+<div class="callout trap">
+  <div class="callout-title">Order matters, and the answer is not unique</div>
+  <p>Removing extraneous attributes after deleting FDs can leave a non-minimal set, so follow the order above. Different scan orders can
+  give different, equally correct minimal covers: F = {A → BC, B → AC, C → AB} has minimal covers {A → B, B → C, C → A} and
+  {A → C, C → B, B → A}, among others. In an MCQ, check each option for equivalence rather than reproducing one answer.</p>
+</div>
+
+<h3>Worked: F = {ABCD → E, E → D, A → B, AC → D}</h3>
+<ol class="steps">
+<li>Right sides are already single.</li>
+<li>ABCD → E: B is extraneous since (ACD)⁺ ⊇ B via A → B; D is extraneous since (AC)⁺ = ACDBE contains E (AC → D, then ACD → E).
+Result AC → E. AC → D: (A)⁺ = AB, (C)⁺ = C, neither contains D, so no change.</li>
+<li>AC → D is redundant: without it, (AC)⁺ = AC → E → D. Nothing else is redundant.</li>
+</ol>
+<p>Minimal cover: <span class="fd">AC → E</span>, <span class="fd">E → D</span>, <span class="fd">A → B</span>.</p>
+
+<div class="fd-calc" data-show="cover" data-x="">R(A, B, C, D, E)
+ABCD -&gt; E
+E -&gt; D
+A -&gt; B
+AC -&gt; D</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="projection">
+<h2>Projection of FDs onto a sub-schema</h2>
+
+<p>When R is decomposed, each part Rᵢ inherits the FDs <span class="ra">F<sub>i</sub> = { X → Y ∈ F⁺ : X ∪ Y ⊆ Rᵢ }</span>, written π<sub>Rᵢ</sub>(F).
+These include FDs that were <em>not</em> written in F, so never just copy the FDs whose attributes happen to lie inside Rᵢ.</p>
+
+<ol class="steps">
+<li>For every non-empty X ⊆ Rᵢ compute X⁺ under the <em>original</em> F.</li>
+<li>Emit X → (X⁺ ∩ Rᵢ) − X.</li>
+<li>Minimise the result (drop FDs implied by others).</li>
+</ol>
+
+<p>Example: R(A, B, C, D, E), F = {A → B, B → C, C → D}, project onto S = ACD. A⁺ = ABCD gives A → CD; C⁺ = CD gives C → D; D⁺ = D.
+Minimal: <span class="fd">A → C</span>, <span class="fd">C → D</span>. None of these was written in F with all attributes in ACD.</p>
+
+<div class="fd-calc" data-show="project" data-x="" data-sub="ACD">R(A, B, C, D, E)
+A -&gt; B
+B -&gt; C
+C -&gt; D</div>
+
+<p class="small">Exponential in |Rᵢ| (2^|Rᵢ| closures), which is why dependency preservation in chapter 08 is tested with a cleverer
+closure-per-FD algorithm instead.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="mvd">
+<h2>Multivalued dependencies (preview)</h2>
+
+<p>An FD says an X-value fixes <em>one</em> Y-value. A <strong>multivalued dependency</strong> <span class="fd">X ↠ Y</span> says an X-value fixes a
+<em>set</em> of Y-values, independent of the remaining attributes Z = R − X − Y: whenever (x, y₁, z₁) and (x, y₂, z₂) are in r, so are
+(x, y₁, z₂) and (x, y₂, z₁).</p>
+<ul>
+<li>Every FD is an MVD: X → Y ⇒ X ↠ Y.</li>
+<li><b>Complementation</b>: X ↠ Y ⇒ X ↠ R − X − Y.</li>
+<li>Trivial MVD: Y ⊆ X or X ∪ Y = R.</li>
+<li>Example: Course ↠ Teacher and Course ↠ Book when every teacher of a course uses every book of that course. Chapter 08 uses this for 4NF.</li>
+</ul>
+</section>
+
+<!-- ============================================================ -->
+<section id="drill">
+<h2>Drill: is the FD implied?</h2>
+<p>F = {A → BC, CD → E, B → D, E → A} on R(A, B, C, D, E, F). Compute the closure of the left side in your head.</p>
+<div class="drill" data-options="Implied|Not implied" data-title="Drill: does F imply the FD?">
+  <div class="drill-item" data-a="Implied" data-why="E → A → BC.">E → BC</div>
+  <div class="drill-item" data-a="Not implied" data-why="B⁺ = BD; A is not reached.">B → A</div>
+  <div class="drill-item" data-a="Implied" data-why="(AF)⁺ = ABCDEF.">AF → E</div>
+  <div class="drill-item" data-a="Not implied" data-why="D⁺ = D.">D → E</div>
+  <div class="drill-item" data-a="Implied" data-why="CD → E → A.">CD → A</div>
+  <div class="drill-item" data-a="Implied" data-why="BC → (B → D) BCD → (CD → E) E.">BC → E</div>
+  <div class="drill-item" data-a="Not implied" data-why="F is on no right side, so no left side without F reaches it.">AD → F</div>
+  <div class="drill-item" data-a="Implied" data-why="E → A → B → D.">E → D</div>
+  <div class="drill-item" data-a="Not implied" data-why="(BD)⁺ = BD; C is not reached.">BD → CD</div>
+  <div class="drill-item" data-a="Implied" data-why="(AC)⁺ ⊇ B through A → BC.">AC → BC</div>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="worked">
+<h2>Worked GATE-style problems</h2>
+
+<div class="q mcq" data-answer="B,D">
+  <div class="q-head"><span class="q-num">W1</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>The instance of R(A, B, C, D) is: (1, x, p, 10), (1, y, p, 10), (2, x, q, 20), (3, y, q, 20), (2, x, p, 30). Which FDs does the instance satisfy?</p>
+  <ol class="opts"><li>A → C</li><li>D → C</li><li>C → D</li><li>AC → D</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>A → C fails on rows 3, 5 (A = 2, C = q vs p). C → D fails on rows 1, 5 (C = p, D = 10 vs 30).
+  D-values 10, 20, 30 each come with one C-value, and every (A, C) pair has one D-value. <span class="ans">B, D</span>. (Satisfied by the instance, not proven for the schema.)</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">W2</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Instance of R(X, Y, Z): (1, 4, 2), (1, 5, 3), (1, 6, 3), (3, 2, 2). Which FD is satisfied by the instance?</p>
+  <ol class="opts"><li>X → Y</li><li>Z → X</li><li>Y → Z</li><li>XZ → Y</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>X → Y: X = 1 has Y = 4, 5, 6 ✗. Z → X: Z = 2 has X = 1 and 3 ✗. XZ → Y: (1, 3) has Y = 5, 6 ✗. Y is different in every row, so
+  Y → anything is satisfied. <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">W3</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Which inference rule is <strong>not</strong> sound?</p>
+  <ol class="opts"><li>If AB → C then A → C</li><li>If A → B and BC → D then AC → D</li><li>If A → BC then A → B</li><li>If A → B and A → C then A → BC</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>B is pseudotransitivity, C decomposition, D union, all sound. Left sides cannot be split: with rows (a, b₁, c₁), (a, b₂, c₂)
+  AB → C holds but A → C fails. <span class="ans">A</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="3">
+  <div class="q-head"><span class="q-num">W4</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>R(A, B, C, D, E, F) with F = {A → BC, CD → E, B → D, E → A}. The number of attributes in (BF)⁺ is ____.</p>
+  <details class="solution"><summary>Solution</summary><div><ol class="steps"><li>Start BF.</li><li>B → D: BDF.</li><li>No other left side (A, CD, E) is inside BDF.</li></ol>
+  <p>(BF)⁺ = BDF, <span class="ans">3</span> attributes.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="4">
+  <div class="q-head"><span class="q-num">W5</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>For the same R and F as W4, the number of candidate keys is ____.</p>
+  <details class="solution"><summary>Solution</summary><div><p>F is essential. Singles with F: AF ✓, EF ✓ (E → A), BF, CF, DF ✗. Pairs with F avoiding A and E: BCF ✓ (B → D, CD → E, E → A),
+  CDF ✓, BDF ✗. Keys AF, EF, BCF, CDF: <span class="ans">4</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A,B,D">
+  <div class="q-head"><span class="q-num">W6</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>R(V, W, X, Y, Z) with F = {VY → W, WX → Z, ZY → V}. Which are candidate keys?</p>
+  <ol class="opts"><li>VXY</li><li>WXY</li><li>XY</li><li>XYZ</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>X and Y are on no right side ⇒ in every key; (XY)⁺ = XY, so XY is not a key (C false). Add one more: (VXY)⁺: VY → W, WX → Z ⇒ all ✓;
+  (WXY)⁺: WX → Z, ZY → V ⇒ all ✓; (XYZ)⁺: ZY → V, VY → W ⇒ all ✓. <span class="ans">A, B, D</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="3">
+  <div class="q-head"><span class="q-num">W7</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>R(A, B, C, D, E) with F = {A → B, BC → E, ED → A}. Number of candidate keys?</p>
+  <details class="solution"><summary>Solution</summary><div><p>C and D are never on a right side. (CD)⁺ = CD. Add one: (ACD)⁺ = ABCDE ✓ (A → B, BC → E); (BCD)⁺ ✓ (BC → E, ED → A);
+  (CDE)⁺ ✓ (ED → A, A → B). Keys ACD, BCD, CDE: <span class="ans">3</span>; every attribute is prime (so R is in 3NF, chapter 08).</p></div></details>
+</div>
+
+<div class="q nat" data-answer="256">
+  <div class="q-head"><span class="q-num">W8</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>R(A, B, C, D, E, F, G, H, I, J) with F = {AB → C, A → DE, B → F, F → GH, D → IJ}. How many superkeys does R have?</p>
+  <details class="solution"><summary>Solution</summary><div><p>A and B are never on a right side; (AB)⁺ = ABCDEFGHIJ, so AB is the only candidate key. Superkeys = AB plus any subset of the
+  other 8 attributes: 2⁸ = <span class="ans">256</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="28">
+  <div class="q-head"><span class="q-num">W9</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>R(A₁, A₂, A₃, A₄, A₅, A₆) has exactly two candidate keys, {A₁, A₂} and {A₃, A₄}. Number of superkeys?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Supersets of A₁A₂: 2⁴ = 16. Supersets of A₃A₄: 16. Supersets of both (A₁A₂A₃A₄): 2² = 4. Total 16 + 16 − 4 = <span class="ans">28</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="4">
+  <div class="q-head"><span class="q-num">W10</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>(GATE 2013 style) R(A, B, C, D, E, F, G, H) with F = {CH → G, A → BC, B → CFH, E → A, F → EG}. The number of candidate keys is ____.</p>
+  <details class="solution"><summary>Solution</summary><div><ol class="steps"><li>D is on no right side ⇒ in every key; D⁺ = D.</li>
+  <li>(AD)⁺: A → BC, B → CFH, F → EG ⇒ all ✓. (BD)⁺: B → CFH, F → EG, E → A ⇒ all ✓. (ED)⁺: E → A, then as AD ✓. (FD)⁺: F → EG, E → A ⇒ ✓.</li>
+  <li>(CD)⁺ = CD, (GD)⁺ = GD, (HD)⁺ = HD; (CHD)⁺ = CDGH ✗ — so no other key.</li></ol><p>Keys AD, BD, DE, DF: <span class="ans">4</span> (see the widget in §4).</p></div></details>
+</div>
+
+<div class="q nat" data-answer="15">
+  <div class="q-head"><span class="q-num">W11</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>R(A, B, C, D) with F = {A → B, B → C, C → D, D → A}. Number of superkeys?</p>
+  <details class="solution"><summary>Solution</summary><div><p>The cycle makes each single attribute a key, so every non-empty subset is a superkey: 2⁴ − 1 = <span class="ans">15</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">W12</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>F = {A → C, AC → D, E → AD, E → H} and G = {A → CD, E → AH}. Which is true?</p>
+  <ol class="opts"><li>F ≡ G</li><li>F covers G but G does not cover F</li><li>G covers F but F does not cover G</li><li>neither covers the other</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Under F: A⁺ = ACD ⊇ CD; E⁺ = EADHC ⊇ AH. Under G: A⁺ = ACD covers A → C and AC → D; E⁺ = EAHCD covers E → AD and E → H.
+  <span class="ans">A</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">W13</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>F = {A → BC} and G = {A → B, B → C} on R(A, B, C). Which is true?</p>
+  <ol class="opts"><li>F ≡ G</li><li>F covers G</li><li>G covers F but F does not cover G</li><li>neither covers the other</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Under G, A⁺ = ABC, so G implies A → BC. Under F, B⁺ = B, so F does not imply B → C. <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W14</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>A minimal cover of F = {ABCD → E, E → D, A → B, AC → D} is</p>
+  <ol class="opts"><li>{ABCD → E, E → D, A → B}</li><li>{AC → E, E → D, A → B}</li><li>{AC → E, E → D, A → B, AC → D}</li><li>{A → E, E → D, A → B}</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>B and D are extraneous in ABCD → E (worked in §6), giving AC → E; AC → D is then redundant via AC → E → D. Option C keeps a redundant FD;
+  option D is stronger than F (A⁺ = AB under F, so A → E is not implied). <span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">W15</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>R(A, B, C, D, E, F, G, H) with F = {A → BC, CD → E, E → C, D → AEH, ABH → BD, DH → BC}. Which FD is <strong>not</strong> implied by F?</p>
+  <ol class="opts"><li>BCD → H</li><li>AH → D</li><li>D → BC</li><li>A → D</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>(BCD)⁺ ⊇ D⁺ = DAEHBC ⊇ H ✓. (AH)⁺: A → BC gives ABCH, ABH → BD gives D ✓. D → AEH → (A → BC) ✓. A⁺ = ABC only (ABH → … needs H).
+  <span class="ans">D</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">W16</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>R(A, B, C, D, E) with F = {A → B, B → C, C → D} is decomposed and one part is S(A, C, D). The FDs that hold on S (a minimal set) are</p>
+  <ol class="opts"><li>{A → C, C → D}</li><li>{C → D}</li><li>{A → CD, C → D, A → D}</li><li>none: no FD of F lies inside S</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>A⁺ = ABCD ⇒ A → CD on S; C⁺ = CD ⇒ C → D; D⁺ = D. Minimal: A → C, C → D (A → D follows). D ignores the implied FDs.
+  <span class="ans">A</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="35">
+  <div class="q-head"><span class="q-num">W17</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>R(A, B, C) with F = {A → B, B → C}. Counting FDs X → Y with X and Y non-empty subsets of {A, B, C} (trivial ones included), |F⁺| = ____.</p>
+  <details class="solution"><summary>Solution</summary><div><p>Σ (2^|X⁺| − 1): A⁺ = ABC → 7; B⁺ = BC → 3; C⁺ = C → 1; AB, AC, ABC → 7 each = 21; BC → 3. Total 7 + 3 + 1 + 21 + 3 = <span class="ans">35</span>.</p></div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="practice">
+<h2>Practice set</h2>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P1</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Which FD is trivial?</p>
+  <ol class="opts"><li>A → B</li><li>AB → BC</li><li>ABC → AC</li><li>A → AB</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Trivial ⇔ right side ⊆ left side. <span class="ans">C</span>. (B and D are non-trivial though not completely non-trivial.)</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P2</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>An instance r of R satisfies A → B. What can be concluded about the schema R?</p>
+  <ol class="opts"><li>A → B holds on R</li><li>nothing: A → B may or may not hold on R</li><li>B → A holds on R</li><li>A is a key of R</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>An instance can only refute an FD. <span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="5">
+  <div class="q-head"><span class="q-num">P3</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>R(A, B, C, D, E, F), F = {A → BC, CD → E, B → D, E → A}. Number of attributes in A⁺?</p>
+  <details class="solution"><summary>Solution</summary><div><p>A⁺ = ABCDE (Figure 7.1): <span class="ans">5</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="8">
+  <div class="q-head"><span class="q-num">P4</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>R(A, B, C, D, E), F = {AB → C, C → D, D → E}. Number of superkeys?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Only key AB (A, B never on a right side; (AB)⁺ = R). 2⁵⁻² = <span class="ans">8</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="3">
+  <div class="q-head"><span class="q-num">P5</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>R(A, B, C, D), F = {AB → C, C → D, D → A}. Number of candidate keys?</p>
+  <details class="solution"><summary>Solution</summary><div><p>B is essential, B⁺ = B. (AB)⁺ = ABCD ✓, (BC)⁺ = BCDA ✓, (BD)⁺ = BDA → C ✓. Keys AB, BC, BD: <span class="ans">3</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="5">
+  <div class="q-head"><span class="q-num">P6</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>R(A, B, C, D, E, F), F = {AB → C, C → D, D → E, E → F, F → A}. Number of candidate keys?</p>
+  <details class="solution"><summary>Solution</summary><div><p>B is essential. (AB)⁺ = all; (BC)⁺: C → D → E → F → A ✓; likewise BD, BE, BF. Five keys: <span class="ans">5</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="31">
+  <div class="q-head"><span class="q-num">P7</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>For P6, how many superkeys does R have?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Every superkey must contain B (essential) and at least one of A, C, D, E, F. Subsets of {A, C, D, E, F} that are non-empty: 2⁵ − 1 = <span class="ans">31</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P8</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>R(A₁, …, Aₙ) has A₁ as its only candidate key. Number of superkeys?</p>
+  <ol class="opts"><li>2ⁿ</li><li>2ⁿ⁻¹</li><li>2ⁿ − 1</li><li>n</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="24">
+  <div class="q-head"><span class="q-num">P9</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>R(A, B, C, D, E) has exactly two candidate keys, A and B. Number of superkeys?</p>
+  <details class="solution"><summary>Solution</summary><div><p>2⁴ + 2⁴ − 2³ = <span class="ans">24</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P10</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>A minimal cover of {A → BC, B → C, A → B, AB → C} is</p>
+  <ol class="opts"><li>{A → B, B → C}</li><li>{A → BC}</li><li>{A → B, AB → C}</li><li>{A → C, B → C}</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Split A → BC; in AB → C, A is extraneous (B → C); duplicates collapse; A → C is redundant via A → B → C. <span class="ans">A</span>.
+  B is not equivalent (loses B → C); D loses A → B.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P11</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>In F = {AB → CD, A → C, B → D}, which FD is redundant?</p>
+  <ol class="opts"><li>A → C</li><li>B → D</li><li>AB → CD</li><li>none</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>AB → CD follows from A → C and B → D (composition). <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P12</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>F = {A → B, B → C} and G = {A → B, B → C, A → C}. Then</p>
+  <ol class="opts"><li>F ≡ G</li><li>G covers F only</li><li>F covers G only</li><li>neither</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>A → C is implied by F (transitivity). <span class="ans">A</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P13</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>F = {A → B, B → C, C → A} and G = {A → C, C → B, B → A}. Then</p>
+  <ol class="opts"><li>F ≡ G</li><li>G covers F only</li><li>F covers G only</li><li>neither</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Both make A, B, C mutually determining (every closure is ABC). <span class="ans">A</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">P14</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>R(A, B, C, D), F = {A → B, B → C, C → D, D → A}. The FDs on the projection S(A, C) are</p>
+  <ol class="opts"><li>none</li><li>A → C only</li><li>C → A only</li><li>A → C and C → A</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>A⁺ = ABCD ⊇ C; C⁺ = CDAB ⊇ A. <span class="ans">D</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P15</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Armstrong's axioms are</p>
+  <ol class="opts"><li>reflexivity, union, decomposition</li><li>reflexivity, augmentation, transitivity</li><li>augmentation, union, pseudotransitivity</li><li>transitivity, decomposition, union</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">B</span>; the others are derived rules.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="7">
+  <div class="q-head"><span class="q-num">P16</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>R(A, B), F = {A → B}. Number of FDs X → Y in F⁺ with X, Y non-empty?</p>
+  <details class="solution"><summary>Solution</summary><div><p>A: 3, B: 1, AB: 3 → <span class="ans">7</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="4">
+  <div class="q-head"><span class="q-num">P17</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>R(A, B, C, D, E), F = {AB → CD, D → A, BC → DE}. Number of prime attributes?</p>
+  <details class="solution"><summary>Solution</summary><div><p>B is essential. (AB)⁺ = ABCDE ✓, (BC)⁺ ✓, (BD)⁺ = BDA → CD… ✓, (BE)⁺ = BE ✗. Keys AB, BC, BD ⇒ prime A, B, C, D: <span class="ans">4</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A,C,D">
+  <div class="q-head"><span class="q-num">P18</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>F = {A → BC, CD → E, B → D, E → A}. Which FDs are in F⁺?</p>
+  <ol class="opts"><li>CD → AC</li><li>BD → CD</li><li>BC → CD</li><li>AC → BC</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>(CD)⁺ ⊇ A; (BD)⁺ = BD lacks C; (BC)⁺ ⊇ D; (AC)⁺ ⊇ B. <span class="ans">A, C, D</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P19</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Which statement about multivalued dependencies is true?</p>
+  <ol class="opts"><li>Every MVD is an FD</li><li>X ↠ Y implies X → Y</li><li>Every FD is an MVD</li><li>MVDs never hold in a BCNF relation</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">C</span>. BCNF relations can still have non-trivial MVDs (that is what 4NF fixes).</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P20</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>In a schema with FD set F, attribute A appears on the right side of some FD and on no left side. Then A</p>
+  <ol class="opts"><li>is in every candidate key</li><li>is in no candidate key</li><li>is in exactly one candidate key</li><li>is a candidate key by itself</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Any set containing A minus A still reaches A, so a key containing A would not be minimal. <span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A,D">
+  <div class="q-head"><span class="q-num">P21</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>Instance of R(A, B, C): (a1, b1, c1), (a1, b1, c2), (a2, b1, c1), (a2, b1, c3). Which FDs are satisfied?</p>
+  <ol class="opts"><li>A → B</li><li>B → A</li><li>AB → C</li><li>C → B</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>B is constant, so anything → B holds (A, D). B → A fails (b1 with a1, a2); AB → C fails (a1b1 with c1, c2). <span class="ans">A, D</span>.</p></div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="revision">
+<h2>Traps and quick revision</h2>
+
+<div class="callout trap">
+  <div class="callout-title">Mistakes that cost marks</div>
+  <ul>
+    <li>Splitting a left side: AB → C does not give A → C.</li>
+    <li>Declaring an FD from an instance: an instance can only disprove one.</li>
+    <li>Stopping after the first candidate key; GATE asks for <em>all</em> keys and the prime attributes depend on them.</li>
+    <li>Trying attributes that appear only on right sides as key candidates.</li>
+    <li>Counting superkeys as 2ⁿ⁻ᵏ when there are several keys (needs inclusion–exclusion).</li>
+    <li>Removing redundant FDs before extraneous attributes in the minimal-cover algorithm.</li>
+    <li>Projecting F by copying only the written FDs that fit inside the part.</li>
+    <li>Assuming the minimal cover is unique.</li>
+  </ul>
+</div>
+
+<div class="quick-rev">
+  <ul>
+    <li>X → Y: tuples equal on X are equal on Y, in every legal instance.</li>
+    <li>Trivial: Y ⊆ X. Completely non-trivial: X ∩ Y = ∅.</li>
+    <li>Instance can refute an FD, not prove it.</li>
+    <li>Armstrong: reflexivity, augmentation, transitivity — sound and complete.</li>
+    <li>Derived: union, decomposition, pseudotransitivity (X → Y, WY → Z ⊢ WX → Z), composition.</li>
+    <li>X⁺: keep firing FDs whose left side is inside the result.</li>
+    <li>X superkey ⇔ X⁺ = R. F ⊨ X → Y ⇔ Y ⊆ X⁺.</li>
+    <li>Candidate key = minimal superkey; prime attribute = in some candidate key.</li>
+    <li>Never on a right side ⇒ in every key; only on right sides ⇒ in no key.</li>
+    <li>If the essential set's closure is R, it is the unique key.</li>
+    <li>From key K and X → A with A ∈ K, (K − A) ∪ X is a superkey (finds other keys).</li>
+    <li>Superkeys with one key of size k: 2ⁿ⁻ᵏ. Two keys: 2ⁿ⁻|K₁| + 2ⁿ⁻|K₂| − 2ⁿ⁻|K₁∪K₂|.</li>
+    <li>All singles are keys (n attributes) ⇒ 2ⁿ − 1 superkeys.</li>
+    <li>|F⁺| (non-empty sides) = Σ_X (2^|X⁺| − 1); no FDs: 3ⁿ − 2ⁿ.</li>
+    <li>F covers G ⇔ every FD of G is implied by F; F ≡ G ⇔ both directions.</li>
+    <li>Minimal cover: split right sides → drop extraneous left attributes → drop redundant FDs.</li>
+    <li>Extraneous B in XB → A ⇔ A ∈ X⁺ (full F). Redundant X → A ⇔ A ∈ X⁺ without it.</li>
+    <li>Minimal cover is not unique; canonical cover merges equal left sides.</li>
+    <li>Projection onto S: X → (X⁺ ∩ S) for every X ⊆ S, closures under the original F.</li>
+    <li>Every FD is an MVD; X ↠ Y ⇒ X ↠ R − X − Y.</li>
+  </ul>
+</div>
+</section>
+
+</main>
+
+<aside id="toc" aria-label="On this page"></aside>
+</div>
+
+<script src="assets/db-core.js"></script>
+<script src="assets/db-rel.js"></script>
+<script src="assets/db-fd.js"></script>
+<script src="assets/db-store.js"></script>
+<script src="assets/db-tx.js"></script>
+</body>
+</html>

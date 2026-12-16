@@ -1,0 +1,765 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>02 · Relational Model, Keys &amp; Constraints — GATE CSE Databases</title>
+<script>(function(){try{var t=localStorage.getItem('db-theme');if(!t)t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.setAttribute('data-theme',t);}catch(e){}})();</script>
+<link rel="stylesheet" href="assets/db.css">
+</head>
+<body data-page="02">
+<svg class="svg-defs" aria-hidden="true" focusable="false"><defs>
+  <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c1" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c2" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c3" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c4" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c5" d="M0,0 L10,5 L0,10 z"/></marker>
+  <marker id="arr-c6" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah c6" d="M0,0 L10,5 L0,10 z"/></marker>
+</defs></svg>
+
+<div class="app">
+<nav id="sidebar" aria-label="Chapters"></nav>
+
+<main class="content">
+
+<header class="chapter-hero">
+  <div class="eyebrow">Chapter 02 · Modelling</div>
+  <h1>Relational Model, Keys &amp; Integrity Constraints</h1>
+  <p class="lede">The relational model stores everything in <em>relations</em>: sets of tuples drawn from attribute domains. This chapter fixes
+  the vocabulary (degree, cardinality, schema, instance), builds the key hierarchy (superkey ⊇ candidate key ⊇ primary key) and the
+  counting formulas GATE loves, and then the four integrity constraints — with the referential actions (CASCADE, SET NULL, RESTRICT) that
+  decide what a single DELETE does to a whole database.</p>
+  <div class="meta-row">
+    <span class="chip c1"><b>Syllabus</b> Relational model · Integrity constraints</span>
+    <span class="chip c4"><b>GATE weight</b> ≈ 1 question / year (often 1–2 marks)</span>
+    <span class="chip c2"><b>Reading</b> ~2 h</span>
+  </div>
+</header>
+
+<div class="radar">
+  <div class="radar-title">🎯 Exam radar: how GATE tests this chapter</div>
+  <ul>
+    <li><span class="r-topic">Counting superkeys / candidate keys</span><span class="r-bar" style="--v:85%"></span><span class="r-note">2<sup>n−k</sup> for one key, inclusion–exclusion for several; often combined with finding the keys from FDs.</span></li>
+    <li><span class="r-topic">ON DELETE CASCADE chains</span><span class="r-bar" style="--v:75%"></span><span class="r-note">Self-referencing FK: which tuples are additionally deleted when one tuple is deleted.</span></li>
+    <li><span class="r-topic">Which operation violates which constraint</span><span class="r-bar" style="--v:60%"></span><span class="r-note">Insert / delete / update on the referencing vs the referenced relation.</span></li>
+    <li><span class="r-topic">Keys from an instance</span><span class="r-bar" style="--v:45%"></span><span class="r-note">An instance can rule a key <em>out</em>, never prove it.</span></li>
+    <li><span class="r-topic">Definitions</span><span class="r-bar" style="--v:40%"></span><span class="r-note">Degree vs cardinality, prime attributes, entity integrity, FK may be NULL, number of possible relations.</span></li>
+  </ul>
+</div>
+
+<!-- ============================================================ -->
+<section id="relations">
+<h2>Relations, tuples and domains</h2>
+
+<p>E. F. Codd's relational model (1970) represents a database as a collection of <strong>relations</strong>. Informally a relation is a
+table; formally it is a <em>set</em>:</p>
+
+<div class="callout def">
+  <div class="callout-title">Relation</div>
+  <p>Given domains D<sub>1</sub>, …, D<sub>n</sub> (sets of atomic values), a relation r on schema R(A<sub>1</sub>, …, A<sub>n</sub>) is a subset
+  r ⊆ D<sub>1</sub> × D<sub>2</sub> × … × D<sub>n</sub>. Each element (d<sub>1</sub>, …, d<sub>n</sub>) is a <strong>tuple</strong>.</p>
+</div>
+
+<figure class="diagram">
+<svg viewBox="0 0 780 250" role="img" aria-label="Anatomy of a relation">
+  <rect class="box plain" x="150" y="50" width="440" height="34"/>
+  <text class="txt mid bold" x="200" y="72">sid</text><text class="txt mid bold" x="300" y="72">name</text><text class="txt mid bold" x="410" y="72">dept</text><text class="txt mid bold" x="530" y="72">age</text>
+  <line class="ln thin" x1="190" y1="76" x2="212" y2="76"/>
+  <rect class="box plain" x="150" y="84" width="440" height="30"/><text class="txt mid" x="200" y="104">1</text><text class="txt mid" x="300" y="104">Ann</text><text class="txt mid" x="410" y="104">CS</text><text class="txt mid" x="530" y="104">20</text>
+  <rect class="box c3" x="150" y="114" width="440" height="30"/><text class="txt mid" x="200" y="134">2</text><text class="txt mid" x="300" y="134">Bob</text><text class="txt mid" x="410" y="134">EE</text><text class="txt mid" x="530" y="134">22</text>
+  <rect class="box plain" x="150" y="144" width="440" height="30"/><text class="txt mid" x="200" y="164">3</text><text class="txt mid" x="300" y="164">Cid</text><text class="txt mid" x="410" y="164">CS</text><text class="txt mid" x="530" y="164">NULL</text>
+  <rect class="box c1" x="365" y="50" width="90" height="124" rx="2" style="fill:none"/>
+  <text class="txt small c1 mid" x="410" y="36">attribute (column) — domain {CS, EE, ME}</text>
+  <line class="ln c3" x1="600" y1="129" x2="640" y2="129" marker-start="url(#arr-c3)"/><text class="txt small c3" x="646" y="133">tuple (row)</text>
+  <text class="txt small c4" x="60" y="72" text-anchor="middle">schema →</text>
+  <text class="txt small c4" x="60" y="134" text-anchor="middle">instance →</text>
+  <line class="ln c2" x1="150" y1="196" x2="590" y2="196" marker-start="url(#arr-c2)" marker-end="url(#arr-c2)"/><text class="txt small c2 mid" x="370" y="214">degree (arity) = 4 attributes</text>
+  <line class="ln c6" x1="610" y1="84" x2="610" y2="174" marker-start="url(#arr-c6)" marker-end="url(#arr-c6)"/><text class="txt small c6" x="620" y="168">cardinality = 3 tuples</text>
+  <text class="txt tiny muted mid" x="370" y="238">Student(sid, name, dept, age) — the key sid is underlined</text>
+</svg>
+<figcaption><b>Figure 2.1</b> Vocabulary. The schema (header) is stable; the instance (set of rows) changes with every insert or delete.</figcaption>
+</figure>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Term</th><th>Formal name</th><th>Meaning</th></tr></thead>
+<tbody>
+<tr><td>Table</td><td>Relation</td><td>a set of tuples</td></tr>
+<tr><td>Row</td><td>Tuple</td><td>one element of the relation; an ordered list of values (or a map attribute → value)</td></tr>
+<tr><td>Column</td><td>Attribute</td><td>a named role played by a domain</td></tr>
+<tr><td>Data type</td><td>Domain</td><td>set of allowed atomic values, dom(A)</td></tr>
+<tr><td>Number of columns</td><td><b>Degree</b> (arity)</td><td>n; fixed by the schema</td></tr>
+<tr><td>Number of rows</td><td><b>Cardinality</b></td><td>|r|; changes over time</td></tr>
+<tr><td>Table definition</td><td>Relation schema R(A<sub>1</sub>, …, A<sub>n</sub>)</td><td>intension: name + attributes (+ constraints)</td></tr>
+<tr><td>Table contents</td><td>Relation instance r(R)</td><td>extension: the current set of tuples</td></tr>
+<tr><td>Set of schemas</td><td>Database schema</td><td>together with integrity constraints</td></tr>
+</tbody></table></div>
+
+<h3>Properties that follow from "a relation is a set"</h3>
+<div class="grid-2">
+<div class="card c1"><h4>Guaranteed by the definition</h4>
+<ul>
+<li><b>No duplicate tuples</b> — a set has no repeated elements (SQL tables are bags and <em>can</em> have duplicates unless a key is declared).</li>
+<li><b>Tuples are unordered</b> — there is no "first row".</li>
+<li><b>Attributes are unordered</b> when a tuple is viewed as a mapping attribute → value (the positional definition orders them; both views are equivalent).</li>
+<li><b>Values are atomic</b> — no sets or nested tables in a cell (first normal form, chapter 08).</li>
+</ul></div>
+<div class="card c4"><h4>Counting possible relations</h4>
+<p>The number of possible tuples is |D<sub>1</sub>| · |D<sub>2</sub>| · … · |D<sub>n</sub>| = N. Any subset is a legal instance, so there are
+<b>2<sup>N</sup></b> possible relation instances (including the empty one).</p>
+<p class="small">Example: dom(A) = {0, 1}, dom(B) = {x, y, z}: N = 6 possible tuples, 2<sup>6</sup> = 64 instances; maximum cardinality 6.</p></div>
+</div>
+
+<h3>NULL</h3>
+<p><code>NULL</code> is a special marker, not a value of any domain. It means one of: <em>value unknown</em> (birth date not yet known),
+<em>value does not exist / not applicable</em> (apartment number of a house), or <em>withheld</em>. Because its meaning is uncertain, comparisons
+with NULL are neither true nor false but <strong>UNKNOWN</strong> (three-valued logic, chapter 05). Two NULLs are not "equal": that is why a
+primary key must not contain NULLs.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="keys">
+<h2>Keys: superkey, candidate key, primary key</h2>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Concept</th><th>Definition</th><th>Student(sid, email, name, dept)</th></tr></thead>
+<tbody>
+<tr><td><strong>Superkey</strong></td><td>a set of attributes S such that no two distinct tuples of <em>any legal instance</em> agree on all of S</td><td>{sid}, {email}, {sid, name}, {email, dept}, {sid, email, name, dept} …</td></tr>
+<tr><td><strong>Candidate key</strong></td><td>a <b>minimal</b> superkey: removing any attribute destroys uniqueness</td><td>{sid}, {email}</td></tr>
+<tr><td><strong>Primary key</strong></td><td>the candidate key chosen by the designer; NOT NULL; underlined</td><td><u>sid</u></td></tr>
+<tr><td><strong>Alternate key</strong></td><td>a candidate key not chosen as primary (declared UNIQUE in SQL)</td><td>email</td></tr>
+<tr><td><strong>Composite key</strong></td><td>a key with more than one attribute</td><td>(sid, cid) in Enroll</td></tr>
+<tr><td><strong>Prime attribute</strong></td><td>an attribute that belongs to <em>some</em> candidate key</td><td>sid, email</td></tr>
+<tr><td><strong>Non-prime attribute</strong></td><td>belongs to no candidate key</td><td>name, dept</td></tr>
+<tr><td><strong>Foreign key</strong></td><td>attributes of R whose values must appear as a key value in S (or be NULL)</td><td>Enroll.sid → Student.sid</td></tr>
+<tr><td>Surrogate key</td><td>a system-generated identifier with no meaning (auto-increment id)</td><td>row_id</td></tr>
+</tbody></table></div>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 230" role="img" aria-label="Key hierarchy as nested sets">
+  <rect class="box plain" x="20" y="14" width="720" height="200" rx="16"/>
+  <text class="txt small muted" x="36" y="36">all 2ⁿ − 1 non-empty attribute subsets</text>
+  <ellipse class="box c3" cx="400" cy="125" rx="300" ry="80"/>
+  <text class="txt small c3" x="150" y="100">superkeys (unique)</text>
+  <ellipse class="box c4" cx="450" cy="130" rx="180" ry="52"/>
+  <text class="txt small c4" x="300" y="120">candidate keys</text><text class="txt tiny c4" x="300" y="136">(minimal)</text>
+  <ellipse class="box c1" cx="520" cy="132" rx="60" ry="28"/>
+  <text class="txt small c1 mid bold" x="520" y="136">primary</text>
+  <text class="txt tiny muted" x="600" y="196">every PK ⊂ CK ⊂ SK, never the reverse</text>
+</svg>
+<figcaption><b>Figure 2.2</b> Primary key ⊆ candidate keys ⊆ superkeys. Every relation has at least one candidate key, because the set of all attributes is always a superkey (no duplicate tuples).</figcaption>
+</figure>
+
+<div class="callout remember">
+  <div class="callout-title">Keys are properties of the schema, not of today's data</div>
+  <p>A key is a constraint that must hold for <em>every</em> legal instance. Looking at one instance you can only say "X is <em>not</em> a key"
+  (two rows agree on X) or "X <em>may be</em> a key" (no counter-example in this instance). Example instance:</p>
+  <div class="tbl-wrap"><table class="tbl rel dense"><thead><tr><th>A</th><th>B</th><th>C</th><th>D</th></tr></thead><tbody>
+  <tr><td>a1</td><td>b1</td><td>c1</td><td>d1</td></tr><tr><td>a1</td><td>b2</td><td>c2</td><td>d1</td></tr>
+  <tr><td>a2</td><td>b1</td><td>c2</td><td>d2</td></tr><tr><td>a3</td><td>b2</td><td>c1</td><td>d2</td></tr></tbody></table></div>
+  <p>No single attribute is unique; AD fails (rows 1, 2). Every other pair — AB, AC, BC, BD, CD — is unique here, so each <em>could</em> be a
+  candidate key; the instance cannot tell which ones really are.</p>
+</div>
+
+<h3>Foreign keys</h3>
+<figure class="diagram">
+<svg viewBox="0 0 760 170" role="img" aria-label="Foreign key from Emp.dno to Dept.dno">
+  <text class="txt bold" x="40" y="30">Emp (referencing / child)</text>
+  <rect class="box plain" x="40" y="40" width="300" height="28"/><text class="txt mid bold small" x="90" y="59">eid</text><text class="txt mid bold small" x="180" y="59">name</text><text class="txt mid bold small" x="280" y="59">dno</text>
+  <line class="ln thin" x1="78" y1="62" x2="102" y2="62"/>
+  <rect class="box plain" x="40" y="68" width="300" height="26"/><text class="txt mid small" x="90" y="86">1</text><text class="txt mid small" x="180" y="86">Ann</text><text class="txt mid small c1" x="280" y="86">10</text>
+  <rect class="box plain" x="40" y="94" width="300" height="26"/><text class="txt mid small" x="90" y="112">2</text><text class="txt mid small" x="180" y="112">Bob</text><text class="txt mid small c1" x="280" y="112">20</text>
+  <rect class="box plain" x="40" y="120" width="300" height="26"/><text class="txt mid small" x="90" y="138">3</text><text class="txt mid small" x="180" y="138">Cid</text><text class="txt mid small muted" x="280" y="138">NULL</text>
+  <text class="txt bold" x="480" y="30">Dept (referenced / parent)</text>
+  <rect class="box plain" x="480" y="40" width="220" height="28"/><text class="txt mid bold small" x="530" y="59">dno</text><text class="txt mid bold small" x="640" y="59">dname</text>
+  <line class="ln thin" x1="518" y1="62" x2="542" y2="62"/>
+  <rect class="box plain" x="480" y="68" width="220" height="26"/><text class="txt mid small c1" x="530" y="86">10</text><text class="txt mid small" x="640" y="86">CS</text>
+  <rect class="box plain" x="480" y="94" width="220" height="26"/><text class="txt mid small c1" x="530" y="112">20</text><text class="txt mid small" x="640" y="112">EE</text>
+  <rect class="box plain" x="480" y="120" width="220" height="26"/><text class="txt mid small" x="530" y="138">30</text><text class="txt mid small" x="640" y="138">ME</text>
+  <path class="ln c1" d="M300,81 C400,81 420,81 505,81" marker-end="url(#arr-c1)"/>
+  <path class="ln c1" d="M300,107 C400,107 420,107 505,107" marker-end="url(#arr-c1)"/>
+  <text class="txt tiny muted" x="360" y="160">NULL FK = "no department yet" (allowed unless NOT NULL); dept 30 may have no employees</text>
+</svg>
+<figcaption><b>Figure 2.3</b> A foreign key Emp.dno → Dept.dno. Every non-NULL dno in Emp must appear in Dept; the reverse is not required.</figcaption>
+</figure>
+
+<ul>
+<li>The referenced attributes must be a <strong>candidate key</strong> (PRIMARY KEY or UNIQUE) of the referenced relation; same number of attributes,
+compatible domains. The FK need not have the same name.</li>
+<li>An FK may be part of the referencing relation's own key (Enroll(<u>sid, cid</u>) with both FKs) — then it cannot be NULL.</li>
+<li>An FK may reference its own relation (<b>self-referencing</b>: Emp.mgr → Emp.eid).</li>
+<li>Two relations may reference each other (Emp.dno → Dept, Dept.mgr → Emp): inserts then need NULLs or <em>deferred</em> constraint checking.</li>
+</ul>
+</section>
+
+<!-- ============================================================ -->
+<section id="counting-keys">
+<h2>Counting superkeys and candidate keys</h2>
+
+<p>Let R have n attributes. A superkey is any superset of a candidate key, so counting superkeys means counting the subsets that contain
+at least one candidate key.</p>
+
+<div class="formula">
+  <div class="f-name">One candidate key K, |K| = k</div>
+  <div class="f-expr">#superkeys = 2<sup>n − k</sup></div>
+  <div class="f-where">K must be present; each of the other n − k attributes is in or out.</div>
+</div>
+<div class="formula">
+  <div class="f-name">Two candidate keys K₁, K₂</div>
+  <div class="f-expr">#superkeys = 2<sup>n − |K₁|</sup> + 2<sup>n − |K₂|</sup> − 2<sup>n − |K₁ ∪ K₂|</sup></div>
+  <div class="f-where">Inclusion–exclusion: supersets of K₁, plus supersets of K₂, minus supersets of both (= supersets of K₁ ∪ K₂).</div>
+</div>
+<div class="formula">
+  <div class="f-name">Three candidate keys</div>
+  <div class="f-expr">|S₁| + |S₂| + |S₃| − |S₁₂| − |S₁₃| − |S₂₃| + |S₁₂₃|, where |S<sub>ij…</sub>| = 2<sup>n − |K<sub>i</sub> ∪ K<sub>j</sub> ∪ …|</sup></div>
+  <div class="f-where">All candidate keys are single attributes and there are m of them: 2<sup>n</sup> − 2<sup>n−m</sup>.</div>
+</div>
+
+<div class="tbl-wrap"><table class="tbl center-cols">
+<thead><tr><th>R</th><th>Candidate keys</th><th>Computation</th><th>#superkeys</th></tr></thead>
+<tbody>
+<tr><td>ABCD</td><td>A</td><td>2<sup>3</sup></td><td><b>8</b></td></tr>
+<tr><td>ABCDE</td><td>AB</td><td>2<sup>3</sup></td><td><b>8</b></td></tr>
+<tr><td>ABCD</td><td>A, B</td><td>8 + 8 − 4</td><td><b>12</b></td></tr>
+<tr><td>ABCDE</td><td>A, B</td><td>16 + 16 − 8</td><td><b>24</b></td></tr>
+<tr><td>ABCD</td><td>AB, CD</td><td>4 + 4 − 1</td><td><b>7</b></td></tr>
+<tr><td>ABCD</td><td>AB, BC</td><td>4 + 4 − 2 (ABC)</td><td><b>6</b></td></tr>
+<tr><td>ABCDEF</td><td>A, BC</td><td>32 + 16 − 8</td><td><b>40</b></td></tr>
+<tr><td>ABCDEF</td><td>AB, CD</td><td>16 + 16 − 4</td><td><b>28</b></td></tr>
+<tr><td>ABCD</td><td>A, B, C</td><td>3·8 − 3·4 + 2</td><td><b>14</b></td></tr>
+<tr><td>ABCD</td><td>A, B, C, D</td><td>2<sup>4</sup> − 1</td><td><b>15</b></td></tr>
+<tr><td>ABCDEF</td><td>AB, CD, EF</td><td>3·16 − 3·4 + 1</td><td><b>37</b></td></tr>
+</tbody></table></div>
+
+<div class="grid-2">
+<div class="card c2"><h4>Extremes</h4>
+<ul>
+<li>Maximum #superkeys on n attributes: <b>2<sup>n</sup> − 1</b> (every single attribute is a key).</li>
+<li>Minimum: <b>1</b> (only the whole schema is a key).</li>
+<li>Maximum #candidate keys: <b>C(n, ⌊n/2⌋)</b> — candidate keys form an antichain (none contains another); Sperner's theorem. n = 4 → 6, n = 5 → 10.</li>
+</ul></div>
+<div class="card c5"><h4>Usual GATE flow</h4>
+<ol class="steps">
+<li>Find all candidate keys from the FDs (closure: chapter 07).</li>
+<li>Attributes appearing on no right-hand side must be in every key.</li>
+<li>Apply the formula above for the number of keys found.</li>
+</ol></div>
+</div>
+
+<p>The calculator below finds the candidate keys and the superkey count for any FD set. Try changing the FDs (e.g. add <code>C -> A</code>):</p>
+
+<div class="fd-calc" data-show="keys superkeys">R(A, B, C, D, E)
+AB -> C
+C -> D
+D -> E
+E -> A</div>
+
+<p>Here B never appears on a right-hand side, so B is in every key; the keys are AB, BC, BD and BE, and there are <b>15</b> superkeys.
+Inclusion–exclusion over four keys is slow; count directly instead: a superkey is any set containing B and at least one of A, C, D, E,
+so 2<sup>4</sup> − 1 = 15.</p>
+
+<div class="fd-calc" data-show="keys superkeys">R(A, B, C, D, E, F)
+AB -> CD
+CD -> EF
+EF -> AB</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="integrity">
+<h2>Integrity constraints</h2>
+
+<p>An integrity constraint is a condition every legal database state must satisfy; the DBMS rejects (or repairs) an update that would
+violate it.</p>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Constraint</th><th>Rule</th><th>SQL</th></tr></thead>
+<tbody>
+<tr><td><strong>Domain</strong></td><td>each value is atomic and from dom(A) (type, range, NOT NULL)</td><td><code>age INT CHECK (age &gt;= 16)</code>, <code>NOT NULL</code></td></tr>
+<tr><td><strong>Key</strong> (uniqueness)</td><td>no two tuples agree on a candidate key</td><td><code>PRIMARY KEY</code>, <code>UNIQUE</code></td></tr>
+<tr><td><strong>Entity integrity</strong></td><td>no primary-key attribute is NULL</td><td>implied by <code>PRIMARY KEY</code></td></tr>
+<tr><td><strong>Referential integrity</strong></td><td>a non-NULL FK value must exist as a key value in the referenced relation</td><td><code>FOREIGN KEY … REFERENCES …</code></td></tr>
+<tr><td>Semantic / general</td><td>any business rule: salary ≤ manager's salary, total credits ≤ 30</td><td><code>CHECK</code>, <code>CREATE ASSERTION</code>, triggers</td></tr>
+<tr><td>Functional dependency</td><td>X → Y (chapter 07); a key constraint is the special case X → R</td><td>via keys / normalisation</td></tr>
+</tbody></table></div>
+
+<div class="callout note">
+  <div class="callout-title">NULL details in keys</div>
+  <ul>
+    <li><code>PRIMARY KEY</code> = <code>UNIQUE</code> + <code>NOT NULL</code>; only one per table.</li>
+    <li><code>UNIQUE</code> columns may hold NULLs; in standard SQL several NULLs do not clash, because NULL = NULL is not TRUE.</li>
+    <li>A composite FK with <em>any</em> NULL component is not checked (default MATCH SIMPLE).</li>
+  </ul>
+</div>
+
+<h3>Which operation can violate which constraint</h3>
+<p>R (referencing, holds FK) → S (referenced, holds the key).</p>
+<div class="tbl-wrap"><table class="tbl center-cols">
+<thead><tr><th>Operation</th><th>Domain</th><th>Key</th><th>Entity</th><th>Referential</th><th>Remark</th></tr></thead>
+<tbody>
+<tr><td>INSERT into S (parent)</td><td class="yes">✔</td><td class="yes">✔</td><td class="yes">✔</td><td class="no">✘</td><td>a new parent harms no child</td></tr>
+<tr><td>INSERT into R (child)</td><td class="yes">✔</td><td class="yes">✔</td><td class="yes">✔</td><td class="yes">✔</td><td>FK value may not exist in S</td></tr>
+<tr><td>DELETE from R (child)</td><td class="no">✘</td><td class="no">✘</td><td class="no">✘</td><td class="no">✘</td><td>always safe</td></tr>
+<tr><td>DELETE from S (parent)</td><td class="no">✘</td><td class="no">✘</td><td class="no">✘</td><td class="yes">✔</td><td>children left dangling → referential action</td></tr>
+<tr><td>UPDATE FK of R</td><td class="yes">✔</td><td>if FK ⊆ key</td><td>if FK ⊆ PK</td><td class="yes">✔</td><td>new value may not exist</td></tr>
+<tr><td>UPDATE key of S</td><td class="yes">✔</td><td class="yes">✔</td><td class="yes">✔</td><td class="yes">✔</td><td>old value may be referenced → ON UPDATE action</td></tr>
+<tr><td>UPDATE a non-key attribute</td><td class="yes">✔</td><td class="no">✘</td><td class="no">✘</td><td class="no">✘</td><td>only domain / CHECK</td></tr>
+</tbody></table></div>
+
+<div class="drill" data-options="Domain|Key|Entity|Referential|None" data-title="Drill: which constraint is violated? Student(sid PK, name, age INT) · Enroll(sid FK→Student, cid, PK(sid, cid))">
+  <div class="drill-item" data-a="Referential" data-why="sid 99 does not exist in Student.">INSERT INTO Enroll VALUES (99, 'C1') when no student 99 exists</div>
+  <div class="drill-item" data-a="Entity" data-why="A primary-key attribute may never be NULL.">INSERT INTO Student VALUES (NULL, 'Ann', 20)</div>
+  <div class="drill-item" data-a="Key" data-why="A second tuple with sid = 1 breaks uniqueness of the primary key.">INSERT INTO Student VALUES (1, 'Zed', 19) when sid 1 already exists</div>
+  <div class="drill-item" data-a="Domain" data-why="'twenty' is not an INT.">UPDATE Student SET age = 'twenty' WHERE sid = 2</div>
+  <div class="drill-item" data-a="None" data-why="Deleting from the referencing relation can never violate a constraint (unless a CHECK/assertion counts rows).">DELETE FROM Enroll WHERE cid = 'C1'</div>
+  <div class="drill-item" data-a="Referential" data-why="Enroll rows for student 1 would dangle (with the default NO ACTION the delete is rejected).">DELETE FROM Student WHERE sid = 1 while Enroll has (1, 'C1')</div>
+  <div class="drill-item" data-a="None" data-why="A new parent tuple cannot create a dangling reference; sid 7 is new and not NULL.">INSERT INTO Student VALUES (7, 'Gia', 21)</div>
+  <div class="drill-item" data-a="Entity" data-why="sid is part of Enroll's primary key, so it cannot be NULL even though FKs may be NULL in general.">INSERT INTO Enroll VALUES (NULL, 'C2')</div>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="referential-actions">
+<h2>Referential actions: CASCADE, SET NULL, RESTRICT</h2>
+
+<pre><code class="sql">CREATE TABLE Emp (
+  eid  INT PRIMARY KEY,
+  dno  INT REFERENCES Dept(dno)  ON DELETE CASCADE  ON UPDATE CASCADE,
+  mgr  INT REFERENCES Emp(eid)   ON DELETE SET NULL
+);</code></pre>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Action</th><th>On DELETE of a referenced parent tuple</th><th>On UPDATE of the parent key</th></tr></thead>
+<tbody>
+<tr><td><strong>NO ACTION</strong> (default)</td><td>reject the delete if a child still refers to it (checked at the end of the statement; can be deferred to commit)</td><td>reject</td></tr>
+<tr><td><strong>RESTRICT</strong></td><td>reject immediately (no deferral) — for GATE the same as NO ACTION</td><td>reject</td></tr>
+<tr><td><strong>CASCADE</strong></td><td>delete the referencing child tuples too (recursively)</td><td>change the FK values in children to the new key</td></tr>
+<tr><td><strong>SET NULL</strong></td><td>set the children's FK to NULL (fails if the FK is NOT NULL or part of the PK)</td><td>set to NULL</td></tr>
+<tr><td><strong>SET DEFAULT</strong></td><td>set the FK to its default (the default must itself exist in the parent)</td><td>set to default</td></tr>
+</tbody></table></div>
+
+<div class="callout exam">
+  <div class="callout-title">The GATE cascade pattern</div>
+  <p>One relation R(A, C) where C is a foreign key referencing A with ON DELETE CASCADE. Deleting one tuple deletes every tuple whose C
+  equals the deleted A, then every tuple referring to <em>those</em>, and so on: a breadth-first walk of the "child" graph. Draw an arrow
+  C → A for each tuple and delete everything that can reach the starting tuple.</p>
+</div>
+
+<p>Tuples (A, C): (2,4), (3,4), (4,3), (5,2), (7,2), (9,5), (6,4). Delete (2,4):</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 200" role="img" aria-label="Cascade graph">
+  <g>
+    <rect class="box c5" x="40" y="80" width="70" height="34" rx="6"/><text class="txt mid bold" x="75" y="102">(2,4)</text>
+    <rect class="box c5" x="200" y="30" width="70" height="34" rx="6"/><text class="txt mid" x="235" y="52">(5,2)</text>
+    <rect class="box c5" x="200" y="130" width="70" height="34" rx="6"/><text class="txt mid" x="235" y="152">(7,2)</text>
+    <rect class="box c5" x="360" y="30" width="70" height="34" rx="6"/><text class="txt mid" x="395" y="52">(9,5)</text>
+    <line class="ln c5" x1="200" y1="47" x2="112" y2="92" marker-end="url(#arr-c5)"/>
+    <line class="ln c5" x1="200" y1="147" x2="112" y2="104" marker-end="url(#arr-c5)"/>
+    <line class="ln c5" x1="360" y1="47" x2="272" y2="47" marker-end="url(#arr-c5)"/>
+  </g>
+  <g>
+    <rect class="box plain" x="520" y="20" width="70" height="34" rx="6"/><text class="txt mid" x="555" y="42">(4,3)</text>
+    <rect class="box plain" x="520" y="140" width="70" height="34" rx="6"/><text class="txt mid" x="555" y="162">(3,4)</text>
+    <rect class="box plain" x="660" y="80" width="70" height="34" rx="6"/><text class="txt mid" x="695" y="102">(6,4)</text>
+    <path class="ln" d="M545,54 L545,138" marker-end="url(#arr)"/><path class="ln" d="M565,140 L565,56" marker-end="url(#arr)"/>
+    <line class="ln" x1="660" y1="97" x2="592" y2="40" marker-end="url(#arr)"/>
+  </g>
+  <text class="txt tiny muted" x="40" y="190">arrow child → parent (child's C = parent's A). Deleting (2,4) removes everything with an arrow path into it.</text>
+</svg>
+<figcaption><b>Figure 2.4</b> Deleting (2,4) also deletes (5,2), (7,2) and then (9,5): 3 additional tuples. (3,4), (4,3), (6,4) do not depend on A = 2.</figcaption>
+</figure>
+
+<p>Run it, then try <code>R: A = 3</code>: (3,4) and (4,3) reference each other, and every other tuple hangs below them, so all 7 tuples go.</p>
+
+<div class="fk-cascade" data-delete="R: A = 2">R(A, C)
+2 | 4
+3 | 4
+4 | 3
+5 | 2
+7 | 2
+9 | 5
+6 | 4
+---
+fk R(C) -> R(A) on delete cascade</div>
+
+<h3>Several tables, mixed actions</h3>
+<p>Dept ← Emp (CASCADE), Emp.mgr → Emp (CASCADE), Proj.eid → Emp (SET NULL). Deleting department 10 deletes employees 1 and 2, then (through
+mgr) 3 and 4 who work in department 20, and nulls the project leads P1 and P2. Change the Proj line to <code>on delete restrict</code> and
+the <em>whole</em> statement is rejected: a single DELETE is atomic.</p>
+
+<div class="fk-cascade" data-delete="Dept: dno = 10">Dept(dno, dname)
+10 | CS
+20 | EE
+30 | ME
+
+Emp(eid, dno, mgr)
+1 | 10 | NULL
+2 | 10 | 1
+3 | 20 | 1
+4 | 20 | 3
+5 | 30 | NULL
+
+Proj(pid, eid)
+P1 | 2
+P2 | 4
+P3 | 5
+---
+fk Emp(dno) -> Dept(dno) on delete cascade
+fk Emp(mgr) -> Emp(eid) on delete cascade
+fk Proj(eid) -> Emp(eid) on delete set null</div>
+
+<div class="callout trap">
+  <div class="callout-title">Traps with referential actions</div>
+  <ul>
+    <li>The action is attached to the <em>foreign key</em> (child side) but fires on changes to the <em>parent</em>.</li>
+    <li>Deleting a <b>child</b> never cascades upward to the parent.</li>
+    <li>SET NULL on Emp.mgr stops the chain: the subordinates survive with mgr = NULL.</li>
+    <li>If any FK on the path is RESTRICT / NO ACTION and a referencing tuple exists, nothing at all is deleted.</li>
+    <li>Cycles (3 → 4 → 3) do not loop forever: each tuple is deleted once.</li>
+  </ul>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="codd">
+<h2>Codd's rules and the relational model's place</h2>
+<p>Codd (1985) listed twelve rules (plus rule 0) that a system must meet to be called fully relational. No commercial DBMS meets all of
+them; GATE asks at most a definition.</p>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>#</th><th>Rule</th><th>Gist</th></tr></thead>
+<tbody>
+<tr><td>0</td><td>Foundation</td><td>the system manages data entirely through relational capabilities</td></tr>
+<tr><td>1</td><td>Information</td><td>all data is represented as values in tables</td></tr>
+<tr><td>2</td><td>Guaranteed access</td><td>every value reachable by table name + primary key + column name</td></tr>
+<tr><td>3</td><td>Systematic NULLs</td><td>NULL supported uniformly, distinct from 0 or empty string</td></tr>
+<tr><td>4</td><td>Active online catalog</td><td>metadata stored in tables, queried with the same language</td></tr>
+<tr><td>5</td><td>Comprehensive data sublanguage</td><td>one language for definition, manipulation, constraints, transactions</td></tr>
+<tr><td>6</td><td>View updating</td><td>views that are theoretically updatable are updatable</td></tr>
+<tr><td>7</td><td>High-level insert/update/delete</td><td>set-at-a-time operations</td></tr>
+<tr><td>8, 9</td><td>Physical / logical data independence</td><td>applications unaffected by storage or (most) schema changes</td></tr>
+<tr><td>10</td><td>Integrity independence</td><td>constraints stored in the catalog, not in programs</td></tr>
+<tr><td>11</td><td>Distribution independence</td><td>applications unaware of data distribution</td></tr>
+<tr><td>12</td><td>Non-subversion</td><td>a low-level interface cannot bypass integrity rules</td></tr>
+</tbody></table></div>
+<p>Compared with the earlier <b>hierarchical</b> (IMS: trees of records, parent–child pointers) and <b>network</b> (CODASYL: record graphs with
+owner–member sets) models, the relational model has no physical pointers in the logical model: relationships are expressed by matching
+values (foreign keys), and queries are declarative and set-oriented, which gives data independence.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="worked">
+<h2>Worked GATE-style problems</h2>
+
+<div class="q nat" data-answer="12">
+  <div class="q-head"><span class="q-num">W1</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Relation R(A, B, C, D) has exactly two candidate keys, A and B. The number of superkeys of R is ____.</p>
+  <details class="solution"><summary>Solution</summary><div><p>Supersets of A: 2<sup>3</sup> = 8; of B: 8; of both (AB): 2<sup>2</sup> = 4.
+  8 + 8 − 4 = <span class="ans">12</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="7">
+  <div class="q-head"><span class="q-num">W2</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>R(A, B, C, D) has candidate keys AB and CD only. Number of superkeys?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Supersets of AB: 2<sup>2</sup> = 4 (AB, ABC, ABD, ABCD); of CD: 4; of AB ∪ CD = ABCD: 1.
+  4 + 4 − 1 = <span class="ans">7</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="6">
+  <div class="q-head"><span class="q-num">W3</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>R(A, B, C, D) has candidate keys AB and BC only. Number of superkeys?</p>
+  <details class="solution"><summary>Solution</summary><div><p>4 + 4 − 2<sup>4−3</sup> = 4 + 4 − 2 = <span class="ans">6</span>
+  (AB, ABC, ABD, ABCD, BC, BCD).</p></div></details>
+</div>
+
+<div class="q nat" data-answer="14">
+  <div class="q-head"><span class="q-num">W4</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>In R(A, B, C, D) the FDs A → BCD, B → ACD and C → ABD hold. How many superkeys does R have?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Candidate keys A, B, C (each determines everything; D alone determines nothing).
+  Inclusion–exclusion: 3·2<sup>3</sup> − 3·2<sup>2</sup> + 2<sup>1</sup> = 24 − 12 + 2 = <span class="ans">14</span>. Shortcut: all subsets (15) minus those avoiding A, B and C (only {D}) = 14.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="40">
+  <div class="q-head"><span class="q-num">W5</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>R(A, B, C, D, E, F) has candidate keys A and BC. Number of superkeys?</p>
+  <details class="solution"><summary>Solution</summary><div><p>2<sup>5</sup> + 2<sup>4</sup> − 2<sup>6−3</sup> = 32 + 16 − 8 = <span class="ans">40</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="15">
+  <div class="q-head"><span class="q-num">W6</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>R(A, B, C, D, E) with FDs AB → C, C → D, D → E, E → A. Number of superkeys?</p>
+  <details class="solution"><summary>Solution</summary><div><ol class="steps">
+  <li>B appears on no right side → in every key. B⁺ = B, so B alone is not a key.</li>
+  <li>(AB)⁺ = ABCDE, (BC)⁺ = BCDEA, (BD)⁺ = BDEAC, (BE)⁺ = BEACD: keys AB, BC, BD, BE.</li>
+  <li>A set is a superkey iff it contains B and at least one of A, C, D, E: 2<sup>4</sup> − 1 = <span class="ans">15</span> (the calculator in §3 agrees).</li></ol></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W7</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>The instance of R(A, B, C, D) shown in §2 (rows a1 b1 c1 d1, a1 b2 c2 d1, a2 b1 c2 d2, a3 b2 c1 d2) is legal. Which attribute set can
+  <em>not</em> be a candidate key of R?</p>
+  <ol class="opts"><li>AB</li><li>AD</li><li>BC</li><li>CD</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Rows 1 and 2 share (a1, d1), so AD is not even a superkey. The others are unique in this
+  instance and might be keys. <span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="3">
+  <div class="q-head"><span class="q-num">W8</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>R(A, C) holds (2,4), (3,4), (4,3), (5,2), (7,2), (9,5), (6,4). C is a foreign key referencing A with ON DELETE CASCADE. When (2,4) is
+  deleted, how many <em>additional</em> tuples are deleted?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Children of A = 2: (5,2), (7,2). Children of A = 5: (9,5). Children of 7 and 9: none.
+  Additional deletions {(5,2), (7,2), (9,5)}: <span class="ans">3</span> (Figure 2.4, first cascade widget).</p></div></details>
+</div>
+
+<div class="q nat" data-answer="6">
+  <div class="q-head"><span class="q-num">W9</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>Same relation and constraint as W8. If instead (3,4) is deleted, how many additional tuples are deleted?</p>
+  <details class="solution"><summary>Solution</summary><div><p>(4,3) refers to 3 → deleted; then everything referring to 4: (2,4), (6,4) (and (3,4),
+  already gone); then referring to 2: (5,2), (7,2); then to 5: (9,5). That is all 7 tuples, i.e. <span class="ans">6</span> additional ones.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">W10</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>R(a, b) has a foreign key b → S(c), where c is the primary key of S. Which operation can <em>never</em> violate referential integrity?</p>
+  <ol class="opts"><li>insert into R</li><li>delete from S</li><li>delete from R</li><li>update of S.c</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Removing a referencing tuple cannot leave any dangling reference. <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A,C,D">
+  <div class="q-head"><span class="q-num">W11</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>Which statements about keys are true?</p>
+  <ol class="opts"><li>Every candidate key is a superkey</li><li>Every superkey is a candidate key</li><li>A relation can have several candidate keys but only one primary key</li><li>A prime attribute belongs to at least one candidate key</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>B fails: {sid, name} is a superkey but not minimal. <span class="ans">A, C, D</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="64">
+  <div class="q-head"><span class="q-num">W12</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>R(A, B) with dom(A) = {0, 1} and dom(B) = {x, y, z}. How many distinct relation instances of R are possible (the empty one included)?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Possible tuples = 2 × 3 = 6; any subset is an instance: 2<sup>6</sup> = <span class="ans">64</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="2">
+  <div class="q-head"><span class="q-num">W13</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>Using the three-table database of §5 (Dept, Emp, Proj, actions CASCADE / CASCADE / SET NULL), how many tuples are deleted from <em>Emp</em>
+  by <code>DELETE FROM Dept WHERE dno = 20</code>?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Emp rows with dno = 20: eid 3 and 4. Who has mgr 3 or 4? Only 4 (mgr = 3), already deleted.
+  So <span class="ans">2</span> Emp tuples; Proj P2 (eid 4) gets eid = NULL. Check it by typing <code>Dept: dno = 20</code> in the widget.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">W14</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Enroll(sid, cid, grade) has primary key (sid, cid) and sid references Student ON DELETE SET NULL. Deleting a student who has enrolments</p>
+  <ol class="opts"><li>sets sid to NULL in the enrolments</li><li>deletes the enrolments</li><li>succeeds and leaves dangling sids</li><li>fails, because sid is part of the primary key and cannot be NULL</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>SET NULL would break entity integrity. Most systems reject such a declaration outright; if allowed, the delete fails. <span class="ans">D</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W15</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>The maximum number of candidate keys a relation with 6 attributes can have is</p>
+  <ol class="opts"><li>6</li><li>20</li><li>63</li><li>64</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Keys cannot contain each other; the largest such family is all 3-subsets: C(6, 3) = 20. <span class="ans">B</span>.
+  (63 is the maximum number of <em>superkeys</em>.)</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">W16</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>Emp(eid, dno) with dno → Dept(dno) ON DELETE NO ACTION and Dept(dno, mgr) with mgr → Emp(eid) ON DELETE NO ACTION, both FKs NOT NULL. To
+  load the first department and its first employee</p>
+  <ol class="opts"><li>the constraints must be deferred to commit (or one FK made nullable) and both rows inserted in one transaction</li><li>insert Dept first, then Emp</li><li>insert Emp first, then Dept</li><li>it is impossible in any order</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Each row needs the other to exist already. With <code>DEFERRABLE INITIALLY DEFERRED</code> both checks run at commit, when both rows are there. <span class="ans">A</span>.</p></div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="practice">
+<h2>Practice set</h2>
+
+<div class="q nat" data-answer="8">
+  <div class="q-head"><span class="q-num">P1</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>R(A, B, C, D, E) has the single candidate key AB. Number of superkeys?</p>
+  <details class="solution"><summary>Solution</summary><div><p>2<sup>5−2</sup> = <span class="ans">8</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="24">
+  <div class="q-head"><span class="q-num">P2</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>R(A, B, C, D, E) has candidate keys A and B only. Number of superkeys?</p>
+  <details class="solution"><summary>Solution</summary><div><p>16 + 16 − 8 = <span class="ans">24</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="15">
+  <div class="q-head"><span class="q-num">P3</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>R(A, B, C, D) with A → B, B → C, C → D, D → A. Number of superkeys?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Every single attribute is a key, so every non-empty subset is a superkey: 2<sup>4</sup> − 1 = <span class="ans">15</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="28">
+  <div class="q-head"><span class="q-num">P4</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>R(A, B, C, D, E, F) has candidate keys AB and CD only. Number of superkeys?</p>
+  <details class="solution"><summary>Solution</summary><div><p>16 + 16 − 2<sup>2</sup> = <span class="ans">28</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="37">
+  <div class="q-head"><span class="q-num">P5</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>R(A, B, C, D, E, F) with AB → CD, CD → EF, EF → AB. Number of superkeys?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Keys AB, CD, EF (each determines the other two pairs). 3·16 − 3·4 + 1 = <span class="ans">37</span> (second calculator in §3).</p></div></details>
+</div>
+
+<div class="q nat" data-answer="7">
+  <div class="q-head"><span class="q-num">P6</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>R(A, B, C, D, E) with A → B, BC → E, DE → A. The candidate keys are ACD, BCD and CDE. Number of superkeys?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Each key has 3 attributes (4 supersets each). Pairwise unions have 4 attributes (2 each); the union of all three is ABCDE (1).
+  3·4 − 3·2 + 1 = <span class="ans">7</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P7</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>The degree of a relation is</p>
+  <ol class="opts"><li>the number of tuples</li><li>the number of candidate keys</li><li>the number of attributes</li><li>the number of foreign keys</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">C</span>. The number of tuples is the cardinality.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P8</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Entity integrity states that</p>
+  <ol class="opts"><li>foreign keys must match a primary key</li><li>no primary-key attribute may be NULL</li><li>every value comes from its domain</li><li>a relation has no duplicate tuples</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A,B">
+  <div class="q-head"><span class="q-num">P9</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>Emp.dno references Dept.dno (no referential action given). Which operations may violate referential integrity?</p>
+  <ol class="opts"><li>inserting an Emp tuple</li><li>deleting a Dept tuple</li><li>inserting a Dept tuple</li><li>deleting an Emp tuple</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Child insert and parent delete. <span class="ans">A, B</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">P10</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>A foreign key value</p>
+  <ol class="opts"><li>must be unique in the referencing relation</li><li>can never be NULL</li><li>must reference a non-key attribute</li><li>is either NULL or equal to some key value of the referenced relation</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">D</span>. Many employees share one dno, so FKs need not be unique.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="4">
+  <div class="q-head"><span class="q-num">P11</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>Emp(eid, mgr) holds (1, NULL), (2, 1), (3, 1), (4, 2), (5, 2), (6, 4), (7, 3); mgr references eid ON DELETE CASCADE. How many tuples does
+  deleting employee 2 remove in total?</p>
+  <details class="solution"><summary>Solution</summary><div><p>2, then its reports 4 and 5, then 6 (reports to 4): <span class="ans">4</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="1">
+  <div class="q-head"><span class="q-num">P12</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Same Emp instance as P11, but the action is ON DELETE SET NULL. How many tuples does deleting employee 2 remove?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Only employee 2; employees 4 and 5 get mgr = NULL. <span class="ans">1</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P13</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Looking at one instance of R, you find that no two tuples agree on attribute X. You can conclude that</p>
+  <ol class="opts"><li>X is a candidate key</li><li>X is the primary key</li><li>X may be a key; the instance does not rule it out</li><li>X is not a key</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="10">
+  <div class="q-head"><span class="q-num">P14</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Maximum number of candidate keys of a relation with 5 attributes?</p>
+  <details class="solution"><summary>Solution</summary><div><p>C(5, 2) = C(5, 3) = <span class="ans">10</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P15</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Which is guaranteed by the formal definition of a relation but not by an SQL table without a declared key?</p>
+  <ol class="opts"><li>no duplicate tuples</li><li>atomic values</li><li>a fixed number of columns</li><li>every column has a name</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>SQL tables are multisets. <span class="ans">A</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B,D">
+  <div class="q-head"><span class="q-num">P16</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>Which may contain a NULL in standard SQL?</p>
+  <ol class="opts"><li>a primary-key column</li><li>a foreign-key column not declared NOT NULL</li><li>a column of a composite primary key</li><li>a UNIQUE column not declared NOT NULL</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">B, D</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P17</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>With ON UPDATE CASCADE on Emp.dno → Dept.dno, the statement <code>UPDATE Dept SET dno = 99 WHERE dno = 10</code></p>
+  <ol class="opts"><li>is rejected if employees are in department 10</li><li>deletes the employees of department 10</li><li>changes dno to 99 in those employees' rows</li><li>sets their dno to NULL</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="0">
+  <div class="q-head"><span class="q-num">P18</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>In the three-table database of §5 with Proj.eid changed to ON DELETE RESTRICT, how many tuples does <code>DELETE FROM Dept WHERE dno = 30</code> remove?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Dept 30 cascades to Emp 5, but P3 still references employee 5 and that FK is RESTRICT: the whole statement is rolled back.
+  <span class="ans">0</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">P19</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Codd's guaranteed-access rule says every value is reachable by</p>
+  <ol class="opts"><li>a pointer chain</li><li>the row number</li><li>a hash function</li><li>table name, primary-key value and column name</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">D</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="256">
+  <div class="q-head"><span class="q-num">P20</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>R(A, B, C) where each attribute has domain {0, 1}. How many distinct instances of R are possible (the empty one included)?</p>
+  <details class="solution"><summary>Solution</summary><div><p>2·2·2 = 8 possible tuples; each is in or out: 2<sup>8</sup> = <span class="ans">256</span>.</p></div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="revision">
+<h2>Traps and quick revision</h2>
+
+<div class="callout trap">
+  <div class="callout-title">Mistakes that cost marks</div>
+  <ul>
+    <li>Confusing degree (columns) with cardinality (rows).</li>
+    <li>Forgetting to subtract the overlap when two keys share supersets.</li>
+    <li>Using |K₁| + |K₂| instead of |K₁ ∪ K₂| in the overlap term when the keys share attributes (AB, BC → overlap 2<sup>n−3</sup>).</li>
+    <li>Declaring "X is a key" from one instance.</li>
+    <li>Thinking FK values must be unique, or can never be NULL.</li>
+    <li>Thinking a child delete can cascade to the parent.</li>
+    <li>Stopping a cascade after one level, or missing the cycle that deletes everything.</li>
+    <li>Forgetting that one RESTRICT on the path cancels the whole DELETE.</li>
+  </ul>
+</div>
+
+<div class="quick-rev">
+  <ul>
+    <li>Relation ⊆ D₁ × … × Dₙ: a set of tuples; degree = n, cardinality = #tuples.</li>
+    <li>Schema = intension (stable); instance = extension (changes).</li>
+    <li>No duplicate tuples, unordered rows, atomic values.</li>
+    <li>#possible instances = 2<sup>|D₁|·…·|Dₙ|</sup>.</li>
+    <li>NULL = unknown / inapplicable; comparisons give UNKNOWN.</li>
+    <li>Superkey: unique; candidate key: minimal superkey; primary key: chosen CK, NOT NULL.</li>
+    <li>Alternate key = candidate key not chosen; prime attribute = in some CK.</li>
+    <li>The whole schema is always a superkey ⇒ every relation has ≥ 1 candidate key.</li>
+    <li>One key of size k: 2<sup>n−k</sup> superkeys.</li>
+    <li>Two keys: 2<sup>n−|K₁|</sup> + 2<sup>n−|K₂|</sup> − 2<sup>n−|K₁∪K₂|</sup>.</li>
+    <li>m single-attribute keys: 2<sup>n</sup> − 2<sup>n−m</sup>.</li>
+    <li>Max superkeys 2<sup>n</sup> − 1; max candidate keys C(n, ⌊n/2⌋).</li>
+    <li>Attributes on no right-hand side are in every key.</li>
+    <li>An instance can disprove a key, never prove one.</li>
+    <li>FK: NULL or an existing candidate-key value of the referenced relation; may be self-referencing.</li>
+    <li>Constraints: domain, key, entity (PK ≠ NULL), referential, general (CHECK / assertion).</li>
+    <li>Referential integrity is threatened by child INSERT/UPDATE and parent DELETE/UPDATE.</li>
+    <li>Default action NO ACTION / RESTRICT = reject.</li>
+    <li>CASCADE deletes children recursively; SET NULL stops the chain; SET NULL impossible on PK columns.</li>
+    <li>One DELETE statement is atomic: any rejection undoes every cascaded change.</li>
+    <li>Mutually referencing tables need deferred constraints or nullable FKs.</li>
+  </ul>
+</div>
+</section>
+
+</main>
+
+<aside id="toc" aria-label="On this page"></aside>
+</div>
+
+<script src="assets/db-core.js"></script>
+<script src="assets/db-rel.js"></script>
+<script src="assets/db-fd.js"></script>
+<script src="assets/db-store.js"></script>
+<script src="assets/db-tx.js"></script>
+</body>
+</html>
