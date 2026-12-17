@@ -1,0 +1,1312 @@
+<header class="chapter-hero">
+  <div class="eyebrow">Chapter 07 · Sequential circuits</div>
+  <h1>Latches &amp; Flip-Flops</h1>
+  <p class="lede">A combinational circuit forgets; a sequential circuit remembers. Memory comes from feedback: two cross-coupled gates hold one bit.
+  This chapter builds that bit from the ground up (SR latch with NOR and NAND gates, the gated SR and D latches), then makes it change only at a
+  clock edge (master–slave and edge-triggered flip-flops). It covers the four flip-flops D, T, JK and SR with their characteristic tables,
+  characteristic equations, excitation tables and state diagrams; the race-around problem; asynchronous preset and clear; converting one
+  flip-flop into another; and the timing numbers GATE asks about: setup, hold, clock-to-Q, clock skew and the maximum clock frequency.
+  Counters and registers (ch 08) and FSM design (ch 09) are built on these parts.</p>
+  <div class="meta-row">
+    <span class="chip c1"><b>Syllabus</b> Design of sequential circuits (storage elements)</span>
+    <span class="chip c4"><b>GATE weight</b> ≈ 1–2 marks per paper (with ch 08–09)</span>
+    <span class="chip c2"><b>Reading</b> ~2.5 h</span>
+  </div>
+</header>
+
+<div class="radar">
+  <div class="radar-title">🎯 Exam radar: how GATE tests this chapter</div>
+  <ul>
+    <li><span class="r-topic">Q after a sequence of inputs / clocks</span><span class="r-bar" style="--v:85%"></span><span class="r-note">"Initially Q = 0; after the clock pulses with these J, K values Q is …"; feedback connections such as J = Q′, D = Q ⊕ X.</span></li>
+    <li><span class="r-topic">Timing diagrams</span><span class="r-bar" style="--v:65%"></span><span class="r-note">Latch vs flip-flop for the same D waveform, negative-edge triggering, asynchronous clear/preset pulses.</span></li>
+    <li><span class="r-topic">Characteristic / excitation tables</span><span class="r-bar" style="--v:60%"></span><span class="r-note">JK: Q⁺ = JQ′ + K′Q; excitation entries 0X, 1X, X1, X0; a "new" flip-flop defined by a table.</span></li>
+    <li><span class="r-topic">Flip-flop conversion</span><span class="r-bar" style="--v:45%"></span><span class="r-note">"Which gate turns a D flip-flop into a T flip-flop?" (XOR); JK → T (tie J = K).</span></li>
+    <li><span class="r-topic">Timing numericals</span><span class="r-bar" style="--v:45%"></span><span class="r-note">Maximum clock frequency = 1/(t<sub>clk-Q</sub> + t<sub>comb</sub> + t<sub>setup</sub>); hold check; clock skew.</span></li>
+    <li><span class="r-topic">Latch circuits from gates / MUX</span><span class="r-bar" style="--v:35%"></span><span class="r-note">NOR / NAND latch states, forbidden input, a 2:1 MUX with feedback.</span></li>
+  </ul>
+</div>
+
+<!-- ============================================================ -->
+<section id="sequential">
+<h2>Combinational vs sequential: where memory comes from</h2>
+
+<div class="grid-2">
+  <div class="card">
+    <h4>Combinational</h4>
+    <p>Output = f(present inputs). No feedback loops, no memory. Adders, MUXes, decoders, comparators (ch 05–06). Described by a truth table.</p>
+  </div>
+  <div class="card">
+    <h4>Sequential</h4>
+    <p>Output = f(present inputs, <strong>present state</strong>). The state is stored by <strong>feedback</strong>. Latches, flip-flops, registers,
+    counters, FSMs. Described by a state table or state diagram.</p>
+  </div>
+</div>
+
+<p>A circuit is sequential exactly when some gate output feeds back, directly or through other gates, to its own input. The simplest loop, two
+inverters in a ring, already stores a bit (Q and Q′ hold each other up) but has no way to change it. Replace the inverters by NOR or NAND gates
+and the second input of each gate becomes a "write" input: that is the SR latch.</p>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Kind</th><th>Changes output…</th><th>Clock input</th><th>Examples</th></tr></thead>
+<tbody>
+<tr><td>Latch (ungated)</td><td>whenever the inputs change</td><td>none</td><td>SR (NOR), S′R′ (NAND)</td></tr>
+<tr><td>Gated latch (level-sensitive)</td><td>while the enable / clock is at its active level (transparent)</td><td>level</td><td>gated SR, gated D</td></tr>
+<tr><td>Flip-flop (edge-triggered)</td><td>only at the active clock edge</td><td>edge ↑ or ↓</td><td>D, T, JK, SR flip-flops</td></tr>
+<tr><td>Pulse-triggered (master–slave)</td><td>output appears at the end of the clock pulse</td><td>pulse</td><td>master–slave JK</td></tr>
+</tbody></table></div>
+
+<div class="callout note">
+  <div class="callout-title">Synchronous vs asynchronous sequential circuits</div>
+  <p><strong>Synchronous</strong>: all state elements are flip-flops driven by one clock; state changes only at clock edges. <strong>Asynchronous</strong>
+  (fundamental-mode): state changes whenever inputs change; the latches themselves are tiny asynchronous circuits, which is why they suffer from
+  races. GATE questions are almost always about synchronous circuits built from flip-flops.</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="sr-latch">
+<h2>The SR latch (NOR and NAND forms)</h2>
+
+<h3>NOR latch: active-high S and R</h3>
+
+<figure class="diagram">
+<svg viewBox="0 0 440 220" role="img" aria-label="SR latch built from two cross-coupled NOR gates">
+  <path class="wire" d="M60,42 H180"/>
+  <path class="wire" d="M60,168 H180"/>
+  <use href="#g-nor" class="c1" x="180" y="30" width="60" height="40"/>
+  <use href="#g-nor" class="c4" x="180" y="140" width="60" height="40"/>
+  <path class="wire hi" d="M240,50 H380"/>
+  <path class="wire" d="M240,160 H380"/>
+  <path class="wire hi" d="M280,50 V95 H150 V152 H180"/>
+  <path class="wire" d="M300,160 V115 H130 V58 H180"/>
+  <circle class="dot" cx="280" cy="50" r="3.2"/>
+  <circle class="dot" cx="300" cy="160" r="3.2"/>
+  <text class="txt bold end" x="52" y="46">R</text>
+  <text class="txt bold end" x="52" y="172">S</text>
+  <text class="txt bold" x="388" y="54">Q</text>
+  <text class="txt bold" x="388" y="164">Q′</text>
+  <text class="txt tiny muted mid" x="210" y="24">NOR 1</text>
+  <text class="txt tiny muted mid" x="210" y="200">NOR 2</text>
+  <text class="txt tiny muted" x="306" y="110">feedback</text>
+</svg>
+<figcaption>NOR SR latch: R enters the gate that drives Q, S enters the gate that drives Q′. Q = (R + Q′)′, Q′ = (S + Q)′.</figcaption>
+</figure>
+
+<p>A NOR gate outputs 0 as soon as any input is 1. So S = 1 forces Q′ = 0, which (with R = 0) makes Q = 1: <strong>set</strong>. R = 1 forces
+Q = 0 and then Q′ = 1: <strong>reset</strong>. With S = R = 0 each gate just inverts the other gate's output, and the loop keeps whatever it had:
+<strong>hold</strong>.</p>
+
+<div class="grid-2">
+<div class="tbl-wrap"><table class="tbl tt">
+<thead><tr><th>S</th><th>R</th><th>Q⁺</th><th>Q′⁺</th><th>State</th></tr></thead>
+<tbody>
+<tr><td>0</td><td>0</td><td>Q</td><td>Q′</td><td>hold (memory)</td></tr>
+<tr><td>0</td><td>1</td><td class="b0">0</td><td class="b1">1</td><td>reset</td></tr>
+<tr><td>1</td><td>0</td><td class="b1">1</td><td class="b0">0</td><td>set</td></tr>
+<tr><td>1</td><td>1</td><td class="bx">0</td><td class="bx">0</td><td>forbidden (Q = Q′ = 0)</td></tr>
+</tbody></table></div>
+<div class="tbl-wrap"><table class="tbl tt">
+<thead><tr><th>S′</th><th>R′</th><th>Q⁺</th><th>Q′⁺</th><th>State</th></tr></thead>
+<tbody>
+<tr><td>1</td><td>1</td><td>Q</td><td>Q′</td><td>hold (memory)</td></tr>
+<tr><td>1</td><td>0</td><td class="b0">0</td><td class="b1">1</td><td>reset</td></tr>
+<tr><td>0</td><td>1</td><td class="b1">1</td><td class="b0">0</td><td>set</td></tr>
+<tr><td>0</td><td>0</td><td class="bx">1</td><td class="bx">1</td><td>forbidden (Q = Q′ = 1)</td></tr>
+</tbody></table></div>
+</div>
+<p class="muted">Left: NOR latch (active-high inputs). Right: NAND latch, written S′R′ because its inputs are active-low.</p>
+
+<h3>NAND latch: active-low S′ and R′</h3>
+
+<figure class="diagram">
+<svg viewBox="0 0 440 220" role="img" aria-label="S-bar R-bar latch built from two cross-coupled NAND gates">
+  <path class="wire" d="M60,42 H180"/>
+  <path class="wire" d="M60,168 H180"/>
+  <use href="#g-nand" class="c2" x="180" y="30" width="60" height="40"/>
+  <use href="#g-nand" class="c5" x="180" y="140" width="60" height="40"/>
+  <path class="wire hi" d="M240,50 H380"/>
+  <path class="wire" d="M240,160 H380"/>
+  <path class="wire hi" d="M280,50 V95 H150 V152 H180"/>
+  <path class="wire" d="M300,160 V115 H130 V58 H180"/>
+  <circle class="dot" cx="280" cy="50" r="3.2"/>
+  <circle class="dot" cx="300" cy="160" r="3.2"/>
+  <text class="txt bold end" x="52" y="46">S′</text>
+  <text class="txt bold end" x="52" y="172">R′</text>
+  <text class="txt bold" x="388" y="54">Q</text>
+  <text class="txt bold" x="388" y="164">Q′</text>
+  <text class="txt tiny muted mid" x="210" y="24">NAND 1</text>
+  <text class="txt tiny muted mid" x="210" y="200">NAND 2</text>
+</svg>
+<figcaption>NAND S′R′ latch: S′ enters the gate that drives Q (the opposite placement to the NOR latch). Q = (S′·Q′)′, Q′ = (R′·Q)′.</figcaption>
+</figure>
+
+<p>A NAND gate outputs 1 as soon as any input is 0, so the NAND latch acts on a <strong>0</strong>: S′ = 0 sets, R′ = 0 resets, both 1 holds.
+The forbidden input is S′ = R′ = 0, which drives both outputs to 1.</p>
+
+<div class="callout trap">
+  <div class="callout-title">Why "forbidden"?</div>
+  <p>Two separate problems. (1) While S = R = 1 (NOR) the outputs are Q = Q′ = 0, so Q′ is not the complement of Q. (2) If S and R then return
+  to 0 <em>at the same time</em>, both gates try to go to 1 together and the loop races: the final state depends on which gate is faster, or the
+  latch oscillates / goes metastable. If one input returns first, the result is well defined (whichever input stays active longer wins).</p>
+</div>
+
+<div class="callout tip">
+  <div class="callout-title">How to recognise a latch in a gate circuit</div>
+  <p>Look for two gates each feeding the other. Cross-coupled NOR ⇒ active-high SR latch; cross-coupled NAND ⇒ active-low S′R′ latch. The input
+  on the gate that drives Q is R for NOR and S′ for NAND. A single gate with its output fed back also forms a latch: Q = B′(A + Q) is an SR latch
+  with set A and reset B in which reset wins when A = B = 1 (reset-dominant); Q = A + B′Q is set-dominant.</p>
+</div>
+
+<h3>Gated (clocked) SR latch</h3>
+<p>Put two AND gates (NOR form) or two NAND gates (NAND form) in front of the latch so S and R reach it only while the enable C (often the clock)
+is 1. With C = 0 the latch holds regardless of S and R; with C = 1 it behaves like the SR latch above. Built with NANDs: S′ = (S·C)′, R′ = (R·C)′,
+which also turns the active-low latch back into an active-high SR latch.</p>
+
+<div class="tbl-wrap"><table class="tbl tt">
+<thead><tr><th>C</th><th>S</th><th>R</th><th>Q⁺</th><th>Meaning</th></tr></thead>
+<tbody>
+<tr><td>0</td><td>X</td><td>X</td><td>Q</td><td>disabled: hold</td></tr>
+<tr><td>1</td><td>0</td><td>0</td><td>Q</td><td>hold</td></tr>
+<tr><td>1</td><td>0</td><td>1</td><td class="b0">0</td><td>reset</td></tr>
+<tr><td>1</td><td>1</td><td>0</td><td class="b1">1</td><td>set</td></tr>
+<tr><td>1</td><td>1</td><td>1</td><td class="bx">?</td><td>forbidden</td></tr>
+</tbody></table></div>
+
+<h3>Gated D latch: removing the forbidden input</h3>
+<p>Feed S = D and R = D′. Then S = R = 1 can never happen. While C = 1 the output follows D (the latch is <strong>transparent</strong>); when C
+goes to 0 the latch keeps the last value of D. Characteristic equation: <span class="fx">Q⁺ = C·D + C′·Q</span>.</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 600 230" role="img" aria-label="Gated D latch built from four NAND gates and an inverter">
+  <path class="wire" d="M40,42 H200"/>
+  <path class="wire" d="M70,42 V178 H110"/>
+  <circle class="dot" cx="70" cy="42" r="3.2"/>
+  <use href="#g-not" x="110" y="158" width="60" height="40"/>
+  <path class="wire" d="M170,178 H200"/>
+  <path class="wire c4" d="M40,110 H150 M150,58 V162 M150,58 H200 M150,162 H200"/>
+  <circle class="dot" cx="150" cy="110" r="3.2"/>
+  <use href="#g-nand" class="c1" x="200" y="30" width="60" height="40"/>
+  <use href="#g-nand" class="c1" x="200" y="150" width="60" height="40"/>
+  <path class="wire" d="M260,50 H300 V42 H360"/>
+  <path class="wire" d="M260,170 H300 V178 H360"/>
+  <use href="#g-nand" class="c2" x="360" y="30" width="60" height="40"/>
+  <use href="#g-nand" class="c2" x="360" y="150" width="60" height="40"/>
+  <path class="wire hi" d="M420,50 H560"/>
+  <path class="wire" d="M420,170 H560"/>
+  <path class="wire hi" d="M450,50 V105 H330 V162 H360"/>
+  <path class="wire" d="M470,170 V125 H315 V58 H360"/>
+  <circle class="dot" cx="450" cy="50" r="3.2"/>
+  <circle class="dot" cx="470" cy="170" r="3.2"/>
+  <text class="txt bold end" x="34" y="46">D</text>
+  <text class="txt bold end c4" x="34" y="114">C</text>
+  <text class="txt tiny muted" x="266" y="40">S′</text>
+  <text class="txt tiny muted" x="266" y="190">R′</text>
+  <text class="txt tiny muted" x="176" y="196">D′</text>
+  <text class="txt bold" x="566" y="54">Q</text>
+  <text class="txt bold" x="566" y="174">Q′</text>
+  <text class="txt tiny muted mid" x="230" y="222">steering gates</text>
+  <text class="txt tiny muted mid" x="390" y="222">S′R′ latch</text>
+</svg>
+<figcaption>Gated D latch. When C = 0 both steering NANDs output 1 (S′ = R′ = 1: hold). When C = 1, S′ = D′ and R′ = D, so Q = D.
+The inverter can be removed by feeding the lower steering gate from S′ instead of D′, giving the classic 4-NAND D latch.</figcaption>
+</figure>
+
+<div class="callout note">
+  <div class="callout-title">A 2:1 MUX with feedback is a D latch</div>
+  <p>Connect the MUX output Q back to input I<sub>0</sub>, put D on I<sub>1</sub> and the clock on the select line: Q = C·D + C′·Q, a
+  positive-level D latch. Swap the inputs (D on I<sub>0</sub>, Q on I<sub>1</sub>) and it is transparent while C = 0 (negative-level latch).
+  (A glitch-free version adds the consensus term D·Q.)</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="edge">
+<h2>Level-triggered vs edge-triggered</h2>
+
+<p>A latch is transparent for the whole time its clock is high, so input changes during that time ripple to the output and, through any feedback
+path, back to the input again. A <strong>flip-flop</strong> samples its input only at one instant, the active clock <strong>edge</strong>, and
+holds the output steady for the rest of the cycle. That is what makes synchronous design (one change per clock) possible.</p>
+
+<div class="callout remember">
+  <div class="callout-title">Convention used for every timing question in these notes</div>
+  <p>Time is drawn in equal units. A rising edge happens at the start of the unit in which clk first becomes 1. The flip-flop
+  <strong>samples its inputs from the unit just before the edge</strong> and shows the new Q from the unit of the edge onwards. A latch
+  follows its input during every unit in which clk = 1. The widgets below use the same rule, so you can type a question's waveform and check.</p>
+</div>
+
+<figure class="diagram">
+<svg viewBox="0 0 640 236" role="img" aria-label="Timing diagram comparing a D latch and a positive-edge D flip-flop for the same D waveform">
+  <line class="edge-mark" x1="150" y1="20" x2="150" y2="214"/>
+  <line class="edge-mark" x1="250" y1="20" x2="250" y2="214"/>
+  <line class="edge-mark" x1="350" y1="20" x2="350" y2="214"/>
+  <line class="edge-mark" x1="450" y1="20" x2="450" y2="214"/>
+  <line class="edge-mark" x1="550" y1="20" x2="550" y2="214"/>
+  <text class="txt bold end" x="88" y="48">clk</text>
+  <text class="txt bold end" x="88" y="98">D</text>
+  <text class="txt bold end" x="88" y="148">Q latch</text>
+  <text class="txt bold end" x="88" y="198">Q FF ↑</text>
+  <path class="wave" d="M100,56 H150 V30 H200 V56 H250 V30 H300 V56 H350 V30 H400 V56 H450 V30 H500 V56 H550 V30 H600"/>
+  <path class="wave c2" d="M100,106 H150 H200 V80 H250 H300 H350 V106 H400 H450 V80 H500 H550 V106 H600"/>
+  <path class="wave c4" d="M100,156 H150 H200 H250 V130 H300 H350 V156 H400 H450 V130 H500 H550 V156 H600"/>
+  <path class="wave c5" d="M100,206 H150 H200 H250 V180 H300 H350 H400 H450 V206 H500 H550 V180 H600"/>
+  <text class="txt tiny muted mid" x="125" y="228">0</text><text class="txt tiny muted mid" x="175" y="228">1</text>
+  <text class="txt tiny muted mid" x="225" y="228">2</text><text class="txt tiny muted mid" x="275" y="228">3</text>
+  <text class="txt tiny muted mid" x="325" y="228">4</text><text class="txt tiny muted mid" x="375" y="228">5</text>
+  <text class="txt tiny muted mid" x="425" y="228">6</text><text class="txt tiny muted mid" x="475" y="228">7</text>
+  <text class="txt tiny muted mid" x="525" y="228">8</text><text class="txt tiny muted mid" x="575" y="228">9</text>
+  <text class="txt tiny c3" x="154" y="16">↑1</text><text class="txt tiny c3" x="254" y="16">↑2</text>
+  <text class="txt tiny c3" x="354" y="16">↑3</text><text class="txt tiny c3" x="454" y="16">↑4</text>
+  <text class="txt tiny c3" x="554" y="16">↑5</text>
+</svg>
+<figcaption>Same D, two storage elements. The latch copies D whenever clk = 1 (units 1, 3, 5, 7, 9) and changes 4 times. The flip-flop changes
+only at the dashed rising edges, using D from the unit just before each edge (D = 0, 1, 1, 0, 1), and changes 3 times.</figcaption>
+</figure>
+
+<div class="ff-wave" data-type="Dlatch D" data-title="Latch vs flip-flop: same D, two outputs">
+clk: 0101010101
+D: 0011100110
+</div>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th></th><th>Latch</th><th>Flip-flop</th></tr></thead>
+<tbody>
+<tr><td>Sensitive to</td><td>clock level (transparent while enabled)</td><td>clock edge (opaque otherwise)</td></tr>
+<tr><td>Output changes</td><td>any time during the enable phase</td><td>only just after an active edge</td></tr>
+<tr><td>Cost</td><td>≈ 4 NAND gates (D latch)</td><td>≈ two latches (master–slave) or 6 NAND (edge-triggered D)</td></tr>
+<tr><td>Problem with feedback</td><td>races / race-around</td><td>none if timing constraints are met</td></tr>
+<tr><td>Symbol</td><td>plain C input</td><td>&gt; (triangle) on clock; bubble + triangle = negative edge</td></tr>
+</tbody></table></div>
+
+<p>How an edge-triggered flip-flop is built: two D latches in series, the first (master) transparent while clk = 0 and the second (slave)
+transparent while clk = 1. During clk = 0 the master follows D but the slave is closed; at the rising edge the master closes, holding the D it
+saw just before the edge, and the slave opens and passes it to Q. Swap the phases to get a negative-edge flip-flop. (The classic 6-NAND design
+of the 7474 achieves the same with three cross-coupled latches.)</p>
+
+<div class="ff-wave" data-type="D" data-edge="neg" data-title="Negative-edge D flip-flop: same D, falling edges">
+clk: 0101010101
+D: 0011100110
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="four-ff">
+<h2>The four flip-flops: D, T, JK, SR</h2>
+
+<p>Every flip-flop is described in four equivalent ways. The <strong>characteristic table</strong> says what Q⁺ (next state, after the edge) is for
+each input; the <strong>characteristic equation</strong> is that table as a Boolean function of the inputs and Q; the <strong>excitation table</strong>
+turns it around and says which inputs cause a given transition Q → Q⁺ (used in design, ch 08–09); the <strong>state diagram</strong> draws it.</p>
+
+<div class="grid-2">
+<div class="card">
+<h4>D (data / delay)</h4>
+<div class="tbl-wrap"><table class="tbl tt">
+<thead><tr><th>D</th><th>Q⁺</th></tr></thead>
+<tbody><tr><td>0</td><td class="b0">0</td></tr><tr><td>1</td><td class="b1">1</td></tr></tbody></table></div>
+<p>Q⁺ = D. Output is D delayed by one clock.</p>
+</div>
+<div class="card">
+<h4>T (toggle)</h4>
+<div class="tbl-wrap"><table class="tbl tt">
+<thead><tr><th>T</th><th>Q⁺</th></tr></thead>
+<tbody><tr><td>0</td><td>Q (hold)</td></tr><tr><td>1</td><td>Q′ (toggle)</td></tr></tbody></table></div>
+<p>Q⁺ = T ⊕ Q = TQ′ + T′Q. With T = 1, Q divides the clock frequency by 2.</p>
+</div>
+<div class="card">
+<h4>JK</h4>
+<div class="tbl-wrap"><table class="tbl tt">
+<thead><tr><th>J</th><th>K</th><th>Q⁺</th></tr></thead>
+<tbody><tr><td>0</td><td>0</td><td>Q (hold)</td></tr><tr><td>0</td><td>1</td><td class="b0">0 (reset)</td></tr>
+<tr><td>1</td><td>0</td><td class="b1">1 (set)</td></tr><tr><td>1</td><td>1</td><td>Q′ (toggle)</td></tr></tbody></table></div>
+<p>Q⁺ = JQ′ + K′Q. SR with the forbidden input turned into toggle.</p>
+</div>
+<div class="card">
+<h4>SR</h4>
+<div class="tbl-wrap"><table class="tbl tt">
+<thead><tr><th>S</th><th>R</th><th>Q⁺</th></tr></thead>
+<tbody><tr><td>0</td><td>0</td><td>Q (hold)</td></tr><tr><td>0</td><td>1</td><td class="b0">0 (reset)</td></tr>
+<tr><td>1</td><td>0</td><td class="b1">1 (set)</td></tr><tr><td>1</td><td>1</td><td class="bx">X (invalid)</td></tr></tbody></table></div>
+<p>Q⁺ = S + R′Q, with the constraint SR = 0.</p>
+</div>
+</div>
+
+<div class="formula">
+  <div class="f-name">Characteristic equations</div>
+  <div class="f-expr">D: Q⁺ = D &nbsp;&nbsp;·&nbsp;&nbsp; T: Q⁺ = T ⊕ Q &nbsp;&nbsp;·&nbsp;&nbsp; JK: Q⁺ = JQ′ + K′Q &nbsp;&nbsp;·&nbsp;&nbsp; SR: Q⁺ = S + R′Q (SR = 0)</div>
+  <div class="f-where">Q = present state, Q⁺ = next state (after the active edge). Derive any of them with a 3-variable K-map of the characteristic table.</div>
+</div>
+
+<h3>Excitation tables (the design view)</h3>
+<div class="tbl-wrap"><table class="tbl tt">
+<thead><tr><th>Q</th><th>Q⁺</th><th>D</th><th>T</th><th>J</th><th>K</th><th>S</th><th>R</th></tr></thead>
+<tbody>
+<tr><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td class="bx">X</td><td>0</td><td class="bx">X</td></tr>
+<tr><td>0</td><td>1</td><td>1</td><td>1</td><td>1</td><td class="bx">X</td><td>1</td><td>0</td></tr>
+<tr><td>1</td><td>0</td><td>0</td><td>1</td><td class="bx">X</td><td>1</td><td>0</td><td>1</td></tr>
+<tr><td>1</td><td>1</td><td>1</td><td>0</td><td class="bx">X</td><td>0</td><td class="bx">X</td><td>0</td></tr>
+</tbody></table></div>
+
+<div class="callout tip">
+  <div class="callout-title">Remembering the excitation table</div>
+  <ul>
+    <li><strong>D = Q⁺</strong> (copy the next state). <strong>T = Q ⊕ Q⁺</strong> (1 exactly when the state changes).</li>
+    <li><strong>JK</strong>: from Q = 0 only J matters (K = X), J = Q⁺. From Q = 1 only K matters (J = X), K = (Q⁺)′. Hence 0X, 1X, X1, X0.</li>
+    <li><strong>SR</strong>: to go 0 → 1 set (10), 1 → 0 reset (01); to stay at 0 just don't set (0X); to stay at 1 just don't reset (X0).</li>
+    <li>JK has the most don't-cares (two per row), which is why JK designs usually need the least logic.</li>
+  </ul>
+</div>
+
+<figure class="diagram">
+<svg viewBox="0 0 740 160" role="img" aria-label="State diagrams of D, T, JK and SR flip-flops">
+  <g transform="translate(5,0)">
+    <path class="ge" d="M35,63 C15,20 75,20 55,63" marker-end="url(#arr)"/>
+    <path class="ge" d="M125,63 C105,20 165,20 145,63" marker-end="url(#arr)"/>
+    <path class="ge c2" d="M62,70 Q90,42 118,70" marker-end="url(#arr-c2)"/>
+    <path class="ge c5" d="M118,90 Q90,118 62,90" marker-end="url(#arr-c5)"/>
+    <circle class="gv c1" cx="45" cy="80" r="20"/><text class="gl" x="45" y="80">0</text>
+    <circle class="gv c1" cx="135" cy="80" r="20"/><text class="gl" x="135" y="80">1</text>
+    <text class="txt tiny mid" x="45" y="22">D=0</text><text class="txt tiny mid" x="135" y="22">D=1</text>
+    <text class="txt tiny mid c2" x="90" y="48">D=1</text><text class="txt tiny mid c5" x="90" y="122">D=0</text>
+    <text class="txt small bold mid" x="90" y="150">D flip-flop</text>
+  </g>
+  <g transform="translate(190,0)">
+    <path class="ge" d="M35,63 C15,20 75,20 55,63" marker-end="url(#arr)"/>
+    <path class="ge" d="M125,63 C105,20 165,20 145,63" marker-end="url(#arr)"/>
+    <path class="ge c2" d="M62,70 Q90,42 118,70" marker-end="url(#arr-c2)"/>
+    <path class="ge c5" d="M118,90 Q90,118 62,90" marker-end="url(#arr-c5)"/>
+    <circle class="gv c4" cx="45" cy="80" r="20"/><text class="gl" x="45" y="80">0</text>
+    <circle class="gv c4" cx="135" cy="80" r="20"/><text class="gl" x="135" y="80">1</text>
+    <text class="txt tiny mid" x="45" y="22">T=0</text><text class="txt tiny mid" x="135" y="22">T=0</text>
+    <text class="txt tiny mid c2" x="90" y="48">T=1</text><text class="txt tiny mid c5" x="90" y="122">T=1</text>
+    <text class="txt small bold mid" x="90" y="150">T flip-flop</text>
+  </g>
+  <g transform="translate(375,0)">
+    <path class="ge" d="M35,63 C15,20 75,20 55,63" marker-end="url(#arr)"/>
+    <path class="ge" d="M125,63 C105,20 165,20 145,63" marker-end="url(#arr)"/>
+    <path class="ge c2" d="M62,70 Q90,42 118,70" marker-end="url(#arr-c2)"/>
+    <path class="ge c5" d="M118,90 Q90,118 62,90" marker-end="url(#arr-c5)"/>
+    <circle class="gv c2" cx="45" cy="80" r="20"/><text class="gl" x="45" y="80">0</text>
+    <circle class="gv c2" cx="135" cy="80" r="20"/><text class="gl" x="135" y="80">1</text>
+    <text class="txt tiny mid" x="45" y="22">JK=0X</text><text class="txt tiny mid" x="135" y="22">JK=X0</text>
+    <text class="txt tiny mid c2" x="90" y="48">JK=1X</text><text class="txt tiny mid c5" x="90" y="122">JK=X1</text>
+    <text class="txt small bold mid" x="90" y="150">JK flip-flop</text>
+  </g>
+  <g transform="translate(560,0)">
+    <path class="ge" d="M35,63 C15,20 75,20 55,63" marker-end="url(#arr)"/>
+    <path class="ge" d="M125,63 C105,20 165,20 145,63" marker-end="url(#arr)"/>
+    <path class="ge c2" d="M62,70 Q90,42 118,70" marker-end="url(#arr-c2)"/>
+    <path class="ge c5" d="M118,90 Q90,118 62,90" marker-end="url(#arr-c5)"/>
+    <circle class="gv c5" cx="45" cy="80" r="20"/><text class="gl" x="45" y="80">0</text>
+    <circle class="gv c5" cx="135" cy="80" r="20"/><text class="gl" x="135" y="80">1</text>
+    <text class="txt tiny mid" x="45" y="22">SR=0X</text><text class="txt tiny mid" x="135" y="22">SR=X0</text>
+    <text class="txt tiny mid c2" x="90" y="48">SR=10</text><text class="txt tiny mid c5" x="90" y="122">SR=01</text>
+    <text class="txt small bold mid" x="90" y="150">SR flip-flop</text>
+  </g>
+</svg>
+<figcaption>State diagrams of the four flip-flops (state = Q). The arc labels are exactly the excitation-table entries; X means "either value".</figcaption>
+</figure>
+
+<div class="ff-wave" data-type="JK" data-qbar="1" data-title="JK flip-flop: hold, set, reset, toggle">
+clk: 0101010101
+J: 1111001111
+K: 1100111111
+</div>
+
+<div class="ff-wave" data-type="T" data-title="T flip-flop: T = 1 toggles, T = 0 holds">
+clk: 0101010101
+T: 1100111100
+</div>
+
+<div class="ff-wave" data-type="SR SRlatch" data-title="SR flip-flop vs gated SR latch: the forbidden input">
+clk: 01010101
+S: 11000110
+R: 00011110
+</div>
+
+<p>In the last widget the flip-flop only meets S = R = 1 at its fourth edge (shown X), while the gated latch, transparent during every clk = 1
+unit, already meets it in unit 5 and is unknown from then on: the latch sees every input change during the enable phase.</p>
+
+<div class="drill" data-options="D|T|JK|SR" data-title="Drill: which flip-flop is it?">
+  <div class="drill-item" data-a="T" data-why="Q⁺ = T ⊕ Q: input 1 complements, input 0 holds.">Q⁺ = XQ′ + X′Q</div>
+  <div class="drill-item" data-a="JK" data-why="Two inputs, 11 toggles: JK.">Inputs 00 hold, 01 reset, 10 set, 11 toggle</div>
+  <div class="drill-item" data-a="SR" data-why="Two inputs, 11 not allowed: SR.">Inputs 00 hold, 01 reset, 10 set, 11 not allowed</div>
+  <div class="drill-item" data-a="D" data-why="Q⁺ does not depend on Q at all: a D flip-flop.">Next state equals the input, whatever Q is</div>
+  <div class="drill-item" data-a="D" data-why="A one-clock delay element is exactly the D flip-flop.">Used as a one-clock delay element</div>
+  <div class="drill-item" data-a="T" data-why="T = 1 halves the frequency.">Output frequency is half the clock frequency when its input is tied to 1</div>
+  <div class="drill-item" data-a="JK" data-why="0X, 1X, X1, X0 are the JK excitation entries.">Excitation entries 0X, 1X, X1, X0</div>
+  <div class="drill-item" data-a="SR" data-why="0X, 10, 01, X0 are the SR excitation entries.">Excitation entries 0X, 10, 01, X0</div>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="race">
+<h2>Race-around and the master–slave flip-flop</h2>
+
+<p>Build a JK latch (a gated SR latch with S = J·Q′ and R = K·Q, so the feedback blocks the forbidden case) and hold J = K = 1. While the clock is
+high the latch toggles, and the new Q immediately flows back through the feedback and toggles it again, every t<sub>pd</sub> seconds, until the
+clock falls. The final value is unpredictable: this is the <strong>race-around condition</strong>.</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 560 166" role="img" aria-label="Race-around: the JK latch output toggles repeatedly while the clock is high">
+  <text class="txt bold end" x="88" y="48">clk</text>
+  <text class="txt bold end" x="88" y="108">Q</text>
+  <path class="wave" d="M100,56 H140 V30 H180 H220 H260 H300 H340 H380 H420 V56 H460 H500"/>
+  <path class="wave c5" d="M100,116 H140 H180 V90 H220 V116 H260 V90 H300 V116 H340 V90 H380 V116 H420 H460 H500"/>
+  <line class="edge-mark" x1="140" y1="22" x2="140" y2="130"/>
+  <line class="edge-mark" x1="420" y1="22" x2="420" y2="130"/>
+  <path class="ln thin" d="M140,76 H180" marker-start="url(#arr)" marker-end="url(#arr)"/>
+  <text class="txt tiny mid" x="160" y="72">t<tspan dy="3" style="font-size:75%">pd</tspan></text>
+  <path class="ln thin c3" d="M140,140 H420" marker-start="url(#arr-c3)" marker-end="url(#arr-c3)"/>
+  <text class="txt tiny mid c3" x="280" y="158">pulse width t<tspan dy="3" style="font-size:75%">w</tspan><tspan dy="-3"> &gt; t</tspan><tspan dy="3" style="font-size:75%">pd</tspan><tspan dy="-3">: several toggles</tspan></text>
+  <text class="txt tiny muted" x="430" y="100">final Q depends</text>
+  <text class="txt tiny muted" x="430" y="112">on t<tspan dy="3" style="font-size:75%">w</tspan><tspan dy="-3">/t</tspan><tspan dy="3" style="font-size:75%">pd</tspan></text>
+</svg>
+<figcaption>J = K = 1 in a level-triggered JK latch: Q toggles once every propagation delay while clk = 1.</figcaption>
+</figure>
+
+<div class="callout thm">
+  <div class="callout-title">Avoiding race-around (three classic answers)</div>
+  <ol>
+    <li><strong>Narrow clock pulse</strong>: make the pulse width shorter than the latch's propagation delay, t<sub>w</sub> &lt; t<sub>pd</sub> &lt; T
+    (clock period). Only one toggle can happen per pulse. Hard to guarantee in practice.</li>
+    <li><strong>Master–slave</strong> construction: two latches with complementary clocks. The feedback comes from the slave, which is closed while
+    the master is open, so the loop is always broken.</li>
+    <li><strong>Edge-triggering</strong>: the flip-flop looks at J, K only at the edge.</li>
+  </ol>
+</div>
+
+<figure class="diagram">
+<svg viewBox="0 0 620 240" role="img" aria-label="Master-slave JK flip-flop block diagram">
+  <rect class="box c1" x="140" y="40" width="130" height="110" rx="6"/>
+  <rect class="box c2" x="360" y="40" width="130" height="110" rx="6"/>
+  <text class="txt bold mid" x="205" y="62">Master</text>
+  <text class="txt tiny muted mid" x="205" y="78">gated SR latch</text>
+  <text class="txt tiny muted mid" x="205" y="92">S = JQ′, R = KQ</text>
+  <text class="txt bold mid" x="425" y="62">Slave</text>
+  <text class="txt tiny muted mid" x="425" y="78">gated SR latch</text>
+  <path class="wire" d="M40,105 H140"/>
+  <path class="wire" d="M40,130 H140"/>
+  <text class="txt bold end" x="34" y="109">J</text>
+  <text class="txt bold end" x="34" y="134">K</text>
+  <path class="wire" d="M270,105 H360"/>
+  <path class="wire" d="M270,130 H360"/>
+  <text class="txt small" x="296" y="100">Y</text>
+  <text class="txt small" x="296" y="145">Y′</text>
+  <path class="wire hi" d="M490,105 H590"/>
+  <path class="wire" d="M490,130 H590"/>
+  <text class="txt bold" x="594" y="109">Q</text>
+  <text class="txt bold" x="594" y="134">Q′</text>
+  <path class="wire hi" d="M530,105 V22 H250 V40"/>
+  <path class="wire" d="M550,130 V12 H160 V40"/>
+  <circle class="dot" cx="530" cy="105" r="3.2"/>
+  <circle class="dot" cx="550" cy="130" r="3.2"/>
+  <text class="txt tiny muted" x="256" y="34">Q (gates K)</text>
+  <text class="txt tiny muted" x="166" y="34">Q′ (gates J)</text>
+  <path class="wire c4" d="M40,200 H300"/>
+  <path class="wire c4" d="M205,200 V150" marker-end="url(#arr-c4)"/>
+  <circle class="dot" cx="205" cy="200" r="3.2"/>
+  <use href="#g-not" class="c4" x="300" y="180" width="60" height="40"/>
+  <path class="wire c4" d="M360,200 H425 V150" marker-end="url(#arr-c4)"/>
+  <text class="txt bold end c4" x="34" y="204">CLK</text>
+  <text class="txt tiny c4" x="212" y="172">C = CLK</text>
+  <text class="txt tiny c4" x="432" y="172">C = CLK′</text>
+</svg>
+<figcaption>Master–slave JK. While CLK = 1 the master follows J, K (S = JQ′, R = KQ) and the slave is closed; when CLK falls the master freezes and
+the slave copies it, so Q changes once, at the falling edge. Feedback always comes from the (closed) slave, so race-around cannot happen.</figcaption>
+</figure>
+
+<div class="callout trap">
+  <div class="callout-title">Master–slave details that GATE likes</div>
+  <ul>
+    <li>With the master enabled on CLK = 1, the output changes at the <strong>falling</strong> edge (it is "pulse-triggered": data is taken during the
+    pulse, delivered at its end). With the master on CLK = 0, Q changes at the rising edge.</li>
+    <li><strong>Ones catching</strong>: in a master–slave JK, a short glitch J = 1 (with Q = 0) at any time during the high phase sets the master,
+    and it cannot be undone in the same pulse (K is gated by Q = 0). Edge-triggered flip-flops do not have this problem; keep J, K stable while
+    CLK = 1.</li>
+    <li>A master–slave D flip-flop (two D latches) has no ones catching: it is a true edge-triggered flip-flop.</li>
+  </ul>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="async">
+<h2>Asynchronous preset and clear</h2>
+
+<p>Real flip-flops have two extra inputs that act <strong>immediately</strong>, ignoring the clock: <strong>preset</strong> (PRE, forces Q = 1) and
+<strong>clear</strong> (CLR, forces Q = 0). They are usually active-low (drawn with a bubble: PRE′, CLR′) and are used to initialise a circuit at
+power-on. While either is active, the clock and the synchronous inputs are ignored.</p>
+
+<div class="grid-2">
+<figure class="diagram">
+<svg viewBox="0 0 280 200" role="img" aria-label="D flip-flop symbol with active-low preset and clear">
+  <rect class="box c1" x="80" y="40" width="110" height="120" rx="4"/>
+  <path class="wire" d="M30,75 H80"/>
+  <path class="wire c4" d="M30,125 H80"/>
+  <path class="ln thin" d="M80,117 L92,125 L80,133"/>
+  <text class="txt bold end" x="24" y="79">D</text>
+  <text class="txt bold end c4" x="24" y="129">clk</text>
+  <text class="txt small" x="88" y="79">D</text>
+  <text class="txt small" x="168" y="79">Q</text>
+  <text class="txt small" x="164" y="129">Q′</text>
+  <path class="wire hi" d="M190,75 H250"/>
+  <path class="wire" d="M190,125 H250"/>
+  <circle class="gv" cx="135" cy="35" r="5"/>
+  <path class="wire c5" d="M135,30 V8"/>
+  <circle class="gv" cx="135" cy="165" r="5"/>
+  <path class="wire c5" d="M135,170 V192"/>
+  <text class="txt small c5" x="142" y="18">PRE′</text>
+  <text class="txt small c5" x="142" y="190">CLR′</text>
+  <text class="txt tiny muted mid" x="135" y="104">D FF</text>
+</svg>
+<figcaption>Bubbles mark active-low asynchronous inputs; the triangle marks an edge-triggered clock.</figcaption>
+</figure>
+<div class="tbl-wrap"><table class="tbl tt">
+<thead><tr><th>PRE′</th><th>CLR′</th><th>clk</th><th>Q</th></tr></thead>
+<tbody>
+<tr><td>0</td><td>1</td><td>X</td><td class="b1">1 (preset now)</td></tr>
+<tr><td>1</td><td>0</td><td>X</td><td class="b0">0 (clear now)</td></tr>
+<tr><td>0</td><td>0</td><td>X</td><td class="bx">invalid (Q = Q′ = 1 in the 7474)</td></tr>
+<tr><td>1</td><td>1</td><td>↑</td><td>normal operation, Q⁺ = D</td></tr>
+</tbody></table></div>
+</div>
+
+<div class="callout exam">
+  <div class="callout-title">Reading a timing diagram with clear / preset</div>
+  <p>Mark the intervals where CLR′ or PRE′ is 0: Q is forced there regardless of edges, and any clock edge that falls inside such an interval is
+  ignored. After the asynchronous input is released, Q keeps the forced value until the next active edge.</p>
+</div>
+
+<div class="ff-wave" data-type="D" data-active="low" data-title="Active-low asynchronous clear on a D flip-flop (D held at 1)">
+clk: 0101010101
+D: 1111111111
+clr: 1111001111
+</div>
+
+<div class="ff-wave" data-type="T" data-active="low" data-edge="neg" data-title="Negative-edge T flip-flop (T = 1) with active-low clear">
+clk: 0101010101
+T: 1111111111
+clr: 1111101111
+</div>
+
+<p>In the second widget the falling edges are at units 2, 4, 6, 8. The clear pulse in unit 5 forces Q = 0 at once; the edge at unit 6 then
+toggles from 0 to 1 as usual. A <em>synchronous</em> clear, by contrast, is just logic in front of D (D<sub>eff</sub> = CLR′·D) and acts only at an edge.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="conversion">
+<h2>Converting one flip-flop into another</h2>
+
+<p>Given flip-flop type A (what you have), make it behave like type B (what you want) by putting logic in front of A's inputs. Method:</p>
+<ol class="steps">
+  <li>Write the characteristic table of the wanted flip-flop B: inputs of B and Q → Q⁺.</li>
+  <li>For each row, read the inputs A needs for the transition Q → Q⁺ from A's <strong>excitation table</strong>.</li>
+  <li>Minimise each of A's inputs as a function of (B's inputs, Q) with a K-map, using the X entries as don't-cares.</li>
+</ol>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Have \ want</th><th>D</th><th>T</th><th>JK</th><th>SR</th></tr></thead>
+<tbody>
+<tr><td><b>D</b></td><td>—</td><td>D = T ⊕ Q</td><td>D = JQ′ + K′Q</td><td>D = S + R′Q</td></tr>
+<tr><td><b>T</b></td><td>T = D ⊕ Q</td><td>—</td><td>T = JQ′ + KQ</td><td>T = SQ′ + RQ</td></tr>
+<tr><td><b>JK</b></td><td>J = D, K = D′</td><td>J = K = T</td><td>—</td><td>J = S, K = R</td></tr>
+<tr><td><b>SR</b></td><td>S = D, R = D′</td><td>S = TQ′, R = TQ</td><td>S = JQ′, R = KQ</td><td>—</td></tr>
+</tbody></table></div>
+
+<div class="callout tip">
+  <div class="callout-title">Shortcuts that answer most MCQs</div>
+  <ul>
+    <li><strong>Having a D</strong>: D = (the wanted characteristic equation). Having a D flip-flop means writing Q⁺ directly.</li>
+    <li><strong>Having a T</strong>: T = Q ⊕ (wanted Q⁺), because T must be 1 exactly when the state should change.</li>
+    <li><strong>Having a JK</strong>: J = K = T makes T; J = D, K = D′ makes D. A JK used as SR is just J = S, K = R.</li>
+    <li>The answer is not unique when don't-cares exist: J = TQ′, K = TQ also makes a T flip-flop from a JK.</li>
+  </ul>
+</div>
+
+<div class="ff-convert" data-from="JK" data-to="T"></div>
+<div class="ff-convert" data-from="D" data-to="T"></div>
+<div class="ff-convert" data-from="SR" data-to="JK"></div>
+<div class="ff-convert" data-from="T" data-to="D"></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="timing">
+<h2>Timing parameters: setup, hold, clock-to-Q, f<sub>max</sub>, skew</h2>
+
+<figure class="diagram">
+<svg viewBox="0 0 600 190" role="img" aria-label="Setup and hold window around a rising clock edge and clock-to-Q delay">
+  <rect class="box c3" x="240" y="62" width="100" height="36" style="fill-opacity:.35"/>
+  <text class="txt bold end" x="70" y="48">clk</text>
+  <text class="txt bold end" x="70" y="86">D</text>
+  <text class="txt bold end" x="70" y="140">Q</text>
+  <path class="wave" d="M90,56 H300 V30 H520"/>
+  <path class="wave c2" d="M90,66 H200 L210,94 H240 H340 H360 L370,66 H520"/>
+  <path class="wave c2" d="M90,94 H200 L210,66 H240 H340 H360 L370,94 H520"/>
+  <path class="wave c4" d="M90,148 H350 L360,122 H520"/>
+  <line class="edge-mark" x1="300" y1="20" x2="300" y2="168"/>
+  <path class="ln thin c3" d="M240,108 H300" marker-start="url(#arr-c3)" marker-end="url(#arr-c3)"/>
+  <path class="ln thin c3" d="M300,108 H340" marker-start="url(#arr-c3)" marker-end="url(#arr-c3)"/>
+  <text class="txt tiny mid c3" x="270" y="120">t<tspan dy="3" style="font-size:75%">setup</tspan></text>
+  <text class="txt tiny mid c3" x="320" y="120">t<tspan dy="3" style="font-size:75%">hold</tspan></text>
+  <path class="ln thin c4" d="M300,164 H355" marker-start="url(#arr-c4)" marker-end="url(#arr-c4)"/>
+  <text class="txt tiny c4" x="362" y="168">t<tspan dy="3" style="font-size:75%">clk→Q</tspan><tspan dy="-3"> (t</tspan><tspan dy="3" style="font-size:75%">ccq</tspan><tspan dy="-3"> … t</tspan><tspan dy="3" style="font-size:75%">pcq</tspan><tspan dy="-3">)</tspan></text>
+  <text class="txt tiny muted mid" x="290" y="82">D must be stable</text>
+</svg>
+<figcaption>D must be stable from t<sub>setup</sub> before the edge until t<sub>hold</sub> after it. Q changes t<sub>clk→Q</sub> after the edge:
+at the earliest t<sub>ccq</sub> (contamination), at the latest t<sub>pcq</sub> (propagation).</figcaption>
+</figure>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Parameter</th><th>Meaning</th></tr></thead>
+<tbody>
+<tr><td>t<sub>setup</sub></td><td>minimum time D must be stable <em>before</em> the active edge</td></tr>
+<tr><td>t<sub>hold</sub></td><td>minimum time D must stay stable <em>after</em> the edge</td></tr>
+<tr><td>t<sub>pcq</sub> (t<sub>clk-Q</sub>, max)</td><td>longest delay from the edge to a valid new Q</td></tr>
+<tr><td>t<sub>ccq</sub> (min)</td><td>shortest delay from the edge until Q starts changing</td></tr>
+<tr><td>t<sub>pd</sub> / t<sub>cd</sub> (logic)</td><td>longest / shortest delay through the combinational logic between flip-flops</td></tr>
+<tr><td>clock skew δ</td><td>arrival time of the clock at the receiving flip-flop minus at the launching one</td></tr>
+</tbody></table></div>
+
+<figure class="diagram">
+<svg viewBox="0 0 640 210" role="img" aria-label="Two flip-flops with combinational logic between them, showing the timing path">
+  <rect class="box c1" x="60" y="40" width="80" height="90" rx="4"/>
+  <rect class="box c2" x="250" y="50" width="140" height="70" rx="10"/>
+  <rect class="box c1" x="500" y="40" width="80" height="90" rx="4"/>
+  <text class="txt bold mid" x="100" y="30">FF1</text>
+  <text class="txt bold mid" x="540" y="30">FF2</text>
+  <text class="txt small" x="66" y="72">D</text><text class="txt small" x="122" y="72">Q</text>
+  <text class="txt small" x="506" y="72">D</text><text class="txt small" x="562" y="72">Q</text>
+  <path class="ln thin" d="M60,104 L72,112 L60,120"/>
+  <path class="ln thin" d="M500,104 L512,112 L500,120"/>
+  <text class="txt small bold mid" x="320" y="82">combinational</text>
+  <text class="txt small mid" x="320" y="100">t<tspan dy="3" style="font-size:75%">pd</tspan><tspan dy="-3"> (max), t</tspan><tspan dy="3" style="font-size:75%">cd</tspan><tspan dy="-3"> (min)</tspan></text>
+  <path class="wire hi" d="M140,68 H250" marker-end="url(#arr-c2)"/>
+  <path class="wire hi" d="M390,68 H500" marker-end="url(#arr-c2)"/>
+  <path class="wire c4" d="M20,180 H460 V112 H500"/>
+  <path class="wire c4" d="M40,180 V112 H60"/>
+  <circle class="dot" cx="40" cy="180" r="3.2"/>
+  <rect class="box c4" x="420" y="168" width="80" height="24" rx="4"/>
+  <text class="txt tiny mid c4" x="460" y="184">skew δ</text>
+  <text class="txt bold c4" x="14" y="200">clk</text>
+  <text class="txt tiny c2 mid" x="195" y="60">t<tspan dy="3" style="font-size:75%">pcq</tspan></text>
+  <text class="txt tiny c2 mid" x="445" y="60">t<tspan dy="3" style="font-size:75%">setup</tspan><tspan dy="-3"> at FF2</tspan></text>
+  <text class="txt small mid" x="320" y="150">T<tspan dy="3" style="font-size:75%">c</tspan><tspan dy="-3"> ≥ t</tspan><tspan dy="3" style="font-size:75%">pcq</tspan><tspan dy="-3"> + t</tspan><tspan dy="3" style="font-size:75%">pd</tspan><tspan dy="-3"> + t</tspan><tspan dy="3" style="font-size:75%">setup</tspan><tspan dy="-3"> − δ</tspan></text>
+</svg>
+<figcaption>The setup (maximum-delay) path: a value launched by FF1 at one edge must reach FF2 at least t<sub>setup</sub> before the next edge
+at FF2. The hold (minimum-delay) path: it must not reach FF2 so early that it corrupts the value FF2 is capturing at the same edge.</figcaption>
+</figure>
+
+<div class="formula">
+  <div class="f-name">Setup constraint (sets the maximum clock frequency)</div>
+  <div class="f-expr">T<sub>c</sub> ≥ t<sub>pcq</sub> + t<sub>pd</sub> + t<sub>setup</sub> − δ &nbsp;&nbsp;⇒&nbsp;&nbsp; f<sub>max</sub> = 1 / (t<sub>pcq</sub> + t<sub>pd</sub> + t<sub>setup</sub> − δ)</div>
+  <div class="f-where">t<sub>pd</sub> = delay of the <em>longest</em> combinational path between any two flip-flops. δ &gt; 0 when the capturing flip-flop's
+  clock arrives later (it gives the data extra time). Without skew, δ = 0.</div>
+</div>
+<div class="formula">
+  <div class="f-name">Hold constraint (independent of the clock period)</div>
+  <div class="f-expr">t<sub>ccq</sub> + t<sub>cd</sub> ≥ t<sub>hold</sub> + δ</div>
+  <div class="f-where">t<sub>cd</sub> = delay of the <em>shortest</em> path. A hold violation cannot be fixed by slowing the clock; add delay (buffers)
+  to the short path. Positive skew helps setup but hurts hold.</div>
+</div>
+
+<div class="callout trap">
+  <div class="callout-title">Common slips in f<sub>max</sub> questions</div>
+  <ul>
+    <li>Use the <strong>longest</strong> path for setup and the <strong>shortest</strong> path for hold; never the hold time in the f<sub>max</sub> sum.</li>
+    <li>Unit conversion: 1/(20 ns) = 50 MHz; 1/(8 ns) = 125 MHz.</li>
+    <li>For a toggling T flip-flop or a ripple counter the question may want the clock period of one stage, t<sub>pd,FF</sub> + t<sub>setup</sub>,
+    or the settling time of all n stages, n·t<sub>pd,FF</sub> (ch 08).</li>
+  </ul>
+</div>
+
+<h3>Metastability and synchronisers</h3>
+<p>If D changes inside the setup–hold window (for example an asynchronous input such as a push-button), the flip-flop may enter a
+<strong>metastable</strong> state: its output hovers between 0 and 1 for an unbounded time before settling randomly. It cannot be prevented,
+only made unlikely. The standard fix is a <strong>synchroniser</strong>: two (or more) flip-flops in series clocked by the destination clock, so
+the first one gets a whole clock period to resolve before the second samples it. The mean time between failures grows exponentially with the
+resolution time allowed: MTBF = e<sup>t<sub>r</sub>/τ</sup> / (T<sub>0</sub> · f<sub>clk</sub> · f<sub>data</sub>).</p>
+
+<div class="drill" data-options="Setup|Hold|Both|Neither" data-title="Drill: which constraint does it affect?">
+  <div class="drill-item" data-a="Setup" data-why="The clock period appears only in the setup inequality.">Increasing the clock frequency</div>
+  <div class="drill-item" data-a="Hold" data-why="Shortest path delay t_cd appears only in the hold inequality.">Reducing the shortest combinational path</div>
+  <div class="drill-item" data-a="Setup" data-why="t_pd (longest path) is in the setup inequality.">Adding a gate to the longest combinational path</div>
+  <div class="drill-item" data-a="Both" data-why="Positive skew relaxes setup (−δ) and tightens hold (+δ).">Clock reaching the capturing flip-flop later (positive skew)</div>
+  <div class="drill-item" data-a="Both" data-why="t_ccq ≤ t_pcq; a slower flip-flop increases t_pcq (setup worse) and usually t_ccq (hold better): it appears in both.">Changing the flip-flop's clock-to-Q delay</div>
+  <div class="drill-item" data-a="Neither" data-why="Asynchronous clear acts immediately and is outside the synchronous timing paths.">Pulsing the asynchronous clear input</div>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="worked">
+<h2>Worked examples</h2>
+
+<div class="q nat" data-answer="1">
+  <div class="q-head"><span class="q-num">W1</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>A NOR SR latch starts with Q = 0. The inputs (S, R) are applied in the order (1, 0), (0, 0), (0, 1), (0, 0), (1, 0). What is Q at the end?</p>
+  <details class="solution"><summary>Solution</summary><div>
+  <p>(1,0) set → 1; (0,0) hold → 1; (0,1) reset → 0; (0,0) hold → 0; (1,0) set → 1. The forbidden input never occurs, so every step is
+  defined. Q = <span class="ans">1</span>.</p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">W2</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>For a NAND S′R′ latch, which statement is <strong>false</strong>?</p>
+  <ol class="opts">
+    <li>S′ = 0, R′ = 1 gives Q = 1.</li>
+    <li>S′ = R′ = 1 keeps the previous state.</li>
+    <li>S′ = R′ = 0 gives Q = Q′ = 1.</li>
+    <li>S′ = R′ = 1 is the forbidden input.</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div>
+  <p>NAND gates react to 0. S′ = 0 sets (A true), 11 holds (B true), 00 forces both outputs to 1 (C true) and is the forbidden input. So
+  "11 is forbidden" is the false statement: that is the NOR latch's forbidden input. Answer <span class="ans">D</span>.</p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">W3</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>A circuit has two 2-input NAND gates with X = (A · Y)′ and Y = (B · X)′. Which input combination makes X = Y and must be avoided?</p>
+  <ol class="opts">
+    <li>A = 1, B = 1</li>
+    <li>A = 0, B = 1</li>
+    <li>A = 0, B = 0</li>
+    <li>A = 1, B = 0</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div>
+  <p>Cross-coupled NANDs form an S′R′ latch with A acting as S′ (for output X) and B as R′. A = B = 1: X = Y′, hold. A = 0, B = 1: X = 1, then
+  Y = (1·1)′ = 0 (set). A = 1, B = 0: Y = 1, X = 0 (reset). A = B = 0: both NANDs see a 0 and output 1, so X = Y = 1, the forbidden state.
+  Answer <span class="ans">C</span>.</p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W4</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>The output Q of a 2:1 multiplexer is fed back to its input I<sub>0</sub>; input I<sub>1</sub> = D and the select line is driven by a clock C.
+  The circuit behaves as</p>
+  <ol class="opts">
+    <li>a positive-edge-triggered D flip-flop</li>
+    <li>a D latch, transparent while C = 1</li>
+    <li>a D latch, transparent while C = 0</li>
+    <li>a T flip-flop</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div>
+  <p>Q = C′·I<sub>0</sub> + C·I<sub>1</sub> = C′Q + CD. While C = 1, Q = D (transparent); while C = 0, Q = Q (hold). It is level-sensitive, so
+  it is a latch, not a flip-flop. Answer <span class="ans">B</span>.</p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">W5</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>The waveforms below (one character per time unit, units 0 to 9) are applied both to a gated D latch (transparent while clk = 1) and to a
+  positive-edge D flip-flop. Both start with Q = 0. How many times does each output change?</p>
+  <p class="mono">clk: 0101010101<br>D&nbsp;&nbsp;: 0011100110</p>
+  <ol class="opts">
+    <li>latch 4, flip-flop 3</li>
+    <li>latch 3, flip-flop 3</li>
+    <li>latch 5, flip-flop 3</li>
+    <li>latch 4, flip-flop 2</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div>
+  <p><b>Latch</b> (follows D in units 1, 3, 5, 7, 9; holds otherwise): D there is 0, 1, 0, 1, 0, so Q = 0001100110 and Q changes at units 3, 5, 7,
+  9: 4 changes.</p>
+  <p><b>Flip-flop</b>: rising edges at units 1, 3, 5, 7, 9, each sampling D from the unit before (units 0, 2, 4, 6, 8: D = 0, 1, 1, 0, 1). So
+  Q = 0001111001, changing at units 3, 7, 9: 3 changes. Answer <span class="ans">A</span>. This is the first widget in the "edge" section.</p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">W6</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>From the JK characteristic table, the characteristic equation is</p>
+  <ol class="opts">
+    <li>Q⁺ = J + K′Q</li>
+    <li>Q⁺ = JQ + K′Q′</li>
+    <li>Q⁺ = JQ′ + K′Q</li>
+    <li>Q⁺ = J ⊕ K ⊕ Q</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div>
+  <p>List Q⁺ for (J, K, Q): it is 1 for (0,0,1) hold, (1,0,0) and (1,0,1) set, (1,1,0) toggle. Minterms of (J, K, Q): 1, 4, 5, 6. On the K-map
+  JQ′ covers 4 and 6, K′Q covers 1 and 5, and no larger groups exist. So Q⁺ = JQ′ + K′Q. Check option A: J = K = 1, Q = 1 gives 1, but toggle needs 0.
+  Answer <span class="ans">C</span>.</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="4">
+  <div class="q-head"><span class="q-num">W7</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>A JK flip-flop starts at Q = 0. Six clock edges arrive with (J, K) = (1,0), (0,0), (1,1), (1,1), (0,1), (1,1). After how many of these edges
+  is Q = 1?</p>
+  <details class="solution"><summary>Solution</summary><div>
+  <p>Edge 1 set → 1; edge 2 hold → 1; edge 3 toggle → 0; edge 4 toggle → 1; edge 5 reset → 0; edge 6 toggle → 1. Sequence 1 1 0 1 0 1, so Q = 1
+  after edges 1, 2, 4, 6: <span class="ans">4</span>.</p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W8</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>A JK flip-flop must go through the states 0 → 1 → 1 → 0 → 0. The (J, K) inputs for the four transitions are</p>
+  <ol class="opts">
+    <li>0X, X0, X1, 1X</li>
+    <li>1X, X0, X1, 0X</li>
+    <li>1X, X1, X0, 0X</li>
+    <li>X1, 0X, 1X, X0</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div>
+  <p>Excitation table: 0→1 = 1X, 1→1 = X0, 1→0 = X1, 0→0 = 0X. Answer <span class="ans">B</span>. Option A has the 0 → 1 and 0 → 0 entries
+  swapped. For an SR flip-flop the same transitions would need 10, X0, 01, 0X.</p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">W9</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>To make a JK flip-flop behave as a T flip-flop with input T,</p>
+  <ol class="opts">
+    <li>J = K = T</li>
+    <li>J = T, K = T′</li>
+    <li>J = T′, K = T</li>
+    <li>J = 1, K = T</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div>
+  <p>Want: T = 0 hold, T = 1 toggle. JK holds with 00 and toggles with 11, so J = K = T. Via the method: rows (T, Q) → Q⁺: (0,0)→0 needs 0X,
+  (0,1)→1 needs X0, (1,0)→1 needs 1X, (1,1)→0 needs X1. Minimising: J = T, K = T. Option B gives Q⁺ = T (a D flip-flop). Answer
+  <span class="ans">A</span>.</p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">W10</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>A T flip-flop is to be built from a D flip-flop and one 2-input gate. The gate and its inputs are</p>
+  <ol class="opts">
+    <li>AND of T and Q</li>
+    <li>OR of T and Q</li>
+    <li>XOR of T and Q</li>
+    <li>XNOR of T and Q</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div>
+  <p>With a D flip-flop, D = wanted Q⁺ = T ⊕ Q. Answer <span class="ans">C</span>. (XNOR would give a T flip-flop with an inverted control:
+  toggle on T = 0.)</p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">W11</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>To make a T flip-flop behave as a D flip-flop with input D, connect T =</p>
+  <ol class="opts">
+    <li>D</li>
+    <li>D·Q</li>
+    <li>D + Q</li>
+    <li>D ⊕ Q</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div>
+  <p>T must be 1 exactly when Q⁺ = D differs from Q: T = D ⊕ Q = DQ′ + D′Q. Check: Q⁺ = T ⊕ Q = D ⊕ Q ⊕ Q = D. Answer <span class="ans">D</span>.</p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W12</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>An SR flip-flop is converted into a JK flip-flop. The minimal connections are</p>
+  <ol class="opts">
+    <li>S = J, R = K</li>
+    <li>S = JQ′, R = KQ</li>
+    <li>S = JQ, R = KQ′</li>
+    <li>S = J + Q, R = K + Q′</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div>
+  <p>Rows (J, K, Q) → Q⁺ → SR excitation: 000→0: 0X; 001→1: X0; 010→0: 0X; 011→0: 01; 100→1: 10; 101→1: X0; 110→1: 10; 111→0: 01.
+  S is 1 at (1,0,0), (1,1,0) and X at 001, 101: S = JQ′. R is 1 at 011, 111 and X at 000, 010: R = KQ. This is exactly the feedback that makes a
+  JK latch out of an SR latch. Option A fails for J = K = 1 (S = R = 1). Answer <span class="ans">B</span>.</p>
+  </div></details>
+</div>
+
+<div class="q mcq msq" data-answer="A,C,D">
+  <div class="q-head"><span class="q-num">W13</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>Which of the following connections are correct?</p>
+  <ol class="opts">
+    <li>D flip-flop as a JK flip-flop: D = JQ′ + K′Q</li>
+    <li>D flip-flop as a JK flip-flop: D = J + K′Q</li>
+    <li>JK flip-flop as a D flip-flop: J = D, K = D′</li>
+    <li>T flip-flop as a JK flip-flop: T = JQ′ + KQ</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div>
+  <p>Having a D: D = wanted Q⁺ = JQ′ + K′Q (A ✓; B gives 1 for J = K = Q = 1 where JK must toggle to 0 ✗). JK as D: D = 1 → J = 1, K = 0 sets;
+  D = 0 → reset (C ✓). Having a T: T = Q ⊕ Q⁺ = Q ⊕ (JQ′ + K′Q) = JQ′ + KQ (when Q = 0, T = J; when Q = 1, T = K) (D ✓). Answer
+  <span class="ans">A,C,D</span>.</p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">W14</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>A JK flip-flop has J = Q′ and K = Q′, and starts at Q = 0. Its output after the 1st, 2nd, 3rd and 4th clock edges is</p>
+  <ol class="opts">
+    <li>1, 0, 1, 0</li>
+    <li>0, 0, 0, 0</li>
+    <li>1, 1, 1, 1</li>
+    <li>1, 0, 0, 0</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div>
+  <p>Q = 0: J = K = 1, toggle → 1. Q = 1: J = K = 0, hold → 1 forever. Output 1, 1, 1, 1: answer <span class="ans">C</span>. (Compare J = Q′, K = Q:
+  Q = 0 gives set, Q = 1 gives reset, so the output toggles 1, 0, 1, 0: a divide-by-2.)</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="0">
+  <div class="q-head"><span class="q-num">W15</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>A D flip-flop has D = Q ⊕ X and starts at Q = 0. The input X takes the values 1, 1, 0, 1, 0, 0, 1 before successive clock edges. What is Q
+  after the 7th edge?</p>
+  <details class="solution"><summary>Solution</summary><div>
+  <p>Q⁺ = Q ⊕ X: this is a T flip-flop with T = X. Q toggles on each X = 1: 1, 0, 0, 1, 1, 1, 0. Equivalently, Q = parity of the number of 1s
+  seen (four 1s → even). Q = <span class="ans">0</span>.</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="25">
+  <div class="q-head"><span class="q-num">W16</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>In a synchronous circuit the flip-flops have clock-to-Q delay 10 ns and setup time 5 ns; the longest combinational path between two flip-flops
+  is 25 ns, and the hold time is 2 ns. Ignoring skew, the maximum clock frequency in MHz is ____.</p>
+  <details class="solution"><summary>Solution</summary><div>
+  <p>T<sub>min</sub> = t<sub>pcq</sub> + t<sub>pd</sub> + t<sub>setup</sub> = 10 + 25 + 5 = 40 ns. f<sub>max</sub> = 1/40 ns = 25 MHz. The hold
+  time is not part of this sum. Answer <span class="ans">25</span>.</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="0.5">
+  <div class="q-head"><span class="q-num">W17</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>A flip-flop has contamination clock-to-Q delay t<sub>ccq</sub> = 1 ns and hold time 2 ns. The shortest path from its Q to the D of the next
+  flip-flop has delay 0.5 ns; there is no skew. What minimum extra delay (in ns) must be added to that path to avoid a hold violation?</p>
+  <details class="solution"><summary>Solution</summary><div>
+  <p>Hold needs t<sub>ccq</sub> + t<sub>cd</sub> ≥ t<sub>hold</sub>: 1 + 0.5 = 1.5 &lt; 2, short by 0.5 ns. Adding 0.5 ns of buffering fixes it.
+  Slowing the clock would not help. Answer <span class="ans">0.5</span>.</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="111,111.2">
+  <div class="q-head"><span class="q-num">W18</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>t<sub>pcq</sub> = 3 ns, t<sub>ccq</sub> = 1 ns, longest logic delay 6 ns, shortest logic delay 2 ns, t<sub>setup</sub> = 1 ns,
+  t<sub>hold</sub> = 2 ns. The clock reaches the capturing flip-flop 1 ns later than the launching one. The maximum clock frequency in MHz
+  (to one decimal place) is ____. Is the hold constraint met?</p>
+  <details class="solution"><summary>Solution</summary><div>
+  <p>Setup: T<sub>c</sub> ≥ 3 + 6 + 1 − 1 = 9 ns → f<sub>max</sub> = 1/9 ns ≈ 111.1 MHz. Hold: t<sub>ccq</sub> + t<sub>cd</sub> = 3 ≥
+  t<sub>hold</sub> + δ = 3: met, with zero margin. With 2 ns of skew the period would drop to 8 ns (125 MHz) but hold would fail (3 &lt; 4).
+  Answer <span class="ans">111.1</span> MHz; hold met.</p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W19</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>A level-triggered JK latch has J = K = 1, propagation delay t<sub>pd</sub>, clock pulse width t<sub>w</sub> and clock period T. Race-around
+  is avoided by</p>
+  <ol class="opts">
+    <li>t<sub>pd</sub> &lt; t<sub>w</sub> &lt; T</li>
+    <li>t<sub>w</sub> &lt; t<sub>pd</sub> &lt; T</li>
+    <li>T &lt; t<sub>w</sub> &lt; t<sub>pd</sub></li>
+    <li>t<sub>w</sub> = T/2 whatever t<sub>pd</sub> is</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div>
+  <p>The output toggles once per t<sub>pd</sub> while the clock is high, so the pulse must end before the first toggle can feed back:
+  t<sub>w</sub> &lt; t<sub>pd</sub>, and the output must settle before the next pulse: t<sub>pd</sub> &lt; T. Option A is precisely the condition
+  that <em>causes</em> race-around. Answer <span class="ans">B</span>.</p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">W20</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>A positive-edge D flip-flop with active-low asynchronous clear starts at Q = 0. Using the convention that an edge samples D from the unit
+  before it, Q over units 0–9 is</p>
+  <p class="mono">clk&nbsp;: 0101010101<br>D&nbsp;&nbsp;&nbsp;: 1111111111<br>CLR′: 1111001111</p>
+  <ol class="opts">
+    <li>0111000111</li>
+    <li>0111001111</li>
+    <li>0111111111</li>
+    <li>0111000011</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div>
+  <p>Edge at unit 1 → Q = 1. Edge at 3 → 1. CLR′ = 0 in units 4–5: Q = 0 immediately, and the edge at unit 5 (inside the clear pulse) is ignored.
+  Q stays 0 in unit 6. Edge at 7 samples D = 1 → Q = 1, and so on. Q = 0111000111. Option B wrongly lets Q return to 1 when CLR′ is released.
+  Answer <span class="ans">A</span>. The widget in the asynchronous section shows the same waveform.</p>
+  </div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="practice">
+<h2>Practice questions</h2>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P1</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>In a NOR SR latch, S = R = 1 is applied. The outputs are</p>
+  <ol class="opts"><li>Q = 0, Q′ = 0</li><li>Q = 1, Q′ = 1</li><li>Q = 1, Q′ = 0</li><li>unchanged</li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+  <p>Each NOR gate has an input at 1, so both outputs are 0. Answer <span class="ans">A</span>.</p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P2</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>A NAND S′R′ latch is in state Q = 0. S′ is pulsed low while R′ stays high, then S′ returns high. Q is now</p>
+  <ol class="opts"><li>0</li><li>1</li><li>unpredictable</li><li>oscillating</li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+  <p>S′ = 0 (active-low set) forces Q = 1; returning to S′ = R′ = 1 holds it. Answer <span class="ans">B</span>.</p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P3</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>The inputs of a NOR SR latch change from S = R = 1 to S = R = 0 at the same instant. The next state is</p>
+  <ol class="opts"><li>Q = 0</li><li>Q = 1</li><li>unpredictable (race between the two gates)</li><li>Q = Q′ = 0 permanently</li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+  <p>Both outputs are 0 and both gates try to rise together; the faster gate wins, or the latch oscillates / goes metastable. Answer
+  <span class="ans">C</span>.</p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">P4</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>A gate circuit has its output fed back so that Q = B′(A + Q). Which description is correct?</p>
+  <ol class="opts">
+    <li>D latch with data A and enable B</li>
+    <li>SR latch with set B and reset A</li>
+    <li>SR latch with set A and reset B; set wins when A = B = 1</li>
+    <li>SR latch with set A and reset B; reset wins when A = B = 1</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div>
+  <p>A = 1, B = 0: Q = 1 (set). B = 1: Q = 0 (reset), even if A = 1. A = B = 0: Q = Q (hold). Reset-dominant SR latch. Answer
+  <span class="ans">D</span>.</p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P5</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>A 2:1 MUX has D on input I<sub>0</sub>, its own output Q fed back to I<sub>1</sub>, and select = C. The circuit is</p>
+  <ol class="opts"><li>a D latch transparent while C = 1</li><li>a negative-edge D flip-flop</li><li>a D latch transparent while C = 0</li><li>combinational</li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+  <p>Q = C′D + CQ: follows D while C = 0, holds while C = 1. A latch (level-sensitive), active low. Answer <span class="ans">C</span>.</p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P6</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>The characteristic equation of an SR flip-flop (with SR = 0) is</p>
+  <ol class="opts"><li>Q⁺ = S′ + RQ</li><li>Q⁺ = S + R′Q</li><li>Q⁺ = SQ′ + R′Q</li><li>Q⁺ = S ⊕ R ⊕ Q</li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+  <p>Q⁺ = 1 when set (S = 1), or when Q = 1 and not reset (R′Q). Using SR = 0 as a don't-care, Q⁺ = S + R′Q. Answer <span class="ans">B</span>.</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="1">
+  <div class="q-head"><span class="q-num">P7</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>An SR flip-flop starts at Q = 0. Four clock edges arrive with (S, R) = (1,0), (0,0), (0,1), (1,0). Q after the last edge is ____.</p>
+  <details class="solution"><summary>Solution</summary><div>
+  <p>1 (set), 1 (hold), 0 (reset), 1 (set). Answer <span class="ans">1</span>.</p>
+  </div></details>
+</div>
+
+<div class="q mcq msq" data-answer="A,C">
+  <div class="q-head"><span class="q-num">P8</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>Which connections make a JK flip-flop behave as a T flip-flop with input T?</p>
+  <ol class="opts"><li>J = T, K = T</li><li>J = T, K = T′</li><li>J = TQ′, K = TQ</li><li>J = 1, K = T</li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+  <p>Need Q⁺ = T ⊕ Q. A: JQ′ + K′Q = TQ′ + T′Q ✓. B: Q⁺ = T (a D flip-flop) ✗. C: TQ′·Q′ + (TQ)′Q = TQ′ + T′Q ✓ (uses the don't-cares
+  differently). D: T = 0 gives J = 1, K = 0, a set, not a hold ✗. Answer <span class="ans">A,C</span>.</p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P9</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>A T flip-flop starts at Q = 1 and receives T = 1, 0, 1, 1, 0 at five successive edges. Its outputs after each edge are</p>
+  <ol class="opts"><li>0, 0, 1, 0, 0</li><li>0, 1, 0, 1, 1</li><li>1, 1, 0, 1, 1</li><li>0, 0, 1, 1, 1</li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+  <p>Toggle → 0; hold → 0; toggle → 1; toggle → 0; hold → 0. Answer <span class="ans">A</span>.</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="1">
+  <div class="q-head"><span class="q-num">P10</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>The D input of a positive-edge D flip-flop is connected to its own Q′. It starts at Q = 0. Q after the 5th rising edge is ____.</p>
+  <details class="solution"><summary>Solution</summary><div>
+  <p>D = Q′ makes it toggle every edge (a divide-by-2): 1, 0, 1, 0, 1. Answer <span class="ans">1</span>.</p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">P11</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>In the excitation table of a JK flip-flop, the entry for the transition Q = 1 → Q⁺ = 0 is (J, K) =</p>
+  <ol class="opts"><li>(0, 1)</li><li>(1, X)</li><li>(X, 0)</li><li>(X, 1)</li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+  <p>From Q = 1 either reset (01) or toggle (11) gives 0, so J = X, K = 1. Answer <span class="ans">D</span>.</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="3">
+  <div class="q-head"><span class="q-num">P12</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>A T flip-flop must step through the states 0 → 1 → 1 → 0 → 1. In how many of the four transitions is T = 1?</p>
+  <details class="solution"><summary>Solution</summary><div>
+  <p>T = Q ⊕ Q⁺: 1, 0, 1, 1. Three. Answer <span class="ans">3</span>.</p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P13</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>An "XY flip-flop" behaves as follows: XY = 00 reset to 0, 01 hold, 10 toggle, 11 set to 1. Which statement is correct?</p>
+  <ol class="opts">
+    <li>Q⁺ = X′Q + YQ′, and it is a JK flip-flop with J = X, K = Y</li>
+    <li>Q⁺ = XQ′ + YQ, and it is a JK flip-flop with J = X, K = Y′</li>
+    <li>Q⁺ = XQ′ + YQ, and it is a JK flip-flop with J = Y, K = X′</li>
+    <li>Q⁺ = X + YQ, and it is an SR flip-flop with S = X, R = Y′</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div>
+  <p>Q⁺ for (X, Y): 00 → 0, 01 → Q, 10 → Q′, 11 → 1. XQ′ + YQ gives 0, Q, Q′, Q′ + Q = 1 ✓. Compare with JQ′ + K′Q: J = X and K′ = Y, so
+  K = Y′. Answer <span class="ans">B</span>.</p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P14</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>A D flip-flop is to act as a T flip-flop. The D input must be</p>
+  <ol class="opts"><li>T·Q</li><li>T + Q</li><li>TQ′ + T′Q</li><li>TQ + T′Q′</li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+  <p>D = T ⊕ Q = TQ′ + T′Q. Option D is the XNOR (toggles on T = 0). Answer <span class="ans">C</span>.</p>
+  </div></details>
+</div>
+
+<div class="q mcq msq" data-answer="A,B,C">
+  <div class="q-head"><span class="q-num">P15</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>Which of these give a D flip-flop with input D?</p>
+  <ol class="opts"><li>JK flip-flop with J = D, K = D′</li><li>SR flip-flop with S = D, R = D′</li><li>T flip-flop with T = D ⊕ Q</li><li>T flip-flop with T = D</li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+  <p>A: D = 1 sets, D = 0 resets ✓. B: same, and S = R = 1 never occurs ✓. C: Q⁺ = (D ⊕ Q) ⊕ Q = D ✓. D: Q⁺ = D ⊕ Q ✗. Answer
+  <span class="ans">A,B,C</span>.</p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P16</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>A positive-edge D flip-flop starts at Q = 0 (an edge samples D from the unit just before it). For the waveforms (units 0–15)</p>
+  <p class="mono">clk: 0110011001100110<br>D&nbsp;&nbsp;: 0011110000111100</p>
+  <p>its output Q is</p>
+  <ol class="opts"><li class="mono">0000011110000111</li><li class="mono">0011110000111100</li><li class="mono">0001111000011110</li><li class="mono">0000111100001111</li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+  <p>Rising edges at units 1, 5, 9, 13 sample D at units 0, 4, 8, 12: 0, 1, 0, 1. Q = 0 for units 1–4, 1 for 5–8, 0 for 9–12, 1 for 13–15.
+  Option B is what a latch transparent on clk = 1 would give (here it equals D). Answer <span class="ans">A</span>.</p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P17</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>A <strong>negative</strong>-edge JK flip-flop starts at Q = 0 (an edge samples J, K from the unit just before it). For units 0–11</p>
+  <p class="mono">clk: 001100110011<br>J&nbsp;&nbsp;: 111111000011<br>K&nbsp;&nbsp;: 000011111111</p>
+  <p>its output Q is</p>
+  <ol class="opts"><li class="mono">001111000011</li><li class="mono">000011110000</li><li class="mono">000011111111</li><li class="mono">001100001100</li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+  <p>Falling edges (1 → 0) at units 4 and 8. At unit 4, J K from unit 3 = 10 → set: Q = 1. At unit 8, J K from unit 7 = 01 → reset: Q = 0. The
+  rising edges at 2, 6, 10 do nothing. Answer <span class="ans">B</span>.</p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P18</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>A positive-edge D flip-flop with active-low asynchronous preset starts at Q = 0, with D held at 0. For units 0–9</p>
+  <p class="mono">clk&nbsp;: 0101010101<br>PRE′: 1001111111</p>
+  <p>Q is</p>
+  <ol class="opts"><li class="mono">0000000000</li><li class="mono">0111111111</li><li class="mono">0110000000</li><li class="mono">0111000000</li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+  <p>PRE′ = 0 in units 1–2 forces Q = 1 immediately (the edge at unit 1 is ignored). Q stays 1 until the next edge, at unit 3, which samples
+  D = 0 → Q = 0. Answer <span class="ans">C</span>.</p>
+  </div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">P19</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>The race-around condition occurs in</p>
+  <ol class="opts"><li>an edge-triggered JK flip-flop with J = K = 1</li><li>a master–slave JK flip-flop with J = K = 1</li><li>a D latch when D changes while enabled</li><li>a level-triggered JK latch with J = K = 1 and clock pulse wider than its propagation delay</li></ol>
+  <details class="solution"><summary>Solution</summary><div>
+  <p>Race-around needs a transparent element whose output feeds back to its own toggle inputs: a level-triggered JK with J = K = 1 and
+  t<sub>w</sub> &gt; t<sub>pd</sub>. A D latch simply follows D (no toggling). Answer <span class="ans">D</span>.</p>
+  </div></details>
+</div>
+
+<div class="q mcq msq" data-answer="A,B,D">
+  <div class="q-head"><span class="q-num">P20</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>A master–slave JK flip-flop has its master enabled while CLK = 1 and its slave while CLK = 0. Which statements are true?</p>
+  <ol class="opts">
+    <li>The output Q changes only when CLK goes from 1 to 0.</li>
+    <li>It does not suffer from race-around for J = K = 1.</li>
+    <li>J and K may change freely while CLK = 1 without affecting Q.</li>
+    <li>Master and slave are never transparent at the same time.</li>
+  </ol>
+  <details class="solution"><summary>Solution</summary><div>
+  <p>A ✓ (the slave opens at the falling edge). B ✓ (feedback comes from the closed slave). C ✗: ones catching, a short J = 1 pulse while
+  CLK = 1 sets the master. D ✓ (complementary clocks). Answer <span class="ans">A,B,D</span>.</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="55.4,55.7">
+  <div class="q-head"><span class="q-num">P21</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Flip-flops with clock-to-Q delay 4 ns and setup time 2 ns are separated by combinational logic whose longest path is 12 ns. The maximum clock
+  frequency in MHz (to one decimal place) is ____.</p>
+  <details class="solution"><summary>Solution</summary><div>
+  <p>T = 4 + 12 + 2 = 18 ns, f = 1/18 ns ≈ 55.6 MHz. Answer <span class="ans">55.6</span>.</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="1">
+  <div class="q-head"><span class="q-num">P22</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>t<sub>ccq</sub> = 2 ns, shortest combinational path 1 ns, hold time 4 ns, no skew. The minimum delay (ns) that must be added to the short path
+  is ____.</p>
+  <details class="solution"><summary>Solution</summary><div>
+  <p>Need t<sub>ccq</sub> + t<sub>cd</sub> ≥ t<sub>hold</sub>: 2 + 1 + x ≥ 4 → x ≥ 1. Answer <span class="ans">1</span>.</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="26">
+  <div class="q-head"><span class="q-num">P23</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>t<sub>pcq</sub> = 5 ns, longest logic path 20 ns, t<sub>setup</sub> = 3 ns, and the clock reaches the receiving flip-flop 2 ns after the
+  launching one. The minimum clock period in ns is ____.</p>
+  <details class="solution"><summary>Solution</summary><div>
+  <p>T ≥ 5 + 20 + 3 − 2 = 26 ns (positive skew gives the data 2 ns extra). Answer <span class="ans">26</span>.</p>
+  </div></details>
+</div>
+
+<div class="q nat" data-answer="71.3,71.6">
+  <div class="q-head"><span class="q-num">P24</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>Every gate has delay 2 ns. The longest path between two flip-flops passes through 3 gates; the flip-flops have clock-to-Q delay 5 ns, setup
+  time 3 ns and hold time 1 ns. The maximum clock frequency in MHz (to one decimal place) is ____.</p>
+  <details class="solution"><summary>Solution</summary><div>
+  <p>T = 5 + 3 × 2 + 3 = 14 ns, f = 1/14 ns ≈ 71.4 MHz. The hold time is irrelevant here. Answer <span class="ans">71.4</span>.</p>
+  </div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="revision">
+<h2>Traps and quick revision</h2>
+
+<div class="callout trap">
+  <div class="callout-title">Traps that cost marks</div>
+  <ul>
+    <li>NOR latch: active-high, forbidden S = R = 1 (Q = Q′ = 0). NAND latch: active-low, forbidden S′ = R′ = 0 (Q = Q′ = 1).</li>
+    <li>In the NOR latch R goes to the gate that drives Q; in the NAND latch S′ does.</li>
+    <li>A latch is level-sensitive (transparent); a flip-flop is edge-triggered. A MUX or gate with feedback is a latch, not a flip-flop.</li>
+    <li>At an edge the flip-flop uses the input values just <em>before</em> the edge, not after.</li>
+    <li>Asynchronous clear/preset act immediately and override the clock; edges inside the pulse are ignored; Q keeps the forced value until the
+    next edge.</li>
+    <li>JK excitation from Q = 0 is J = Q⁺, K = X; from Q = 1 it is J = X, K = (Q⁺)′. Do not write 10 / 01 where 1X / X1 is asked.</li>
+    <li>JK → T: J = K = T. J = T, K = T′ makes a D flip-flop, not a T.</li>
+    <li>D → T needs XOR (not XNOR); T → D also needs XOR: T = D ⊕ Q.</li>
+    <li>Race-around is avoided by t<sub>w</sub> &lt; t<sub>pd</sub> &lt; T, not t<sub>pd</sub> &lt; t<sub>w</sub>.</li>
+    <li>f<sub>max</sub> uses t<sub>pcq</sub> + longest t<sub>pd</sub> + t<sub>setup</sub>; the hold time never enters it. Hold violations do not depend
+    on the clock period.</li>
+  </ul>
+</div>
+
+<div class="quick-rev">
+  <div class="qr-title">Quick revision</div>
+  <ul>
+    <li>Sequential = combinational + feedback (memory). Latch = level-triggered; flip-flop = edge-triggered.</li>
+    <li>Gated D latch: Q⁺ = CD + C′Q; 4 NAND gates. Master–slave = two latches on opposite clock phases.</li>
+    <li>D: Q⁺ = D · T: Q⁺ = T ⊕ Q · JK: Q⁺ = JQ′ + K′Q · SR: Q⁺ = S + R′Q with SR = 0.</li>
+    <li>Excitation: D = Q⁺; T = Q ⊕ Q⁺; JK 0X, 1X, X1, X0; SR 0X, 10, 01, X0.</li>
+    <li>Conversion: have D → D = wanted Q⁺; have T → T = Q ⊕ wanted Q⁺; have JK → J = K = T (T), J = D, K = D′ (D); SR → JK: S = JQ′, R = KQ.</li>
+    <li>Feedback tricks: D = Q′, T = 1, J = K = 1, J = Q′ & K = Q all divide the clock by 2; J = K = Q′ sticks at 1.</li>
+    <li>Race-around: level JK with J = K = 1 and t<sub>w</sub> &gt; t<sub>pd</sub>; cures: t<sub>w</sub> &lt; t<sub>pd</sub> &lt; T, master–slave, edge triggering.</li>
+    <li>T<sub>c</sub> ≥ t<sub>pcq</sub> + t<sub>pd</sub> + t<sub>setup</sub> − δ; hold: t<sub>ccq</sub> + t<sub>cd</sub> ≥ t<sub>hold</sub> + δ.</li>
+    <li>Metastability: input changes in the setup–hold window; use a 2-flip-flop synchroniser.</li>
+  </ul>
+</div>
+</section>

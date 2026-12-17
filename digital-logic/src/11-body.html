@@ -1,0 +1,931 @@
+<header class="chapter-hero">
+  <div class="eyebrow">Chapter 11 · Number representation</div>
+  <h1>Signed Numbers &amp; Fixed-Point Arithmetic</h1>
+  <p class="lede">A string of n bits means nothing until a representation is chosen. This chapter covers the four ways of storing signed integers
+  (sign-magnitude, 1's complement, 2's complement, excess-K), their ranges and zeros, sign extension, addition and subtraction with carries,
+  overflow and the C V N Z flags, shifts, multiplication by shift-and-add and Booth's algorithm, restoring and non-restoring division, and
+  fixed-point fractions in Q-format. It is the "fixed point" half of the syllabus line <em>number representation and arithmetic</em>.</p>
+  <div class="meta-row">
+    <span class="chip c1"><b>Syllabus</b> Number representation and arithmetic (fixed point)</span>
+    <span class="chip c4"><b>GATE weight</b> ≈ 1–2 marks per paper</span>
+    <span class="chip c2"><b>Reading</b> ~2.5 h</span>
+  </div>
+</header>
+
+<div class="radar">
+  <div class="radar-title">🎯 Exam radar: how GATE tests this chapter</div>
+  <ul>
+    <li><span class="r-topic">2's complement encode / decode</span><span class="r-bar" style="--v:90%"></span><span class="r-note">"The 8-bit 2's complement representation of −x is …", "the decimal value of 0xA5 in 2's complement is ___".</span></li>
+    <li><span class="r-topic">Overflow and flags</span><span class="r-bar" style="--v:75%"></span><span class="r-note">"Which additions overflow?", "the values of the carry and overflow flags after …", V = C<sub>n</sub> ⊕ C<sub>n−1</sub>.</span></li>
+    <li><span class="r-topic">Ranges and representations</span><span class="r-bar" style="--v:60%"></span><span class="r-note">Range of n-bit numbers in each representation, which has two zeros, minimum bits for a value.</span></li>
+    <li><span class="r-topic">Booth's algorithm</span><span class="r-bar" style="--v:45%"></span><span class="r-note">Recoding a multiplier, number of additions / subtractions, worst-case bit patterns.</span></li>
+    <li><span class="r-topic">Sign extension and shifts</span><span class="r-bar" style="--v:35%"></span><span class="r-note">Widening a number, arithmetic right shift as division, value after a shift.</span></li>
+    <li><span class="r-topic">Fixed-point fractions</span><span class="r-bar" style="--v:25%"></span><span class="r-note">Range and resolution of Qm.n, encoding a decimal with truncation / rounding error.</span></li>
+  </ul>
+</div>
+
+<!-- ============================================================ -->
+<section id="unsigned">
+<h2>Unsigned integers and modular arithmetic</h2>
+
+<p>An n-bit unsigned integer b<sub>n−1</sub>…b<sub>1</sub>b<sub>0</sub> has value Σ b<sub>i</sub>·2<sup>i</sup>, range <b>0 … 2<sup>n</sup> − 1</b>.
+An n-bit adder works <b>modulo 2<sup>n</sup></b>: the carry out of the top bit is simply dropped, so 1111 + 0001 = 0000 with carry 1. Every signed
+representation below is a different way of reading the same 2<sup>n</sup> patterns; the hardware adder stays the same for 2's complement, which is
+why 2's complement won.</p>
+
+<div class="formula">
+  <div class="f-name">Bits needed</div>
+  <div class="f-expr">unsigned N needs ⌊log₂ N⌋ + 1 bits &nbsp;·&nbsp; a signed value x needs the least n with −2<sup>n−1</sup> ≤ x ≤ 2<sup>n−1</sup> − 1 (2's complement)</div>
+  <div class="f-where">Example: −300 needs 10 bits (9 bits reach only −256 … 255); +255 needs 8 bits unsigned but 9 bits in 2's complement.</div>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="representations">
+<h2>The four signed representations</h2>
+
+<div class="grid-2">
+<div class="callout def" style="margin:0">
+  <div class="callout-title">Sign-magnitude (SM)</div>
+  <p>MSB = sign (0 +, 1 −), the other n − 1 bits = |x|. −5 in 8 bits = 1000 0101. Negate: flip the sign bit.</p>
+</div>
+<div class="callout def" style="margin:0">
+  <div class="callout-title">1's complement</div>
+  <p>−x = bitwise NOT of +x (equivalently (2<sup>n</sup> − 1) − x). −5 = NOT 0000 0101 = 1111 1010.</p>
+</div>
+<div class="callout def" style="margin:0">
+  <div class="callout-title">2's complement</div>
+  <p>−x = NOT(x) + 1 = 2<sup>n</sup> − x. −5 = 1111 1011. Value = −b<sub>n−1</sub>·2<sup>n−1</sup> + Σ<sub>i&lt;n−1</sub> b<sub>i</sub>·2<sup>i</sup>.</p>
+</div>
+<div class="callout def" style="margin:0">
+  <div class="callout-title">Excess-K (biased)</div>
+  <p>Stored pattern = x + K, read back as unsigned − K. Usually K = 2<sup>n−1</sup>: −5 in excess-128 = 123 = 0111 1011. Used for IEEE exponents (ch 12).</p>
+</div>
+</div>
+
+<h3>All 16 patterns of 4 bits</h3>
+<div class="tbl-wrap"><table class="tbl tt">
+<thead><tr><th>bits</th><th>unsigned</th><th>sign-magnitude</th><th>1's complement</th><th>2's complement</th><th>excess-8</th></tr></thead>
+<tbody>
+<tr><td>0000</td><td>0</td><td>+0</td><td>+0</td><td>0</td><td>−8</td></tr>
+<tr><td>0001</td><td>1</td><td>1</td><td>1</td><td>1</td><td>−7</td></tr>
+<tr><td>0010</td><td>2</td><td>2</td><td>2</td><td>2</td><td>−6</td></tr>
+<tr><td>0011</td><td>3</td><td>3</td><td>3</td><td>3</td><td>−5</td></tr>
+<tr><td>0100</td><td>4</td><td>4</td><td>4</td><td>4</td><td>−4</td></tr>
+<tr><td>0101</td><td>5</td><td>5</td><td>5</td><td>5</td><td>−3</td></tr>
+<tr><td>0110</td><td>6</td><td>6</td><td>6</td><td>6</td><td>−2</td></tr>
+<tr><td>0111</td><td>7</td><td>7</td><td>7</td><td>7</td><td>−1</td></tr>
+<tr><td>1000</td><td>8</td><td class="bx">−0</td><td>−7</td><td class="bx">−8</td><td>0</td></tr>
+<tr><td>1001</td><td>9</td><td>−1</td><td>−6</td><td>−7</td><td>1</td></tr>
+<tr><td>1010</td><td>10</td><td>−2</td><td>−5</td><td>−6</td><td>2</td></tr>
+<tr><td>1011</td><td>11</td><td>−3</td><td>−4</td><td>−5</td><td>3</td></tr>
+<tr><td>1100</td><td>12</td><td>−4</td><td>−3</td><td>−4</td><td>4</td></tr>
+<tr><td>1101</td><td>13</td><td>−5</td><td>−2</td><td>−3</td><td>5</td></tr>
+<tr><td>1110</td><td>14</td><td>−6</td><td>−1</td><td>−2</td><td>6</td></tr>
+<tr><td>1111</td><td>15</td><td>−7</td><td class="bx">−0</td><td>−1</td><td>7</td></tr>
+</tbody></table></div>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Representation</th><th>Range (n bits)</th><th>8 bits</th><th>Zeros</th><th>Negation</th><th>MSB = 1 means</th></tr></thead>
+<tbody>
+<tr><td>Unsigned</td><td>0 … 2<sup>n</sup> − 1</td><td>0 … 255</td><td>one</td><td>—</td><td>value ≥ 2<sup>n−1</sup></td></tr>
+<tr><td>Sign-magnitude</td><td>−(2<sup>n−1</sup> − 1) … 2<sup>n−1</sup> − 1</td><td>−127 … 127</td><td>two (+0, −0)</td><td>flip sign bit</td><td>negative</td></tr>
+<tr><td>1's complement</td><td>−(2<sup>n−1</sup> − 1) … 2<sup>n−1</sup> − 1</td><td>−127 … 127</td><td>two (0…0, 1…1)</td><td>flip all bits</td><td>negative</td></tr>
+<tr><td>2's complement</td><td>−2<sup>n−1</sup> … 2<sup>n−1</sup> − 1</td><td>−128 … 127</td><td>one</td><td>flip all, add 1</td><td>negative</td></tr>
+<tr><td>Excess-2<sup>n−1</sup></td><td>−2<sup>n−1</sup> … 2<sup>n−1</sup> − 1</td><td>−128 … 127</td><td>one (1000…0)</td><td>—</td><td>non-negative</td></tr>
+</tbody></table></div>
+
+<div class="callout remember">
+  <div class="callout-title">Excess-2<sup>n−1</sup> is 2's complement with the MSB flipped</div>
+  <p>Compare the last two columns of the 4-bit table: excess-8 of x equals 2's complement of x with bit 3 inverted. That is why biased exponents
+  compare correctly as unsigned integers.</p>
+</div>
+
+<div class="signed-calc" data-bits="8" data-title="Read one pattern in every representation (8 bits)">0b10110110
+0xA5
+-37
+-128
+ranges</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="twos">
+<h2>2's complement in depth</h2>
+
+<p>The MSB has <b>negative weight</b> −2<sup>n−1</sup>; all other bits keep their positive weights. So a 2's complement number is "−2<sup>n−1</sup> if the
+sign bit is set, plus the rest read as unsigned".</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 640 150" role="img" aria-label="Bit weights of an 8-bit 2's complement number">
+  <text class="txt small bold" x="10" y="22">weight</text>
+  <text class="txt small bold" x="10" y="62">bits</text>
+  <text class="txt small bold" x="10" y="102">adds</text>
+  <g transform="translate(70,0)">
+    <rect class="box c5" x="0" y="34" width="60" height="40" rx="4"/><text class="txt small bold mid c5" x="30" y="22">−128</text><text class="txt mono mid" x="30" y="60">1</text><text class="txt small mid c5" x="30" y="102">−128</text>
+    <rect class="box plain" x="64" y="34" width="60" height="40" rx="4"/><text class="txt small mid" x="94" y="22">64</text><text class="txt mono mid" x="94" y="60">1</text><text class="txt small mid" x="94" y="102">+64</text>
+    <rect class="box plain" x="128" y="34" width="60" height="40" rx="4"/><text class="txt small mid" x="158" y="22">32</text><text class="txt mono mid muted" x="158" y="60">0</text>
+    <rect class="box plain" x="192" y="34" width="60" height="40" rx="4"/><text class="txt small mid" x="222" y="22">16</text><text class="txt mono mid" x="222" y="60">1</text><text class="txt small mid" x="222" y="102">+16</text>
+    <rect class="box plain" x="256" y="34" width="60" height="40" rx="4"/><text class="txt small mid" x="286" y="22">8</text><text class="txt mono mid" x="286" y="60">1</text><text class="txt small mid" x="286" y="102">+8</text>
+    <rect class="box plain" x="320" y="34" width="60" height="40" rx="4"/><text class="txt small mid" x="350" y="22">4</text><text class="txt mono mid muted" x="350" y="60">0</text>
+    <rect class="box plain" x="384" y="34" width="60" height="40" rx="4"/><text class="txt small mid" x="414" y="22">2</text><text class="txt mono mid" x="414" y="60">1</text><text class="txt small mid" x="414" y="102">+2</text>
+    <rect class="box plain" x="448" y="34" width="60" height="40" rx="4"/><text class="txt small mid" x="478" y="22">1</text><text class="txt mono mid" x="478" y="60">1</text><text class="txt small mid" x="478" y="102">+1</text>
+  </g>
+  <text class="txt small bold mid" x="320" y="136">1101 1011 = −128 + 64 + 16 + 8 + 2 + 1 = −37</text>
+</svg>
+<figcaption>The sign bit of an n-bit 2's complement number weighs −2<sup>n−1</sup>.</figcaption>
+</figure>
+
+<h3>Three ways to negate</h3>
+<ol class="steps">
+  <li><b>Invert and add 1</b>: +37 = 0010 0101 → 1101 1010 + 1 = 1101 1011.</li>
+  <li><b>Copy up to the rightmost 1, invert the rest</b>: 0010 01<u>01</u> → keep "1", invert "0010010" → 1101 1011. Fastest by hand.</li>
+  <li><b>Subtract from 2<sup>n</sup></b>: 256 − 37 = 219 = 1101 1011.</li>
+</ol>
+
+<div class="callout trap">
+  <div class="callout-title">The most negative number has no positive partner</div>
+  <p>−2<sup>n−1</sup> (1000…0) negates to itself: invert 1000 0000 → 0111 1111, add 1 → 1000 0000. So the range is asymmetric, and negating −128 in
+  8 bits overflows. abs(INT_MIN) is still negative in C for the same reason.</p>
+</div>
+
+<h3>The number wheel</h3>
+<figure class="diagram">
+<svg viewBox="0 0 640 410" role="img" aria-label="4-bit two's complement number wheel">
+<circle cx="210" cy="200" r="128" style="fill:none;stroke:currentColor;stroke-opacity:.35;stroke-width:1.5"/>
+<line class="ln thin" x1="210.0" y1="80.0" x2="210.0" y2="64.0"/>
+<text class="txt small mono mid" x="210.0" y="42.0">0000</text>
+<text class="txt bold mid c2" x="210.0" y="105.0">0</text>
+<line class="ln thin" x1="255.9" y1="89.1" x2="262.0" y2="74.4"/>
+<text class="txt small mono mid" x="272.0" y="54.3">0001</text>
+<text class="txt bold mid c2" x="248.3" y="112.6">+1</text>
+<line class="ln thin" x1="294.9" y1="115.1" x2="306.2" y2="103.8"/>
+<text class="txt small mono mid" x="324.6" y="89.4">0010</text>
+<text class="txt bold mid c2" x="280.7" y="134.3">+2</text>
+<line class="ln thin" x1="320.9" y1="154.1" x2="335.6" y2="148.0"/>
+<text class="txt small mono mid" x="359.7" y="142.0">0011</text>
+<text class="txt bold mid c2" x="302.4" y="166.7">+3</text>
+<line class="ln thin" x1="330.0" y1="200.0" x2="346.0" y2="200.0"/>
+<text class="txt small mono mid" x="372.0" y="204.0">0100</text>
+<text class="txt bold mid c2" x="310.0" y="205.0">+4</text>
+<line class="ln thin" x1="320.9" y1="245.9" x2="335.6" y2="252.0"/>
+<text class="txt small mono mid" x="359.7" y="266.0">0101</text>
+<text class="txt bold mid c2" x="302.4" y="243.3">+5</text>
+<line class="ln thin" x1="294.9" y1="284.9" x2="306.2" y2="296.2"/>
+<text class="txt small mono mid" x="324.6" y="318.6">0110</text>
+<text class="txt bold mid c2" x="280.7" y="275.7">+6</text>
+<line class="ln thin" x1="255.9" y1="310.9" x2="262.0" y2="325.6"/>
+<text class="txt small mono mid" x="272.0" y="353.7">0111</text>
+<text class="txt bold mid c2" x="248.3" y="297.4">+7</text>
+<line class="ln thin" x1="210.0" y1="320.0" x2="210.0" y2="336.0"/>
+<text class="txt small mono mid" x="210.0" y="366.0">1000</text>
+<text class="txt bold mid c5" x="210.0" y="305.0">−8</text>
+<line class="ln thin" x1="164.1" y1="310.9" x2="158.0" y2="325.6"/>
+<text class="txt small mono mid" x="148.0" y="353.7">1001</text>
+<text class="txt bold mid c5" x="171.7" y="297.4">−7</text>
+<line class="ln thin" x1="125.1" y1="284.9" x2="113.8" y2="296.2"/>
+<text class="txt small mono mid" x="95.4" y="318.6">1010</text>
+<text class="txt bold mid c5" x="139.3" y="275.7">−6</text>
+<line class="ln thin" x1="99.1" y1="245.9" x2="84.4" y2="252.0"/>
+<text class="txt small mono mid" x="60.3" y="266.0">1011</text>
+<text class="txt bold mid c5" x="117.6" y="243.3">−5</text>
+<line class="ln thin" x1="90.0" y1="200.0" x2="74.0" y2="200.0"/>
+<text class="txt small mono mid" x="48.0" y="204.0">1100</text>
+<text class="txt bold mid c5" x="110.0" y="205.0">−4</text>
+<line class="ln thin" x1="99.1" y1="154.1" x2="84.4" y2="148.0"/>
+<text class="txt small mono mid" x="60.3" y="142.0">1101</text>
+<text class="txt bold mid c5" x="117.6" y="166.7">−3</text>
+<line class="ln thin" x1="125.1" y1="115.1" x2="113.8" y2="103.8"/>
+<text class="txt small mono mid" x="95.4" y="89.4">1110</text>
+<text class="txt bold mid c5" x="139.3" y="134.3">−2</text>
+<line class="ln thin" x1="164.1" y1="89.1" x2="158.0" y2="74.4"/>
+<text class="txt small mono mid" x="148.0" y="54.3">1111</text>
+<text class="txt bold mid c5" x="171.7" y="112.6">−1</text>
+<line class="ln c5 thick" x1="221.7" y1="258.8" x2="247.1" y2="386.3"/>
+<line class="ln c4 dash" x1="198.3" y1="141.2" x2="172.9" y2="13.7"/>
+<path class="ln" d="M232.5,161.0 A45,45 0 0 1 249.0,222.5" style="fill:none" marker-end="url(#arr)"/>
+<text class="txt tiny mid muted" x="210" y="204">+1 →</text>
+<line class="ln c5 thick" x1="430" y1="70" x2="460" y2="70"/><text class="txt small" x="468" y="74">signed overflow</text>
+<text class="txt tiny muted" x="468" y="90">+7 + 1 → −8 (0111 → 1000)</text>
+<line class="ln c4 dash" x1="430" y1="124" x2="460" y2="124"/><text class="txt small" x="468" y="128">carry out (C = 1)</text>
+<text class="txt tiny muted" x="468" y="144">−1 + 1 → 0 (1111 → 0000)</text>
+<text class="txt small c2" x="430" y="190">● non-negative: MSB 0</text>
+<text class="txt small c5" x="430" y="212">● negative: MSB 1</text>
+<text class="txt tiny muted" x="430" y="250">Adding k = moving k steps</text>
+<text class="txt tiny muted" x="430" y="266">clockwise. A sum overflows</text>
+<text class="txt tiny muted" x="430" y="282">iff the move crosses the</text>
+<text class="txt tiny muted" x="430" y="298">solid red line.</text>
+</svg>
+<figcaption>4-bit 2's complement as a wheel. Adding moves clockwise. Crossing the solid line (+7 → −8) is a <b>signed overflow</b>; crossing the dashed line
+(−1 → 0, i.e. 1111 → 0000) only produces a carry out, which is harmless for signed numbers but is an unsigned overflow.</figcaption>
+</figure>
+
+<div class="signed-calc" data-bits="4" data-title="4-bit patterns: try 0b1000, 0b1111, -8, 7">0b1000
+0b1111
+-8
+7</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="sign-extension">
+<h2>Sign extension</h2>
+
+<p>To widen an n-bit 2's complement number to m &gt; n bits, <b>copy the sign bit</b> into the new high positions. The value does not change because
+−2<sup>m−1</sup> + 2<sup>m−2</sup> + … + 2<sup>n−1</sup> = −2<sup>n−1</sup>. Unsigned numbers are zero-extended; sign-magnitude numbers move the sign bit to the new MSB
+and fill with zeros.</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 640 140" role="img" aria-label="Sign extension of 4-bit numbers to 8 bits">
+  <text class="txt small bold" x="10" y="32">1011 (−5)</text>
+  <text class="txt small bold" x="10" y="102">0101 (+5)</text>
+  <g transform="translate(150,10)">
+    <rect class="box c5" x="0" y="0" width="32" height="34" rx="3"/><text class="txt mono mid c5 bold" x="16" y="22">1</text>
+    <rect class="box c5" x="36" y="0" width="32" height="34" rx="3"/><text class="txt mono mid c5 bold" x="52" y="22">1</text>
+    <rect class="box c5" x="72" y="0" width="32" height="34" rx="3"/><text class="txt mono mid c5 bold" x="88" y="22">1</text>
+    <rect class="box c5" x="108" y="0" width="32" height="34" rx="3"/><text class="txt mono mid c5 bold" x="124" y="22">1</text>
+    <rect class="box c1" x="144" y="0" width="32" height="34" rx="3"/><text class="txt mono mid bold" x="160" y="22">1</text>
+    <rect class="box plain" x="180" y="0" width="32" height="34" rx="3"/><text class="txt mono mid" x="196" y="22">0</text>
+    <rect class="box plain" x="216" y="0" width="32" height="34" rx="3"/><text class="txt mono mid" x="232" y="22">1</text>
+    <rect class="box plain" x="252" y="0" width="32" height="34" rx="3"/><text class="txt mono mid" x="268" y="22">1</text>
+    <path class="ln c5" d="M160,40 V48 H16 V40" style="fill:none"/>
+    <text class="txt tiny mid c5" x="88" y="58">copies of the sign bit</text>
+    <text class="txt small" x="300" y="22">= 1111 1011 = −128 + 123 = −5</text>
+  </g>
+  <g transform="translate(150,80)">
+    <rect class="box c2" x="0" y="0" width="32" height="34" rx="3"/><text class="txt mono mid c2 bold" x="16" y="22">0</text>
+    <rect class="box c2" x="36" y="0" width="32" height="34" rx="3"/><text class="txt mono mid c2 bold" x="52" y="22">0</text>
+    <rect class="box c2" x="72" y="0" width="32" height="34" rx="3"/><text class="txt mono mid c2 bold" x="88" y="22">0</text>
+    <rect class="box c2" x="108" y="0" width="32" height="34" rx="3"/><text class="txt mono mid c2 bold" x="124" y="22">0</text>
+    <rect class="box c1" x="144" y="0" width="32" height="34" rx="3"/><text class="txt mono mid bold" x="160" y="22">0</text>
+    <rect class="box plain" x="180" y="0" width="32" height="34" rx="3"/><text class="txt mono mid" x="196" y="22">1</text>
+    <rect class="box plain" x="216" y="0" width="32" height="34" rx="3"/><text class="txt mono mid" x="232" y="22">0</text>
+    <rect class="box plain" x="252" y="0" width="32" height="34" rx="3"/><text class="txt mono mid" x="268" y="22">1</text>
+    <text class="txt small" x="300" y="22">= 0000 0101 = +5</text>
+  </g>
+</svg>
+<figcaption>Sign extension from 4 to 8 bits: the new bits (coloured) repeat the old sign bit (blue).</figcaption>
+</figure>
+
+<div class="signed-calc" data-bits="16" data-title="Sign extension (sext pattern width)">sext 1011 8
+sext 10001111 16
+sext 01110000 16</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="add-sub">
+<h2>Addition and subtraction</h2>
+
+<h3>2's complement</h3>
+<p>Add the patterns as unsigned numbers and <b>drop the carry out</b>. Subtract by adding the 2's complement: A − B = A + B′ + 1, which in hardware is
+the adder with XOR gates on B and carry-in 1 (ch 05). The result is correct whenever it fits in the range.</p>
+
+<div class="grid-2">
+<div class="card">
+<h4>(−75) + (+60) in 8 bits</h4>
+<pre><code>  1011 0101   (−75)
++ 0011 1100   (+60)
+  ---------
+  1111 0001   = −15, carry out 0</code></pre>
+</div>
+<div class="card">
+<h4>(+5) − (+7) in 4 bits</h4>
+<pre><code>  0101          (+5)
++ 1000 + 1      (NOT 0111, carry-in 1)
+  ----
+  1110   = −2, carry out C = 0 (a borrow)</code></pre>
+</div>
+</div>
+
+<h3>1's complement: end-around carry</h3>
+<p>Add the patterns; if there is a carry out of the MSB, <b>add it back</b> into the LSB. Example (4 bits): 6 − 4 = 0110 + 1011 = 1 0001 → 0001 + 1 =
+0010 = +2. (−5) + (−2) = 1010 + 1101 = 1 0111 → 0111 + 1 = 1000 = −7.</p>
+
+<h3>Sign-magnitude</h3>
+<p>Same signs: add magnitudes, keep the sign (overflow if the magnitude carries out). Different signs: subtract the smaller magnitude from the larger and
+take the sign of the larger. Needs a comparator, which is why SM is not used for integer ALUs.</p>
+
+<div class="signed-calc" data-bits="8" data-title="Add and subtract with carries and flags (8 bits)">-75 + 60
+-75 - 60
+0x9C + 0x64</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="overflow">
+<h2>Overflow and the condition flags</h2>
+
+<div class="callout thm">
+  <div class="callout-title">Overflow in 2's complement addition</div>
+  <p>Overflow happens <b>only when both operands have the same sign</b> and the result's sign differs. Equivalently
+  <span class="fx">V = C<sub>n</sub> ⊕ C<sub>n−1</sub></span>: the carry out of the sign bit differs from the carry into it. Adding numbers of opposite
+  signs can never overflow. For A − B, apply the rule to A + (−B): overflow iff A and B have opposite signs and the result's sign differs from A's.</p>
+</div>
+
+<figure class="diagram">
+<svg viewBox="0 0 640 170" role="img" aria-label="Overflow detection with carries into and out of the sign bit">
+  <text class="txt small bold" x="10" y="20">100 + 50 in 8 bits</text>
+  <g class="mono">
+    <text class="txt mono small muted" x="10" y="48">carries</text>
+    <text class="txt mono small" x="110" y="48"><tspan class="c5">0</tspan> <tspan class="c4">1</tspan> 1 0 0 0 0 0</text>
+    <text class="txt mono small" x="110" y="72">  0 1 1 0 0 1 0 0</text>
+    <text class="txt mono small" x="10" y="72">A = +100</text>
+    <text class="txt mono small" x="10" y="94">B = +50</text>
+    <text class="txt mono small" x="110" y="94">+ 0 0 1 1 0 0 1 0</text>
+    <line class="ln" x1="110" y1="102" x2="290" y2="102"/>
+    <text class="txt mono small" x="110" y="120">  <tspan class="c5">1</tspan> 0 0 1 0 1 1 0</text>
+    <text class="txt mono small" x="10" y="120">sum</text>
+  </g>
+  <text class="txt small" x="10" y="150">= −106, but 150 is the true sum → overflow</text>
+  <use href="#g-xor" x="400" y="40" width="60" height="40"/>
+  <path class="wire" d="M340,52 H400 M340,68 H400 M460,60 H500"/>
+  <text class="txt small c5" x="310" y="50">C<tspan dy="4" font-size="9">8</tspan><tspan dy="-4"> = 0</tspan></text>
+  <text class="txt small c4" x="310" y="74">C<tspan dy="4" font-size="9">7</tspan><tspan dy="-4"> = 1</tspan></text>
+  <text class="txt small bold" x="506" y="64">V = 1</text>
+  <text class="txt tiny muted" x="310" y="110">C7 = carry into the sign bit, C8 = carry out of it.</text>
+  <text class="txt tiny muted" x="310" y="128">They differ exactly when the sign of the result is wrong.</text>
+</svg>
+<figcaption>The overflow flag is one XOR gate on the two carries around the sign bit.</figcaption>
+</figure>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Flag</th><th>Meaning</th><th>Set when</th><th>Used for</th></tr></thead>
+<tbody>
+<tr><td>C (carry)</td><td>carry out of the MSB</td><td>unsigned result ≥ 2<sup>n</sup> (for subtraction, C = 1 means "no borrow" in the A + B′ + 1 convention)</td><td>unsigned overflow, multi-word add</td></tr>
+<tr><td>V (overflow)</td><td>signed overflow</td><td>C<sub>n</sub> ⊕ C<sub>n−1</sub> = 1</td><td>signed arithmetic</td></tr>
+<tr><td>N (negative)</td><td>MSB of the result</td><td>result bit n − 1 = 1</td><td>signed comparison</td></tr>
+<tr><td>Z (zero)</td><td>result is zero</td><td>all result bits 0</td><td>equality</td></tr>
+</tbody></table></div>
+
+<div class="callout trap">
+  <div class="callout-title">Carry ≠ overflow</div>
+  <p>0xFF + 0x01 = 0x00 with C = 1 and V = 0: as signed numbers (−1) + 1 = 0 is correct. 0x7F + 0x01 = 0x80 with C = 0 and V = 1: as unsigned
+  127 + 1 = 128 is correct, as signed it overflowed. The adder is the same; only the interpretation decides which flag matters.</p>
+</div>
+
+<div class="signed-calc" data-bits="8" data-title="Which of these overflow? (8 bits)">0x7F + 0x01
+0x80 + 0xFF
+0xFF + 0x01</div>
+
+<div class="drill" data-options="Overflow|No overflow" data-title="Drill: does the 8-bit 2's complement operation overflow?">
+  <div class="drill-item" data-a="Overflow" data-why="100 + 50 = 150 &gt; 127.">100 + 50</div>
+  <div class="drill-item" data-a="No overflow" data-why="Opposite signs never overflow.">−100 + 120</div>
+  <div class="drill-item" data-a="Overflow" data-why="−128 − 1 = −129 &lt; −128.">−128 − 1</div>
+  <div class="drill-item" data-a="No overflow" data-why="−64 + (−64) = −128 fits exactly.">−64 + (−64)</div>
+  <div class="drill-item" data-a="Overflow" data-why="−75 − 60 = −135; result pattern 0111 1001 = +121.">−75 − 60</div>
+  <div class="drill-item" data-a="No overflow" data-why="0xFF + 0x01 = (−1) + 1 = 0; carry 1 but V = 0.">0xFF + 0x01</div>
+  <div class="drill-item" data-a="Overflow" data-why="0x80 + 0x80 = −256: two negatives give 0x00.">0x80 + 0x80</div>
+  <div class="drill-item" data-a="No overflow" data-why="127 − 127 = 0.">127 − 127</div>
+  <div class="drill-item" data-a="Overflow" data-why="Negating −128 gives +128, which does not fit.">0 − (−128)</div>
+  <div class="drill-item" data-a="No overflow" data-why="50 − (−77) = 127 fits exactly.">50 − (−77)</div>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="shifts">
+<h2>Shifts</h2>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Shift</th><th>Fills with</th><th>Effect on 2's complement x</th><th>Example (8 bits, x = −7 = 1111 1001)</th></tr></thead>
+<tbody>
+<tr><td>Logical left / arithmetic left</td><td>0 on the right</td><td>× 2 (overflow if the sign bit changes)</td><td>1111 0010 = −14</td></tr>
+<tr><td>Logical right</td><td>0 on the left</td><td>unsigned ÷ 2; wrong for negatives</td><td>0111 1100 = +124</td></tr>
+<tr><td>Arithmetic right</td><td>copy of the sign bit</td><td>⌊x / 2⌋ (rounds toward −∞)</td><td>1111 1100 = −4 (not −3)</td></tr>
+</tbody></table></div>
+<p>So an arithmetic right shift by k computes ⌊x / 2<sup>k</sup>⌋, which differs from C's integer division (toward 0) for negative odd values.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="multiplication">
+<h2>Multiplication: shift-and-add and Booth's algorithm</h2>
+
+<p><b>Unsigned shift-and-add</b>: for each multiplier bit (LSB first), add the multiplicand to the partial product if the bit is 1, then shift. An
+n × n multiply gives a 2n-bit product and needs up to n additions. For signed operands it does not work directly; Booth's algorithm handles 2's
+complement uniformly.</p>
+
+<div class="callout def">
+  <div class="callout-title">Booth's algorithm (radix-2)</div>
+  <p>Registers A (n bits, starts 0), Q = multiplier, Q<sub>−1</sub> = 0, M = multiplicand. Repeat n times: look at the pair (Q<sub>0</sub>, Q<sub>−1</sub>):
+  <b>10 → A ← A − M</b>, <b>01 → A ← A + M</b>, 00 / 11 → nothing; then arithmetic-shift-right A, Q, Q<sub>−1</sub> together. The product is in A:Q.
+  The multiplier is effectively <b>recoded</b> with digits d<sub>i</sub> = q<sub>i−1</sub> − q<sub>i</sub> ∈ {−1, 0, +1}: a run of 1s from bit j to bit k
+  becomes +2<sup>k+1</sup> − 2<sup>j</sup>.</p>
+</div>
+
+<figure class="diagram">
+<svg viewBox="0 0 640 330" role="img" aria-label="Flowchart of Booth's algorithm">
+  <rect class="box c1" x="220" y="10" width="200" height="40" rx="8"/><text class="txt small mid" x="320" y="35">A ← 0, Q₋₁ ← 0, count ← n</text>
+  <line class="ln" x1="320" y1="50" x2="320" y2="74" marker-end="url(#arr)"/>
+  <polygon class="box c4" points="320,76 410,111 320,146 230,111"/><text class="txt small mid" x="320" y="115">Q₀ Q₋₁ ?</text>
+  <line class="ln" x1="230" y1="111" x2="140" y2="111" marker-end="url(#arr)"/><text class="txt small mid" x="186" y="104">10</text>
+  <rect class="box c5" x="40" y="91" width="100" height="40" rx="6"/><text class="txt small mid" x="90" y="116">A ← A − M</text>
+  <line class="ln" x1="410" y1="111" x2="500" y2="111" marker-end="url(#arr)"/><text class="txt small mid" x="454" y="104">01</text>
+  <rect class="box c2" x="500" y="91" width="100" height="40" rx="6"/><text class="txt small mid" x="550" y="116">A ← A + M</text>
+  <line class="ln" x1="320" y1="146" x2="320" y2="186" marker-end="url(#arr)"/><text class="txt small" x="328" y="170">00 or 11</text>
+  <path class="ln" d="M90,131 V200 H218" style="fill:none" marker-end="url(#arr)"/>
+  <path class="ln" d="M550,131 V200 H422" style="fill:none" marker-end="url(#arr)"/>
+  <rect class="box c1" x="220" y="188" width="200" height="40" rx="8"/><text class="txt small mid" x="320" y="207">arithmetic shift right</text><text class="txt tiny mid" x="320" y="221">A, Q, Q₋₁ ; count ← count − 1</text>
+  <line class="ln" x1="320" y1="228" x2="320" y2="250" marker-end="url(#arr)"/>
+  <polygon class="box c4" points="320,252 390,277 320,302 250,277"/><text class="txt small mid" x="320" y="281">count = 0?</text>
+  <path class="ln" d="M250,277 H20 V60 H318" style="fill:none" marker-end="url(#arr)"/><text class="txt small" x="200" y="270">no</text>
+  <line class="ln" x1="390" y1="277" x2="460" y2="277" marker-end="url(#arr)"/><text class="txt small" x="402" y="270">yes</text>
+  <text class="txt small bold" x="466" y="281">product = A : Q</text>
+</svg>
+<figcaption>Booth's algorithm. Each "10" pair starts a run of 1s (subtract), each "01" pair ends one (add).</figcaption>
+</figure>
+
+<h3>Worked: 13 × (−6) with n = 5</h3>
+<p>M = 01101, −M = 10011, Q = −6 = 11010, Q<sub>−1</sub> = 0.</p>
+<div class="tbl-wrap"><table class="tbl tt">
+<thead><tr><th>step</th><th>Q₀Q₋₁</th><th>action</th><th>A after action</th><th>A after shift</th><th>Q</th><th>Q₋₁</th></tr></thead>
+<tbody>
+<tr><td>0</td><td></td><td>initialise</td><td></td><td>00000</td><td>11010</td><td>0</td></tr>
+<tr><td>1</td><td>00</td><td>none</td><td>00000</td><td>00000</td><td>01101</td><td>0</td></tr>
+<tr><td>2</td><td>10</td><td>A ← A − M</td><td>10011</td><td>11001</td><td>10110</td><td>1</td></tr>
+<tr><td>3</td><td>01</td><td>A ← A + M</td><td>00110</td><td>00011</td><td>01011</td><td>0</td></tr>
+<tr><td>4</td><td>10</td><td>A ← A − M</td><td>10110</td><td>11011</td><td>00101</td><td>1</td></tr>
+<tr><td>5</td><td>11</td><td>none</td><td>11011</td><td>11101</td><td>10010</td><td>1</td></tr>
+</tbody></table></div>
+<p>A:Q = 11101 10010 = −78 ✓. Operations: 1 addition, 2 subtractions. Recoded multiplier (bit 4 … 0): 0 −1 +1 −1 0, i.e. −8 + 4 − 2 = −6.</p>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Multiplier pattern</th><th>Booth operations</th><th>Comment</th></tr></thead>
+<tbody>
+<tr><td>0101 0101 (alternating, 85)</td><td>8 (4 add + 4 sub)</td><td><b>worst case</b>: every pair is 01 or 10, n operations</td></tr>
+<tr><td>1111 1111 (−1)</td><td>1 subtraction</td><td><b>best non-zero case</b>: one long run</td></tr>
+<tr><td>0011 1100 (60)</td><td>2 (1 add, 1 sub)</td><td>run of 1s in bits 2–5 → +2⁶ − 2²</td></tr>
+<tr><td>0000 0011 (3)</td><td>2 (1 add, 1 sub)</td><td>shift-and-add would need 2 additions as well</td></tr>
+</tbody></table></div>
+
+<p><b>Bit-pair (radix-4) recoding</b> looks at overlapping triples (q<sub>i+1</sub>, q<sub>i</sub>, q<sub>i−1</sub>) for i = 0, 2, 4, … and gives digits
+−2q<sub>i+1</sub> + q<sub>i</sub> + q<sub>i−1</sub> ∈ {−2, −1, 0, 1, 2}, halving the number of partial products (n/2). Example: 60 = 0011 1100 → triples 000, 110,
+111, 001 → digits 0, −1, 0, +1 → 1·4³ − 1·4¹ = 64 − 4 = 60.</p>
+
+<div class="booth-sim" data-bits="5" data-title="Booth step table (edit M and Q)">M = 13, Q = -6</div>
+<div class="booth-sim" data-bits="8" data-mode="bitpair" data-title="Booth with bit-pair recoding (8 bits)">M = 13, Q = 60</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="division">
+<h2>Division: restoring and non-restoring</h2>
+
+<p>Unsigned division of an n-bit dividend Q by divisor M uses an (n+1)-bit register A = 0. Each of the n steps shifts A:Q left by one.</p>
+<div class="grid-2">
+<div class="card">
+<h4>Restoring</h4>
+<ol class="steps">
+  <li>Shift A:Q left.</li>
+  <li>A ← A − M.</li>
+  <li>If A &lt; 0: Q<sub>0</sub> ← 0 and <b>restore</b> A ← A + M; else Q<sub>0</sub> ← 1.</li>
+</ol>
+</div>
+<div class="card">
+<h4>Non-restoring</h4>
+<ol class="steps">
+  <li>If A ≥ 0: shift A:Q left, A ← A − M; else shift, A ← A + M.</li>
+  <li>Q<sub>0</sub> ← 1 if the new A ≥ 0, else 0.</li>
+  <li>After n steps, if A &lt; 0 add M once (final restore of the remainder).</li>
+</ol>
+</div>
+</div>
+
+<div class="grid-2">
+<div class="tbl-wrap"><table class="tbl tt">
+<caption>Restoring: 7 ÷ 3 (n = 4)</caption>
+<thead><tr><th>step</th><th>A − M</th><th>decision</th><th>A</th><th>Q</th></tr></thead>
+<tbody>
+<tr><td>0</td><td></td><td></td><td>00000</td><td>0111</td></tr>
+<tr><td>1</td><td>11101</td><td>&lt; 0: Q₀ = 0, restore</td><td>00000</td><td>1110</td></tr>
+<tr><td>2</td><td>11110</td><td>&lt; 0: Q₀ = 0, restore</td><td>00001</td><td>1100</td></tr>
+<tr><td>3</td><td>00000</td><td>≥ 0: Q₀ = 1</td><td>00000</td><td>1001</td></tr>
+<tr><td>4</td><td>11110</td><td>&lt; 0: Q₀ = 0, restore</td><td>00001</td><td>0010</td></tr>
+</tbody></table></div>
+<div class="tbl-wrap"><table class="tbl tt">
+<caption>Non-restoring: 11 ÷ 3 (n = 4)</caption>
+<thead><tr><th>step</th><th>operation</th><th>A</th><th>Q₀</th><th>Q</th></tr></thead>
+<tbody>
+<tr><td>0</td><td></td><td>00000</td><td></td><td>1011</td></tr>
+<tr><td>1</td><td>shift, A − M</td><td>11110 (−2)</td><td>0</td><td>0110</td></tr>
+<tr><td>2</td><td>shift, A + M</td><td>11111 (−1)</td><td>0</td><td>1100</td></tr>
+<tr><td>3</td><td>shift, A + M</td><td>00010 (+2)</td><td>1</td><td>1001</td></tr>
+<tr><td>4</td><td>shift, A − M</td><td>00010 (+2)</td><td>1</td><td>0011</td></tr>
+</tbody></table></div>
+</div>
+<p>Restoring gives quotient Q = 0010 = 2, remainder A = 1; non-restoring gives Q = 0011 = 3, remainder 2 (A ≥ 0 at the end, so no final restore).
+Restoring needs up to 2n add/subtract operations in the worst case (n subtractions + up to n restores); non-restoring needs exactly n (plus at most one
+final correction).</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="fixed-point">
+<h2>Fixed-point fractions (Q-format)</h2>
+
+<div class="callout def">
+  <div class="callout-title">Qm.n format</div>
+  <p>A fixed-point number has a binary point at a fixed position: m integer bits (including the sign bit when signed) and n fraction bits; the stored
+  integer is the value × 2<sup>n</sup>. <b>Resolution</b> (smallest step) = 2<sup>−n</sup>. Signed (2's complement) range
+  −2<sup>m−1</sup> … 2<sup>m−1</sup> − 2<sup>−n</sup>; unsigned range 0 … 2<sup>m</sup> − 2<sup>−n</sup>.</p>
+</div>
+
+<figure class="diagram">
+<svg viewBox="0 0 640 140" role="img" aria-label="Bit weights of signed Q4.4">
+  <text class="txt small bold" x="10" y="22">weight</text>
+  <text class="txt small bold" x="10" y="62">Q4.4</text>
+  <g transform="translate(80,0)">
+    <rect class="box c5" x="0" y="34" width="56" height="40" rx="4"/><text class="txt small bold mid c5" x="28" y="22">−8</text>
+    <rect class="box plain" x="60" y="34" width="56" height="40" rx="4"/><text class="txt small mid" x="88" y="22">4</text>
+    <rect class="box plain" x="120" y="34" width="56" height="40" rx="4"/><text class="txt small mid" x="148" y="22">2</text>
+    <rect class="box plain" x="180" y="34" width="56" height="40" rx="4"/><text class="txt small mid" x="208" y="22">1</text>
+    <circle class="dot" cx="244" cy="70" r="4"/>
+    <rect class="box c4" x="252" y="34" width="56" height="40" rx="4"/><text class="txt small mid" x="280" y="22">1/2</text>
+    <rect class="box c4" x="312" y="34" width="56" height="40" rx="4"/><text class="txt small mid" x="340" y="22">1/4</text>
+    <rect class="box c4" x="372" y="34" width="56" height="40" rx="4"/><text class="txt small mid" x="400" y="22">1/8</text>
+    <rect class="box c4" x="432" y="34" width="56" height="40" rx="4"/><text class="txt small mid" x="460" y="22">1/16</text>
+    <text class="txt mono mid" x="28" y="60">0</text><text class="txt mono mid" x="88" y="60">0</text><text class="txt mono mid" x="148" y="60">1</text><text class="txt mono mid" x="208" y="60">0</text>
+    <text class="txt mono mid" x="280" y="60">1</text><text class="txt mono mid" x="340" y="60">0</text><text class="txt mono mid" x="400" y="60">1</text><text class="txt mono mid" x="460" y="60">1</text>
+  </g>
+  <text class="txt small mid" x="320" y="104">0010.1011 = 2 + 1/2 + 1/8 + 1/16 = 2.6875 (stored integer 43 = 2.6875 × 16)</text>
+  <text class="txt tiny muted mid" x="320" y="126">range −8 … 7.9375, resolution 1/16 = 0.0625</text>
+</svg>
+<figcaption>Signed Q4.4: the binary point sits between bit 4 and bit 3; the sign bit weighs −2<sup>m−1</sup>.</figcaption>
+</figure>
+
+<h3>Encoding a decimal</h3>
+<ol class="steps">
+  <li>Multiply by 2<sup>n</sup>: 1.3 × 16 = 20.8.</li>
+  <li><b>Truncate</b> (chop toward −∞): 20 → 0001.0100 = 1.25, error −0.05. <b>Round</b> to nearest: 21 → 0001.0101 = 1.3125, error +0.0125.</li>
+  <li>Negative values: −0.75 in signed Q1.7 = −96/128 → code −96 → 1.0100000 (0xA0).</li>
+  <li>Truncation error is in (−2<sup>−n</sup>, 0]; rounding error is at most 2<sup>−n−1</sup> in size.</li>
+</ol>
+
+<div class="callout tip">
+  <div class="callout-title">Fixed-point arithmetic</div>
+  <p>Addition needs both operands in the same format (align the binary points). Multiplying Qa.b by Qc.d gives Q(a+c).(b+d): the fraction bits add, so the
+  product must be shifted right by b (or d) bits to return to the original format. A 1.15 × 1.15 multiply gives a 2.30 result.</p>
+</div>
+
+<div class="fixed-calc" data-format="Q4.4" data-title="Signed Q4.4: encode, decode, truncate vs round">1.3
+2.7
+-1.3
+0b11110100</div>
+<div class="fixed-calc" data-format="Q1.7" data-title="Signed Q1.7 fractions (DSP style)">-0.75
+0.1
+0b10000000</div>
+
+<div class="drill" data-options="Sign-magnitude|1's complement|2's complement|Excess-K" data-title="Drill: which representation?">
+  <div class="drill-item" data-a="2's complement" data-why="Only 2's complement (and excess-K) have one zero and range −2ⁿ⁻¹ … 2ⁿ⁻¹ − 1 with MSB = 1 meaning negative.">One zero, range −128 … 127, MSB 1 means negative</div>
+  <div class="drill-item" data-a="1's complement" data-why="End-around carry is the 1's complement rule.">Needs an end-around carry when adding</div>
+  <div class="drill-item" data-a="Sign-magnitude" data-why="Negation only flips the MSB.">Negate by flipping one bit</div>
+  <div class="drill-item" data-a="Excess-K" data-why="Biased codes order like unsigned integers.">Patterns compare correctly as unsigned integers</div>
+  <div class="drill-item" data-a="1's complement" data-why="1111 is −0 in 1's complement.">1111 1111 represents zero</div>
+  <div class="drill-item" data-a="Sign-magnitude" data-why="1000 0000 is −0 in sign-magnitude.">1000 0000 represents zero</div>
+  <div class="drill-item" data-a="2's complement" data-why="The MSB weight is −2ⁿ⁻¹.">MSB has weight −2ⁿ⁻¹</div>
+  <div class="drill-item" data-a="Excess-K" data-why="IEEE exponents are biased.">Used for IEEE 754 exponents</div>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="worked">
+<h2>Worked GATE-style problems</h2>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">W1</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>The 8-bit 2's complement representation of −37 is</p>
+  <ol class="opts"><li>1010 0101</li><li>1101 1010</li><li>1101 1011</li><li>0101 1011</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>+37 = 0010 0101; copy up to the rightmost 1 and invert the rest: 1101 1011. A is sign-magnitude, B is 1's complement,
+  D is excess-128. <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="-74">
+  <div class="q-head"><span class="q-num">W2</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>The decimal value of the 8-bit 2's complement number 1011 0110 is ____.</p>
+  <details class="solution"><summary>Solution</summary><div><p>−128 + 32 + 16 + 4 + 2 = −74 (or: unsigned 182 − 256 = −74). <span class="ans">−74</span>.</p></div></details>
+</div>
+
+<div class="q mcq msq" data-answer="A,B">
+  <div class="q-head"><span class="q-num">W3</span><span class="q-tag msq">MSQ</span><span class="q-marks">1 mark</span></div>
+  <p>Which representations of signed integers have two distinct patterns for zero?</p>
+  <ol class="opts"><li>Sign-magnitude</li><li>1's complement</li><li>2's complement</li><li>Excess-2<sup>n−1</sup></li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>SM has 0000…0 and 1000…0; 1's complement has 0000…0 and 1111…1. 2's complement and excess codes have a single zero.
+  <span class="ans">A, B</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">W4</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>The pattern 1011 0110 read as sign-magnitude, 1's complement and 2's complement gives respectively</p>
+  <ol class="opts"><li>−54, −74, −73</li><li>−73, −54, −74</li><li>−74, −73, −54</li><li>−54, −73, −74</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>SM: −(011 0110) = −54. 1's: −(NOT pattern) = −(0100 1001) = −73. 2's: −73 − 1 = −74. <span class="ans">D</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W5</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>+100 and +50 are added in an 8-bit 2's complement adder. The 8-bit result and the overflow flag are</p>
+  <ol class="opts"><li>1001 0110, V = 0</li><li>1001 0110, V = 1</li><li>0001 0110, V = 1</li><li>1001 0110, C = 1 and V = 0</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>0110 0100 + 0011 0010 = 1001 0110 (= −106). Carry into the sign bit 1, carry out 0 → V = 1, C = 0.
+  <span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q mcq msq" data-answer="A,B">
+  <div class="q-head"><span class="q-num">W6</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>Which of the following 8-bit 2's complement additions (hex patterns) overflow?</p>
+  <ol class="opts"><li>0x7F + 0x01</li><li>0x80 + 0xFF</li><li>0xF0 + 0x10</li><li>0x40 + 0x3F</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>A: 127 + 1 → 0x80 = −128, V = 1. B: −128 + (−1) → 0x7F = +127, V = 1. C: −16 + 16 = 0 (C = 1, V = 0).
+  D: 64 + 63 = 127 fits. <span class="ans">A, B</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">W7</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>After an 8-bit addition 0x9C + 0x64, the flags (C, V, N, Z) are</p>
+  <ol class="opts"><li>(0, 0, 0, 1)</li><li>(1, 1, 0, 1)</li><li>(1, 0, 0, 1)</li><li>(0, 1, 1, 0)</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>(−100) + 100: 1001 1100 + 0110 0100 = 1 0000 0000. Result 0 → Z = 1, N = 0; carry out 1 → C = 1; carries into and out
+  of the sign bit are both 1 → V = 0. <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">W8</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>The 4-bit 2's complement number 1011 is sign-extended to 8 bits. The result is</p>
+  <ol class="opts"><li>1111 1011</li><li>0000 1011</li><li>1000 1011</li><li>1011 0000</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Copy the sign bit (1) into the four new positions: 1111 1011 = −5, same as 1011. B is zero extension (= +11), C is the
+  sign-magnitude style. <span class="ans">A</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="2">
+  <div class="q-head"><span class="q-num">W9</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>In 4-bit 1's complement, 6 − 4 is computed as 0110 + 1011. After the end-around carry, the result read as a decimal is ____.</p>
+  <details class="solution"><summary>Solution</summary><div><p>0110 + 1011 = 1 0001; add the carry back: 0001 + 1 = 0010 = <span class="ans">2</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="3">
+  <div class="q-head"><span class="q-num">W10</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>13 is multiplied by −6 using Booth's algorithm with 5-bit registers (multiplier −6). The total number of additions and subtractions of the
+  multiplicand performed is ____.</p>
+  <details class="solution"><summary>Solution</summary><div><p>Q = 11010 with Q<sub>−1</sub> = 0: pairs (Q<sub>0</sub>Q<sub>−1</sub>) from LSB: 00, 10, 01, 10, 11 → subtract, add, subtract
+  = 1 addition + 2 subtractions = <span class="ans">3</span>. Product 11101 10010 = −78.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W11</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>For an 8-bit multiplier, which multiplier makes Booth's algorithm perform the most add / subtract operations?</p>
+  <ol class="opts"><li>1111 1111</li><li>0101 0101</li><li>0000 1111</li><li>1000 0000</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Every bit change between neighbours costs one operation. Alternating bits give a change at every position: 8 operations
+  (4 additions, 4 subtractions). A: 1, C: 2, D: 1. <span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">W12</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>The Booth-recoded form of the multiplier 0011 1100 (bit 7 … bit 0, digits from {−1, 0, +1}) is</p>
+  <ol class="opts"><li>0 0 +1 +1 +1 +1 0 0</li><li>0 +1 0 0 0 0 −1 0</li><li>0 +1 0 0 0 −1 0 0</li><li>+1 0 0 0 −1 0 0 0</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>d<sub>i</sub> = q<sub>i−1</sub> − q<sub>i</sub>: the run of 1s in bits 2–5 starts with −1 at bit 2 and ends with +1 at bit 6:
+  2⁶ − 2² = 60. <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="-4">
+  <div class="q-head"><span class="q-num">W13</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>The 8-bit 2's complement number 1111 1001 is shifted right arithmetically by one position. The decimal value of the result is ____.</p>
+  <details class="solution"><summary>Solution</summary><div><p>1111 1001 = −7. Arithmetic shift copies the sign: 1111 1100 = −4 = ⌊−7 / 2⌋ (rounds toward −∞, not −3).
+  <span class="ans">−4</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">W14</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>7 is divided by 3 using restoring division with 4-bit operands. The quotient and remainder registers finally hold</p>
+  <ol class="opts"><li>Q = 0010, A = 00001</li><li>Q = 0011, A = 00001</li><li>Q = 0010, A = 00010</li><li>Q = 0001, A = 00100</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Steps (see the table above): A − M after each shift is −3, −2, 0, −2 → quotient bits 0, 0, 1, 0; restores leave A = 1.
+  7 = 3·2 + 1. <span class="ans">A</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">W15</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>The range and resolution of signed (2's complement) Q4.4 numbers are</p>
+  <ol class="opts"><li>−8 … 8, 1/16</li><li>−7.9375 … 7.9375, 1/16</li><li>0 … 15.9375, 1/16</li><li>−8 … 7.9375, 1/16</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Codes −128 … 127 scaled by 2⁻⁴: −8 … 127/16 = 7.9375; step 1/16. C is unsigned Q4.4; B is sign-magnitude.
+  <span class="ans">D</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W16</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>1.3 is stored in signed Q4.4 by rounding to the nearest representable value. The stored bits and the error are</p>
+  <ol class="opts"><li>0001.0100, −0.05</li><li>0001.0101, +0.0125</li><li>0001.0011, −0.1125</li><li>0001.0101, −0.0125</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>1.3 × 16 = 20.8 → round to 21 = 0001 0101 = 1.3125; error 1.3125 − 1.3 = +0.0125. Truncation would give A.
+  <span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="8">
+  <div class="q-head"><span class="q-num">W17</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>The number of 1s in the 16-bit 2's complement representation of −1000 is ____.</p>
+  <details class="solution"><summary>Solution</summary><div><p>1000 = 0000 0011 1110 1000. Copy up to the rightmost 1 (…1000), invert the rest: 1111 1100 0001 1000. Count: 6 + 2 = <span class="ans">8</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">W18</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>8-bit registers hold 0xFF and 0x01. They are added. Which statement is true?</p>
+  <ol class="opts"><li>Signed overflow occurs</li><li>Neither unsigned nor signed overflow occurs</li><li>Unsigned overflow occurs (C = 1) but there is no signed overflow</li><li>Both unsigned and signed overflow occur</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Unsigned: 255 + 1 = 256 does not fit, C = 1. Signed: (−1) + 1 = 0 is correct, V = 0. <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="10">
+  <div class="q-head"><span class="q-num">W19</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>The minimum number of bits needed to represent −300 in 2's complement is ____.</p>
+  <details class="solution"><summary>Solution</summary><div><p>9 bits reach −256 … 255 only; 10 bits reach −512 … 511. <span class="ans">10</span>.</p></div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="practice">
+<h2>Practice set</h2>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">P1</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>−1 in 8-bit 2's complement is</p>
+  <ol class="opts"><li>1000 0001</li><li>1111 1110</li><li>1000 0000</li><li>1111 1111</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>NOT(0000 0001) + 1 = 1111 1111 = 0xFF. A is SM, B is 1's complement. <span class="ans">D</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P2</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>−5 in 8-bit excess-128 is</p>
+  <ol class="opts"><li>0111 1011</li><li>1111 1011</li><li>1000 0101</li><li>0000 0101</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>−5 + 128 = 123 = 0111 1011 (2's complement 1111 1011 with the MSB flipped). <span class="ans">A</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P3</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>The range of n-bit sign-magnitude integers is</p>
+  <ol class="opts"><li>−2<sup>n−1</sup> … 2<sup>n−1</sup> − 1</li><li>−(2<sup>n−1</sup> − 1) … 2<sup>n−1</sup> − 1</li><li>−2<sup>n</sup> … 2<sup>n</sup> − 1</li><li>0 … 2<sup>n</sup> − 1</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>n − 1 magnitude bits, symmetric, with two zeros. <span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P4</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>In 8 bits, −128 can be represented in</p>
+  <ol class="opts"><li>sign-magnitude only</li><li>1's and 2's complement</li><li>2's complement and excess-128</li><li>all four representations</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>SM and 1's complement stop at −127. 2's: 1000 0000; excess-128: 0000 0000. <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q mcq msq" data-answer="A,B,D">
+  <div class="q-head"><span class="q-num">P5</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>The 4-bit pattern 1000 is read in different representations. Which readings are correct?</p>
+  <ol class="opts"><li>2's complement: −8</li><li>sign-magnitude: −0</li><li>1's complement: −8</li><li>excess-8: 0</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>1's complement 1000 = −(0111) = −7, so C is wrong. <span class="ans">A, B, D</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P6</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>The 2's complement of 0110 1000 is</p>
+  <ol class="opts"><li>1001 0111</li><li>1001 1000</li><li>1110 1000</li><li>0001 1000</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Keep up to the rightmost 1 ("1000"), invert "0110" → 1001: 1001 1000 (−104). A is the 1's complement. <span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P7</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Overflow in 2's complement addition can occur only when</p>
+  <ol class="opts"><li>both operands have the same sign</li><li>the operands have opposite signs</li><li>there is a carry out of the MSB</li><li>the result is zero</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Opposite-sign sums lie between the operands. A carry out alone does not imply overflow (0xFF + 0x01). <span class="ans">A</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">P8</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>After the 8-bit addition 0x50 + 0x50, the flags (C, V, N) are</p>
+  <ol class="opts"><li>(1, 0, 0)</li><li>(0, 0, 1)</li><li>(1, 1, 1)</li><li>(0, 1, 1)</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>80 + 80 = 160 → 1010 0000 = −96: N = 1, carry into MSB 1, carry out 0 → V = 1, C = 0. <span class="ans">D</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="-2">
+  <div class="q-head"><span class="q-num">P9</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>5 − 7 is computed in a 4-bit 2's complement adder as 0101 + 1000 + 1. The result, as a signed decimal, is ____.</p>
+  <details class="solution"><summary>Solution</summary><div><p>0101 + 1000 + 1 = 1110 = <span class="ans">−2</span> (carry out 0: a borrow occurred).</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P10</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>The 8-bit 2's complement value 0x8F sign-extended to 16 bits is</p>
+  <ol class="opts"><li>0x008F</li><li>0x800F</li><li>0xFF8F</li><li>0xF08F</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>MSB of 0x8F is 1: fill the new byte with 1s → 0xFF8F (= −113 either way). <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="3">
+  <div class="q-head"><span class="q-num">P11</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Booth's algorithm uses the 4-bit multiplier 1010 (−6). The number of additions plus subtractions of the multiplicand is ____.</p>
+  <details class="solution"><summary>Solution</summary><div><p>Pairs from the LSB with Q<sub>−1</sub> = 0: 00, 10, 01, 10 → 1 addition + 2 subtractions = <span class="ans">3</span>. Recoding −1 +1 −1 0 = −8 + 4 − 2 = −6.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="1">
+  <div class="q-head"><span class="q-num">P12</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>With the 8-bit multiplier 1111 1111, Booth's algorithm performs how many add / subtract operations?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Only the first pair (Q<sub>0</sub>, Q<sub>−1</sub>) = 10 triggers a subtraction; every later pair is 11. <span class="ans">1</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="0.00390625">
+  <div class="q-head"><span class="q-num">P13</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>The resolution of Q8.8 fixed-point numbers is ____ (decimal).</p>
+  <details class="solution"><summary>Solution</summary><div><p>2⁻⁸ = 1/256 = <span class="ans">0.00390625</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="15.9375">
+  <div class="q-head"><span class="q-num">P14</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>The largest value of an unsigned Q4.4 number is ____.</p>
+  <details class="solution"><summary>Solution</summary><div><p>1111.1111 = 255/16 = <span class="ans">15.9375</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P15</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>An arithmetic right shift of an n-bit 2's complement number x by one position computes</p>
+  <ol class="opts"><li>x / 2 rounded toward 0</li><li>⌊x / 2⌋</li><li>⌈x / 2⌉</li><li>x / 2 only for positive x, garbage for negative x</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Copying the sign bit keeps the value's sign, and dropping the LSB rounds down: −7 → −4. <span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="-91">
+  <div class="q-head"><span class="q-num">P16</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>The decimal value of 0xA5 interpreted as an 8-bit 2's complement integer is ____.</p>
+  <details class="solution"><summary>Solution</summary><div><p>0xA5 = 165; 165 − 256 = <span class="ans">−91</span>.</p></div></details>
+</div>
+
+<div class="q mcq msq" data-answer="A,B,C">
+  <div class="q-head"><span class="q-num">P17</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>Which statements about n-bit 2's complement are true?</p>
+  <ol class="opts"><li>There is exactly one representation of zero</li><li>The range is not symmetric about zero</li><li>The MSB has weight −2<sup>n−1</sup></li><li>Negating any representable number gives a representable number</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>D fails for −2<sup>n−1</sup>, whose negation +2<sup>n−1</sup> does not fit. <span class="ans">A, B, C</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P18</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>The 1's complement of 0110 0101 is</p>
+  <ol class="opts"><li>1001 1010</li><li>1001 1011</li><li>1110 0101</li><li>0110 0110</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Invert every bit. B is the 2's complement. <span class="ans">A</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="2">
+  <div class="q-head"><span class="q-num">P19</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>7 × 3 is computed by Booth's algorithm with 4-bit registers (multiplier 3 = 0011). The number of add / subtract operations is ____.</p>
+  <details class="solution"><summary>Solution</summary><div><p>Pairs 10 (subtract), 11, 01 (add), 00: <span class="ans">2</span> operations; product 0001 0101 = 21.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P20</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>−0.375 in signed Q1.3 (4 bits) is</p>
+  <ol class="opts"><li>1.011</li><li>0.101</li><li>1.101</li><li>1.110</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>−0.375 × 8 = −3 → 4-bit 2's complement 1101 → 1.101 (= −1 + 0.5 + 0.125). <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P21</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>11 is divided by 3 by non-restoring division with 4-bit operands. The final quotient and remainder are</p>
+  <ol class="opts"><li>Q = 0011, remainder −1</li><li>Q = 0011, remainder 2</li><li>Q = 0010, remainder 5</li><li>Q = 0100, remainder −1</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>A after each step: −2, −1, +2, +2 → quotient bits 0, 0, 1, 1; A is non-negative at the end, so remainder 2. 11 = 3·3 + 2.
+  <span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">P22</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>In 8-bit 2's complement, −75 − 60 is computed. The stored result is</p>
+  <ol class="opts"><li>1000 0111 (−121), no overflow</li><li>0111 1001 (+121), no overflow</li><li>1000 0111, overflow</li><li>0111 1001 (+121), overflow</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>1011 0101 + 1100 0100 = 1 0111 1001: two negatives give a positive result, V = 1; the true −135 is out of range.
+  <span class="ans">D</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="-7">
+  <div class="q-head"><span class="q-num">P23</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>In 4-bit 1's complement, (−5) + (−2) = 1010 + 1101. After the end-around carry, the result read as a decimal is ____.</p>
+  <details class="solution"><summary>Solution</summary><div><p>1010 + 1101 = 1 0111 → 0111 + 1 = 1000 = −(0111) = <span class="ans">−7</span>.</p></div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="revision">
+<h2>Traps and quick revision</h2>
+
+<div class="callout trap">
+  <div class="callout-title">Traps that cost marks</div>
+  <ul>
+    <li>Carry out ≠ overflow: C is for unsigned, V for signed. 0xFF + 0x01 sets C, not V.</li>
+    <li>Opposite-sign additions never overflow; check the signs before computing.</li>
+    <li>−2<sup>n−1</sup> has no positive counterpart; negating it overflows.</li>
+    <li>1's complement and sign-magnitude ranges stop at −(2<sup>n−1</sup> − 1); only 2's complement and excess codes reach −2<sup>n−1</sup>.</li>
+    <li>Sign extension copies the MSB; zero extension of a negative number changes its value.</li>
+    <li>Arithmetic right shift rounds toward −∞ (−7 &gt;&gt; 1 = −4).</li>
+    <li>Booth counts operations from pairs (Q<sub>0</sub>, Q<sub>−1</sub>) starting with Q<sub>−1</sub> = 0; don't forget the first pair.</li>
+    <li>In Q-format the sign bit counts as one of the m integer bits.</li>
+    <li>1's complement addition needs the end-around carry; forgetting it gives an answer off by one.</li>
+  </ul>
+</div>
+
+<div class="quick-rev">
+  <div class="qr-title">Quick revision</div>
+  <ul>
+    <li>Unsigned n bits: 0 … 2<sup>n</sup> − 1. 2's complement: −2<sup>n−1</sup> … 2<sup>n−1</sup> − 1. SM and 1's: ±(2<sup>n−1</sup> − 1), two zeros.</li>
+    <li>2's complement value = −b<sub>n−1</sub>2<sup>n−1</sup> + Σ b<sub>i</sub>2<sup>i</sup> = unsigned − 2<sup>n</sup>·b<sub>n−1</sub>.</li>
+    <li>Negate: invert and add 1, or copy up to the rightmost 1 and invert the rest.</li>
+    <li>1's complement −x = NOT x = 2<sup>n</sup> − 1 − x.</li>
+    <li>Excess-2<sup>n−1</sup> = 2's complement with MSB flipped; orders like unsigned.</li>
+    <li>Sign extension: replicate the sign bit.</li>
+    <li>A − B = A + B′ + 1 (adder + XOR + carry-in 1).</li>
+    <li>V = C<sub>n</sub> ⊕ C<sub>n−1</sub>; overflow iff same-sign operands give an opposite-sign result.</li>
+    <li>Flags: C carry out, V signed overflow, N MSB, Z all zero.</li>
+    <li>1's complement add: end-around carry.</li>
+    <li>Arithmetic right shift = ⌊x/2⌋; logical right shift fills 0.</li>
+    <li>Booth: 10 → −M, 01 → +M, 00 / 11 → nothing, then ASR; digit d<sub>i</sub> = q<sub>i−1</sub> − q<sub>i</sub>.</li>
+    <li>Booth worst case alternating bits (n ops), best case long runs.</li>
+    <li>Bit-pair recoding: digits in {−2, −1, 0, 1, 2}, n/2 partial products.</li>
+    <li>Restoring division: subtract, restore if negative; non-restoring: alternate + / − by the sign of A, one final correction.</li>
+    <li>Qm.n: resolution 2<sup>−n</sup>; signed range −2<sup>m−1</sup> … 2<sup>m−1</sup> − 2<sup>−n</sup>.</li>
+    <li>Qa.b × Qc.d → Q(a+c).(b+d).</li>
+    <li>Bits for x in 2's complement: least n with −2<sup>n−1</sup> ≤ x ≤ 2<sup>n−1</sup> − 1.</li>
+  </ul>
+</div>
+</section>

@@ -1,0 +1,1293 @@
+<header class="chapter-hero">
+  <div class="eyebrow">Chapter 09 · Sequential circuits</div>
+  <h1>Counters &amp; Registers</h1>
+  <p class="lede">Registers store words, shift registers move them a bit at a time, and counters step through a fixed sequence of states.
+  This chapter covers every register and counter GATE asks about: SISO / SIPO / PISO / PIPO shift registers and the universal shift register,
+  ring, Johnson and LFSR counters, asynchronous (ripple) counters with their delays and MOD-N clear logic, synchronous counters and how to design
+  one for any sequence with D, T or JK flip-flops, lock-out and self-starting, analysing a given counter circuit, and cascading counters for
+  frequency division.</p>
+  <div class="meta-row">
+    <span class="chip c1"><b>Syllabus</b> Design of sequential circuits (counters, registers)</span>
+    <span class="chip c4"><b>GATE weight</b> ≈ 1–2 marks almost every paper</span>
+    <span class="chip c2"><b>Reading</b> ~3 h</span>
+  </div>
+</header>
+
+<div class="radar">
+  <div class="radar-title">🎯 Exam radar: how GATE tests this chapter</div>
+  <ul>
+    <li><span class="r-topic">Sequence / modulus of a given counter</span><span class="r-bar" style="--v:95%"></span><span class="r-note">JK / T / D flip-flops with feedback: trace the states from a start state, count the distinct states. The single most frequent question.</span></li>
+    <li><span class="r-topic">Ripple counters</span><span class="r-bar" style="--v:70%"></span><span class="r-note">Up or down from edge + Q/Q′ wiring, MOD-N by asynchronous clear (which NAND inputs), settle time n·t<sub>pd</sub> and maximum frequency.</span></li>
+    <li><span class="r-topic">Ring / Johnson / LFSR</span><span class="r-bar" style="--v:60%"></span><span class="r-note">Number of states (n, 2n, 2<sup>n</sup> − 1), state after k clocks, decoding gates, unused states and lock-out.</span></li>
+    <li><span class="r-topic">Counter design</span><span class="r-bar" style="--v:55%"></span><span class="r-note">Excitation table → K-maps → input equations for a given sequence; unused states as don't-cares; self-starting check.</span></li>
+    <li><span class="r-topic">Shift-register contents and timing</span><span class="r-bar" style="--v:45%"></span><span class="r-note">Contents after k clocks of serial input, clocks needed to load / transfer, universal shift register modes.</span></li>
+    <li><span class="r-topic">Cascading / frequency division</span><span class="r-bar" style="--v:40%"></span><span class="r-note">MOD of a cascade = product; output frequency = f / MOD; flip-flops needed for MOD-N.</span></li>
+  </ul>
+</div>
+
+<!-- ============================================================ -->
+<section id="registers">
+<h2>Registers and parallel load</h2>
+
+<div class="callout def">
+  <div class="callout-title">Register</div>
+  <p>An <strong>n-bit register</strong> is a group of n flip-flops sharing one clock, each storing one bit of a word. Its state is the word
+  Q<sub>1</sub>Q<sub>2</sub>…Q<sub>n</sub>; there is no gating between flip-flops, so it simply remembers what was loaded. A <strong>counter</strong> is a register
+  whose next state is a fixed function of its present state; a <strong>shift register</strong> is a register whose bits move one position per clock.</p>
+</div>
+
+<p>A plain D register loads on every clock edge. To hold a value across clocks, each flip-flop gets a 2:1 multiplexer in front of it, selected by a
+<strong>load</strong> signal L:</p>
+
+<div class="formula">
+  <div class="f-name">Register with parallel load (D flip-flops)</div>
+  <div class="f-expr">D<sub>i</sub> = L · I<sub>i</sub> + L′ · Q<sub>i</sub></div>
+  <div class="f-where">L = 1: load the input word I on the next edge; L = 0: feed Q back, so the register holds. Gating the clock instead (AND with L) also
+  works but adds clock skew, which is why the mux form is the textbook design.</div>
+</div>
+
+<div class="grid-2">
+<div class="card">
+<h4>Synchronous vs asynchronous inputs</h4>
+<ul>
+  <li>Load, shift and count enables act <em>at the next clock edge</em> (synchronous).</li>
+  <li>Clear / preset pins on the flip-flops act <em>immediately</em>, ignoring the clock (asynchronous). Both kinds are used to build MOD-N counters, with
+  different decode values (see <a href="#cascade">IC counters</a>).</li>
+</ul>
+</div>
+<div class="card">
+<h4>Counting flip-flops</h4>
+<ul>
+  <li>A register / counter with s states needs at least ⌈log<sub>2</sub> s⌉ flip-flops when the states are binary-encoded.</li>
+  <li>Ring counter: s flip-flops for s states. Johnson counter: s/2 flip-flops (s even).</li>
+  <li>MOD-100 binary: ⌈log<sub>2</sub> 100⌉ = 7; MOD-100 Johnson: 50; MOD-100 ring: 100.</li>
+</ul>
+</div>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="shift">
+<h2>Shift registers: SISO, SIPO, PISO, PIPO</h2>
+
+<p>In a shift register the output of each flip-flop drives the D input of the next: D<sub>1</sub> = serial input, D<sub>i</sub> = Q<sub>i−1</sub>. On each clock
+every bit moves one place (here "right", from Q<sub>1</sub> towards Q<sub>n</sub>), the serial input enters Q<sub>1</sub> and Q<sub>n</sub> is the serial output.
+The four types differ only in how data enter and leave.</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 770 312" role="img" aria-label="Block diagrams of SISO, SIPO, PISO and PIPO shift registers">
+  <g transform="translate(10,10)">
+    <rect class="box plain" x="0" y="0" width="370" height="140" rx="8"/>
+    <text class="txt bold mid" x="185" y="20">SISO · serial in, serial out</text>
+    <rect class="box c1" x="105" y="55" width="40" height="30"/><rect class="box c1" x="145" y="55" width="40" height="30"/><rect class="box c1" x="185" y="55" width="40" height="30"/><rect class="box c1" x="225" y="55" width="40" height="30"/>
+    <text class="txt small mono mid" x="125" y="74">Q1</text><text class="txt small mono mid" x="165" y="74">Q2</text><text class="txt small mono mid" x="205" y="74">Q3</text><text class="txt small mono mid" x="245" y="74">Q4</text>
+    <path class="ln c2" d="M25,70 L100,70" marker-end="url(#arr-c2)"/><text class="txt tiny c2" x="25" y="62">serial in</text>
+    <path class="ln c4" d="M265,70 L340,70" marker-end="url(#arr-c4)"/><text class="txt tiny c4" x="282" y="62">serial out</text>
+    <text class="txt tiny mid muted" x="185" y="112">delay line: a bit reaches Q4 after 4 clocks</text>
+    <text class="txt tiny mid muted" x="185" y="127">n clocks to load, n − 1 more to empty</text>
+  </g>
+  <g transform="translate(390,10)">
+    <rect class="box plain" x="0" y="0" width="370" height="140" rx="8"/>
+    <text class="txt bold mid" x="185" y="20">SIPO · serial in, parallel out</text>
+    <rect class="box c1" x="105" y="55" width="40" height="30"/><rect class="box c1" x="145" y="55" width="40" height="30"/><rect class="box c1" x="185" y="55" width="40" height="30"/><rect class="box c1" x="225" y="55" width="40" height="30"/>
+    <text class="txt small mono mid" x="125" y="74">Q1</text><text class="txt small mono mid" x="165" y="74">Q2</text><text class="txt small mono mid" x="205" y="74">Q3</text><text class="txt small mono mid" x="245" y="74">Q4</text>
+    <path class="ln c2" d="M25,70 L100,70" marker-end="url(#arr-c2)"/><text class="txt tiny c2" x="25" y="62">serial in</text>
+    <path class="ln c4" d="M125,85 L125,106" marker-end="url(#arr-c4)"/><path class="ln c4" d="M165,85 L165,106" marker-end="url(#arr-c4)"/><path class="ln c4" d="M205,85 L205,106" marker-end="url(#arr-c4)"/><path class="ln c4" d="M245,85 L245,106" marker-end="url(#arr-c4)"/>
+    <text class="txt tiny mid muted" x="185" y="127">serial → parallel converter (n clocks, then read all 4)</text>
+  </g>
+  <g transform="translate(10,160)">
+    <rect class="box plain" x="0" y="0" width="370" height="140" rx="8"/>
+    <text class="txt bold mid" x="185" y="20">PISO · parallel in, serial out</text>
+    <rect class="box c1" x="105" y="55" width="40" height="30"/><rect class="box c1" x="145" y="55" width="40" height="30"/><rect class="box c1" x="185" y="55" width="40" height="30"/><rect class="box c1" x="225" y="55" width="40" height="30"/>
+    <text class="txt small mono mid" x="125" y="74">Q1</text><text class="txt small mono mid" x="165" y="74">Q2</text><text class="txt small mono mid" x="205" y="74">Q3</text><text class="txt small mono mid" x="245" y="74">Q4</text>
+    <path class="ln c2" d="M125,30 L125,51" marker-end="url(#arr-c2)"/><path class="ln c2" d="M165,30 L165,51" marker-end="url(#arr-c2)"/><path class="ln c2" d="M205,30 L205,51" marker-end="url(#arr-c2)"/><path class="ln c2" d="M245,30 L245,51" marker-end="url(#arr-c2)"/>
+    <path class="ln c4" d="M265,70 L340,70" marker-end="url(#arr-c4)"/><text class="txt tiny c4" x="282" y="62">serial out</text>
+    <text class="txt tiny mid muted" x="185" y="112">load all 4 in one clock (LOAD = 1), then shift</text>
+    <text class="txt tiny mid muted" x="185" y="127">parallel → serial converter</text>
+  </g>
+  <g transform="translate(390,160)">
+    <rect class="box plain" x="0" y="0" width="370" height="140" rx="8"/>
+    <text class="txt bold mid" x="185" y="20">PIPO · parallel in, parallel out</text>
+    <rect class="box c1" x="105" y="55" width="40" height="30"/><rect class="box c1" x="145" y="55" width="40" height="30"/><rect class="box c1" x="185" y="55" width="40" height="30"/><rect class="box c1" x="225" y="55" width="40" height="30"/>
+    <text class="txt small mono mid" x="125" y="74">Q1</text><text class="txt small mono mid" x="165" y="74">Q2</text><text class="txt small mono mid" x="205" y="74">Q3</text><text class="txt small mono mid" x="245" y="74">Q4</text>
+    <path class="ln c2" d="M125,30 L125,51" marker-end="url(#arr-c2)"/><path class="ln c2" d="M165,30 L165,51" marker-end="url(#arr-c2)"/><path class="ln c2" d="M205,30 L205,51" marker-end="url(#arr-c2)"/><path class="ln c2" d="M245,30 L245,51" marker-end="url(#arr-c2)"/>
+    <path class="ln c4" d="M125,85 L125,106" marker-end="url(#arr-c4)"/><path class="ln c4" d="M165,85 L165,106" marker-end="url(#arr-c4)"/><path class="ln c4" d="M205,85 L205,106" marker-end="url(#arr-c4)"/><path class="ln c4" d="M245,85 L245,106" marker-end="url(#arr-c4)"/>
+    <text class="txt tiny mid muted" x="185" y="127">plain storage register: 1 clock to load</text>
+  </g>
+</svg>
+<figcaption>The four shift-register types. Data move Q1 → Q4 on each clock; serial input enters Q1, serial output is Q4.</figcaption>
+</figure>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Type</th><th>Clocks to load an n-bit word</th><th>Clocks until the word is available</th><th>Typical use</th></tr></thead>
+<tbody>
+<tr><td>SISO</td><td>n</td><td>first bit at the output after n clocks; last bit after 2n − 1</td><td>delay line (delay = n clock periods)</td></tr>
+<tr><td>SIPO</td><td>n</td><td>whole word after n clocks</td><td>serial → parallel (receiver of a serial link)</td></tr>
+<tr><td>PISO</td><td>1 (parallel load)</td><td>first bit at once, last bit after n − 1 shifts</td><td>parallel → serial (transmitter)</td></tr>
+<tr><td>PIPO</td><td>1</td><td>at once</td><td>storage / buffer register</td></tr>
+</tbody></table></div>
+
+<div class="callout tip">
+  <div class="callout-title">Tracing a shift register in three seconds</div>
+  <p>After k clocks of serial input b<sub>1</sub>b<sub>2</sub>…b<sub>k</sub> (b<sub>1</sub> first), Q<sub>1</sub> holds the <em>latest</em> bit b<sub>k</sub>, Q<sub>2</sub> holds b<sub>k−1</sub>,
+  and so on; the old contents slide k places towards Q<sub>n</sub> and the k rightmost old bits fall off. So after 4 clocks of 1011 into an empty
+  4-bit register, Q<sub>1</sub>Q<sub>2</sub>Q<sub>3</sub>Q<sub>4</sub> = <span class="bits">1101</span> (the stream read backwards).</p>
+</div>
+
+<div class="shift-sim" data-mode="siso" data-bits="4" data-title="SISO: shift 1011 into an empty 4-bit register (first bit first)">in: 1011
+init: 0000</div>
+
+<p><strong>Serial transfer.</strong> Connecting the serial output of register A to the serial input of register B and shifting both for n clocks moves A's
+n-bit word into B. If A's serial output is also fed back to its own serial input (circulate), A keeps its contents. Serial transfer costs n clocks but only one wire;
+parallel transfer costs one clock and n wires.</p>
+
+<div class="shift-sim" data-mode="sipo" data-bits="4" data-title="SIPO: a register already holding 1010 receives 110 serially">init: 1010
+in: 110
+clocks: 3</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="universal">
+<h2>Bidirectional and universal shift registers (74194)</h2>
+
+<p>A <strong>bidirectional</strong> shift register can shift either way: a 2:1 mux in front of each D input picks Q<sub>i−1</sub> (shift right) or Q<sub>i+1</sub>
+(shift left). A <strong>universal</strong> shift register adds hold and parallel load: each stage has a 4:1 mux selected by two mode bits S<sub>1</sub>S<sub>0</sub>.
+The 4-bit 74194 is the standard example.</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 300" role="img" aria-label="74194 universal shift register pins and mode table">
+  <rect class="box c1" x="70" y="50" width="190" height="160" rx="6"/>
+  <text class="txt bold mid" x="165" y="125">74194</text>
+  <text class="txt tiny mid muted" x="165" y="142">4-bit universal shift register</text>
+  <text class="txt small mid c2" x="165" y="22">parallel inputs A B C D</text>
+  <path class="ln c2" d="M110,30 L110,48" marker-end="url(#arr-c2)"/><path class="ln c2" d="M150,30 L150,48" marker-end="url(#arr-c2)"/><path class="ln c2" d="M180,30 L180,48" marker-end="url(#arr-c2)"/><path class="ln c2" d="M220,30 L220,48" marker-end="url(#arr-c2)"/>
+  <path class="ln c4" d="M110,210 L110,232" marker-end="url(#arr-c4)"/><path class="ln c4" d="M150,210 L150,232" marker-end="url(#arr-c4)"/><path class="ln c4" d="M180,210 L180,232" marker-end="url(#arr-c4)"/><path class="ln c4" d="M220,210 L220,232" marker-end="url(#arr-c4)"/>
+  <text class="txt small mid c4" x="165" y="252">outputs QA QB QC QD</text>
+  <path class="ln" d="M20,70 L68,70" marker-end="url(#arr)"/><text class="txt small end" x="62" y="64">DSR</text>
+  <path class="ln" d="M20,100 L68,100" marker-end="url(#arr)"/><text class="txt small end" x="62" y="94">S1</text>
+  <path class="ln" d="M20,130 L68,130" marker-end="url(#arr)"/><text class="txt small end" x="62" y="124">S0</text>
+  <path class="ln" d="M20,160 L68,160" marker-end="url(#arr)"/><text class="txt small end" x="62" y="154">CLK</text>
+  <path class="ln" d="M20,190 L68,190" marker-end="url(#arr)"/><text class="txt small end" x="62" y="184">CLR′</text>
+  <path class="ln" d="M310,100 L262,100" marker-end="url(#arr)"/><text class="txt small" x="272" y="94">DSL</text>
+  <text class="txt tiny muted" x="20" y="278">DSR: serial in for right shift (enters QA)</text>
+  <text class="txt tiny muted" x="20" y="293">DSL: serial in for left shift (enters QD)</text>
+
+  <g transform="translate(400,30)">
+    <rect class="box plain" x="0" y="0" width="350" height="190" rx="6"/>
+    <text class="txt small bold" x="14" y="22">S1</text><text class="txt small bold" x="44" y="22">S0</text><text class="txt small bold" x="80" y="22">mode</text><text class="txt small bold" x="190" y="22">next state</text>
+    <path class="ln thin faint" d="M8,32 L342,32"/>
+    <text class="txt small mono" x="16" y="55">0</text><text class="txt small mono" x="46" y="55">0</text><text class="txt small" x="80" y="55">hold</text><text class="txt small mono" x="190" y="55">Q<tspan dy="4" font-size="8">i</tspan><tspan dy="-4"> ← Q</tspan><tspan dy="4" font-size="8">i</tspan></text>
+    <text class="txt small mono" x="16" y="90">0</text><text class="txt small mono" x="46" y="90">1</text><text class="txt small c2" x="80" y="90">shift right</text><text class="txt small mono" x="190" y="90">Q<tspan dy="4" font-size="8">A</tspan><tspan dy="-4"> ← DSR, Q</tspan><tspan dy="4" font-size="8">i</tspan><tspan dy="-4"> ← Q</tspan><tspan dy="4" font-size="8">i−1</tspan></text>
+    <text class="txt small mono" x="16" y="125">1</text><text class="txt small mono" x="46" y="125">0</text><text class="txt small c4" x="80" y="125">shift left</text><text class="txt small mono" x="190" y="125">Q<tspan dy="4" font-size="8">D</tspan><tspan dy="-4"> ← DSL, Q</tspan><tspan dy="4" font-size="8">i</tspan><tspan dy="-4"> ← Q</tspan><tspan dy="4" font-size="8">i+1</tspan></text>
+    <text class="txt small mono" x="16" y="160">1</text><text class="txt small mono" x="46" y="160">1</text><text class="txt small c1" x="80" y="160">parallel load</text><text class="txt small mono" x="190" y="160">Q<tspan dy="4" font-size="8">i</tspan><tspan dy="-4"> ← I</tspan><tspan dy="4" font-size="8">i</tspan></text>
+    <text class="txt tiny muted" x="14" y="182">each stage: 4:1 mux (select S1S0) in front of a D flip-flop</text>
+  </g>
+</svg>
+<figcaption>74194: two mode bits select hold, shift right, shift left or parallel load; CLR′ is an asynchronous active-low clear.</figcaption>
+</figure>
+
+<div class="formula">
+  <div class="f-name">One stage of a universal shift register</div>
+  <div class="f-expr">D<sub>i</sub> = S<sub>1</sub>′S<sub>0</sub>′·Q<sub>i</sub> + S<sub>1</sub>′S<sub>0</sub>·Q<sub>i−1</sub> + S<sub>1</sub>S<sub>0</sub>′·Q<sub>i+1</sub> + S<sub>1</sub>S<sub>0</sub>·I<sub>i</sub></div>
+  <div class="f-where">For the end stages replace Q<sub>i−1</sub> by the right-serial input and Q<sub>i+1</sub> by the left-serial input. "Right" means towards Q<sub>D</sub>.</div>
+</div>
+
+<div class="callout trap">
+  <div class="callout-title">Left / right depends on the drawing</div>
+  <p>"Shift right" in the 74194 moves data from Q<sub>A</sub> towards Q<sub>D</sub>. If Q<sub>A</sub> is the MSB this is a divide-by-2 of the binary number; if
+  Q<sub>A</sub> is the LSB it multiplies by 2. Read which end the question calls the MSB before translating shifts into arithmetic.</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="ring">
+<h2>Ring and Johnson counters</h2>
+
+<p>Feeding the serial output of a shift register back to its serial input makes a <strong>shift-register counter</strong>. No decoding logic sits
+between the flip-flops, so these counters are fast and glitch-free; the price is that they use many flip-flops for few states.</p>
+
+<h3>Ring counter: D<sub>1</sub> = Q<sub>n</sub></h3>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 215" role="img" aria-label="4-bit ring counter wiring and state circle">
+  <g>
+    <rect class="box c1" x="40" y="50" width="60" height="70" rx="4"/><rect class="box c1" x="150" y="50" width="60" height="70" rx="4"/><rect class="box c1" x="260" y="50" width="60" height="70" rx="4"/><rect class="box c1" x="370" y="50" width="60" height="70" rx="4"/>
+    <text class="txt small" x="46" y="74">D</text><text class="txt small end" x="94" y="74">Q</text><text class="txt tiny mid muted" x="70" y="92">FF1</text>
+    <text class="txt small" x="156" y="74">D</text><text class="txt small end" x="204" y="74">Q</text><text class="txt tiny mid muted" x="180" y="92">FF2</text>
+    <text class="txt small" x="266" y="74">D</text><text class="txt small end" x="314" y="74">Q</text><text class="txt tiny mid muted" x="290" y="92">FF3</text>
+    <text class="txt small" x="376" y="74">D</text><text class="txt small end" x="424" y="74">Q</text><text class="txt tiny mid muted" x="400" y="92">FF4</text>
+    <path class="ln" d="M40,97 L49,105 L40,113"/><path class="ln" d="M150,97 L159,105 L150,113"/><path class="ln" d="M260,97 L269,105 L260,113"/><path class="ln" d="M370,97 L379,105 L370,113"/>
+    <path class="wire" d="M100,70 L150,70"/><path class="wire" d="M210,70 L260,70"/><path class="wire" d="M320,70 L370,70"/>
+    <text class="txt small mid" x="125" y="62">Q1</text><text class="txt small mid" x="235" y="62">Q2</text><text class="txt small mid" x="345" y="62">Q3</text><text class="txt small mid" x="447" y="62">Q4</text>
+    <path class="wire hi" d="M430,70 L460,70 L460,25 L20,25 L20,70 L40,70"/>
+    <text class="txt small mid c2" x="240" y="18">feedback: Q4 → D1</text>
+    <path class="wire" d="M10,150 L360,150"/><path class="wire" d="M30,150 L30,105 L40,105"/><path class="wire" d="M140,150 L140,105 L150,105"/><path class="wire" d="M250,150 L250,105 L260,105"/><path class="wire" d="M360,150 L360,105 L370,105"/>
+    <circle class="dot" cx="30" cy="150" r="3"/><circle class="dot" cx="140" cy="150" r="3"/><circle class="dot" cx="250" cy="150" r="3"/>
+    <text class="txt small" x="10" y="168">CLK (common)</text>
+    <text class="txt tiny muted" x="10" y="195">start: PRE on FF1, CLR on FF2–FF4 → 1000 (one-hot)</text>
+  </g>
+<circle class="ln thin faint" cx="610" cy="120" r="70"/>
+<path class="ln c2" d="M639.8,56.7 A70,70 0 0,1 673.3,90.2" marker-end="url(#arr-c2)"/>
+<path class="ln c2" d="M673.3,149.8 A70,70 0 0,1 639.8,183.3" marker-end="url(#arr-c2)"/>
+<path class="ln c2" d="M580.2,183.3 A70,70 0 0,1 546.7,149.8" marker-end="url(#arr-c2)"/>
+<path class="ln c2" d="M546.7,90.2 A70,70 0 0,1 580.2,56.7" marker-end="url(#arr-c2)"/>
+<rect class="box c2" x="587.0" y="40.0" width="46" height="20" rx="10"/>
+<text class="txt small mono mid" x="610.0" y="54.0">1000</text>
+<rect class="box c2" x="657.0" y="110.0" width="46" height="20" rx="10"/>
+<text class="txt small mono mid" x="680.0" y="124.0">0100</text>
+<rect class="box c2" x="587.0" y="180.0" width="46" height="20" rx="10"/>
+<text class="txt small mono mid" x="610.0" y="194.0">0010</text>
+<rect class="box c2" x="517.0" y="110.0" width="46" height="20" rx="10"/>
+<text class="txt small mono mid" x="540.0" y="124.0">0001</text>
+<text class="txt tiny mid muted" x="610" y="124">4 states</text>
+</svg>
+<figcaption>4-bit ring counter: the single 1 circulates, giving n = 4 states (MOD-4). Each state is decoded by one flip-flop output (Q<sub>i</sub> = 1).</figcaption>
+</figure>
+
+<div class="grid-2">
+<div class="card">
+<h4>Ring counter facts</h4>
+<ul>
+  <li>n flip-flops → <strong>n states</strong> (MOD-n), one-hot: exactly one Q is 1.</li>
+  <li>Decoding is free: state k ⇔ Q<sub>k</sub> = 1 (no gates).</li>
+  <li>Each output is a pulse of width T<sub>clk</sub> every n clocks: frequency f/n, duty cycle 1/n.</li>
+  <li>Unused states: 2<sup>n</sup> − n. Starting at 0000 it stays at 0000; 1100 circulates as a different 4-cycle. Not self-starting.</li>
+</ul>
+</div>
+<div class="card">
+<h4>Self-correcting ring counter</h4>
+<p>Replace D<sub>1</sub> = Q<sub>n</sub> by <span class="fx">D<sub>1</sub> = (Q<sub>1</sub> + Q<sub>2</sub> + … + Q<sub>n−1</sub>)′</span>: a 1 is inserted only when the first
+n − 1 stages are all 0. Any start state then reaches the one-hot cycle within n − 1 clocks.</p>
+</div>
+</div>
+
+<div class="shift-sim" data-mode="ring" data-bits="4" data-title="Ring counter from 1000 (change init to 1100 or 0000 to see the other cycles)">init: 1000</div>
+
+<h3>Johnson (twisted-ring, switch-tail) counter: D<sub>1</sub> = Q<sub>n</sub>′</h3>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 240" role="img" aria-label="4-bit Johnson counter wiring and its 8-state circle">
+  <g>
+    <rect class="box c1" x="40" y="50" width="60" height="70" rx="4"/><rect class="box c1" x="150" y="50" width="60" height="70" rx="4"/><rect class="box c1" x="260" y="50" width="60" height="70" rx="4"/><rect class="box c1" x="370" y="50" width="60" height="70" rx="4"/>
+    <text class="txt small" x="46" y="74">D</text><text class="txt small end" x="94" y="74">Q</text><text class="txt tiny mid muted" x="70" y="92">FF1</text>
+    <text class="txt small" x="156" y="74">D</text><text class="txt small end" x="204" y="74">Q</text><text class="txt tiny mid muted" x="180" y="92">FF2</text>
+    <text class="txt small" x="266" y="74">D</text><text class="txt small end" x="314" y="74">Q</text><text class="txt tiny mid muted" x="290" y="92">FF3</text>
+    <text class="txt small" x="376" y="74">D</text><text class="txt small end" x="424" y="74">Q</text><text class="txt small end" x="424" y="109">Q′</text><text class="txt tiny mid muted" x="400" y="92">FF4</text>
+    <path class="ln" d="M40,97 L49,105 L40,113"/><path class="ln" d="M150,97 L159,105 L150,113"/><path class="ln" d="M260,97 L269,105 L260,113"/><path class="ln" d="M370,97 L379,105 L370,113"/>
+    <path class="wire" d="M100,70 L150,70"/><path class="wire" d="M210,70 L260,70"/><path class="wire" d="M320,70 L370,70"/><path class="wire" d="M430,70 L450,70"/>
+    <text class="txt small mid" x="125" y="62">Q1</text><text class="txt small mid" x="235" y="62">Q2</text><text class="txt small mid" x="345" y="62">Q3</text><text class="txt small" x="436" y="62">Q4</text>
+    <path class="wire hi" d="M430,105 L470,105 L470,25 L20,25 L20,70 L40,70"/>
+    <text class="txt small mid c2" x="240" y="18">feedback: Q4′ → D1 (the "twist")</text>
+    <path class="wire" d="M10,150 L360,150"/><path class="wire" d="M30,150 L30,105 L40,105"/><path class="wire" d="M140,150 L140,105 L150,105"/><path class="wire" d="M250,150 L250,105 L260,105"/><path class="wire" d="M360,150 L360,105 L370,105"/>
+    <circle class="dot" cx="30" cy="150" r="3"/><circle class="dot" cx="140" cy="150" r="3"/><circle class="dot" cx="250" cy="150" r="3"/>
+    <text class="txt small" x="10" y="168">CLK (common)</text>
+    <text class="txt tiny muted" x="10" y="195">start: clear all → 0000; fills with 1s, then with 0s</text>
+    <text class="txt tiny muted" x="10" y="212">n = 4 flip-flops → 2n = 8 states</text>
+  </g>
+<circle class="ln thin faint" cx="610" cy="125" r="88"/>
+<path class="ln c4" d="M629.2,39.1 A88,88 0 0,1 657.2,50.7" marker-end="url(#arr-c4)"/>
+<path class="ln c4" d="M684.3,77.8 A88,88 0 0,1 695.9,105.8" marker-end="url(#arr-c4)"/>
+<path class="ln c4" d="M695.9,144.2 A88,88 0 0,1 684.3,172.2" marker-end="url(#arr-c4)"/>
+<path class="ln c4" d="M657.2,199.3 A88,88 0 0,1 629.2,210.9" marker-end="url(#arr-c4)"/>
+<path class="ln c4" d="M590.8,210.9 A88,88 0 0,1 562.8,199.3" marker-end="url(#arr-c4)"/>
+<path class="ln c4" d="M535.7,172.2 A88,88 0 0,1 524.1,144.2" marker-end="url(#arr-c4)"/>
+<path class="ln c4" d="M524.1,105.8 A88,88 0 0,1 535.7,77.8" marker-end="url(#arr-c4)"/>
+<path class="ln c4" d="M562.8,50.7 A88,88 0 0,1 590.8,39.1" marker-end="url(#arr-c4)"/>
+<rect class="box c4" x="587.0" y="27.0" width="46" height="20" rx="10"/>
+<text class="txt small mono mid" x="610.0" y="41.0">0000</text>
+<rect class="box c4" x="649.2" y="52.8" width="46" height="20" rx="10"/>
+<text class="txt small mono mid" x="672.2" y="66.8">1000</text>
+<rect class="box c4" x="675.0" y="115.0" width="46" height="20" rx="10"/>
+<text class="txt small mono mid" x="698.0" y="129.0">1100</text>
+<rect class="box c4" x="649.2" y="177.2" width="46" height="20" rx="10"/>
+<text class="txt small mono mid" x="672.2" y="191.2">1110</text>
+<rect class="box c4" x="587.0" y="203.0" width="46" height="20" rx="10"/>
+<text class="txt small mono mid" x="610.0" y="217.0">1111</text>
+<rect class="box c4" x="524.8" y="177.2" width="46" height="20" rx="10"/>
+<text class="txt small mono mid" x="547.8" y="191.2">0111</text>
+<rect class="box c4" x="499.0" y="115.0" width="46" height="20" rx="10"/>
+<text class="txt small mono mid" x="522.0" y="129.0">0011</text>
+<rect class="box c4" x="524.8" y="52.8" width="46" height="20" rx="10"/>
+<text class="txt small mono mid" x="547.8" y="66.8">0001</text>
+<text class="txt tiny mid muted" x="610" y="129">8 states</text>
+</svg>
+<figcaption>4-bit Johnson counter (Q1 Q2 Q3 Q4 shown left to right): 2n = 8 states, each differing from the next in one bit, so decoding needs only 2-input AND gates.</figcaption>
+</figure>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Clock</th><th>Q1 Q2 Q3 Q4</th><th>Decoding gate (2-input AND)</th><th>Rule</th></tr></thead>
+<tbody>
+<tr><td>0</td><td class="mono">0 0 0 0</td><td>Q1′ · Q4′</td><td>all-0 state: first and last both 0</td></tr>
+<tr><td>1</td><td class="mono">1 0 0 0</td><td>Q1 · Q2′</td><td rowspan="3">a 1 followed by a 0: the boundary of the 1-block</td></tr>
+<tr><td>2</td><td class="mono">1 1 0 0</td><td>Q2 · Q3′</td></tr>
+<tr><td>3</td><td class="mono">1 1 1 0</td><td>Q3 · Q4′</td></tr>
+<tr><td>4</td><td class="mono">1 1 1 1</td><td>Q1 · Q4</td><td>all-1 state: first and last both 1</td></tr>
+<tr><td>5</td><td class="mono">0 1 1 1</td><td>Q1′ · Q2</td><td rowspan="3">a 0 followed by a 1</td></tr>
+<tr><td>6</td><td class="mono">0 0 1 1</td><td>Q2′ · Q3</td></tr>
+<tr><td>7</td><td class="mono">0 0 0 1</td><td>Q3′ · Q4</td></tr>
+</tbody></table></div>
+
+<div class="grid-2">
+<div class="card">
+<h4>Johnson counter facts</h4>
+<ul>
+  <li>n flip-flops → <strong>2n states</strong> (MOD-2n). MOD-10 needs 5 flip-flops; MOD-12 needs 6.</li>
+  <li>2n decoding gates, each a <strong>2-input AND</strong>, whatever n is.</li>
+  <li>Each output is a square wave of frequency f/(2n) with <strong>50 % duty cycle</strong> (n ones then n zeros).</li>
+  <li>Consecutive states differ in one bit (a Gray-like code), so decoding is glitch-free.</li>
+</ul>
+</div>
+<div class="card">
+<h4>Unused states and lock-out</h4>
+<p>2<sup>n</sup> − 2n states are unused. They form their own cycles: for n = 3 the pair <span class="bits">010</span> ↔ <span class="bits">101</span>; for n = 4 a second
+8-cycle (0100 → 1010 → 1101 → 0110 → 1011 → 0101 → 0010 → 1001). A Johnson counter powered up in an unused state never reaches the main
+sequence: it <strong>locks out</strong>. Fix: D<sub>2</sub> = Q<sub>1</sub>(Q<sub>2</sub> + Q<sub>3</sub>) style correction, or clear at power-up.</p>
+</div>
+</div>
+
+<div class="shift-sim" data-mode="johnson" data-bits="4" data-title="Johnson counter from 0000 (decoding terms listed; try init 0100)">init: 0000</div>
+
+<p>The same twisted ring written as a state machine: three D flip-flops with A⁺ = B, B⁺ = C, C⁺ = A′ (data move from C towards A, with the
+complement fed back). The analyser lists the unused states 010 and 101: they swap forever, the lock-out pair.</p>
+
+<div class="seq-sim" data-title="3-bit Johnson as D equations: 6-state cycle plus the 010 ↔ 101 lock-out" data-show="eq table diagram">ff A: D = B
+ff B: D = C
+ff C: D = A'</div>
+
+<div class="drill" data-options="n|2n|2^n|2^n − 1" data-title="Drill: how many states in the main cycle (n flip-flops)?">
+  <div class="drill-item" data-a="n" data-why="One 1 circulates through n positions.">Ring counter</div>
+  <div class="drill-item" data-a="2n" data-why="n clocks to fill with 1s, n clocks to fill with 0s.">Johnson (twisted-ring) counter</div>
+  <div class="drill-item" data-a="2^n" data-why="Every pattern of n bits is used once.">Binary (ripple or synchronous) counter</div>
+  <div class="drill-item" data-a="2^n − 1" data-why="Every state except all-zero (which maps to itself).">Maximal-length LFSR</div>
+  <div class="drill-item" data-a="2n" data-why="A switch-tail counter is another name for Johnson.">Switch-tail counter</div>
+  <div class="drill-item" data-a="n" data-why="The number of states equals the number of flip-flops; decode by reading each Q.">One-hot counter</div>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="lfsr">
+<h2>Linear feedback shift registers (LFSR)</h2>
+
+<p>An LFSR feeds Q<sub>1</sub> with the XOR of chosen stages (the <strong>taps</strong>). With the right taps it steps through every non-zero state,
+producing a pseudo-random bit sequence at the output, used for test-pattern generation, scrambling and CRC.</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 215" role="img" aria-label="4-bit LFSR with XOR feedback from Q3 and Q4">
+  <rect class="box c1" x="40" y="80" width="60" height="70" rx="4"/><rect class="box c1" x="150" y="80" width="60" height="70" rx="4"/><rect class="box c1" x="260" y="80" width="60" height="70" rx="4"/><rect class="box c1" x="370" y="80" width="60" height="70" rx="4"/>
+  <text class="txt small" x="46" y="104">D</text><text class="txt small end" x="94" y="104">Q</text><text class="txt tiny mid muted" x="70" y="122">FF1</text>
+  <text class="txt small" x="156" y="104">D</text><text class="txt small end" x="204" y="104">Q</text><text class="txt tiny mid muted" x="180" y="122">FF2</text>
+  <text class="txt small" x="266" y="104">D</text><text class="txt small end" x="314" y="104">Q</text><text class="txt tiny mid muted" x="290" y="122">FF3</text>
+  <text class="txt small" x="376" y="104">D</text><text class="txt small end" x="424" y="104">Q</text><text class="txt tiny mid muted" x="400" y="122">FF4</text>
+  <path class="ln" d="M40,127 L49,135 L40,143"/><path class="ln" d="M150,127 L159,135 L150,143"/><path class="ln" d="M260,127 L269,135 L260,143"/><path class="ln" d="M370,127 L379,135 L370,143"/>
+  <path class="wire" d="M100,100 L150,100"/><path class="wire" d="M210,100 L260,100"/><path class="wire" d="M320,100 L370,100"/>
+  <text class="txt small mid" x="125" y="166">Q1</text><text class="txt small mid" x="235" y="166">Q2</text><text class="txt small mid" x="345" y="166">Q3</text><text class="txt small mid" x="452" y="166">Q4</text>
+  <path class="wire" d="M430,100 L470,100"/><path class="ln c4" d="M470,100 L492,100" marker-end="url(#arr-c4)"/><text class="txt tiny c4" x="470" y="92">out</text>
+  <use href="#g-xor" class="c2" x="210" y="10" width="60" height="40" transform="rotate(180 240 30)"/>
+  <path class="wire hi" d="M450,100 L450,22 L270,22"/><circle class="dot" cx="450" cy="100" r="3"/>
+  <path class="wire hi" d="M345,100 L345,38 L270,38"/><circle class="dot" cx="345" cy="100" r="3"/>
+  <path class="wire hi" d="M210,30 L20,30 L20,100 L40,100"/>
+  <text class="txt small c2" x="70" y="22">D1 = Q3 ⊕ Q4</text>
+  <path class="wire" d="M10,185 L360,185"/><path class="wire" d="M30,185 L30,135 L40,135"/><path class="wire" d="M140,185 L140,135 L150,135"/><path class="wire" d="M250,185 L250,135 L260,135"/><path class="wire" d="M360,185 L360,135 L370,135"/>
+  <circle class="dot" cx="30" cy="185" r="3"/><circle class="dot" cx="140" cy="185" r="3"/><circle class="dot" cx="250" cy="185" r="3"/>
+  <text class="txt small" x="10" y="203">CLK</text>
+  <g transform="translate(510,40)">
+    <text class="txt small bold" x="0" y="0">States from 1000 (period 15)</text>
+    <text class="txt small mono" x="0" y="26">1000 0100 0010 1001 1100</text>
+    <text class="txt small mono" x="0" y="48">0110 1011 0101 1010 1101</text>
+    <text class="txt small mono" x="0" y="70">1110 1111 0111 0011 0001</text>
+    <text class="txt tiny muted" x="0" y="94">read row by row; then back to 1000</text>
+    <text class="txt tiny muted" x="0" y="110">0000 is never reached: 0 ⊕ 0 = 0 locks it</text>
+    <text class="txt tiny muted" x="0" y="126">polynomial x⁴ + x³ + 1 (taps 4, 3)</text>
+  </g>
+</svg>
+<figcaption>4-bit LFSR with feedback Q3 ⊕ Q4 into D1: a maximal-length sequence of 2<sup>4</sup> − 1 = 15 states.</figcaption>
+</figure>
+
+<div class="grid-2">
+<div class="card">
+<h4>LFSR rules</h4>
+<ul>
+  <li>Maximal length = <strong>2<sup>n</sup> − 1</strong>: all states except 00…0.</li>
+  <li><strong>All-zero lock-up</strong>: from 0…0 the XOR feedback stays 0 forever. An XNOR-feedback LFSR locks up in 1…1 instead.</li>
+  <li>The taps must include the last stage; maximal length needs a <em>primitive</em> feedback polynomial (x³ + x² + 1, x⁴ + x³ + 1, x⁵ + x³ + 1 …).</li>
+  <li>Bad taps give shorter cycles that split the states: taps 4, 2 (x⁴ + x² + 1, not primitive) give a period of 6 from 1000.</li>
+</ul>
+</div>
+<div class="card">
+<h4>Typical maximal taps (Fibonacci form)</h4>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>n</th><th>taps</th><th>polynomial</th><th>period</th></tr></thead>
+<tbody>
+<tr><td>3</td><td>3, 2</td><td>x³ + x² + 1</td><td>7</td></tr>
+<tr><td>4</td><td>4, 3</td><td>x⁴ + x³ + 1</td><td>15</td></tr>
+<tr><td>5</td><td>5, 3</td><td>x⁵ + x³ + 1</td><td>31</td></tr>
+</tbody></table></div>
+</div>
+</div>
+
+<div class="shift-sim" data-mode="lfsr" data-bits="4" data-title="LFSR x⁴ + x³ + 1 from 1000 (try taps: 4 2, or init: 0000)">poly: x^4 + x^3 + 1
+init: 1000</div>
+
+<div class="shift-sim" data-mode="lfsr" data-bits="4" data-title="A non-primitive choice: taps 4 and 2 give period 6, not 15">taps: 4 2
+init: 1000</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="ripple">
+<h2>Asynchronous (ripple) counters</h2>
+
+<p>In a ripple counter only the first flip-flop sees the external clock; every other flip-flop is clocked by the output of the one before it.
+Each flip-flop is a toggle (T = 1, or JK with J = K = 1), so it divides its own clock by 2, and the chain of divide-by-2 stages counts in binary.</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 205" role="img" aria-label="4-bit ripple up counter with negative-edge T flip-flops">
+  <rect class="box c1" x="100" y="60" width="70" height="80" rx="4"/><rect class="box c1" x="260" y="60" width="70" height="80" rx="4"/><rect class="box c1" x="420" y="60" width="70" height="80" rx="4"/><rect class="box c1" x="580" y="60" width="70" height="80" rx="4"/>
+  <text class="txt small" x="106" y="84">T</text><text class="txt small end" x="164" y="84">Q</text><text class="txt tiny mid muted" x="135" y="104">FF0</text>
+  <text class="txt small" x="266" y="84">T</text><text class="txt small end" x="324" y="84">Q</text><text class="txt tiny mid muted" x="295" y="104">FF1</text>
+  <text class="txt small" x="426" y="84">T</text><text class="txt small end" x="484" y="84">Q</text><text class="txt tiny mid muted" x="455" y="104">FF2</text>
+  <text class="txt small" x="586" y="84">T</text><text class="txt small end" x="644" y="84">Q</text><text class="txt tiny mid muted" x="615" y="104">FF3</text>
+  <path class="ln" d="M100,112 L109,120 L100,128"/><circle class="box plain" cx="96" cy="120" r="4"/>
+  <path class="ln" d="M260,112 L269,120 L260,128"/><circle class="box plain" cx="256" cy="120" r="4"/>
+  <path class="ln" d="M420,112 L429,120 L420,128"/><circle class="box plain" cx="416" cy="120" r="4"/>
+  <path class="ln" d="M580,112 L589,120 L580,128"/><circle class="box plain" cx="576" cy="120" r="4"/>
+  <path class="wire" d="M82,80 L100,80"/><text class="txt small c2" x="72" y="84">1</text>
+  <path class="wire" d="M242,80 L260,80"/><text class="txt small c2" x="232" y="84">1</text>
+  <path class="wire" d="M402,80 L420,80"/><text class="txt small c2" x="392" y="84">1</text>
+  <path class="wire" d="M562,80 L580,80"/><text class="txt small c2" x="552" y="84">1</text>
+  <path class="wire hi" d="M20,120 L92,120"/><text class="txt small bold" x="20" y="112">CLK</text>
+  <path class="wire hi" d="M170,80 L200,80 L200,120 L252,120"/>
+  <path class="wire hi" d="M330,80 L360,80 L360,120 L412,120"/>
+  <path class="wire hi" d="M490,80 L520,80 L520,120 L572,120"/>
+  <path class="wire" d="M185,80 L185,32"/><circle class="dot" cx="185" cy="80" r="3"/><text class="txt small mid" x="185" y="26">Q0</text>
+  <path class="wire" d="M345,80 L345,32"/><circle class="dot" cx="345" cy="80" r="3"/><text class="txt small mid" x="345" y="26">Q1</text>
+  <path class="wire" d="M505,80 L505,32"/><circle class="dot" cx="505" cy="80" r="3"/><text class="txt small mid" x="505" y="26">Q2</text>
+  <path class="wire" d="M650,80 L665,80 L665,32"/><text class="txt small mid" x="665" y="26">Q3</text>
+  <text class="txt tiny mid muted" x="135" y="158">LSB</text><text class="txt tiny mid muted" x="615" y="158">MSB</text>
+  <text class="txt tiny muted" x="20" y="188">bubble = negative-edge clock; each stage toggles when the previous Q falls 1 → 0, so the count goes 0, 1, 2, …, 15 (up counter)</text>
+</svg>
+<figcaption>4-bit asynchronous up counter: T = 1 everywhere, negative-edge flip-flops, Q<sub>i</sub> drives the clock of stage i + 1.</figcaption>
+</figure>
+
+<h3>Up or down? The four wirings</h3>
+
+<p>A stage toggles when its clock input sees the active edge. A binary <em>up</em> count needs stage i + 1 to toggle exactly when Q<sub>i</sub> goes 1 → 0
+(a carry); a <em>down</em> count needs it to toggle when Q<sub>i</sub> goes 0 → 1 (a borrow). Taking the clock from Q′ instead of Q swaps the two
+edges, and so does changing the flip-flop's active edge:</p>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Flip-flops triggered on</th><th>Next stage clocked from</th><th>Next stage toggles when Q<sub>i</sub></th><th>Counts</th></tr></thead>
+<tbody>
+<tr><td>negative (falling) edge</td><td>Q</td><td>1 → 0</td><td><b class="c2">up</b></td></tr>
+<tr><td>negative (falling) edge</td><td>Q′</td><td>0 → 1</td><td><b class="c5">down</b></td></tr>
+<tr><td>positive (rising) edge</td><td>Q</td><td>0 → 1</td><td><b class="c5">down</b></td></tr>
+<tr><td>positive (rising) edge</td><td>Q′</td><td>1 → 0</td><td><b class="c2">up</b></td></tr>
+</tbody></table></div>
+
+<div class="callout remember">
+  <div class="callout-title">One-line rule</div>
+  <p><strong>Same</strong> (negative + Q, or positive + Q′) → <strong>up</strong>; <strong>mixed</strong> (negative + Q′, or positive + Q) → <strong>down</strong>.
+  An up/down ripple counter puts a 2:1 mux (or XOR with a mode bit) on each inter-stage clock to choose Q or Q′.</p>
+</div>
+
+<div class="seq-sim" data-title="4-bit ripple up counter (negative-edge, clocked from Q): the run table lists the ripple states in between" data-show="table run" data-steps="10">ff Q3: T = 1 clk = Q2 neg
+ff Q2: T = 1 clk = Q1 neg
+ff Q1: T = 1 clk = Q0 neg
+ff Q0: T = 1</div>
+
+<div class="seq-sim" data-title="3-bit ripple counter, negative-edge flip-flops clocked from Q′: a down counter" data-show="table diagram run">ff Q2: T = 1 clk = Q1' neg
+ff Q1: T = 1 clk = Q0' neg
+ff Q0: T = 1</div>
+
+<div class="drill" data-options="Up|Down" data-title="Drill: up or down counter?">
+  <div class="drill-item" data-a="Up" data-why="Negative edge with Q: the next stage toggles on a carry (Q falls).">Negative-edge T flip-flops, clock of stage i + 1 from Q<sub>i</sub></div>
+  <div class="drill-item" data-a="Down" data-why="Positive edge with Q: the next stage toggles when Q rises, which is a borrow.">Positive-edge T flip-flops, clock from Q<sub>i</sub></div>
+  <div class="drill-item" data-a="Up" data-why="Positive edge of Q′ = falling edge of Q: carry.">Positive-edge JK (J = K = 1), clock from Q<sub>i</sub>′</div>
+  <div class="drill-item" data-a="Down" data-why="Negative edge of Q′ = rising edge of Q: borrow.">Negative-edge JK (J = K = 1), clock from Q<sub>i</sub>′</div>
+  <div class="drill-item" data-a="Up" data-why="Reading the outputs as Q′ complements the count: a down counter read through Q′ looks like an up counter.">Positive-edge, clock from Q<sub>i</sub>, but the count is read from the Q′ outputs</div>
+</div>
+
+<h3>Propagation delay: why it is called "ripple"</h3>
+
+<p>Each flip-flop changes t<sub>pd</sub> after its own clock edge, and its clock edge comes from the previous flip-flop. On the transition
+0111 → 1000 all four stages change one after another, so the counter needs n·t<sub>pd</sub> to settle and passes through false states on the way.</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 275" role="img" aria-label="Timing diagram of a 3-bit ripple counter showing accumulated delay">
+  <text class="txt small bold end" x="66" y="46">CLK</text><text class="txt small bold end" x="66" y="96">Q0</text><text class="txt small bold end" x="66" y="146">Q1</text><text class="txt small bold end" x="66" y="196">Q2</text>
+  <line class="tick" x1="120" y1="25" x2="120" y2="210"/><line class="tick" x1="200" y1="25" x2="200" y2="210"/><line class="tick" x1="280" y1="25" x2="280" y2="210"/>
+  <line class="tick" x1="440" y1="25" x2="440" y2="210"/><line class="tick" x1="520" y1="25" x2="520" y2="210"/><line class="tick" x1="600" y1="25" x2="600" y2="210"/><line class="tick" x1="680" y1="25" x2="680" y2="210"/>
+  <line class="edge-mark" x1="360" y1="25" x2="360" y2="210"/>
+  <polyline class="wave" points="80,30 120,30 120,52 160,52 160,30 200,30 200,52 240,52 240,30 280,30 280,52 320,52 320,30 360,30 360,52 400,52 400,30 440,30 440,52 480,52 480,30 520,30 520,52 560,52 560,30 600,30 600,52 640,52 640,30 680,30 680,52 740,52"/>
+  <polyline class="wave c2" points="80,102 132,102 132,80 212,80 212,102 292,102 292,80 372,80 372,102 452,102 452,80 532,80 532,102 612,102 612,80 692,80 692,102 740,102"/>
+  <polyline class="wave c4" points="80,152 224,152 224,130 384,130 384,152 544,152 544,130 704,130 704,152 740,152"/>
+  <polyline class="wave c6" points="80,202 396,202 396,180 716,180 716,202 740,202"/>
+  <path class="ln c5" d="M360,222 L394,222" marker-end="url(#arr-c5)"/>
+  <text class="txt tiny c5" x="400" y="226">3·t<tspan dy="4" font-size="7">pd</tspan><tspan dy="-4">: 011 → 010 → 000 → 100</tspan></text>
+  <text class="txt tiny muted" x="372" y="74">t<tspan dy="4" font-size="7">pd</tspan></text><text class="txt tiny muted" x="388" y="124">2t<tspan dy="4" font-size="7">pd</tspan></text><text class="txt tiny muted" x="400" y="174">3t<tspan dy="4" font-size="7">pd</tspan></text>
+  <text class="txt small bold end" x="66" y="252">count</text>
+  <text class="txt small mono mid" x="104" y="252">0</text><text class="txt small mono mid" x="172" y="252">1</text><text class="txt small mono mid" x="256" y="252">2</text><text class="txt small mono mid" x="332" y="252">3</text>
+  <text class="txt small mono mid" x="420" y="252">4</text><text class="txt small mono mid" x="492" y="252">5</text><text class="txt small mono mid" x="576" y="252">6</text><text class="txt small mono mid" x="652" y="252">7</text><text class="txt small mono mid" x="728" y="252">0</text>
+</svg>
+<figcaption>3-bit ripple counter (negative-edge). Q0 changes t<sub>pd</sub> after each falling clock edge, Q1 t<sub>pd</sub> after Q0 falls, Q2 t<sub>pd</sub> after Q1 falls:
+on the 4th edge (dashed) the delays add up and the outputs briefly read 2 and 0 before settling at 4.</figcaption>
+</figure>
+
+<div class="formula">
+  <div class="f-name">Ripple counter timing</div>
+  <div class="f-expr">t<sub>settle</sub> = n · t<sub>pd</sub> &nbsp;&nbsp;⇒&nbsp;&nbsp; f<sub>max</sub> = 1 / (n · t<sub>pd</sub>)</div>
+  <div class="f-where">n flip-flops, t<sub>pd</sub> = clock-to-Q delay of one flip-flop. If the count is decoded by a gate (or must be strobed) add its delay:
+  f<sub>max</sub> = 1 / (n·t<sub>pd</sub> + t<sub>gate</sub>). Example: 4 stages × 10 ns → settle 40 ns → f<sub>max</sub> = 25 MHz.</div>
+</div>
+
+<div class="callout note">
+  <div class="callout-title">Why GATE uses n·t<sub>pd</sub></div>
+  <p>The first flip-flop alone could toggle at 1/t<sub>pd</sub>, but the counter's <em>state</em> is only valid once the last stage has settled, and the
+  next clock edge must not arrive before that. So the usable clock period is the worst-case ripple, n·t<sub>pd</sub>. Synchronous counters remove this
+  dependence on n.</p>
+</div>
+
+<div class="grid-2">
+<div class="card">
+<h4>Advantages</h4>
+<ul>
+  <li>Simplest hardware: no gates, n toggle flip-flops.</li>
+  <li>Low power: only the stages that change are clocked.</li>
+  <li>Ideal as a frequency divider: Q<sub>i</sub> has frequency f / 2<sup>i+1</sup>.</li>
+</ul>
+</div>
+<div class="card">
+<h4>Disadvantages</h4>
+<ul>
+  <li>Settle time grows with n; slow for wide counters.</li>
+  <li>Transient false states (e.g. 0111 → 0110 → 0100 → 0000 → 1000) cause glitches on any decoder.</li>
+  <li>Outputs do not change together, so they cannot drive synchronous logic directly.</li>
+</ul>
+</div>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="mod-n">
+<h2>MOD-N ripple counters with asynchronous clear</h2>
+
+<p>To make a ripple counter count 0 … N − 1, let it reach N and clear it at once: decode state N with a NAND gate and drive the
+<strong>asynchronous, active-low CLR</strong> inputs of all flip-flops. State N lasts only a few gate delays (it is not counted), so the stable
+states are 0 … N − 1.</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 275" role="img" aria-label="MOD-10 ripple counter with NAND gate driving the asynchronous clear">
+  <rect class="box c1" x="100" y="50" width="70" height="80" rx="4"/><rect class="box c1" x="260" y="50" width="70" height="80" rx="4"/><rect class="box c1" x="420" y="50" width="70" height="80" rx="4"/><rect class="box c1" x="580" y="50" width="70" height="80" rx="4"/>
+  <text class="txt small" x="106" y="74">T</text><text class="txt small end" x="164" y="74">Q</text><text class="txt tiny mid muted" x="135" y="94">FF0</text>
+  <text class="txt small" x="266" y="74">T</text><text class="txt small end" x="324" y="74">Q</text><text class="txt tiny mid muted" x="295" y="94">FF1</text>
+  <text class="txt small" x="426" y="74">T</text><text class="txt small end" x="484" y="74">Q</text><text class="txt tiny mid muted" x="455" y="94">FF2</text>
+  <text class="txt small" x="586" y="74">T</text><text class="txt small end" x="644" y="74">Q</text><text class="txt tiny mid muted" x="615" y="94">FF3</text>
+  <path class="ln" d="M100,102 L109,110 L100,118"/><circle class="box plain" cx="96" cy="110" r="4"/>
+  <path class="ln" d="M260,102 L269,110 L260,118"/><circle class="box plain" cx="256" cy="110" r="4"/>
+  <path class="ln" d="M420,102 L429,110 L420,118"/><circle class="box plain" cx="416" cy="110" r="4"/>
+  <path class="ln" d="M580,102 L589,110 L580,118"/><circle class="box plain" cx="576" cy="110" r="4"/>
+  <path class="wire" d="M82,70 L100,70"/><text class="txt small c2" x="72" y="74">1</text>
+  <path class="wire" d="M242,70 L260,70"/><text class="txt small c2" x="232" y="74">1</text>
+  <path class="wire" d="M402,70 L420,70"/><text class="txt small c2" x="392" y="74">1</text>
+  <path class="wire" d="M562,70 L580,70"/><text class="txt small c2" x="552" y="74">1</text>
+  <path class="wire" d="M20,110 L92,110"/><text class="txt small bold" x="20" y="102">CLK</text>
+  <path class="wire" d="M170,70 L200,70 L200,110 L252,110"/>
+  <path class="wire" d="M330,70 L360,70 L360,110 L412,110"/>
+  <path class="wire" d="M490,70 L520,70 L520,110 L572,110"/>
+  <path class="wire" d="M185,70 L185,30"/><circle class="dot" cx="185" cy="70" r="3"/><text class="txt small mid" x="185" y="24">Q0</text>
+  <path class="wire" d="M345,30 L345,70"/><circle class="dot" cx="345" cy="70" r="3"/><text class="txt small mid c5" x="345" y="24">Q1</text>
+  <path class="wire" d="M505,70 L505,30"/><circle class="dot" cx="505" cy="70" r="3"/><text class="txt small mid" x="505" y="24">Q2</text>
+  <path class="wire" d="M650,70 L665,70 L665,30"/><text class="txt small mid c5" x="665" y="24">Q3</text>
+  <circle class="box plain" cx="135" cy="134" r="4"/><circle class="box plain" cx="295" cy="134" r="4"/><circle class="box plain" cx="455" cy="134" r="4"/><circle class="box plain" cx="615" cy="134" r="4"/>
+  <path class="wire c5" d="M135,138 L135,170 M295,138 L295,170 M455,138 L455,170 M615,138 L615,170 M135,170 L615,170"/>
+  <text class="txt tiny muted" x="140" y="186">CLR′ bus (active-low, asynchronous)</text>
+  <path class="wire c5" d="M345,70 L345,212 L440,212"/><circle class="dot" cx="345" cy="70" r="3"/>
+  <path class="wire c5" d="M665,70 L665,250 L425,250 L425,228 L440,228"/>
+  <use href="#g-nand" class="c5" x="440" y="200" width="60" height="40"/>
+  <path class="wire c5" d="M500,220 L510,220 L510,170"/><circle class="dot" cx="510" cy="170" r="3"/>
+  <text class="txt tiny c5" x="520" y="206">0 at 1010</text>
+</svg>
+<figcaption>MOD-10 (decade) ripple counter: NAND(Q3, Q1) goes low the instant the count reaches 1010 and clears every flip-flop, so the stable states are 0000 … 1001.</figcaption>
+</figure>
+
+<ol class="steps">
+  <li>Flip-flops: n = ⌈log<sub>2</sub> N⌉ (MOD-10 → 4).</li>
+  <li>Write N in binary (10 = 1010). Feed the NAND with the Q outputs that are <strong>1 in N</strong> (Q3, Q1). The 0-bits are not needed: no
+  state below N has all of N's 1-bits set.</li>
+  <li>NAND output → CLR′ of all flip-flops (or AND → active-high CLR).</li>
+</ol>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Modulus N</th><th>Flip-flops</th><th>N in binary</th><th>NAND inputs</th><th>Transient state</th></tr></thead>
+<tbody>
+<tr><td>5</td><td>3</td><td class="mono">101</td><td>Q2, Q0</td><td>101</td></tr>
+<tr><td>6</td><td>3</td><td class="mono">110</td><td>Q2, Q1</td><td>110</td></tr>
+<tr><td>7</td><td>3</td><td class="mono">111</td><td>Q2, Q1, Q0</td><td>111</td></tr>
+<tr><td>9</td><td>4</td><td class="mono">1001</td><td>Q3, Q0</td><td>1001</td></tr>
+<tr><td>10</td><td>4</td><td class="mono">1010</td><td>Q3, Q1</td><td>1010</td></tr>
+<tr><td>12</td><td>4</td><td class="mono">1100</td><td>Q3, Q2</td><td>1100</td></tr>
+</tbody></table></div>
+
+<div class="seq-sim" data-title="MOD-10 ripple counter: clear when Q3 Q1 (watch 1001 → 1000 → 1010 → cleared)" data-show="table run" data-start="0000" data-steps="12">ff Q3: T = 1 clk = Q2 neg
+ff Q2: T = 1 clk = Q1 neg
+ff Q1: T = 1 clk = Q0 neg
+ff Q0: T = 1
+clear when Q3 Q1</div>
+
+<div class="callout trap">
+  <div class="callout-title">Decode N, not N − 1</div>
+  <p>With an <em>asynchronous</em> clear the decoded state appears for a moment and is wiped out, so you decode N itself. Decoding N − 1 = 1001 for
+  a decade counter (NAND of Q3, Q0) gives MOD-9. With a <em>synchronous</em> clear (74163-style) the clear waits for the next edge, so the decoded state
+  is a real count and you decode N − 1.</p>
+</div>
+
+<div class="callout note">
+  <div class="callout-title">Glitches and unreliable clears</div>
+  <p>The transient state N produces a narrow spike on the output that went 0 → 1 (Q1 for MOD-10) and on any decoder that sees N. If the
+  flip-flops clear at slightly different speeds, the first to clear may remove the NAND's input before the others have cleared, a known
+  reliability problem; a latch on the clear line or a synchronous design avoids it.</p>
+</div>
+
+<div class="drill" data-options="Q2 Q0|Q2 Q1|Q3 Q0|Q3 Q1|Q3 Q2|Q2 Q1 Q0" data-title="Drill: NAND inputs for a MOD-N ripple counter with asynchronous clear">
+  <div class="drill-item" data-a="Q3 Q1" data-why="10 = 1010.">MOD-10</div>
+  <div class="drill-item" data-a="Q2 Q1" data-why="6 = 110.">MOD-6</div>
+  <div class="drill-item" data-a="Q3 Q2" data-why="12 = 1100.">MOD-12</div>
+  <div class="drill-item" data-a="Q2 Q0" data-why="5 = 101.">MOD-5</div>
+  <div class="drill-item" data-a="Q2 Q1 Q0" data-why="7 = 111: all three bits.">MOD-7</div>
+  <div class="drill-item" data-a="Q3 Q0" data-why="9 = 1001.">MOD-9</div>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="sync">
+<h2>Synchronous counters</h2>
+
+<p>All flip-flops share the clock and change together, t<sub>pd</sub> after the edge; gates in front of each flip-flop decide whether it toggles.
+For a binary up counter bit i toggles exactly when all lower bits are 1:</p>
+
+<div class="formula">
+  <div class="f-name">Synchronous binary counter (T or JK with J = K = T)</div>
+  <div class="f-expr">Up: T<sub>0</sub> = 1, &nbsp;T<sub>i</sub> = Q<sub>0</sub>Q<sub>1</sub>…Q<sub>i−1</sub> &nbsp;&nbsp;·&nbsp;&nbsp; Down: T<sub>i</sub> = Q<sub>0</sub>′Q<sub>1</sub>′…Q<sub>i−1</sub>′</div>
+  <div class="f-where">Up/down with mode M (M = 0 up, M = 1 down): T<sub>i</sub> = M′·Q<sub>0</sub>…Q<sub>i−1</sub> + M·Q<sub>0</sub>′…Q<sub>i−1</sub>′.
+  With D flip-flops: D<sub>i</sub> = Q<sub>i</sub> ⊕ T<sub>i</sub>. A count-enable E is ANDed into every T<sub>i</sub>; the carry-out is E·Q<sub>0</sub>…Q<sub>n−1</sub>.</div>
+</div>
+
+<figure class="diagram">
+<svg viewBox="0 0 800 222" role="img" aria-label="Synchronous 4-bit up counter with an AND-gate chain">
+  <rect class="box c1" x="100" y="80" width="70" height="80" rx="4"/><rect class="box c1" x="280" y="80" width="70" height="80" rx="4"/><rect class="box c1" x="460" y="80" width="70" height="80" rx="4"/><rect class="box c1" x="640" y="80" width="70" height="80" rx="4"/>
+  <text class="txt small" x="106" y="104">T</text><text class="txt small end" x="164" y="104">Q</text><text class="txt tiny mid muted" x="135" y="124">FF0</text>
+  <text class="txt small" x="286" y="104">T</text><text class="txt small end" x="344" y="104">Q</text><text class="txt tiny mid muted" x="315" y="124">FF1</text>
+  <text class="txt small" x="466" y="104">T</text><text class="txt small end" x="524" y="104">Q</text><text class="txt tiny mid muted" x="495" y="124">FF2</text>
+  <text class="txt small" x="646" y="104">T</text><text class="txt small end" x="704" y="104">Q</text><text class="txt tiny mid muted" x="675" y="124">FF3</text>
+  <path class="ln" d="M100,132 L109,140 L100,148"/><path class="ln" d="M280,132 L289,140 L280,148"/><path class="ln" d="M460,132 L469,140 L460,148"/><path class="ln" d="M640,132 L649,140 L640,148"/>
+  <path class="wire" d="M80,100 L100,100"/><text class="txt small c2" x="70" y="104">1</text>
+  <path class="wire hi" d="M170,100 L280,100"/><circle class="dot" cx="200" cy="100" r="3"/>
+  <path class="wire hi" d="M200,100 L200,32 L380,32"/>
+  <path class="wire hi" d="M350,100 L365,100 L365,48 L380,48"/>
+  <use href="#g-and" class="c2" x="380" y="20" width="60" height="40"/>
+  <path class="wire hi" d="M440,40 L445,40 L445,100 L460,100"/><circle class="dot" cx="445" cy="40" r="3"/>
+  <path class="wire hi" d="M445,40 L445,14 L552,14 L552,32 L560,32"/>
+  <path class="wire hi" d="M530,100 L540,100 L540,48 L560,48"/>
+  <use href="#g-and" class="c2" x="560" y="20" width="60" height="40"/>
+  <path class="wire hi" d="M620,40 L625,40 L625,100 L640,100"/>
+  <path class="wire" d="M710,100 L740,100"/><text class="txt small" x="746" y="104">Q3</text>
+  <text class="txt small mid" x="135" y="178">T0 = 1</text><text class="txt small mid" x="315" y="178">T1 = Q0</text><text class="txt small mid" x="495" y="178">T2 = Q0Q1</text><text class="txt small mid" x="675" y="178">T3 = Q0Q1Q2</text>
+  <path class="wire" d="M30,205 L630,205"/>
+  <path class="wire" d="M90,205 L90,140 L100,140"/><path class="wire" d="M270,205 L270,140 L280,140"/><path class="wire" d="M450,205 L450,140 L460,140"/><path class="wire" d="M630,205 L630,140 L640,140"/>
+  <circle class="dot" cx="90" cy="205" r="3"/><circle class="dot" cx="270" cy="205" r="3"/><circle class="dot" cx="450" cy="205" r="3"/>
+  <text class="txt small bold" x="30" y="198">CLK</text>
+</svg>
+<figcaption>Synchronous 4-bit up counter. One clock drives every flip-flop; the AND chain forms T<sub>i</sub> = Q<sub>0</sub>…Q<sub>i−1</sub> (serial carry). A parallel-carry
+version feeds each AND gate directly from all lower Q's (fan-in grows, delay stays one gate).</figcaption>
+</figure>
+
+<div class="formula">
+  <div class="f-name">Synchronous counter timing</div>
+  <div class="f-expr">T<sub>clk</sub> ≥ t<sub>pd,FF</sub> + t<sub>logic</sub> + t<sub>setup</sub> &nbsp;&nbsp;⇒&nbsp;&nbsp; f<sub>max</sub> = 1 / (t<sub>pd,FF</sub> + t<sub>logic</sub> + t<sub>setup</sub>)</div>
+  <div class="f-where">t<sub>logic</sub> = one AND delay for parallel carry, (n − 2) AND delays for the serial chain above. Independent of n for parallel carry, which is
+  why synchronous counters are faster than ripple counters of the same width.</div>
+</div>
+
+<div class="grid-2">
+<div class="seq-sim" data-title="Synchronous 3-bit up counter, T flip-flops" data-show="eq table">ff A: T = B C
+ff B: T = C
+ff C: T = 1</div>
+<div class="seq-sim" data-title="Up/down counter: M = 0 up, M = 1 down (4 clocks each)" data-in="00001111" data-show="eq run">input M
+ff A: T = B C M' + B' C' M
+ff B: T = C M' + C' M
+ff C: T = 1</div>
+</div>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th></th><th>Ripple (asynchronous)</th><th>Synchronous</th></tr></thead>
+<tbody>
+<tr><td>Clock</td><td>only FF0 gets the clock</td><td>common clock to all</td></tr>
+<tr><td>Settle time</td><td>n · t<sub>pd</sub></td><td>t<sub>pd</sub> (outputs change together)</td></tr>
+<tr><td>f<sub>max</sub></td><td>1 / (n·t<sub>pd</sub>)</td><td>1 / (t<sub>pd</sub> + t<sub>AND</sub> + t<sub>setup</sub>)</td></tr>
+<tr><td>Extra logic</td><td>none (binary) / clear NAND (MOD-N)</td><td>AND gates (binary) / designed logic (any sequence)</td></tr>
+<tr><td>Arbitrary sequences</td><td>awkward</td><td>any order of states</td></tr>
+<tr><td>Decoding glitches</td><td>yes (ripple states)</td><td>only from unequal flip-flop delays</td></tr>
+</tbody></table></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="design">
+<h2>Designing a synchronous counter for any sequence</h2>
+
+<ol class="steps">
+  <li><strong>Flip-flops.</strong> The largest state value fixes n (or s states need ⌈log<sub>2</sub> s⌉ when the encoding is free).</li>
+  <li><strong>State table.</strong> One row per present state: present → next. States not in the sequence are <em>unused</em>: their next state is a don't-care.</li>
+  <li><strong>Excitation.</strong> For each flip-flop and row, read the required input from the excitation table of the chosen type.</li>
+  <li><strong>K-maps.</strong> One map per flip-flop input over the present-state variables; unused states are X. Minimise.</li>
+  <li><strong>Check unused states.</strong> Put each unused state through the <em>designed</em> equations. If every one reaches the sequence the counter is
+  self-starting; if some cycle among themselves (or stick), it has lock-out: redesign them with explicit next states.</li>
+</ol>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Q → Q⁺</th><th>D</th><th>T</th><th>J K</th><th>S R</th></tr></thead>
+<tbody>
+<tr><td class="mono">0 → 0</td><td>0</td><td>0</td><td>0 X</td><td>0 X</td></tr>
+<tr><td class="mono">0 → 1</td><td>1</td><td>1</td><td>1 X</td><td>1 0</td></tr>
+<tr><td class="mono">1 → 0</td><td>0</td><td>1</td><td>X 1</td><td>0 1</td></tr>
+<tr><td class="mono">1 → 1</td><td>1</td><td>0</td><td>X 0</td><td>X 0</td></tr>
+</tbody></table></div>
+<p>D = Q⁺, T = Q ⊕ Q⁺, JK leaves one input free in every row (more don't-cares, usually the simplest logic).</p>
+
+<h3>Example: the sequence 0 → 2 → 5 → 6 → 0 with T flip-flops</h3>
+
+<div class="tbl-wrap"><table class="tbl tt">
+<thead><tr><th>Present ABC</th><th>Next ABC</th><th>T<sub>A</sub></th><th>T<sub>B</sub></th><th>T<sub>C</sub></th></tr></thead>
+<tbody>
+<tr><td class="mono">000 (0)</td><td class="mono">010 (2)</td><td class="b0">0</td><td class="b1">1</td><td class="b0">0</td></tr>
+<tr><td class="mono">010 (2)</td><td class="mono">101 (5)</td><td class="b1">1</td><td class="b1">1</td><td class="b1">1</td></tr>
+<tr><td class="mono">101 (5)</td><td class="mono">110 (6)</td><td class="b0">0</td><td class="b1">1</td><td class="b1">1</td></tr>
+<tr><td class="mono">110 (6)</td><td class="mono">000 (0)</td><td class="b1">1</td><td class="b1">1</td><td class="b0">0</td></tr>
+<tr><td class="mono">001, 011, 100, 111</td><td>unused</td><td class="bx">X</td><td class="bx">X</td><td class="bx">X</td></tr>
+</tbody></table></div>
+
+<p>K-maps with the four X's give <span class="fx">T<sub>A</sub> = B</span>, <span class="fx">T<sub>B</sub> = 1</span>, <span class="fx">T<sub>C</sub> = A′B + C</span>.
+Unused states under these equations: 001 → 010, 011 → 100 → 110, 100 → 110, 111 → 000, so the counter is self-starting. The widget does the same
+work; switch the flip-flop type to compare D and JK designs.</p>
+
+<div class="counter-design" data-ff="T" data-title="Design: 0 → 2 → 5 → 6 (switch the flip-flop type)">seq: 0 2 5 6</div>
+
+<h3>BCD (decade) counter</h3>
+<p>Sequence 0 → 1 → … → 9 → 0 with 4 flip-flops (A = Q3 MSB … D = Q0 LSB); 10–15 are don't-cares. JK design:</p>
+<div class="formula">
+  <div class="f-name">Synchronous BCD counter (JK)</div>
+  <div class="f-expr">J<sub>3</sub> = Q<sub>2</sub>Q<sub>1</sub>Q<sub>0</sub>, K<sub>3</sub> = Q<sub>0</sub> · J<sub>2</sub> = K<sub>2</sub> = Q<sub>1</sub>Q<sub>0</sub> · J<sub>1</sub> = Q<sub>3</sub>′Q<sub>0</sub>, K<sub>1</sub> = Q<sub>0</sub> · J<sub>0</sub> = K<sub>0</sub> = 1</div>
+  <div class="f-where">T form: T<sub>3</sub> = Q<sub>3</sub>Q<sub>0</sub> + Q<sub>2</sub>Q<sub>1</sub>Q<sub>0</sub>, T<sub>2</sub> = Q<sub>1</sub>Q<sub>0</sub>, T<sub>1</sub> = Q<sub>3</sub>′Q<sub>0</sub>, T<sub>0</sub> = 1. The
+  unused states 10–15 all return to the sequence within two clocks (self-starting).</div>
+</div>
+
+<div class="counter-design" data-ff="JK" data-title="Synchronous BCD counter (A = MSB)">seq: 0 1 2 3 4 5 6 7 8 9</div>
+
+<div class="callout tip">
+  <div class="callout-title">Shortcut patterns worth recognising</div>
+  <ul>
+    <li>Gray-code 2-bit counter 00 → 01 → 11 → 10: D<sub>A</sub> = B, D<sub>B</sub> = A′ (a 2-bit Johnson counter).</li>
+    <li>A "bit-reversed" sequence 0, 4, 2, 6, 1, 5, 3, 7 with A as MSB is just a binary counter whose LSB is A: T<sub>A</sub> = 1, T<sub>B</sub> = A, T<sub>C</sub> = AB.</li>
+    <li>Odd numbers 1, 3, 5, 7: C stays 1 (D<sub>C</sub> = 1) and AB counts in binary (D<sub>B</sub> = B′, D<sub>A</sub> = A ⊕ B).</li>
+  </ul>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="lockout">
+<h2>Self-starting counters and lock-out</h2>
+
+<div class="callout def">
+  <div class="callout-title">Self-starting and lock-out</div>
+  <p>A counter is <strong>self-starting</strong> if from every unused state it reaches the intended sequence within some clocks. It has
+  <strong>lock-out</strong> if some unused state never does: the unused states form a cycle of their own, or one maps to itself. At power-up a
+  flip-flop register can wake in any state, so lock-out is a real fault.</p>
+</div>
+
+<p><strong>Example.</strong> Design 0 → 3 → 5 → 6 → 0 with D flip-flops. Using the unused states 1, 2, 4, 7 as don't-cares gives the cheap equations
+<span class="fx">D<sub>A</sub> = C</span>, <span class="fx">D<sub>B</sub> = B′</span>, <span class="fx">D<sub>C</sub> = A′</span>. But the unused states then run
+1 → 7 → 4 → 2 → 1: a second 4-cycle, so the counter locks out if it starts there.</p>
+
+<div class="counter-design" data-ff="D" data-title="0 → 3 → 5 → 6 with D flip-flops: lock-out (try JK: self-starting)">seq: 0 3 5 6</div>
+
+<p><strong>Fix.</strong> Give the unused states real next states instead of don't-cares, for instance send all of them to 0. The next-state table becomes
+0 → 3, 3 → 5, 5 → 6, 6 → 0 and 1, 2, 4, 7 → 0, which gives
+<span class="fx">D<sub>A</sub> = A′BC + AB′C</span>, <span class="fx">D<sub>B</sub> = A′B′C′ + AB′C</span>, <span class="fx">D<sub>C</sub> = A′B′C′ + A′BC</span>:
+more gates, but every unused state reaches 0 in one clock.</p>
+
+<div class="seq-sim" data-title="The repaired 0 → 3 → 5 → 6 counter: unused states go to 000" data-show="eq table diagram">ff A: D = A' B C + A B' C
+ff B: D = A' B' C' + A B' C
+ff C: D = A' B' C' + A' B C</div>
+
+<p>A lock-out can also be a single stuck state. In the counter below (T<sub>A</sub> = B, T<sub>B</sub> = C, T<sub>C</sub> = A′) the main cycle from 001 is
+001 → 010 → 111 → 001, state 000 enters it, but 100 maps to itself (all T's are 0) and 011 falls into 100.</p>
+
+<div class="seq-sim" data-title="Lock-out by a stuck state: T_A = B, T_B = C, T_C = A′" data-start="001" data-show="eq table diagram">ff A: T = B
+ff B: T = C
+ff C: T = A'</div>
+
+<div class="callout trap">
+  <div class="callout-title">Check the designed circuit, not the state table</div>
+  <p>The state table says nothing about unused states (they are X). What happens to them depends on how the K-map groups used the X's, so
+  the same sequence can be self-starting with JK flip-flops and lock out with D flip-flops (0 → 3 → 5 → 6 above). Always re-evaluate the final
+  equations on every unused state.</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="analysis">
+<h2>Analysing a given counter circuit</h2>
+
+<p>The most common GATE question hands you a circuit and asks for its sequence or modulus. The procedure is mechanical:</p>
+<ol class="steps">
+  <li>Write every flip-flop input as a function of the present Q's.</li>
+  <li>Use the characteristic equation: D: Q⁺ = D · T: Q⁺ = T ⊕ Q · JK: Q⁺ = JQ′ + K′Q · SR: Q⁺ = S + R′Q.
+  For JK, read it as 00 hold, 01 reset, 10 set, 11 toggle.</li>
+  <li>Tabulate the next state of all 2<sup>n</sup> states (do not stop at the sequence; unused states are often asked).</li>
+  <li>Follow from the given start state; the modulus is the number of distinct states in the cycle reached.</li>
+</ol>
+
+<h3>Example: a JK counter</h3>
+<p>J<sub>A</sub> = BC, K<sub>A</sub> = 1; J<sub>B</sub> = K<sub>B</sub> = C; J<sub>C</sub> = A′, K<sub>C</sub> = 1 (A is the MSB).</p>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>ABC</th><th>J<sub>A</sub>K<sub>A</sub></th><th>J<sub>B</sub>K<sub>B</sub></th><th>J<sub>C</sub>K<sub>C</sub></th><th>A⁺B⁺C⁺</th></tr></thead>
+<tbody>
+<tr><td class="mono">000</td><td>0 1 (reset)</td><td>0 0 (hold)</td><td>1 1 (toggle)</td><td class="mono">001</td></tr>
+<tr><td class="mono">001</td><td>0 1</td><td>1 1 (toggle)</td><td>1 1</td><td class="mono">010</td></tr>
+<tr><td class="mono">010</td><td>0 1</td><td>0 0</td><td>1 1</td><td class="mono">011</td></tr>
+<tr><td class="mono">011</td><td>1 1 (toggle)</td><td>1 1</td><td>1 1</td><td class="mono">100</td></tr>
+<tr><td class="mono">100</td><td>0 1</td><td>0 0</td><td>0 1 (reset)</td><td class="mono">000</td></tr>
+<tr><td class="mono muted">101</td><td>0 1</td><td>1 1</td><td>0 1</td><td class="mono">010</td></tr>
+<tr><td class="mono muted">110</td><td>0 1</td><td>0 0</td><td>0 1</td><td class="mono">010</td></tr>
+<tr><td class="mono muted">111</td><td>1 1</td><td>1 1</td><td>0 1</td><td class="mono">000</td></tr>
+</tbody></table></div>
+<p>Sequence 0 → 1 → 2 → 3 → 4 → 0: a MOD-5 counter, and all three unused states enter the sequence (self-starting).</p>
+
+<div class="seq-sim" data-title="The JK MOD-5 counter (edit the equations to analyse your own circuit)">ff A: JK J = B C, K = 1
+ff B: JK J = C, K = C
+ff C: JK J = A', K = 1</div>
+
+<div class="seq-sim" data-title="Shift-type D counter: A⁺ = B, B⁺ = C, C⁺ = A′B′" data-show="eq table diagram">ff A: D = B
+ff B: D = C
+ff C: D = A' B'</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="cascade">
+<h2>Cascading counters, frequency division and IC counters</h2>
+
+<p>When the output (or carry) of a MOD-M counter clocks (or enables) a MOD-N counter, the second advances once per M input clocks, so the pair
+counts M·N states.</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 120" role="img" aria-label="Cascade of a MOD-5 and a MOD-6 counter dividing the frequency by 30">
+  <path class="ln c2" d="M20,55 L118,55" marker-end="url(#arr-c2)"/><text class="txt small mid" x="65" y="45">f = 3 MHz</text>
+  <rect class="box c1" x="120" y="30" width="140" height="50" rx="6"/><text class="txt bold mid" x="190" y="60">MOD-5</text>
+  <path class="ln c2" d="M260,55 L358,55" marker-end="url(#arr-c2)"/><text class="txt small mid" x="310" y="45">f/5 = 600 kHz</text>
+  <rect class="box c4" x="360" y="30" width="140" height="50" rx="6"/><text class="txt bold mid" x="430" y="60">MOD-6</text>
+  <path class="ln c2" d="M500,55 L598,55" marker-end="url(#arr-c2)"/><text class="txt small mid" x="550" y="45">f/30 = 100 kHz</text>
+  <text class="txt small" x="610" y="60">MOD-30</text>
+  <text class="txt tiny mid muted" x="380" y="108">modulus of a cascade = product of the moduli; output frequency = input frequency / product</text>
+</svg>
+<figcaption>Cascading multiplies moduli: MOD-5 then MOD-6 is a MOD-30 counter and a divide-by-30 frequency divider.</figcaption>
+</figure>
+
+<div class="grid-2">
+<div class="card">
+<h4>Frequency division</h4>
+<ul>
+  <li>The last stage of a MOD-N counter has frequency f/N.</li>
+  <li>Binary counter: Q<sub>i</sub> has frequency f/2<sup>i+1</sup>, duty cycle 50 %.</li>
+  <li>Johnson (n FFs): every Q is f/(2n), 50 % duty. Ring: f/n, duty 1/n.</li>
+  <li>MOD-N binary with clear (N not a power of 2): the MSB is <em>not</em> 50 % (MOD-6: Q2 is 1 for 2 of 6 clocks).</li>
+</ul>
+</div>
+<div class="card">
+<h4>Common IC counters</h4>
+<ul>
+  <li>7490: decade ripple = MOD-2 + MOD-5 sections (cascade for MOD-10); 7493: MOD-2 + MOD-8 (4-bit).</li>
+  <li>74160 / 74161: synchronous decade / 4-bit, <strong>asynchronous</strong> clear.</li>
+  <li>74162 / 74163: same with <strong>synchronous</strong> clear.</li>
+  <li>74190 / 74191: synchronous up/down.</li>
+</ul>
+</div>
+</div>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Truncating a 4-bit counter to MOD-N</th><th>Decode / load</th><th>Example: MOD-10</th></tr></thead>
+<tbody>
+<tr><td>Asynchronous clear (ripple, 74161)</td><td>clear when count = N (transient)</td><td>NAND(Q3, Q1) → CLR′</td></tr>
+<tr><td>Synchronous clear (74163)</td><td>clear when count = N − 1 (acts at next edge)</td><td>NAND(Q3, Q0) → CLR′ (decodes 1001)</td></tr>
+<tr><td>Synchronous load of L at terminal count 1111</td><td>counts L, L + 1, …, 15: MOD = 16 − L</td><td>load 0110 → MOD-10 (6 … 15)</td></tr>
+<tr><td>Synchronous load of L when count = K</td><td>counts L … K: MOD = K − L + 1</td><td>load 0000 at 1001 → MOD-10</td></tr>
+</tbody></table></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="worked">
+<h2>Worked GATE-style problems</h2>
+
+<div class="q nat" data-answer="25">
+  <div class="q-head"><span class="q-num">W1</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>A 4-bit ripple counter uses flip-flops with a propagation delay of 10 ns each. The maximum clock frequency (in MHz) at which the counter
+  can be operated reliably is ____.</p>
+  <details class="solution"><summary>Solution</summary><div><p>Worst case (0111 → 1000) all four stages change in turn: settle time 4 × 10 = 40 ns.
+  f<sub>max</sub> = 1 / 40 ns = <span class="ans">25</span> MHz.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W2</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>A 3-bit ripple counter is built from <em>positive</em>-edge-triggered T flip-flops (T = 1). FF0 gets the clock and each later stage is clocked
+  by the Q output of the previous one. Starting from Q2Q1Q0 = 000, the counter goes through</p>
+  <ol class="opts"><li>000, 001, 010, 011, …</li><li>000, 111, 110, 101, …</li><li>000, 001, 011, 111, …</li><li>000, 100, 010, 110, …</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Positive edge + Q is a "mixed" combination → down counter. First clock: Q0 0 → 1 is a rising edge,
+  so Q1 toggles 0 → 1, which is again rising, so Q2 toggles: 111. Then 110, 101, … <span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W3</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>A 4-bit ripple up counter (Q3 = MSB) is to be made a decade counter by connecting a 2-input NAND gate to the asynchronous active-low clear
+  of all flip-flops. The NAND inputs should be</p>
+  <ol class="opts"><li>Q3 and Q0</li><li>Q3 and Q1</li><li>Q3 and Q2</li><li>Q2 and Q1</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Asynchronous clear: decode N = 10 = 1010, the 1-bits are Q3 and Q1. Q3 Q0 would clear at 9 (MOD-9).
+  <span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="9">
+  <div class="q-head"><span class="q-num">W4</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>In the counter of W3 the NAND gate is wrongly connected to Q3 and Q0. The number of distinct stable states the counter goes through is ____.</p>
+  <details class="solution"><summary>Solution</summary><div><p>The clear fires when the count first has Q3 = Q0 = 1, which is 1001 = 9. So 1001 is transient and the
+  stable states are 0000 … 1000: <span class="ans">9</span> states (MOD-9). Edit the MOD-10 widget's clear line to <code>clear when Q3 Q0</code> to check.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">W5</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>A synchronous counter has three D flip-flops (A = MSB) with D<sub>A</sub> = B, D<sub>B</sub> = C, D<sub>C</sub> = A′B′. Starting from ABC = 000, the sequence is</p>
+  <ol class="opts"><li>000, 001, 011, 110, 100, 000</li><li>000, 001, 011, 111, 110, 100, 000</li><li>000, 001, 010, 100, 000</li><li>000, 001, 011, 110, 101, 000</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Next state = (B, C, A′B′). 000 → (0, 0, 1) = 001 → (0, 1, 1) = 011 → (1, 1, 0) = 110 → (1, 0, 0) = 100 → (0, 0, 0)
+  (A′B′ = 0 since A = 1). A MOD-5 counter. <span class="ans">A</span>.</p></div></details>
+</div>
+
+<div class="q mcq msq" data-answer="A,B,C">
+  <div class="q-head"><span class="q-num">W6</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>For the counter of W5, which statements are true?</p>
+  <ol class="opts"><li>It is a MOD-5 counter</li><li>It is self-starting</li><li>From 111 it goes to 110 in one clock</li><li>101 is a lock-out state</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Unused states: 010 → (1, 0, 0) = 100 ✓; 101 → (0, 1, 0) = 010 → 100 ✓; 111 → (1, 1, 0) = 110 ✓. All enter the cycle, so it
+  is self-starting and D is false. <span class="ans">A, B, C</span>.</p></div></details>
+</div>
+
+<div class="q mcq msq" data-answer="A,C">
+  <div class="q-head"><span class="q-num">W7</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>Three D flip-flops are connected as A⁺ = B, B⁺ = C, C⁺ = A′. Which statements are true?</p>
+  <ol class="opts"><li>Starting from 000 it goes through 6 states</li><li>It is self-starting</li><li>States 010 and 101 alternate forever</li><li>It is a maximal-length LFSR</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>A Johnson counter of 3 stages: 000 → 001 → 011 → 111 → 110 → 100 → 000 (6 = 2n states). 010 → 101 → 010:
+  lock-out, so not self-starting. An LFSR feeds an XOR back, not a complement. <span class="ans">A, C</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="6">
+  <div class="q-head"><span class="q-num">W8</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>The minimum number of flip-flops needed for a MOD-12 Johnson counter is ____.</p>
+  <details class="solution"><summary>Solution</summary><div><p>A Johnson counter with n flip-flops has 2n states: 2n = 12 → n = <span class="ans">6</span>. (A binary MOD-12 needs 4, a ring 12.)</p></div></details>
+</div>
+
+<div class="q nat" data-answer="15">
+  <div class="q-head"><span class="q-num">W9</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>A 4-bit shift register Q1Q2Q3Q4 shifts towards Q4 with D<sub>1</sub> = Q3 ⊕ Q4. Starting from 1000, the number of clock pulses after which
+  1000 appears again is ____.</p>
+  <details class="solution"><summary>Solution</summary><div><p>Feedback polynomial x⁴ + x³ + 1 is primitive, so the LFSR visits all 2⁴ − 1 non-zero states:
+  period <span class="ans">15</span>. The LFSR widget lists them.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">W10</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>For the LFSR of W9, the contents Q1Q2Q3Q4 after 3 clock pulses from 1000 are</p>
+  <ol class="opts"><li>0001</li><li>1100</li><li>1001</li><li>0010</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>1000 → (Q3 ⊕ Q4 = 0) 0100 → (0) 0010 → (Q3 ⊕ Q4 = 1 ⊕ 0 = 1) 1001. <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">W11</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>The bits 1, 0, 1, 1 (in that order) are shifted into an empty 4-bit SISO register; data enter at Q1 and move towards Q4. After 4 clocks
+  Q1Q2Q3Q4 is</p>
+  <ol class="opts"><li>1011</li><li>0000</li><li>0111</li><li>1101</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Q1 holds the latest bit and Q4 the first: reading the stream backwards gives 1101
+  (1000 → 0100 → 1010 → 1101). <span class="ans">D</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">W12</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>A 4-bit shift register (shifting Q1 → Q4) holds Q1Q2Q3Q4 = 1010. The serial input receives 1, 1, 0 on the next three clocks. The final content is</p>
+  <ol class="opts"><li>0111</li><li>1101</li><li>0110</li><li>1110</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>1010 → 1101 → 1110 → 0111 (each clock: new bit in Q1, Q4 falls off). <span class="ans">A</span>
+  (the SIPO widget above runs exactly this).</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">W13</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>A synchronous counter with T flip-flops (A = MSB) must go 0 → 2 → 5 → 6 → 0, with the other states as don't-cares. The minimal expression for T<sub>C</sub> is</p>
+  <ol class="opts"><li>A′B</li><li>B + C</li><li>A′B + C</li><li>A ⊕ B</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>C changes on 010 → 101 and 101 → 110, so T<sub>C</sub> = 1 at minterms 2 and 5, 0 at 0 and 6, X at 1, 3, 4, 7.
+  A′B covers 2 (with X 3), C covers 5 (with X's 1, 3, 7), and neither covers 0 or 6. <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W14</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>In a synchronous BCD counter built with JK flip-flops (Q3 = MSB), the inputs of the MSB flip-flop are</p>
+  <ol class="opts"><li>J3 = Q2Q1Q0, K3 = Q3</li><li>J3 = Q2Q1Q0, K3 = Q0</li><li>J3 = Q1Q0, K3 = Q0</li><li>J3 = Q3′Q0, K3 = Q0</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Q3 sets on 0111 → 1000 (J3 = Q2Q1Q0, with 10–15 as X) and resets on 1001 → 0000; it holds on 1000 → 1001.
+  With X's the reset condition reduces to Q0. <span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q mcq msq" data-answer="A,B,D">
+  <div class="q-head"><span class="q-num">W15</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>A counter 0 → 3 → 5 → 6 → 0 is designed with D flip-flops, treating unused states as don't-cares, giving D<sub>A</sub> = C, D<sub>B</sub> = B′, D<sub>C</sub> = A′.
+  Which are true?</p>
+  <ol class="opts"><li>The unused states form the cycle 1 → 7 → 4 → 2 → 1</li><li>The counter suffers from lock-out</li><li>From 7 it reaches 0 in two clocks</li><li>Sending every unused state to 0 removes the lock-out</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Next = (C, B′, A′): 001 → (1, 1, 1) = 7 → (1, 0, 0) = 4 → (0, 1, 0) = 2 → (0, 0, 1) = 1. A closed cycle: lock-out, so C is
+  false. D is the repair shown in the lock-out section. <span class="ans">A, B, D</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="25">
+  <div class="q-head"><span class="q-num">W16</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>A MOD-5 counter drives the clock of a MOD-8 counter. With a 1 MHz input clock, the frequency of the MSB output of the MOD-8 counter in kHz is ____.</p>
+  <details class="solution"><summary>Solution</summary><div><p>Total modulus 5 × 8 = 40; the MSB of the last stage completes one cycle per 40 input clocks:
+  1000 kHz / 40 = <span class="ans">25</span> kHz.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="28.5,28.6">
+  <div class="q-head"><span class="q-num">W17</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>A synchronous counter uses flip-flops with clock-to-Q delay 20 ns and set-up time 5 ns; the toggle logic is one level of AND gates with delay
+  10 ns. The maximum clock frequency in MHz is ____ (to one decimal place).</p>
+  <details class="solution"><summary>Solution</summary><div><p>T<sub>min</sub> = 20 + 10 + 5 = 35 ns, f<sub>max</sub> = 1000 / 35 ≈ <span class="ans">28.57</span> MHz. Unlike a ripple
+  counter, it does not depend on the number of stages.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">W18</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>A counter has T<sub>A</sub> = B, T<sub>B</sub> = C, T<sub>C</sub> = A′ (A = MSB). If it powers up in ABC = 011, then</p>
+  <ol class="opts"><li>it enters the cycle 001 → 010 → 111 after one clock</li><li>it counts 011 → 100 → 101 → …</li><li>it goes to 100 and stays there</li><li>it goes to 000 and then counts up</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>At 011: T<sub>A</sub> = 1, T<sub>B</sub> = 1, T<sub>C</sub> = 1 → 100. At 100: T<sub>A</sub> = B = 0,
+  T<sub>B</sub> = C = 0, T<sub>C</sub> = A′ = 0, nothing toggles: stuck. <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">W19</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>A 4-bit synchronous counter has a <em>synchronous</em> active-low clear (74163-type). To make it count 0 to 9, the clear should be driven by</p>
+  <ol class="opts"><li>NAND(Q3, Q0)</li><li>NAND(Q3, Q1)</li><li>NAND(Q3, Q2)</li><li>NAND(Q2, Q1)</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>A synchronous clear acts at the next edge, so decode the last valid count 9 = 1001 → Q3, Q0. The next edge
+  then gives 0000 instead of 1010. <span class="ans">A</span>.</p></div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="practice">
+<h2>Practice set</h2>
+
+<div class="q nat" data-answer="27">
+  <div class="q-head"><span class="q-num">P1</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>The number of unused states of a 5-bit ring counter is ____.</p>
+  <details class="solution"><summary>Solution</summary><div><p>2⁵ − 5 = <span class="ans">27</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="12">
+  <div class="q-head"><span class="q-num">P2</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>The modulus of a 6-bit Johnson counter is ____.</p>
+  <details class="solution"><summary>Solution</summary><div><p>2n = <span class="ans">12</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P3</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>A 4-bit ring counter (Q1 → Q4, Q4 → Q1) starts at 1000. After 6 clock pulses it holds</p>
+  <ol class="opts"><li>1000</li><li>0100</li><li>0010</li><li>0001</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Period 4, and 6 mod 4 = 2: 1000 → 0100 → 0010. <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P4</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>A 4-bit Johnson counter starts at Q1Q2Q3Q4 = 0000. After 5 clock pulses it holds</p>
+  <ol class="opts"><li>1111</li><li>0111</li><li>0011</li><li>1110</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>0000 → 1000 → 1100 → 1110 → 1111 → 0111. <span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">P5</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>In a 4-bit Johnson counter (sequence 0000, 1000, 1100, 1110, 1111, 0111, 0011, 0001), the state 1110 is decoded by</p>
+  <ol class="opts"><li>Q1Q2Q3</li><li>Q1 · Q4′</li><li>Q2 · Q3′</li><li>Q3 · Q4′</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>The 1 → 0 boundary is between Q3 and Q4, and no other state has Q3 = 1, Q4 = 0. Q1Q4′ is true for 1000, 1100 and 1110.
+  <span class="ans">D</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="6">
+  <div class="q-head"><span class="q-num">P6</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>A 4-bit LFSR shifts Q1 → Q4 with D<sub>1</sub> = Q2 ⊕ Q4. Starting from 1000, the number of distinct states before 1000 repeats is ____.</p>
+  <details class="solution"><summary>Solution</summary><div><p>1000 → 0100 → 1010 → 0101 → 0010 → 0001 → 1000: <span class="ans">6</span> (x⁴ + x² + 1 is not primitive).</p></div></details>
+</div>
+
+<div class="q mcq msq" data-answer="A,B,D">
+  <div class="q-head"><span class="q-num">P7</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>For an n-bit LFSR with XOR feedback, which are true?</p>
+  <ol class="opts"><li>The all-zero state maps to itself</li><li>The longest possible cycle has 2<sup>n</sup> − 1 states</li><li>Every choice of taps that includes Q<sub>n</sub> gives the longest cycle</li><li>With XNOR feedback the all-ones state maps to itself</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>C fails: taps 4, 2 give period 6 (P6). <span class="ans">A, B, D</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="16.6,16.7">
+  <div class="q-head"><span class="q-num">P8</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>A 5-bit ripple counter uses flip-flops with t<sub>pd</sub> = 12 ns. Its maximum clock frequency in MHz is ____ (one decimal place).</p>
+  <details class="solution"><summary>Solution</summary><div><p>5 × 12 = 60 ns → 1000 / 60 ≈ <span class="ans">16.67</span> MHz.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="12">
+  <div class="q-head"><span class="q-num">P9</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>A 4-bit ripple up counter is cleared asynchronously by NAND(Q3, Q2). The decimal value of the state that appears only momentarily is ____.</p>
+  <details class="solution"><summary>Solution</summary><div><p>The first count with Q3 = Q2 = 1 is 1100 = <span class="ans">12</span>, cleared at once; the counter is MOD-12.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P10</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>A 3-bit ripple counter has negative-edge-triggered JK flip-flops with J = K = 1, and each later stage is clocked by Q′ of the previous stage.
+  It is</p>
+  <ol class="opts"><li>an up counter</li><li>a down counter</li><li>a MOD-6 counter</li><li>not a counter (its state never changes)</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>A falling edge on Q′ is a rising edge on Q, a borrow: mixed combination → down
+  (000 → 111 → 110 → …). <span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P11</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>A 3-bit synchronous up/down counter (A = MSB) uses T flip-flops, counting up when M = 0 and down when M = 1. The input of the middle flip-flop is</p>
+  <ol class="opts"><li>T<sub>B</sub> = C</li><li>T<sub>B</sub> = M + C</li><li>T<sub>B</sub> = M′C + MC′</li><li>T<sub>B</sub> = M′C′ + MC</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Up: B toggles when C = 1; down: when C = 0. T<sub>B</sub> = M′C + MC′ (= M ⊕ C). M + C would toggle B on every down step. <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="7">
+  <div class="q-head"><span class="q-num">P12</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>The minimum number of flip-flops for a binary MOD-100 counter is ____.</p>
+  <details class="solution"><summary>Solution</summary><div><p>2⁶ = 64 &lt; 100 ≤ 128 = 2⁷: <span class="ans">7</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="100">
+  <div class="q-head"><span class="q-num">P13</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>MOD-6, MOD-10 and MOD-12 counters are cascaded and driven by a 72 kHz clock. The output frequency of the last counter in Hz is ____.</p>
+  <details class="solution"><summary>Solution</summary><div><p>6 × 10 × 12 = 720; 72 000 / 720 = <span class="ans">100</span> Hz.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="5">
+  <div class="q-head"><span class="q-num">P14</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>A synchronous counter has JK flip-flops with J<sub>A</sub> = BC, K<sub>A</sub> = 1; J<sub>B</sub> = K<sub>B</sub> = C; J<sub>C</sub> = A′, K<sub>C</sub> = 1.
+  Starting from 000, the number of distinct states it goes through is ____.</p>
+  <details class="solution"><summary>Solution</summary><div><p>000 → 001 → 010 → 011 → 100 → 000 (table in the analysis section): <span class="ans">5</span>.</p></div></details>
+</div>
+
+<div class="q mcq msq" data-answer="A,C">
+  <div class="q-head"><span class="q-num">P15</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>For the counter of P14, which transitions of the unused states are correct?</p>
+  <ol class="opts"><li>101 → 010</li><li>110 → 111</li><li>111 → 000</li><li>101 → 101</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>101: A resets, B toggles to 1, C resets → 010. 110: A resets, B holds, C resets → 010 (not 111). 111: A toggles to 0,
+  B toggles to 0, C resets → 000. <span class="ans">A, C</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P16</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>A 2-bit synchronous counter with D flip-flops (A = MSB) must follow 00 → 01 → 11 → 10 → 00. The inputs are</p>
+  <ol class="opts"><li>D<sub>A</sub> = B, D<sub>B</sub> = A′</li><li>D<sub>A</sub> = A ⊕ B, D<sub>B</sub> = B′</li><li>D<sub>A</sub> = B′, D<sub>B</sub> = A</li><li>D<sub>A</sub> = A′, D<sub>B</sub> = B</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>A⁺: 00→0, 01→1, 11→1, 10→0 equals B. B⁺: 00→1, 01→1, 11→0, 10→0 equals A′. <span class="ans">A</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="5">
+  <div class="q-head"><span class="q-num">P17</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>A counter has T flip-flops with T<sub>A</sub> = A + B, T<sub>B</sub> = A′ + C, T<sub>C</sub> = B (A = MSB). Starting from 000, the number of distinct states before
+  000 repeats is ____.</p>
+  <details class="solution"><summary>Solution</summary><div><p>At 000: T = (0, 1, 0) → 010. At 010: T = (1, 1, 1) → 101. At 101: T<sub>A</sub> = 1, T<sub>B</sub> = A′ + C = 1,
+  T<sub>C</sub> = B = 0 → 011; at 011, T = (1, 1, 1) → 100; at 100, T = (1, 0, 0) → 000. Cycle 000, 010, 101, 011, 100: <span class="ans">5</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">P18</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>A T-flip-flop counter (A = MSB) must go 0, 4, 2, 6, 1, 5, 3, 7, 0. The equation for T<sub>C</sub> is</p>
+  <ol class="opts"><li>1</li><li>A</li><li>BC</li><li>AB</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Read the states as C B A: 000, 001, 010, 011, … a binary up counter with A as the LSB. So T<sub>A</sub> = 1,
+  T<sub>B</sub> = A, T<sub>C</sub> = AB. <span class="ans">D</span>.</p></div></details>
+</div>
+
+<div class="q mcq msq" data-answer="A,B">
+  <div class="q-head"><span class="q-num">P19</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>Two D flip-flops have A⁺ = A ⊕ B and B⁺ = A′. Which are true?</p>
+  <ol class="opts"><li>From 00 it counts 00 → 01 → 11 → 00</li><li>10 is a lock-out state</li><li>It is self-starting</li><li>It is a MOD-4 counter</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>00 → (0, 1) → (1, 1) → (0, 0). 10 → (1 ⊕ 0, 0) = 10: stuck. <span class="ans">A, B</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="8">
+  <div class="q-head"><span class="q-num">P20</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>The contents of an 8-bit shift register A are moved into an 8-bit shift register B by serial transfer (A's serial output to B's serial input).
+  The number of clock pulses required is ____.</p>
+  <details class="solution"><summary>Solution</summary><div><p>One bit per clock: <span class="ans">8</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P21</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>In a 74194 universal shift register the mode inputs are S1S0 = 10. On the next clock the register</p>
+  <ol class="opts"><li>holds its contents</li><li>shifts right</li><li>shifts left</li><li>loads the parallel inputs</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>00 hold, 01 right, 10 left, 11 load. <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="1">
+  <div class="q-head"><span class="q-num">P22</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>A 3-bit Johnson counter is clocked at 6 MHz. The frequency (in MHz) of the square wave at any flip-flop output is ____.</p>
+  <details class="solution"><summary>Solution</summary><div><p>6 states per period: 6 / 6 = <span class="ans">1</span> MHz, with 50 % duty cycle.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="10">
+  <div class="q-head"><span class="q-num">P23</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>A 4-bit synchronous binary counter synchronously loads 0110 whenever it is at 1111. Its modulus is ____.</p>
+  <details class="solution"><summary>Solution</summary><div><p>It counts 6, 7, …, 15, then loads 6: 16 − 6 = <span class="ans">10</span> states.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P24</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>A 3-bit ripple counter has negative-edge T flip-flops (T = 1). FF0 gets the clock, FF1 is clocked by Q0′ and FF2 by Q1. Starting from
+  Q2Q1Q0 = 000, the first four states are</p>
+  <ol class="opts"><li>000, 001, 010, 011</li><li>000, 011, 010, 101</li><li>000, 111, 110, 101</li><li>000, 001, 110, 111</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Clock 1: Q0 rises, so Q0′ falls and FF1 toggles to 1 (a rising Q1 does not clock FF2): 011. Clock 2: Q0 falls, Q0′ rises,
+  nothing else: 010. Clock 3: Q0 rises, FF1 toggles 1 → 0, Q1 falls, FF2 toggles: 101. <span class="ans">B</span>. Paste
+  <code>ff Q1: T = 1 clk = Q0' neg</code> into a ripple widget to check.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="3">
+  <div class="q-head"><span class="q-num">P25</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Two JK flip-flops (A = MSB) share a clock with J<sub>A</sub> = B, K<sub>A</sub> = 1, J<sub>B</sub> = A′, K<sub>B</sub> = 1. Starting from 00, the modulus is ____.</p>
+  <details class="solution"><summary>Solution</summary><div><p>00 → (A: J = 0, K = 1 → 0; B: J = 1, K = 1 → toggle) 01 → (A: J = 1 → 1; B: J = 0, K = 1 → 0) 10 → (A: 0; B: J = 0 → 0) 00.
+  MOD-<span class="ans">3</span>; 11 → 00 so it is self-starting.</p></div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="revision">
+<h2>Traps and quick revision</h2>
+
+<div class="callout trap">
+  <div class="callout-title">Traps that cost marks</div>
+  <ul>
+    <li>Ripple direction: negative edge + Q and positive edge + Q′ count up; the other two count down.</li>
+    <li>Asynchronous clear decodes N (the transient state); synchronous clear decodes N − 1. Use only the 1-bits of the decoded value.</li>
+    <li>Ripple f<sub>max</sub> uses n·t<sub>pd</sub> (plus any decoding gate); synchronous f<sub>max</sub> does not depend on n.</li>
+    <li>"Number of states" means distinct states in the cycle from the given start, not 2<sup>n</sup>; trace it.</li>
+    <li>Johnson: 2n states but 2<sup>n</sup> − 2n unused states that lock out; ring: n states. LFSR: 2<sup>n</sup> − 1 and the all-zero lock.</li>
+    <li>Self-starting must be checked on the designed equations; don't-cares decide where unused states go.</li>
+    <li>JK with J = K = 1 toggles; J = 0, K = 1 resets (it does not hold).</li>
+    <li>Shift register after k clocks: Q1 holds the newest bit, so the input stream appears reversed.</li>
+  </ul>
+</div>
+
+<div class="quick-rev">
+  <div class="qr-title">Quick revision</div>
+  <ul>
+    <li>Flip-flops for s states: ⌈log<sub>2</sub> s⌉ (binary), s (ring), s/2 (Johnson).</li>
+    <li>SISO: n clocks to load, last bit out after 2n − 1; SIPO: n; PISO/PIPO: 1 to load. Serial transfer: n clocks.</li>
+    <li>74194: S1S0 = 00 hold, 01 shift right, 10 shift left, 11 load.</li>
+    <li>Ring: D<sub>1</sub> = Q<sub>n</sub>, n states, f/n, duty 1/n. Johnson: D<sub>1</sub> = Q<sub>n</sub>′, 2n states, 2-input AND decoders, f/(2n), 50 % duty.</li>
+    <li>LFSR: D<sub>1</sub> = XOR of taps, maximal 2<sup>n</sup> − 1 with a primitive polynomial (x³ + x² + 1, x⁴ + x³ + 1, x⁵ + x³ + 1).</li>
+    <li>Ripple: settle n·t<sub>pd</sub>, f<sub>max</sub> = 1/(n·t<sub>pd</sub>); Q<sub>i</sub> = f/2<sup>i+1</sup>.</li>
+    <li>Synchronous binary: T<sub>i</sub> = Q<sub>0</sub>…Q<sub>i−1</sub> (up), Q<sub>0</sub>′…Q<sub>i−1</sub>′ (down); f<sub>max</sub> = 1/(t<sub>pd</sub> + t<sub>AND</sub> + t<sub>setup</sub>).</li>
+    <li>Design: state table → excitation (D = Q⁺, T = Q ⊕ Q⁺, JK 0X/1X/X1/X0) → K-maps with unused = X → check unused states.</li>
+    <li>BCD (JK): J3 = Q2Q1Q0, K3 = Q0; J2 = K2 = Q1Q0; J1 = Q3′Q0, K1 = Q0; J0 = K0 = 1.</li>
+    <li>Cascade: MOD = product, f<sub>out</sub> = f/MOD. Load L at 1111 → MOD 16 − L.</li>
+  </ul>
+</div>
+</section>

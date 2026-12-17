@@ -1,0 +1,749 @@
+<header class="chapter-hero">
+  <div class="eyebrow">Chapter 04 · Boolean algebra &amp; minimisation</div>
+  <h1>Tabular (Quine–McCluskey) Method</h1>
+  <p class="lede">The Karnaugh map relies on your eyes, and eyes stop working beyond five or six variables. The Quine–McCluskey (QM) tabular
+  method does the same job with bookkeeping only: list the minterms in binary, merge terms that differ in one bit until nothing merges, read off
+  the prime implicants, then pick a cheapest set of them with a prime implicant chart (and Petrick's method when the chart is cyclic). It is
+  exact, it works for any number of variables, and it is the algorithm inside every logic-minimisation program.</p>
+  <div class="meta-row">
+    <span class="chip c1"><b>Syllabus</b> minimization – tabular method</span>
+    <span class="chip c4"><b>GATE weight</b> ≈ 0–1 mark (shares the minimisation question with K-maps)</span>
+    <span class="chip c2"><b>Reading</b> ~1.5 h</span>
+  </div>
+</header>
+
+<div class="radar">
+  <div class="radar-title">🎯 Exam radar: how GATE tests this chapter</div>
+  <ul>
+    <li><span class="r-topic">Count prime implicants / EPIs</span><span class="r-bar" style="--v:85%"></span><span class="r-note">"The number of prime implicants (essential prime implicants) of F = Σm(…) + d(…) is ___". Solve with a K-map for ≤ 4 variables, with the table beyond.</span></li>
+    <li><span class="r-topic">Which terms combine</span><span class="r-bar" style="--v:55%"></span><span class="r-note">Given two binary / decimal terms of a QM table, do they merge, and into what? Dashes must line up.</span></li>
+    <li><span class="r-topic">Minimal SOP from the chart</span><span class="r-bar" style="--v:50%"></span><span class="r-note">EPIs, dominance, the number of minimal covers, Petrick's product.</span></li>
+    <li><span class="r-topic">Literal / minterm counting</span><span class="r-bar" style="--v:35%"></span><span class="r-note">A term with k dashes covers 2<sup>k</sup> minterms and has n − k literals; terms in column k.</span></li>
+    <li><span class="r-topic">Method facts</span><span class="r-bar" style="--v:20%"></span><span class="r-note">Don't-cares in grouping but not in the chart; why only adjacent groups are compared; QM vs K-map.</span></li>
+  </ul>
+</div>
+
+<!-- ============================================================ -->
+<section id="why-tabular">
+<h2>Why a tabular method, and the vocabulary</h2>
+
+<p>A K-map works because adjacent cells differ in one variable. The same adjacency can be checked arithmetically: two minterms are adjacent
+exactly when their binary codes differ in one bit. QM (Quine 1952, McCluskey 1956) turns "draw the biggest loops" into "repeatedly merge
+codes that differ in one bit", which a program (or a careful student) can do for any n.</p>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Term</th><th>Meaning</th><th>In cube (dash) notation</th></tr></thead>
+<tbody>
+<tr><td>Implicant</td><td>a product term that is 1 only where F is 1 or don't-care</td><td>a pattern over {0, 1, –}; every minterm it matches is a 1 or a d</td></tr>
+<tr><td>Prime implicant (PI)</td><td>an implicant that is not contained in a larger implicant (deleting any literal makes it cover a 0)</td><td>a pattern that never got a ✓ in the table</td></tr>
+<tr><td>Essential PI (EPI)</td><td>the only PI covering some 1-minterm</td><td>a chart column with a single ×</td></tr>
+<tr><td>Cover</td><td>a set of PIs whose union contains every 1-minterm</td><td>every chart column hit</td></tr>
+<tr><td>Cube / k-cube</td><td>a term covering 2<sup>k</sup> minterms</td><td>exactly k dashes</td></tr>
+</tbody></table></div>
+
+<div class="formula">
+  <div class="f-name">Reading a pattern</div>
+  <div class="f-expr">pattern with k dashes over n variables → covers 2<sup>k</sup> minterms, has n − k literals</div>
+  <div class="f-where">1 → plain variable, 0 → complemented variable, – → variable absent. With (A, B, C, D): 1-0- = AC′, -11- = BC, 0--1 = A′D.
+  The minterms are obtained by filling the dashes in all ways: 1-0- = {1000, 1001, 1100, 1101} = {8, 9, 12, 13}.</div>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="algorithm">
+<h2>The algorithm at a glance</h2>
+
+<figure class="diagram">
+<svg viewBox="0 0 780 470" role="img" aria-label="Flow chart of the Quine–McCluskey method">
+  <text class="txt small bold mid c1" x="190" y="12">Phase 1 · find all prime implicants</text>
+  <text class="txt small bold mid c4" x="580" y="12">Phase 2 · choose a minimum cover</text>
+  <rect class="box c1" x="40" y="20" width="300" height="40" rx="8"/>
+  <text class="txt small mid" x="190" y="45">1 · minterms + don't-cares in binary</text>
+  <rect class="box c1" x="40" y="90" width="300" height="40" rx="8"/>
+  <text class="txt small mid" x="190" y="115">2 · group them by the number of 1s</text>
+  <rect class="box c1" x="40" y="160" width="300" height="56" rx="8"/>
+  <text class="txt small mid" x="190" y="183">3 · combine terms of adjacent groups that</text>
+  <text class="txt small mid" x="190" y="201">differ in one bit (dashes aligned); tick both</text>
+  <polygon class="box c3" points="190,242 262,268 190,294 118,268"/>
+  <text class="txt tiny mid" x="190" y="272">new terms formed?</text>
+  <rect class="box c1" x="40" y="320" width="300" height="56" rx="8"/>
+  <text class="txt small mid" x="190" y="343">4 · unticked terms = prime implicants</text>
+  <text class="txt small mid" x="190" y="361">(drop PIs that cover only don't-cares)</text>
+  <path class="ln" d="M190,60 V90" marker-end="url(#arr)"/>
+  <path class="ln" d="M190,130 V160" marker-end="url(#arr)"/>
+  <path class="ln" d="M190,216 V242" marker-end="url(#arr)"/>
+  <path class="ln" d="M118,268 H22 V188 H40" marker-end="url(#arr)"/>
+  <text class="txt tiny" x="26" y="258">yes: next column</text>
+  <path class="ln" d="M190,294 V320" marker-end="url(#arr)"/>
+  <text class="txt tiny" x="198" y="312">no</text>
+  <path class="ln" d="M340,348 H385 V40 H430" marker-end="url(#arr)"/>
+
+  <rect class="box c4" x="430" y="20" width="300" height="40" rx="8"/>
+  <text class="txt small mid" x="580" y="45">5 · PI chart: rows PIs, columns 1-minterms</text>
+  <rect class="box c4" x="430" y="90" width="300" height="56" rx="8"/>
+  <text class="txt small mid" x="580" y="113">6 · take the essential PIs (single ×),</text>
+  <text class="txt small mid" x="580" y="131">delete every column they cover</text>
+  <polygon class="box c3" points="580,174 652,200 580,226 508,200"/>
+  <text class="txt tiny mid" x="580" y="204">columns left?</text>
+  <rect class="box c4" x="430" y="250" width="300" height="56" rx="8"/>
+  <text class="txt small mid" x="580" y="273">7 · row / column dominance →</text>
+  <text class="txt small mid" x="580" y="291">secondary essential PIs (repeat 6–7)</text>
+  <rect class="box c4" x="430" y="330" width="300" height="56" rx="8"/>
+  <text class="txt small mid" x="580" y="353">8 · still cyclic? Petrick's method:</text>
+  <text class="txt small mid" x="580" y="371">multiply out, keep the cheapest product</text>
+  <rect class="box c2" x="430" y="410" width="300" height="40" rx="8"/>
+  <text class="txt small mid bold" x="580" y="435">minimal SOP = EPIs + chosen PIs</text>
+  <path class="ln" d="M580,60 V90" marker-end="url(#arr)"/>
+  <path class="ln" d="M580,146 V174" marker-end="url(#arr)"/>
+  <path class="ln" d="M580,226 V250" marker-end="url(#arr)"/>
+  <text class="txt tiny" x="588" y="242">yes</text>
+  <path class="ln" d="M580,306 V330" marker-end="url(#arr)"/>
+  <path class="ln" d="M580,386 V410" marker-end="url(#arr)"/>
+  <path class="ln" d="M652,200 H758 V430 H730" marker-end="url(#arr)"/>
+  <text class="txt tiny" x="664" y="192">no</text>
+</svg>
+<figcaption>Quine–McCluskey: phase 1 is mechanical merging; phase 2 is a set-cover problem on the prime implicant chart.</figcaption>
+</figure>
+</section>
+
+<!-- ============================================================ -->
+<section id="combining">
+<h2>Steps 1–4: grouping and combining</h2>
+
+<h3>The combining rule</h3>
+<div class="callout def">
+  <div class="callout-title">Two terms combine iff</div>
+  <ol>
+    <li>their dashes are in <b>exactly the same positions</b>, and</li>
+    <li>they differ in <b>exactly one</b> of the remaining bits.</li>
+  </ol>
+  <p>The result keeps the common bits and puts a dash in the differing position (algebraically xy + xy′ = x). Both parents get a ✓; a parent
+  may be used in several combinations, and the same result may arise from different pairs (write it once).</p>
+</div>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 170" role="img" aria-label="Examples of terms that can and cannot combine">
+  <g transform="translate(10,10)">
+    <text class="txt small bold" x="0" y="12">✓ combine</text>
+    <text class="txt mono" x="20" y="44">0 1 0 1</text><text class="txt tiny muted" x="110" y="44">m5</text>
+    <text class="txt mono" x="20" y="70">0 1 1 1</text><text class="txt tiny muted" x="110" y="70">m7</text>
+    <rect class="box c3" x="54" y="28" width="16" height="50" rx="4" style="fill-opacity:.25"/>
+    <path class="ln" d="M40,80 V100" marker-end="url(#arr)"/>
+    <text class="txt mono bold c2" x="20" y="122">0 1 – 1</text><text class="txt tiny muted" x="110" y="122">(5, 7) = A′BD</text>
+    <text class="txt tiny muted" x="0" y="150">one bit differs, no dashes</text>
+  </g>
+  <g transform="translate(270,10)">
+    <text class="txt small bold" x="0" y="12">✓ combine</text>
+    <text class="txt mono" x="20" y="44">0 – 0 1</text><text class="txt tiny muted" x="110" y="44">(1, 5)</text>
+    <text class="txt mono" x="20" y="70">0 – 1 1</text><text class="txt tiny muted" x="110" y="70">(3, 7)</text>
+    <rect class="box c3" x="54" y="28" width="16" height="50" rx="4" style="fill-opacity:.25"/>
+    <path class="ln" d="M40,80 V100" marker-end="url(#arr)"/>
+    <text class="txt mono bold c2" x="20" y="122">0 – – 1</text><text class="txt tiny muted" x="110" y="122">(1, 3, 5, 7) = A′D</text>
+    <text class="txt tiny muted" x="0" y="150">dashes aligned, one bit differs</text>
+  </g>
+  <g transform="translate(530,10)">
+    <text class="txt small bold c5" x="0" y="12">✗ cannot combine</text>
+    <text class="txt mono" x="20" y="44">0 – 0 1</text><text class="txt tiny muted" x="110" y="44">(1, 5)</text>
+    <text class="txt mono" x="20" y="70">0 0 – 1</text><text class="txt tiny muted" x="110" y="70">(1, 3)</text>
+    <rect class="box c5" x="30" y="28" width="40" height="50" rx="4" style="fill-opacity:.18"/>
+    <text class="txt tiny muted" x="0" y="122">dashes in different places:</text>
+    <text class="txt tiny muted" x="0" y="138">the union {1, 3, 5} is not a cube</text>
+  </g>
+</svg>
+<figcaption>Merging is xy + xy′ = x on bit patterns. Unequal dash positions would produce a set of 3 minterms, which is not a product term.</figcaption>
+</figure>
+
+<h3>Why only adjacent groups are compared</h3>
+<p>Group k holds terms with k ones. Two terms that differ in exactly one (non-dash) bit have numbers of 1s that differ by exactly one, so a term
+in group k can only combine with a term in group k + 1. Comparing group k with group k + 2 (or within a group) can never succeed. This is
+what makes the method efficient.</p>
+
+<h3>The decimal method</h3>
+<p>Hand computation is faster in decimal. A term is written as its minterm list plus the "difference" (the weights of its dashes):</p>
+<ul>
+  <li>Minterms a (group k) and b (group k + 1) combine iff <b>b − a is a power of 2</b> and b &gt; a. The pair is written a, b (b − a).
+  Example: 1 and 9: 9 − 1 = 8 ✓ → (1, 9) (8). But 4 and 3: 3 − 4 &lt; 0 ✗; 2 and 7: 5 is not a power of 2 ✗.</li>
+  <li>Two terms with the <b>same</b> difference list combine iff the smallest numbers differ by a power of 2 (larger one in the next group) and
+  that power is not already in the list. Example: (1, 5) (4) and (9, 13) (4): 9 − 1 = 8 ✓ → (1, 5, 9, 13) (4, 8), pattern --01 = C′D.</li>
+  <li>The literals of a term are the bit positions whose weight is <em>not</em> in the difference list; their values come from the smallest minterm.</li>
+</ul>
+
+<div class="drill" data-options="Combine|Do not combine" data-title="Drill: can these two QM terms combine?">
+  <div class="drill-item" data-a="Combine" data-why="Differ only in bit 2 → 01-1.">0101 and 0111</div>
+  <div class="drill-item" data-a="Do not combine" data-why="They differ in two bits (0011 vs 0101).">0011 and 0101</div>
+  <div class="drill-item" data-a="Combine" data-why="Dashes aligned, differ in bit 3 → 0--1.">0-01 and 0-11</div>
+  <div class="drill-item" data-a="Do not combine" data-why="Dash positions differ.">0-01 and 00-1</div>
+  <div class="drill-item" data-a="Combine" data-why="Same difference (2), 8 − 0 = 8 is a power of 2 → (0, 2, 8, 10) (2, 8).">(0, 2) (2) and (8, 10) (2)</div>
+  <div class="drill-item" data-a="Do not combine" data-why="Different difference lists (1 vs 2): dashes not aligned.">(0, 1) (1) and (2, 6) (4)</div>
+  <div class="drill-item" data-a="Do not combine" data-why="Different difference lists (4 vs 8): the dashes are not aligned.">(3, 7) (4) and (7, 15) (8)</div>
+  <div class="drill-item" data-a="Combine" data-why="Same difference (2) and 13 − 5 = 8 → (5, 7, 13, 15) (2, 8) = BD.">(5, 7) (2) and (13, 15) (2)</div>
+  <div class="drill-item" data-a="Do not combine" data-why="Same group (both have two 1s): they differ in two bits.">0110 and 1010</div>
+  <div class="drill-item" data-a="Combine" data-why="1-10 and 1-11 differ only in the last bit → 1-1-.">1-10 and 1-11</div>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="example-1">
+<h2>Complete example 1 · F(A, B, C, D) = Σm(0, 1, 2, 5, 6, 7, 8, 9, 10, 14)</h2>
+
+<h3>Phase 1: the tables</h3>
+<p>Column 1 lists the ten minterms by number of 1s. Every pair from adjacent groups is tried; 13 pairs form (column 2). Pairs with equal dash
+positions combine again into three quads (column 3). Nothing in column 3 combines further. The unticked terms are the prime implicants.</p>
+<div class="rel-row"><div class="tbl-wrap"><table class="tbl dense"><caption>Column 1 · minterms</caption><thead><tr><th>#1s</th><th>terms</th><th>pattern</th><th></th></tr></thead><tbody><tr><td><b>0</b></td><td>0</td><td class="mono">0000</td><td><span class="yes">✓</span></td></tr><tr style="border-top:2px solid var(--border-strong)"><td><b>1</b></td><td>1</td><td class="mono">0001</td><td><span class="yes">✓</span></td></tr><tr><td></td><td>2</td><td class="mono">0010</td><td><span class="yes">✓</span></td></tr><tr><td></td><td>8</td><td class="mono">1000</td><td><span class="yes">✓</span></td></tr><tr style="border-top:2px solid var(--border-strong)"><td><b>2</b></td><td>5</td><td class="mono">0101</td><td><span class="yes">✓</span></td></tr><tr><td></td><td>6</td><td class="mono">0110</td><td><span class="yes">✓</span></td></tr><tr><td></td><td>9</td><td class="mono">1001</td><td><span class="yes">✓</span></td></tr><tr><td></td><td>10</td><td class="mono">1010</td><td><span class="yes">✓</span></td></tr><tr style="border-top:2px solid var(--border-strong)"><td><b>3</b></td><td>7</td><td class="mono">0111</td><td><span class="yes">✓</span></td></tr><tr><td></td><td>14</td><td class="mono">1110</td><td><span class="yes">✓</span></td></tr></tbody></table></div><div class="tbl-wrap"><table class="tbl dense"><caption>Column 2 · 2-minterm terms</caption><thead><tr><th>#1s</th><th>terms (diff)</th><th>pattern</th><th></th></tr></thead><tbody><tr><td><b>0</b></td><td>0, 8 <span class="muted">(8)</span></td><td class="mono">-000</td><td><span class="yes">✓</span></td></tr><tr><td></td><td>0, 2 <span class="muted">(2)</span></td><td class="mono">00-0</td><td><span class="yes">✓</span></td></tr><tr><td></td><td>0, 1 <span class="muted">(1)</span></td><td class="mono">000-</td><td><span class="yes">✓</span></td></tr><tr style="border-top:2px solid var(--border-strong)"><td><b>1</b></td><td>1, 9 <span class="muted">(8)</span></td><td class="mono">-001</td><td><span class="yes">✓</span></td></tr><tr><td></td><td>1, 5 <span class="muted">(4)</span></td><td class="mono">0-01</td><td><b class="c5">PI</b></td></tr><tr><td></td><td>2, 10 <span class="muted">(8)</span></td><td class="mono">-010</td><td><span class="yes">✓</span></td></tr><tr><td></td><td>2, 6 <span class="muted">(4)</span></td><td class="mono">0-10</td><td><span class="yes">✓</span></td></tr><tr><td></td><td>8, 10 <span class="muted">(2)</span></td><td class="mono">10-0</td><td><span class="yes">✓</span></td></tr><tr><td></td><td>8, 9 <span class="muted">(1)</span></td><td class="mono">100-</td><td><span class="yes">✓</span></td></tr><tr style="border-top:2px solid var(--border-strong)"><td><b>2</b></td><td>5, 7 <span class="muted">(2)</span></td><td class="mono">01-1</td><td><b class="c5">PI</b></td></tr><tr><td></td><td>6, 14 <span class="muted">(8)</span></td><td class="mono">-110</td><td><span class="yes">✓</span></td></tr><tr><td></td><td>6, 7 <span class="muted">(1)</span></td><td class="mono">011-</td><td><b class="c5">PI</b></td></tr><tr><td></td><td>10, 14 <span class="muted">(4)</span></td><td class="mono">1-10</td><td><span class="yes">✓</span></td></tr></tbody></table></div><div class="tbl-wrap"><table class="tbl dense"><caption>Column 3 · 4-minterm terms</caption><thead><tr><th>#1s</th><th>terms (diff)</th><th>pattern</th><th></th></tr></thead><tbody><tr><td><b>0</b></td><td>0, 2, 8, 10 <span class="muted">(2, 8)</span></td><td class="mono">-0-0</td><td><b class="c5">PI</b></td></tr><tr><td></td><td>0, 1, 8, 9 <span class="muted">(1, 8)</span></td><td class="mono">-00-</td><td><b class="c5">PI</b></td></tr><tr style="border-top:2px solid var(--border-strong)"><td><b>1</b></td><td>2, 6, 10, 14 <span class="muted">(4, 8)</span></td><td class="mono">--10</td><td><b class="c5">PI</b></td></tr></tbody></table></div></div>
+
+<p>Note that the quad -0-0 is formed twice, from (0, 2) + (8, 10) and from (0, 8) + (2, 10); it is listed once. Prime implicants
+(sorted by literal count):</p>
+<div class="tbl-wrap"><table class="tbl dense"><thead><tr><th>PI</th><th>pattern</th><th>term</th><th>covers</th><th>literals</th></tr></thead><tbody><tr><td><b>P1</b></td><td class="mono">-00-</td><td><span class="fx">B′C′</span></td><td>0, 1, 8, 9</td><td>2</td></tr><tr><td><b>P2</b></td><td class="mono">-0-0</td><td><span class="fx">B′D′</span></td><td>0, 2, 8, 10</td><td>2</td></tr><tr><td><b>P3</b></td><td class="mono">--10</td><td><span class="fx">CD′</span></td><td>2, 6, 10, 14</td><td>2</td></tr><tr><td><b>P4</b></td><td class="mono">0-01</td><td><span class="fx">A′C′D</span></td><td>1, 5</td><td>3</td></tr><tr><td><b>P5</b></td><td class="mono">01-1</td><td><span class="fx">A′BD</span></td><td>5, 7</td><td>3</td></tr><tr><td><b>P6</b></td><td class="mono">011-</td><td><span class="fx">A′BC</span></td><td>6, 7</td><td>3</td></tr></tbody></table></div>
+
+<h3>Phase 2: the prime implicant chart</h3>
+<div class="tbl-wrap"><table class="tbl dense tt"><thead><tr><th>PI</th><th>0</th><th>1</th><th>2</th><th>5</th><th>6</th><th>7</th><th>8</th><th>9</th><th>10</th><th>14</th></tr></thead><tbody><tr class="hl"><td style="text-align:left">★ P1 <span class="fx">B′C′</span></td><td>×</td><td>×</td><td></td><td></td><td></td><td></td><td>×</td><td class="bx">⊗</td><td></td><td></td></tr><tr><td style="text-align:left">P2 <span class="fx">B′D′</span></td><td>×</td><td></td><td>×</td><td></td><td></td><td></td><td>×</td><td></td><td>×</td><td></td></tr><tr class="hl"><td style="text-align:left">★ P3 <span class="fx">CD′</span></td><td></td><td></td><td>×</td><td></td><td>×</td><td></td><td></td><td></td><td>×</td><td class="bx">⊗</td></tr><tr><td style="text-align:left">P4 <span class="fx">A′C′D</span></td><td></td><td>×</td><td></td><td>×</td><td></td><td></td><td></td><td></td><td></td><td></td></tr><tr><td style="text-align:left">P5 <span class="fx">A′BD</span></td><td></td><td></td><td></td><td>×</td><td></td><td>×</td><td></td><td></td><td></td><td></td></tr><tr><td style="text-align:left">P6 <span class="fx">A′BC</span></td><td></td><td></td><td></td><td></td><td>×</td><td>×</td><td></td><td></td><td></td><td></td></tr><tr><td style="text-align:left" class="muted">covered by EPIs</td><td class="b1">✓</td><td class="b1">✓</td><td class="b1">✓</td><td class="muted">·</td><td class="b1">✓</td><td class="muted">·</td><td class="b1">✓</td><td class="b1">✓</td><td class="b1">✓</td><td class="b1">✓</td></tr></tbody></table></div>
+<ol class="steps">
+  <li><b>Essential PIs.</b> Column 9 has a single × (only P1 = B′C′), column 14 only P3 = CD′: both are essential (★). Together they cover
+  0, 1, 2, 6, 8, 9, 10, 14.</li>
+  <li><b>Reduced chart.</b> Only minterms 5 and 7 are left. P2 = B′D′ covers neither → delete the row. P4 = A′C′D covers {5}, P6 = A′BC covers {7}, and
+  P5 = A′BD covers {5, 7} at the same cost (3 literals): P5 <b>dominates</b> P4 and P6, so delete them.</li>
+  <li>Now P5 is the only row left for columns 5 and 7: a <b>secondary essential</b> PI.</li>
+</ol>
+<p class="kmap-ans">Minimal SOP: <span class="fx">F = B′C′ + CD′ + A′BD</span> (3 terms, 7 literals), unique.</p>
+
+<div class="qm-sim" data-vars="A B C D" data-title="Run the tabular method yourself (edit the function)">F = Σm(0,1,2,5,6,7,8,9,10,14)</div>
+<div class="kmap" data-vars="A B C D" data-show="groups pis" data-title="Cross-check on the K-map">F = Σm(0,1,2,5,6,7,8,9,10,14)</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="chart">
+<h2>The prime implicant chart: essentials and dominance</h2>
+
+<div class="grid-2">
+<div class="card">
+<h4>Row dominance (between PIs)</h4>
+<p>Row P <b>dominates</b> row Q if P covers every remaining column Q covers, and cost(P) ≤ cost(Q). Then Q can be deleted: any cover using Q
+stays a cover (and no dearer) with P instead.</p>
+</div>
+<div class="card">
+<h4>Column dominance (between minterms)</h4>
+<p>Column m<sub>i</sub> <b>dominates</b> column m<sub>j</sub> if every PI that covers m<sub>j</sub> also covers m<sub>i</sub>. Delete m<sub>i</sub>: covering
+m<sub>j</sub> automatically covers m<sub>i</sub>.</p>
+</div>
+</div>
+
+<div class="callout trap">
+  <div class="callout-title">The two dominance rules point in opposite directions</div>
+  <p>Keep the <b>bigger row</b> (delete the dominated row), but delete the <b>bigger column</b> (keep the column with fewer ×). After each deletion,
+  look again for columns with a single × (secondary essential PIs). A chart where no column has a single × and no dominance applies is
+  <b>cyclic</b>: it needs Petrick's method (or branching).</p>
+</div>
+
+<h3>Example 2 · dominance resolves everything: Σm(0, 4, 5, 7, 8, 9, 13, 15)</h3>
+<div class="tbl-wrap"><table class="tbl dense"><thead><tr><th>PI</th><th>pattern</th><th>term</th><th>covers</th><th>literals</th></tr></thead><tbody><tr><td><b>P1</b></td><td class="mono">-1-1</td><td><span class="fx">BD</span></td><td>5, 7, 13, 15</td><td>2</td></tr><tr><td><b>P2</b></td><td class="mono">0-00</td><td><span class="fx">A′C′D′</span></td><td>0, 4</td><td>3</td></tr><tr><td><b>P3</b></td><td class="mono">-000</td><td><span class="fx">B′C′D′</span></td><td>0, 8</td><td>3</td></tr><tr><td><b>P4</b></td><td class="mono">010-</td><td><span class="fx">A′BC′</span></td><td>4, 5</td><td>3</td></tr><tr><td><b>P5</b></td><td class="mono">100-</td><td><span class="fx">AB′C′</span></td><td>8, 9</td><td>3</td></tr><tr><td><b>P6</b></td><td class="mono">1-01</td><td><span class="fx">AC′D</span></td><td>9, 13</td><td>3</td></tr></tbody></table></div>
+<div class="tbl-wrap"><table class="tbl dense tt"><thead><tr><th>PI</th><th>0</th><th>4</th><th>5</th><th>7</th><th>8</th><th>9</th><th>13</th><th>15</th></tr></thead><tbody><tr class="hl"><td style="text-align:left">★ P1 <span class="fx">BD</span></td><td></td><td></td><td>×</td><td class="bx">⊗</td><td></td><td></td><td>×</td><td class="bx">⊗</td></tr><tr><td style="text-align:left">P2 <span class="fx">A′C′D′</span></td><td>×</td><td>×</td><td></td><td></td><td></td><td></td><td></td><td></td></tr><tr><td style="text-align:left">P3 <span class="fx">B′C′D′</span></td><td>×</td><td></td><td></td><td></td><td>×</td><td></td><td></td><td></td></tr><tr><td style="text-align:left">P4 <span class="fx">A′BC′</span></td><td></td><td>×</td><td>×</td><td></td><td></td><td></td><td></td><td></td></tr><tr><td style="text-align:left">P5 <span class="fx">AB′C′</span></td><td></td><td></td><td></td><td></td><td>×</td><td>×</td><td></td><td></td></tr><tr><td style="text-align:left">P6 <span class="fx">AC′D</span></td><td></td><td></td><td></td><td></td><td></td><td>×</td><td>×</td><td></td></tr><tr><td style="text-align:left" class="muted">covered by EPIs</td><td class="muted">·</td><td class="muted">·</td><td class="b1">✓</td><td class="b1">✓</td><td class="muted">·</td><td class="muted">·</td><td class="b1">✓</td><td class="b1">✓</td></tr></tbody></table></div>
+<ol class="steps">
+  <li>Only P1 = BD is essential (columns 7 and 15). It removes 5, 7, 13, 15; left: 0, 4, 8, 9.</li>
+  <li>Row P4 = A′BC′ now covers {4} ⊂ {0, 4} of P2 = A′C′D′ (same cost) → delete P4. Row P6 = AC′D covers {9} ⊂ {8, 9} of P5 = AB′C′ → delete P6.</li>
+  <li>Column 4 is now covered only by P2 and column 9 only by P5: secondary essentials. They also cover 0 and 8, so P3 is not needed.</li>
+</ol>
+<p class="kmap-ans">Minimal SOP: <span class="fx">F = BD + A′C′D′ + AB′C′</span> (3 terms, 8 literals), unique although only one PI was essential.</p>
+
+<div class="drill" data-options="Essential|Not essential" data-title="Drill: F = Σm(0, 4, 5, 7, 8, 9, 13, 15). Is the PI essential?">
+  <div class="drill-item" data-a="Essential" data-why="It is the only PI covering 7 (and 15).">BD</div>
+  <div class="drill-item" data-a="Not essential" data-why="0 is also covered by B′C′D′, 4 by A′BC′.">A′C′D′</div>
+  <div class="drill-item" data-a="Not essential" data-why="8 is covered by B′C′D′ too, 9 by AC′D.">AB′C′</div>
+  <div class="drill-item" data-a="Not essential" data-why="Both of its minterms (0, 8) have other covers.">B′C′D′</div>
+  <div class="drill-item" data-a="Not essential" data-why="13 is in BD, 9 in AB′C′.">AC′D</div>
+  <div class="drill-item" data-a="Not essential" data-why="5 is in BD, 4 in A′C′D′.">A′BC′</div>
+</div>
+<p class="muted">Being non-essential does not mean "not in the answer": A′C′D′ and AB′C′ are in the unique minimal cover.</p>
+<div class="qm-sim" data-vars="A B C D" data-title="Example 2 in the widget">F = Σm(0,4,5,7,8,9,13,15)</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="petrick">
+<h2>Cyclic charts and Petrick's method</h2>
+
+<div class="callout def">
+  <div class="callout-title">Petrick's method</div>
+  <ol>
+    <li>Give each remaining PI a Boolean variable P<sub>i</sub> (1 = "chosen").</li>
+    <li>For each remaining minterm write the OR of the PIs covering it; the cover condition is the AND of these sums (a POS that must be 1).</li>
+    <li>Multiply out to SOP, simplifying with X + XY = X (absorption) and XX = X.</li>
+    <li>Each product term is an irredundant cover; choose those with the fewest PIs, then the fewest literals.</li>
+  </ol>
+</div>
+
+<h3>Example 3 · the classic cyclic function F(A, B, C) = Σm(0, 1, 2, 5, 6, 7)</h3>
+<div class="rel-row"><div class="tbl-wrap"><table class="tbl dense"><caption>Column 1 · minterms</caption><thead><tr><th>#1s</th><th>terms</th><th>pattern</th><th></th></tr></thead><tbody><tr><td><b>0</b></td><td>0</td><td class="mono">000</td><td><span class="yes">✓</span></td></tr><tr style="border-top:2px solid var(--border-strong)"><td><b>1</b></td><td>1</td><td class="mono">001</td><td><span class="yes">✓</span></td></tr><tr><td></td><td>2</td><td class="mono">010</td><td><span class="yes">✓</span></td></tr><tr style="border-top:2px solid var(--border-strong)"><td><b>2</b></td><td>5</td><td class="mono">101</td><td><span class="yes">✓</span></td></tr><tr><td></td><td>6</td><td class="mono">110</td><td><span class="yes">✓</span></td></tr><tr style="border-top:2px solid var(--border-strong)"><td><b>3</b></td><td>7</td><td class="mono">111</td><td><span class="yes">✓</span></td></tr></tbody></table></div><div class="tbl-wrap"><table class="tbl dense"><caption>Column 2 · 2-minterm terms</caption><thead><tr><th>#1s</th><th>terms (diff)</th><th>pattern</th><th></th></tr></thead><tbody><tr><td><b>0</b></td><td>0, 2 <span class="muted">(2)</span></td><td class="mono">0-0</td><td><b class="c5">PI</b></td></tr><tr><td></td><td>0, 1 <span class="muted">(1)</span></td><td class="mono">00-</td><td><b class="c5">PI</b></td></tr><tr style="border-top:2px solid var(--border-strong)"><td><b>1</b></td><td>1, 5 <span class="muted">(4)</span></td><td class="mono">-01</td><td><b class="c5">PI</b></td></tr><tr><td></td><td>2, 6 <span class="muted">(4)</span></td><td class="mono">-10</td><td><b class="c5">PI</b></td></tr><tr style="border-top:2px solid var(--border-strong)"><td><b>2</b></td><td>5, 7 <span class="muted">(2)</span></td><td class="mono">1-1</td><td><b class="c5">PI</b></td></tr><tr><td></td><td>6, 7 <span class="muted">(1)</span></td><td class="mono">11-</td><td><b class="c5">PI</b></td></tr></tbody></table></div></div>
+<div class="tbl-wrap"><table class="tbl dense"><thead><tr><th>PI</th><th>pattern</th><th>term</th><th>covers</th><th>literals</th></tr></thead><tbody><tr><td><b>P1</b></td><td class="mono">00-</td><td><span class="fx">A′B′</span></td><td>0, 1</td><td>2</td></tr><tr><td><b>P2</b></td><td class="mono">0-0</td><td><span class="fx">A′C′</span></td><td>0, 2</td><td>2</td></tr><tr><td><b>P3</b></td><td class="mono">-01</td><td><span class="fx">B′C</span></td><td>1, 5</td><td>2</td></tr><tr><td><b>P4</b></td><td class="mono">-10</td><td><span class="fx">BC′</span></td><td>2, 6</td><td>2</td></tr><tr><td><b>P5</b></td><td class="mono">1-1</td><td><span class="fx">AC</span></td><td>5, 7</td><td>2</td></tr><tr><td><b>P6</b></td><td class="mono">11-</td><td><span class="fx">AB</span></td><td>6, 7</td><td>2</td></tr></tbody></table></div>
+<div class="tbl-wrap"><table class="tbl dense tt"><thead><tr><th>PI</th><th>0</th><th>1</th><th>2</th><th>5</th><th>6</th><th>7</th></tr></thead><tbody><tr><td style="text-align:left">P1 <span class="fx">A′B′</span></td><td>×</td><td>×</td><td></td><td></td><td></td><td></td></tr><tr><td style="text-align:left">P2 <span class="fx">A′C′</span></td><td>×</td><td></td><td>×</td><td></td><td></td><td></td></tr><tr><td style="text-align:left">P3 <span class="fx">B′C</span></td><td></td><td>×</td><td></td><td>×</td><td></td><td></td></tr><tr><td style="text-align:left">P4 <span class="fx">BC′</span></td><td></td><td></td><td>×</td><td></td><td>×</td><td></td></tr><tr><td style="text-align:left">P5 <span class="fx">AC</span></td><td></td><td></td><td></td><td>×</td><td></td><td>×</td></tr><tr><td style="text-align:left">P6 <span class="fx">AB</span></td><td></td><td></td><td></td><td></td><td>×</td><td>×</td></tr><tr><td style="text-align:left" class="muted">covered by EPIs</td><td class="muted">·</td><td class="muted">·</td><td class="muted">·</td><td class="muted">·</td><td class="muted">·</td><td class="muted">·</td></tr></tbody></table></div>
+<p>Every column has exactly two ×s and every PI covers exactly two minterms: no EPI, no dominance. Petrick:</p>
+<div class="formula">
+  <div class="f-name">Cover condition</div>
+  <div class="f-expr">(P1 + P2)(P1 + P3)(P2 + P4)(P3 + P5)(P4 + P6)(P5 + P6) = 1</div>
+  <div class="f-where">columns 0, 1, 2, 5, 6, 7 in that order</div>
+</div>
+<ol class="steps">
+  <li>Pair up factors sharing a variable: (P1 + P2)(P1 + P3) = P1 + P2P3; (P2 + P4)(P4 + P6) = P4 + P2P6; (P3 + P5)(P5 + P6) = P5 + P3P6.</li>
+  <li>(P1 + P2P3)(P4 + P2P6) = P1P4 + P1P2P6 + P2P3P4 + P2P3P6.</li>
+  <li>Multiply by (P5 + P3P6) and absorb (P2P3P6 swallows P2P3P5P6, P2P3P4P6 and P1P2P3P6):<br>
+  <span class="fx">P1P4P5 + P2P3P6 + P1P3P4P6 + P1P2P5P6 + P2P3P4P5</span>.</li>
+  <li>Two products have 3 PIs (all PIs have 2 literals): <b>two minimal covers</b>.</li>
+</ol>
+<p class="kmap-ans"><span class="fx">F = A′B′ + BC′ + AC</span> &nbsp;or&nbsp; <span class="fx">F = A′C′ + B′C + AB</span> (3 terms, 6 literals each).</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 660 250" role="img" aria-label="The six prime implicants of the cyclic function form a hexagon">
+  <line class="ln c1 thick" x1="200" y1="30" x2="277.9" y2="75"/>
+  <line class="ln c4 thick dash" x1="277.9" y1="75" x2="277.9" y2="165"/>
+  <line class="ln c1 thick" x1="277.9" y1="165" x2="200" y2="210"/>
+  <line class="ln c4 thick dash" x1="200" y1="210" x2="122.1" y2="165"/>
+  <line class="ln c1 thick" x1="122.1" y1="165" x2="122.1" y2="75"/>
+  <line class="ln c4 thick dash" x1="122.1" y1="75" x2="200" y2="30"/>
+  <circle class="gv" cx="200" cy="30" r="17"/><text class="gl" x="200" y="30">0</text>
+  <circle class="gv" cx="277.9" cy="75" r="17"/><text class="gl" x="277.9" y="75">1</text>
+  <circle class="gv" cx="277.9" cy="165" r="17"/><text class="gl" x="277.9" y="165">5</text>
+  <circle class="gv" cx="200" cy="210" r="17"/><text class="gl" x="200" y="210">7</text>
+  <circle class="gv" cx="122.1" cy="165" r="17"/><text class="gl" x="122.1" y="165">6</text>
+  <circle class="gv" cx="122.1" cy="75" r="17"/><text class="gl" x="122.1" y="75">2</text>
+  <text class="txt small mono" x="252" y="38">A′B′</text>
+  <text class="txt small mono" x="290" y="124">B′C</text>
+  <text class="txt small mono" x="248" y="214">AC</text>
+  <text class="txt small mono end" x="152" y="214">AB</text>
+  <text class="txt small mono end" x="110" y="124">BC′</text>
+  <text class="txt small mono end" x="148" y="38">A′C′</text>
+  <text class="txt small bold c1" x="380" y="70">— cover 1: A′B′ + BC′ + AC</text>
+  <text class="txt small bold c4" x="380" y="100">- - cover 2: A′C′ + B′C + AB</text>
+  <text class="txt tiny muted" x="380" y="140">vertices = minterms, edges = prime implicants</text>
+  <text class="txt tiny muted" x="380" y="158">(each PI joins two adjacent minterms).</text>
+  <text class="txt tiny muted" x="380" y="176">The PIs form a 6-cycle: that is why the</text>
+  <text class="txt tiny muted" x="380" y="194">chart is called cyclic. A minimum cover is</text>
+  <text class="txt tiny muted" x="380" y="212">a perfect matching of the hexagon: 2 of them.</text>
+</svg>
+<figcaption>The cyclic function seen as a graph: covering every vertex with the fewest edges.</figcaption>
+</figure>
+
+<div class="qm-sim" data-vars="A B C" data-title="Cyclic chart: the widget shows the Petrick condition">F = Σm(0,1,2,5,6,7)</div>
+
+<div class="callout tip">
+  <div class="callout-title">Exam shortcut for a cyclic core</div>
+  <p>When every remaining PI has the same cost, Petrick reduces to "find the fewest PIs that hit every column". If each PI covers two minterms and
+  the PIs form one cycle through m minterms (m even), a minimum cover uses m/2 PIs and there are exactly 2 minimum covers (the two alternating
+  choices). Example: P7–P9 in the practice set (an 8-cycle).</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="dont-cares">
+<h2>Don't-care conditions in the tabular method</h2>
+
+<div class="callout remember">
+  <div class="callout-title">Three rules</div>
+  <ol>
+    <li><b>Include</b> don't-cares in column 1 and in every combination: they help build bigger cubes.</li>
+    <li><b>Exclude</b> don't-cares from the PI chart columns: they need not be covered.</li>
+    <li>A prime implicant whose minterms are <b>all</b> don't-cares is never useful and is not counted as a PI (these notes' convention,
+    same as the K-map chapter).</li>
+  </ol>
+</div>
+
+<h3>Example 4 · F(A, B, C, D) = Σm(4, 8, 10, 11, 12, 15) + d(9, 14)</h3>
+<div class="rel-row"><div class="tbl-wrap"><table class="tbl dense"><caption>Column 1 · minterms and don't-cares</caption><thead><tr><th>#1s</th><th>terms</th><th>pattern</th><th></th></tr></thead><tbody><tr><td><b>1</b></td><td>4</td><td class="mono">0100</td><td><span class="yes">✓</span></td></tr><tr><td></td><td>8</td><td class="mono">1000</td><td><span class="yes">✓</span></td></tr><tr style="border-top:2px solid var(--border-strong)"><td><b>2</b></td><td><i>d9</i></td><td class="mono">1001</td><td><span class="yes">✓</span></td></tr><tr><td></td><td>10</td><td class="mono">1010</td><td><span class="yes">✓</span></td></tr><tr><td></td><td>12</td><td class="mono">1100</td><td><span class="yes">✓</span></td></tr><tr style="border-top:2px solid var(--border-strong)"><td><b>3</b></td><td>11</td><td class="mono">1011</td><td><span class="yes">✓</span></td></tr><tr><td></td><td><i>d14</i></td><td class="mono">1110</td><td><span class="yes">✓</span></td></tr><tr style="border-top:2px solid var(--border-strong)"><td><b>4</b></td><td>15</td><td class="mono">1111</td><td><span class="yes">✓</span></td></tr></tbody></table></div><div class="tbl-wrap"><table class="tbl dense"><caption>Column 2 · 2-minterm terms</caption><thead><tr><th>#1s</th><th>terms (diff)</th><th>pattern</th><th></th></tr></thead><tbody><tr><td><b>1</b></td><td>4, 12 <span class="muted">(8)</span></td><td class="mono">-100</td><td><b class="c5">PI</b></td></tr><tr><td></td><td>8, 12 <span class="muted">(4)</span></td><td class="mono">1-00</td><td><span class="yes">✓</span></td></tr><tr><td></td><td>8, 10 <span class="muted">(2)</span></td><td class="mono">10-0</td><td><span class="yes">✓</span></td></tr><tr><td></td><td>8, <i>d9</i> <span class="muted">(1)</span></td><td class="mono">100-</td><td><span class="yes">✓</span></td></tr><tr style="border-top:2px solid var(--border-strong)"><td><b>2</b></td><td><i>d9</i>, 11 <span class="muted">(2)</span></td><td class="mono">10-1</td><td><span class="yes">✓</span></td></tr><tr><td></td><td>10, <i>d14</i> <span class="muted">(4)</span></td><td class="mono">1-10</td><td><span class="yes">✓</span></td></tr><tr><td></td><td>10, 11 <span class="muted">(1)</span></td><td class="mono">101-</td><td><span class="yes">✓</span></td></tr><tr><td></td><td>12, <i>d14</i> <span class="muted">(2)</span></td><td class="mono">11-0</td><td><span class="yes">✓</span></td></tr><tr style="border-top:2px solid var(--border-strong)"><td><b>3</b></td><td>11, 15 <span class="muted">(4)</span></td><td class="mono">1-11</td><td><span class="yes">✓</span></td></tr><tr><td></td><td><i>d14</i>, 15 <span class="muted">(1)</span></td><td class="mono">111-</td><td><span class="yes">✓</span></td></tr></tbody></table></div><div class="tbl-wrap"><table class="tbl dense"><caption>Column 3 · 4-minterm terms</caption><thead><tr><th>#1s</th><th>terms (diff)</th><th>pattern</th><th></th></tr></thead><tbody><tr><td><b>1</b></td><td>8, 10, 12, <i>d14</i> <span class="muted">(2, 4)</span></td><td class="mono">1--0</td><td><b class="c5">PI</b></td></tr><tr><td></td><td>8, <i>d9</i>, 10, 11 <span class="muted">(1, 2)</span></td><td class="mono">10--</td><td><b class="c5">PI</b></td></tr><tr style="border-top:2px solid var(--border-strong)"><td><b>2</b></td><td>10, 11, <i>d14</i>, 15 <span class="muted">(1, 4)</span></td><td class="mono">1-1-</td><td><b class="c5">PI</b></td></tr></tbody></table></div></div>
+<div class="tbl-wrap"><table class="tbl dense"><thead><tr><th>PI</th><th>pattern</th><th>term</th><th>covers</th><th>literals</th></tr></thead><tbody><tr><td><b>P1</b></td><td class="mono">10--</td><td><span class="fx">AB′</span></td><td>8, <i>d9</i>, 10, 11</td><td>2</td></tr><tr><td><b>P2</b></td><td class="mono">1--0</td><td><span class="fx">AD′</span></td><td>8, 10, 12, <i>d14</i></td><td>2</td></tr><tr><td><b>P3</b></td><td class="mono">1-1-</td><td><span class="fx">AC</span></td><td>10, 11, <i>d14</i>, 15</td><td>2</td></tr><tr><td><b>P4</b></td><td class="mono">-100</td><td><span class="fx">BC′D′</span></td><td>4, 12</td><td>3</td></tr></tbody></table></div>
+<div class="tbl-wrap"><table class="tbl dense tt"><thead><tr><th>PI</th><th>4</th><th>8</th><th>10</th><th>11</th><th>12</th><th>15</th></tr></thead><tbody><tr><td style="text-align:left">P1 <span class="fx">AB′</span></td><td></td><td>×</td><td>×</td><td>×</td><td></td><td></td></tr><tr><td style="text-align:left">P2 <span class="fx">AD′</span></td><td></td><td>×</td><td>×</td><td></td><td>×</td><td></td></tr><tr class="hl"><td style="text-align:left">★ P3 <span class="fx">AC</span></td><td></td><td></td><td>×</td><td>×</td><td></td><td class="bx">⊗</td></tr><tr class="hl"><td style="text-align:left">★ P4 <span class="fx">BC′D′</span></td><td class="bx">⊗</td><td></td><td></td><td></td><td>×</td><td></td></tr><tr><td style="text-align:left" class="muted">covered by EPIs</td><td class="b1">✓</td><td class="muted">·</td><td class="b1">✓</td><td class="b1">✓</td><td class="b1">✓</td><td class="b1">✓</td></tr></tbody></table></div>
+<ol class="steps">
+  <li>Column 15 only in P3 = AC, column 4 only in P4 = BC′D′ → both essential. They cover 4, 10, 11, 12, 15.</li>
+  <li>Left: minterm 8, covered by P1 = AB′ and P2 = AD′ (both 2 literals). Petrick: (P1 + P2) → two equal choices.</li>
+</ol>
+<p class="kmap-ans">Two minimal SOPs: <span class="fx">F = AC + BC′D′ + AB′</span> and <span class="fx">F = AC + BC′D′ + AD′</span> (3 terms, 7 literals).
+Don't-care 9 is used by AB′ and 14 by AD′ and AC, but neither is required to be covered.</p>
+<div class="qm-sim" data-vars="A B C D" data-title="Example 4 with don't-cares">F = Σm(4,8,10,11,12,15) + d(9,14)</div>
+<div class="kmap" data-vars="A B C D" data-show="groups pis all" data-title="Example 4 on the K-map (X = don't care)">F = Σm(4,8,10,11,12,15) + d(9,14)</div>
+
+<h3>A prime implicant made only of don't-cares</h3>
+<p>For F = Σm(3, 7, 11) + d(12, 13) the table yields three unticked terms:</p>
+<div class="tbl-wrap"><table class="tbl dense"><thead><tr><th>PI</th><th>pattern</th><th>term</th><th>covers</th><th>literals</th></tr></thead><tbody><tr><td><b>P1</b></td><td class="mono">0-11</td><td><span class="fx">A′CD</span></td><td>3, 7</td><td>3</td></tr><tr><td><b>P2</b></td><td class="mono">-011</td><td><span class="fx">B′CD</span></td><td>3, 11</td><td>3</td></tr><tr><td class="muted">—</td><td class="mono">110-</td><td><span class="fx">ABC′</span></td><td><i>d12</i>, <i>d13</i></td><td class="muted">covers only don't-cares: dropped</td></tr></tbody></table></div>
+<p>The pair (12, 13) = ABC′ cannot merge with anything, so it is "prime", but it covers no 1-minterm: it never enters the chart. Answer to "how many
+prime implicants": <b>2</b> under the usual exam convention (state the convention if a question is ambiguous). Minimal SOP:
+<span class="fx">A′CD + B′CD</span>.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="five-variable">
+<h2>Example 5 · a five-variable function</h2>
+<p>F(A, B, C, D, E) = Σm(0, 2, 4, 6, 9, 13, 21, 23, 25, 29, 31) + d(1, 5). With five variables the K-map needs two 4-variable maps and careful
+mirroring; the table is the same routine as before, just longer.</p>
+<div class="rel-row"><div class="tbl-wrap"><table class="tbl dense"><caption>Column 1 · minterms and don't-cares</caption><thead><tr><th>#1s</th><th>terms</th><th>pattern</th><th></th></tr></thead><tbody><tr><td><b>0</b></td><td>0</td><td class="mono">00000</td><td><span class="yes">✓</span></td></tr><tr style="border-top:2px solid var(--border-strong)"><td><b>1</b></td><td><i>d1</i></td><td class="mono">00001</td><td><span class="yes">✓</span></td></tr><tr><td></td><td>2</td><td class="mono">00010</td><td><span class="yes">✓</span></td></tr><tr><td></td><td>4</td><td class="mono">00100</td><td><span class="yes">✓</span></td></tr><tr style="border-top:2px solid var(--border-strong)"><td><b>2</b></td><td><i>d5</i></td><td class="mono">00101</td><td><span class="yes">✓</span></td></tr><tr><td></td><td>6</td><td class="mono">00110</td><td><span class="yes">✓</span></td></tr><tr><td></td><td>9</td><td class="mono">01001</td><td><span class="yes">✓</span></td></tr><tr style="border-top:2px solid var(--border-strong)"><td><b>3</b></td><td>13</td><td class="mono">01101</td><td><span class="yes">✓</span></td></tr><tr><td></td><td>21</td><td class="mono">10101</td><td><span class="yes">✓</span></td></tr><tr><td></td><td>25</td><td class="mono">11001</td><td><span class="yes">✓</span></td></tr><tr style="border-top:2px solid var(--border-strong)"><td><b>4</b></td><td>23</td><td class="mono">10111</td><td><span class="yes">✓</span></td></tr><tr><td></td><td>29</td><td class="mono">11101</td><td><span class="yes">✓</span></td></tr><tr style="border-top:2px solid var(--border-strong)"><td><b>5</b></td><td>31</td><td class="mono">11111</td><td><span class="yes">✓</span></td></tr></tbody></table></div><div class="tbl-wrap"><table class="tbl dense"><caption>Column 2 · 2-minterm terms</caption><thead><tr><th>#1s</th><th>terms (diff)</th><th>pattern</th><th></th></tr></thead><tbody><tr><td><b>0</b></td><td>0, 4 <span class="muted">(4)</span></td><td class="mono">00-00</td><td><span class="yes">✓</span></td></tr><tr><td></td><td>0, 2 <span class="muted">(2)</span></td><td class="mono">000-0</td><td><span class="yes">✓</span></td></tr><tr><td></td><td>0, <i>d1</i> <span class="muted">(1)</span></td><td class="mono">0000-</td><td><span class="yes">✓</span></td></tr><tr style="border-top:2px solid var(--border-strong)"><td><b>1</b></td><td><i>d1</i>, 9 <span class="muted">(8)</span></td><td class="mono">0-001</td><td><span class="yes">✓</span></td></tr><tr><td></td><td><i>d1</i>, <i>d5</i> <span class="muted">(4)</span></td><td class="mono">00-01</td><td><span class="yes">✓</span></td></tr><tr><td></td><td>2, 6 <span class="muted">(4)</span></td><td class="mono">00-10</td><td><span class="yes">✓</span></td></tr><tr><td></td><td>4, 6 <span class="muted">(2)</span></td><td class="mono">001-0</td><td><span class="yes">✓</span></td></tr><tr><td></td><td>4, <i>d5</i> <span class="muted">(1)</span></td><td class="mono">0010-</td><td><span class="yes">✓</span></td></tr><tr style="border-top:2px solid var(--border-strong)"><td><b>2</b></td><td><i>d5</i>, 21 <span class="muted">(16)</span></td><td class="mono">-0101</td><td><span class="yes">✓</span></td></tr><tr><td></td><td><i>d5</i>, 13 <span class="muted">(8)</span></td><td class="mono">0-101</td><td><span class="yes">✓</span></td></tr><tr><td></td><td>9, 25 <span class="muted">(16)</span></td><td class="mono">-1001</td><td><span class="yes">✓</span></td></tr><tr><td></td><td>9, 13 <span class="muted">(4)</span></td><td class="mono">01-01</td><td><span class="yes">✓</span></td></tr><tr style="border-top:2px solid var(--border-strong)"><td><b>3</b></td><td>13, 29 <span class="muted">(16)</span></td><td class="mono">-1101</td><td><span class="yes">✓</span></td></tr><tr><td></td><td>21, 29 <span class="muted">(8)</span></td><td class="mono">1-101</td><td><span class="yes">✓</span></td></tr><tr><td></td><td>21, 23 <span class="muted">(2)</span></td><td class="mono">101-1</td><td><span class="yes">✓</span></td></tr><tr><td></td><td>25, 29 <span class="muted">(4)</span></td><td class="mono">11-01</td><td><span class="yes">✓</span></td></tr><tr style="border-top:2px solid var(--border-strong)"><td><b>4</b></td><td>23, 31 <span class="muted">(8)</span></td><td class="mono">1-111</td><td><span class="yes">✓</span></td></tr><tr><td></td><td>29, 31 <span class="muted">(2)</span></td><td class="mono">111-1</td><td><span class="yes">✓</span></td></tr></tbody></table></div><div class="tbl-wrap"><table class="tbl dense"><caption>Column 3 · 4-minterm terms</caption><thead><tr><th>#1s</th><th>terms (diff)</th><th>pattern</th><th></th></tr></thead><tbody><tr><td><b>0</b></td><td>0, 2, 4, 6 <span class="muted">(2, 4)</span></td><td class="mono">00--0</td><td><b class="c5">PI</b></td></tr><tr><td></td><td>0, <i>d1</i>, 4, <i>d5</i> <span class="muted">(1, 4)</span></td><td class="mono">00-0-</td><td><b class="c5">PI</b></td></tr><tr style="border-top:2px solid var(--border-strong)"><td><b>1</b></td><td><i>d1</i>, <i>d5</i>, 9, 13 <span class="muted">(4, 8)</span></td><td class="mono">0--01</td><td><b class="c5">PI</b></td></tr><tr style="border-top:2px solid var(--border-strong)"><td><b>2</b></td><td><i>d5</i>, 13, 21, 29 <span class="muted">(8, 16)</span></td><td class="mono">--101</td><td><b class="c5">PI</b></td></tr><tr><td></td><td>9, 13, 25, 29 <span class="muted">(4, 16)</span></td><td class="mono">-1-01</td><td><b class="c5">PI</b></td></tr><tr style="border-top:2px solid var(--border-strong)"><td><b>3</b></td><td>21, 23, 29, 31 <span class="muted">(2, 8)</span></td><td class="mono">1-1-1</td><td><b class="c5">PI</b></td></tr></tbody></table></div></div>
+<div class="tbl-wrap"><table class="tbl dense"><thead><tr><th>PI</th><th>pattern</th><th>term</th><th>covers</th><th>literals</th></tr></thead><tbody><tr><td><b>P1</b></td><td class="mono">00-0-</td><td><span class="fx">A′B′D′</span></td><td>0, <i>d1</i>, 4, <i>d5</i></td><td>3</td></tr><tr><td><b>P2</b></td><td class="mono">00--0</td><td><span class="fx">A′B′E′</span></td><td>0, 2, 4, 6</td><td>3</td></tr><tr><td><b>P3</b></td><td class="mono">0--01</td><td><span class="fx">A′D′E</span></td><td><i>d1</i>, <i>d5</i>, 9, 13</td><td>3</td></tr><tr><td><b>P4</b></td><td class="mono">--101</td><td><span class="fx">CD′E</span></td><td><i>d5</i>, 13, 21, 29</td><td>3</td></tr><tr><td><b>P5</b></td><td class="mono">-1-01</td><td><span class="fx">BD′E</span></td><td>9, 13, 25, 29</td><td>3</td></tr><tr><td><b>P6</b></td><td class="mono">1-1-1</td><td><span class="fx">ACE</span></td><td>21, 23, 29, 31</td><td>3</td></tr></tbody></table></div>
+<div class="tbl-wrap"><table class="tbl dense tt"><thead><tr><th>PI</th><th>0</th><th>2</th><th>4</th><th>6</th><th>9</th><th>13</th><th>21</th><th>23</th><th>25</th><th>29</th><th>31</th></tr></thead><tbody><tr><td style="text-align:left">P1 <span class="fx">A′B′D′</span></td><td>×</td><td></td><td>×</td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td></tr><tr class="hl"><td style="text-align:left">★ P2 <span class="fx">A′B′E′</span></td><td>×</td><td class="bx">⊗</td><td>×</td><td class="bx">⊗</td><td></td><td></td><td></td><td></td><td></td><td></td><td></td></tr><tr><td style="text-align:left">P3 <span class="fx">A′D′E</span></td><td></td><td></td><td></td><td></td><td>×</td><td>×</td><td></td><td></td><td></td><td></td><td></td></tr><tr><td style="text-align:left">P4 <span class="fx">CD′E</span></td><td></td><td></td><td></td><td></td><td></td><td>×</td><td>×</td><td></td><td></td><td>×</td><td></td></tr><tr class="hl"><td style="text-align:left">★ P5 <span class="fx">BD′E</span></td><td></td><td></td><td></td><td></td><td>×</td><td>×</td><td></td><td></td><td class="bx">⊗</td><td>×</td><td></td></tr><tr class="hl"><td style="text-align:left">★ P6 <span class="fx">ACE</span></td><td></td><td></td><td></td><td></td><td></td><td></td><td>×</td><td class="bx">⊗</td><td></td><td>×</td><td class="bx">⊗</td></tr><tr><td style="text-align:left" class="muted">covered by EPIs</td><td class="b1">✓</td><td class="b1">✓</td><td class="b1">✓</td><td class="b1">✓</td><td class="b1">✓</td><td class="b1">✓</td><td class="b1">✓</td><td class="b1">✓</td><td class="b1">✓</td><td class="b1">✓</td><td class="b1">✓</td></tr></tbody></table></div>
+<ol class="steps">
+  <li>Single-× columns: 2 and 6 → P2 = A′B′E′; 25 → P5 = BD′E; 23 and 31 → P6 = ACE. Three EPIs.</li>
+  <li>They cover 0, 2, 4, 6, 9, 13, 21, 23, 25, 29, 31: every minterm. P1, P3, P4 are not needed.</li>
+</ol>
+<p class="kmap-ans">Minimal SOP: <span class="fx">F = ACE + A′B′E′ + BD′E</span> (3 terms, 9 literals), unique.</p>
+<div class="qm-sim" data-vars="A B C D E" data-title="Five variables in the tabular method">F = Σm(0,2,4,6,9,13,21,23,25,29,31) + d(1,5)</div>
+<div class="kmap" data-vars="A B C D E" data-show="groups pis" data-title="The same function on a 5-variable K-map (A = 0 and A = 1 halves)">F = Σm(0,2,4,6,9,13,21,23,25,29,31) + d(1,5)</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="pos-and-scale">
+<h2>Minimal POS, comparison with K-maps, and complexity</h2>
+
+<h3>Minimal POS with the table</h3>
+<p>Run QM on the <b>zeros</b> of F (same don't-cares): the result is a minimal SOP of F′. Complement it with De Morgan to get the minimal POS of F.
+Example: F(A, B, C, D) = Σm(1, 3, 5, 7, 9). Its zeros give F′ = AB + AC + D′ (minimal SOP of F′), so
+<span class="fx">F = (A′ + B′)(A′ + C′)D</span> (3 terms, 5 literals), while the minimal SOP is <span class="fx">A′D + B′C′D</span> (2 terms, 5 literals).</p>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th></th><th>K-map</th><th>Tabular (QM)</th></tr></thead>
+<tbody>
+<tr><td>Variables</td><td>practical up to 5 (6 with effort)</td><td>any n (exponential work)</td></tr>
+<tr><td>How PIs are found</td><td>visually, largest loops</td><td>systematic merging; complete list guaranteed</td></tr>
+<tr><td>Error risk</td><td>missed wrap-arounds, missed PIs</td><td>arithmetic slips, but checkable</td></tr>
+<tr><td>Cover selection</td><td>by eye</td><td>chart + dominance + Petrick (exact)</td></tr>
+<tr><td>Automation</td><td>no</td><td>yes (basis of ESPRESSO-style tools)</td></tr>
+<tr><td>Exam use</td><td>fast for ≤ 4 variables</td><td>questions about the table itself; 5+ variables</td></tr>
+</tbody></table></div>
+
+<div class="callout note">
+  <div class="callout-title">Complexity remarks</div>
+  <ul>
+    <li>There are 3<sup>n</sup> possible cubes over n variables, so the tables can grow to that size; the number of prime implicants of an
+    n-variable function can be of order 3<sup>n</sup>/n.</li>
+    <li>Phase 2 is the set-cover problem, which is NP-hard; Petrick's expansion can blow up exponentially. Heuristic minimisers (ESPRESSO)
+    trade exactness for speed.</li>
+    <li>For F = 1 (all 2<sup>n</sup> minterms) the table has n + 1 columns: 2<sup>n</sup>, n·2<sup>n−1</sup>, …, 1 entries (for n = 4: 16, 32, 24, 8, 1).</li>
+    <li>Multiple-output minimisation (several functions sharing product terms) extends QM with tags on each term; shared PIs may be
+    non-prime for an individual output.</li>
+  </ul>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="worked">
+<h2>Worked GATE-style problems</h2>
+
+<div class="q nat" data-answer="6">
+  <div class="q-head"><span class="q-num">W1</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>The number of prime implicants of F(A, B, C, D) = Σm(0, 4, 5, 7, 8, 9, 13, 15) is ____.</p>
+  <details class="solution"><summary>Solution</summary><div><p>Pairs: (0,4), (0,8), (4,5), (8,9), (5,7), (5,13), (9,13), (7,15), (13,15). Only (5,7,13,15) = BD forms a quad, ticking
+  the four pairs inside it. Unticked: BD, A′C′D′ (0,4), B′C′D′ (0,8), A′BC′ (4,5), AB′C′ (8,9), AC′D (9,13): <span class="ans">6</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="1">
+  <div class="q-head"><span class="q-num">W2</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>For the same function, the number of essential prime implicants is ____.</p>
+  <details class="solution"><summary>Solution</summary><div><p>Minterm 7 (and 15) is covered only by BD. Every other minterm has two PIs: 0 (A′C′D′, B′C′D′), 4 (A′C′D′, A′BC′), 8, 9, 5, 13
+  similarly. <span class="ans">1</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">W3</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>The minimal SOP of F(A, B, C, D) = Σm(0, 4, 5, 7, 8, 9, 13, 15) is</p>
+  <ol class="opts"><li>BD + B′C′D′ + A′BC′ + AC′D</li><li>BD + C′</li><li>BD + A′C′D′ + AB′C′</li><li>BD + B′C′D′ + A′C′D′</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Example 2 of this chapter: EPI BD, then dominance gives A′C′D′ and AB′C′. A uses 4 terms; in B, C′ = {0, 1, 4, 5, 8, 9, 12, 13}
+  covers 1 and 12, which are 0s; D misses minterm 9. <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W4</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>In the tabular method, which pair of terms can be combined?</p>
+  <ol class="opts"><li>0011 and 0101</li><li>1-01 and 1-11</li><li>10-1 and 1-01</li><li>0110 and 1001</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>B: dashes aligned, differ in bit 3 only → 1--1 = AD. A and D differ in two / four bits; C has dashes in different places.
+  <span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">W5</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>In the decimal method the terms (1, 5) (4) and (9, 13) (4) of a 4-variable function (A, B, C, D) combine into</p>
+  <ol class="opts"><li>C′D</li><li>A′C′D</li><li>B′C′D</li><li>CD′</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>9 − 1 = 8 is a power of 2, so (1, 5, 9, 13) (4, 8): dashes at weights 8 (A) and 4 (B). The remaining bits of 1 = 0001 give
+  C = 0, D = 1 → C′D. <span class="ans">A</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="13">
+  <div class="q-head"><span class="q-num">W6</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>For F(A, B, C, D) = Σm(0, 1, 2, 5, 6, 7, 8, 9, 10, 14), how many 2-minterm terms (pairs) appear in the second column of the QM table?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Groups: {0}, {1, 2, 8}, {5, 6, 9, 10}, {7, 14}. Pairs with a power-of-2 difference: 0–1, 0–2, 0–8 (3); 1–5, 1–9, 2–6, 2–10,
+  8–9, 8–10 (6); 5–7, 6–7, 6–14, 10–14 (4). Total <span class="ans">13</span> (see example 1).</p></div></details>
+</div>
+
+<div class="q nat" data-answer="4">
+  <div class="q-head"><span class="q-num">W7</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>The number of distinct minimal SOP expressions of F(A, B, C, D) = Σm(0, 2, 3, 5, 7, 8, 9, 10, 11, 13, 15) is ____.</p>
+  <details class="solution"><summary>Solution</summary><div><p>PIs: B′D′, BD (both essential: 0 and 5), B′C, CD, AB′, AD. After the EPIs, minterms 3, 9 and 11 remain: 3 is covered by B′C or CD,
+  9 by AB′ or AD, independently, and every such choice also covers 11. 2 × 2 = <span class="ans">4</span> minimal forms, each with 4 terms and 8 literals.</p></div></details>
+</div>
+
+<div class="q mcq msq" data-answer="B,C,D">
+  <div class="q-head"><span class="q-num">W8</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>F(A, B, C, D) = Σm(2, 3, 7, 9, 11, 13) + d(1, 10, 15). Which of the following are essential prime implicants?</p>
+  <ol class="opts"><li>B′D</li><li>B′C</li><li>CD</li><li>AD</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>The four PIs are B′D (1,3,9,11), B′C (2,3,10,11), CD (3,7,11,15), AD (9,11,13,15). Minterm 2 only in B′C, 7 only in CD, 13 only in AD.
+  B′D's minterms 3, 9, 11 are covered by the others (1 is a don't-care). F = AD + B′C + CD. <span class="ans">B, C, D</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="2">
+  <div class="q-head"><span class="q-num">W9</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>F(A, B, C) = Σm(0, 2, 3, 4, 5, 7). How many minimal SOP expressions does F have?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Six PIs (A′C′, B′C′, A′B, BC, AB′, AC), each covering two minterms, each minterm in two PIs: a cyclic chart like example 3. The two
+  perfect matchings give AC + A′B + B′C′ and AB′ + A′C′ + BC: <span class="ans">2</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">W10</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>A reduced PI chart gives the Petrick condition (P1 + P2)(P1 + P3)(P2 + P3). The irredundant covers are</p>
+  <ol class="opts"><li>P1 only</li><li>P1P2P3 only</li><li>P1P2 + P1P3</li><li>P1P2 + P1P3 + P2P3</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>(P1 + P2)(P1 + P3) = P1 + P2P3. Times (P2 + P3): P1P2 + P1P3 + P2P3 + P2P3 = P1P2 + P1P3 + P2P3. Three covers of two
+  PIs each. <span class="ans">D</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="4">
+  <div class="q-head"><span class="q-num">W11</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>In the QM table of a 6-variable function, column 1 holds single minterms. A term appearing in column 3 has how many literals?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Column 3 terms come from two rounds of merging: 2 dashes, 2<sup>2</sup> = 4 minterms, 6 − 2 = <span class="ans">4</span> literals.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="4">
+  <div class="q-head"><span class="q-num">W12</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>The number of prime implicants of F(A, B, C, D) = Σm(4, 8, 10, 11, 12, 15) + d(9, 14) is ____.</p>
+  <details class="solution"><summary>Solution</summary><div><p>Example 4: AB′, AD′, AC (quads using the don't-cares) and BC′D′ (pair 4, 12): <span class="ans">4</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">W13</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>How are don't-care terms handled in the Quine–McCluskey method?</p>
+  <ol class="opts"><li>Used while forming implicants, not listed as chart columns</li><li>Listed as chart columns, not used while forming implicants</li><li>Used in both steps</li><li>Ignored in both steps</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>They enlarge cubes but need not be covered. <span class="ans">A</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="9">
+  <div class="q-head"><span class="q-num">W14</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>F(A, B, C, D, E) = Σm(1, 3, 4, 5, 9, 11, 12, 13, 15, 16, 18, 19, 22, 23, 27, 31). The number of prime implicants is ____.</p>
+  <details class="solution"><summary>Solution</summary><div><p>The table (16 minterms → 23 pairs → 8 quads, no 8-cubes) leaves 9 unticked terms, e.g. A′CD′ (4, 5, 12, 13), A′C′E (1, 3, 9, 11),
+  BDE (11, 15, 27, 31), AB′D (18, 19, 22, 23), AB′C′E′ (16, 18) and four more. Run the widget with this function to see them all. <span class="ans">9</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="5">
+  <div class="q-head"><span class="q-num">W15</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>For the function of W14, the number of product terms in a minimal SOP is ____.</p>
+  <details class="solution"><summary>Solution</summary><div><p>Three EPIs (A′CD′, AB′D, AB′C′E′) leave 1, 3, 9, 11, 15, 27, 31; A′C′E (1, 3, 9, 11) and BDE (11, 15, 27, 31) finish the cover, and no other pair of PIs does: F = AB′C′E′ + AB′D + A′CD′ + A′C′E + BDE, unique,
+  16 literals. <span class="ans">5</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">W16</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>In a reduced PI chart, row P covers minterms {3, 7}, row Q covers {7} and both cost 3 literals. Which step is valid?</p>
+  <ol class="opts"><li>Delete row P</li><li>Delete column 7</li><li>Delete row Q</li><li>Make both P and Q essential</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>P dominates Q at no extra cost, so Q can be deleted. (Column 7 would be deleted only if it dominated another column.)
+  <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q mcq msq" data-answer="A,B,D">
+  <div class="q-head"><span class="q-num">W17</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>Which statements about the Quine–McCluskey method are true?</p>
+  <ol class="opts"><li>It finds every prime implicant of the function</li><li>Only terms of groups differing by one in their number of 1s need to be compared</li><li>Every prime implicant appears in some minimal SOP</li><li>Its cover-selection step can take exponential time</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>C is false: in example 2, B′C′D′, A′BC′ and AC′D are prime but in no minimal cover (redundant PIs). The rest are the method's
+  defining facts. <span class="ans">A, B, D</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="5">
+  <div class="q-head"><span class="q-num">W18</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>A BCD digit ABCD (A = MSB) drives F = 1 when the digit is 5 or more; codes 10–15 never occur. The number of literals in the minimal SOP of F is ____.</p>
+  <details class="solution"><summary>Solution</summary><div><p>F = Σm(5, 6, 7, 8, 9) + d(10, …, 15). PIs: A (8–15), BD (5, 7, 13, 15), BC (6, 7, 14, 15), all essential: F = A + BC + BD:
+  1 + 2 + 2 = <span class="ans">5</span> literals.</p></div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="practice">
+<h2>Practice set</h2>
+
+<div class="q nat" data-answer="3">
+  <div class="q-head"><span class="q-num">P1</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>The number of prime implicants of F(A, B, C, D) = Σm(0, 1, 2, 8, 10, 11, 14, 15) is ____.</p>
+  <details class="solution"><summary>Solution</summary><div><p>B′D′ (0, 2, 8, 10), AC (10, 11, 14, 15), A′B′C′ (0, 1). <span class="ans">3</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P2</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>The minimal SOP of the function in P1 is</p>
+  <ol class="opts"><li>B′D′ + AC</li><li>AC + A′B′C′ + B′D′</li><li>AC + A′B′ + B′D′</li><li>AB + A′B′C′ + B′D′</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>All three PIs are essential (1 only in A′B′C′, 14 only in AC, 8 only in B′D′). A misses 1; C covers 3 (a 0). <span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="8">
+  <div class="q-head"><span class="q-num">P3</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>F(A, B, C, D) = Σm(1, 2, 4, 7, 8, 11, 13, 14) (odd parity). The number of prime implicants is ____.</p>
+  <details class="solution"><summary>Solution</summary><div><p>No two minterms differ in one bit (they all have odd weight), so nothing combines: all 8 minterms are PIs (and all essential).
+  <span class="ans">8</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="2">
+  <div class="q-head"><span class="q-num">P4</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>The number of essential prime implicants of F(A, B, C, D) = Σm(0, 1, 3, 7, 8, 9, 11, 15) is ____.</p>
+  <details class="solution"><summary>Solution</summary><div><p>PIs: B′C′ (0, 1, 8, 9), CD (3, 7, 11, 15), B′D (1, 3, 9, 11). 0 only in B′C′, 7 only in CD: <span class="ans">2</span> EPIs, and F = B′C′ + CD.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P5</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Terms 1-01 and 1-11 of a 4-variable function (A, B, C, D) combine to</p>
+  <ol class="opts"><li>AD</li><li>AC</li><li>A′D</li><li>ABD</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Result 1--1: A = 1, D = 1. <span class="ans">A</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">P6</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Terms 10-1 and 1-01 in a QM table</p>
+  <ol class="opts"><li>combine to 1--1</li><li>combine to 10-1</li><li>combine to 1-0-</li><li>cannot be combined</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>The dashes are in different positions. <span class="ans">D</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="8">
+  <div class="q-head"><span class="q-num">P7</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>F(A, B, C, D) = Σm(0, 1, 5, 7, 8, 10, 14, 15). Number of prime implicants: ____.</p>
+  <details class="solution"><summary>Solution</summary><div><p>Eight pairs form and no quad: (0,1), (0,8), (1,5), (5,7), (7,15), (8,10), (10,14), (14,15). <span class="ans">8</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="0">
+  <div class="q-head"><span class="q-num">P8</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>For the function in P7, the number of essential prime implicants is ____.</p>
+  <details class="solution"><summary>Solution</summary><div><p>The eight pairs form an 8-cycle 0–1–5–7–15–14–10–8–0: every minterm lies on two PIs. <span class="ans">0</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="2">
+  <div class="q-head"><span class="q-num">P9</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>For the function in P7, the number of minimal SOP expressions is ____.</p>
+  <details class="solution"><summary>Solution</summary><div><p>An even cycle of 8 has two perfect matchings: A′B′C′ + A′BD + ABC + AB′D′ and B′C′D′ + A′C′D + BCD + ACD′ (4 terms, 12 literals each).
+  <span class="ans">2</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="2">
+  <div class="q-head"><span class="q-num">P10</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>F(A, B, C, D, E) = Σm(0, 1, 2, 3, 8, 9, 16, 17, 20, 21, 24, 25, 28, 29, 30, 31). How many 8-minterm terms appear in the QM table?</p>
+  <details class="solution"><summary>Solution</summary><div><p>The columns hold 16, 26, 13 and 2 terms: the two 8-cubes are C′D′ (0, 1, 8, 9, 16, 17, 24, 25) and AD′ (16, 17, 20, 21, 24, 25, 28, 29).
+  <span class="ans">2</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P11</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>The minimal SOP of the function in P10 is</p>
+  <ol class="opts"><li>C′D′ + AD′ + ABC</li><li>C′D′ + AD′ + A′B′</li><li>ABC + AD′ + A′B′C′ + C′D′</li><li>AD′ + A′B′C′ + ABC</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>All four PIs are essential: 8 (C′D′), 20 (AD′), 2 (A′B′C′), 30 (ABC). <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="9">
+  <div class="q-head"><span class="q-num">P12</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>For F = Σm(2, 3, 7, 9, 11, 13) + d(1, 10, 15), how many entries are in column 1 of the QM table?</p>
+  <details class="solution"><summary>Solution</summary><div><p>6 minterms + 3 don't-cares = <span class="ans">9</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="12">
+  <div class="q-head"><span class="q-num">P13</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>For the function in P12, how many pairs appear in column 2?</p>
+  <details class="solution"><summary>Solution</summary><div><p>(1,3), (1,9), (2,3), (2,10), (3,7), (3,11), (9,11), (9,13), (10,11), (7,15), (11,15), (13,15): <span class="ans">12</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P14</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>F(A, B, C, D) = Σm(3, 7, 11) + d(12, 13). Which unticked term of the table is not counted as a prime implicant of F?</p>
+  <ol class="opts"><li>A′CD</li><li>ABC′</li><li>B′CD</li><li>CD</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>ABC′ = (12, 13) covers only don't-cares. CD is not even an implicant (15 is a 0). <span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P15</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>Multiply out the Petrick condition (P1 + P2)(P2 + P3)(P3 + P4). The result is</p>
+  <ol class="opts"><li>P2P3</li><li>P1P3 + P2P4</li><li>P1P3 + P2P3 + P2P4</li><li>P1P2P3P4</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>(P1 + P2)(P2 + P3) = P2 + P1P3; times (P3 + P4) = P2P3 + P2P4 + P1P3 + P1P3P4 = P1P3 + P2P3 + P2P4. <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="8">
+  <div class="q-head"><span class="q-num">P16</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>How many minterms does the 5-variable term with pattern 1--0- cover?</p>
+  <details class="solution"><summary>Solution</summary><div><p>1 – – 0 – has dashes in positions 2, 3 and 5: three dashes → 2<sup>3</sup> = <span class="ans">8</span> minterms (and 2 literals, AD′).</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P17</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>F(A, B, C, D, E) = Σm(0, 2, 4, 6, 9, 13, 21, 23, 25, 29, 31) + d(1, 5). The minimal SOP is</p>
+  <ol class="opts"><li>ACE + A′B′E′ + BD′E</li><li>ACE + A′B′D′ + BD′E</li><li>A′B′E′ + CD′E + BD′E</li><li>ACE + A′B′E′ + A′D′E + CD′E</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Example 5: three EPIs cover everything. B misses 2 and 6; C misses 23 and 31; D misses 25. <span class="ans">A</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">P18</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>In the decimal method, minterms a (with k ones) and b (with k + 1 ones) combine iff</p>
+  <ol class="opts"><li>a + b is a power of 2</li><li>|a − b| is even</li><li>a − b is a power of 2</li><li>b − a is a positive power of 2</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>The extra 1 in b must be a single bit not set in a: b − a = 2<sup>i</sup>. (Example: 4 = 0100 and 3 = 0011 are in adjacent groups but 3 − 4 &lt; 0.)
+  <span class="ans">D</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="3">
+  <div class="q-head"><span class="q-num">P19</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>F(A, B, C, D) = Σm(1, 3, 5, 7, 9). Running QM on the zeros gives the minimal POS. How many sum terms does it have?</p>
+  <details class="solution"><summary>Solution</summary><div><p>F′ = AB + AC + D′, so F = (A′ + B′)(A′ + C′)D: <span class="ans">3</span> sum terms (5 literals).</p></div></details>
+</div>
+
+<div class="q mcq msq" data-answer="A,C">
+  <div class="q-head"><span class="q-num">P20</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>F(A, B, C, D) = Σm(0, 2, 4, 5, 6, 7, 8, 10, 13, 15). Which of the following are minimal SOPs of F?</p>
+  <ol class="opts"><li>BD + B′D′ + A′D′</li><li>BD + B′D′ + A′C</li><li>BD + B′D′ + A′B</li><li>BD + A′D′ + A′B</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>EPIs BD and B′D′ leave 4 and 6, covered by A′D′ (0, 2, 4, 6) or A′B (4, 5, 6, 7). B covers 3 (a 0); D misses 8 and 10.
+  <span class="ans">A, C</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="5">
+  <div class="q-head"><span class="q-num">P21</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>For F = Σm(0, 1, …, 15) (the constant 1 in 4 variables), how many columns does the QM table have, counting the minterm column?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Terms of size 1, 2, 4, 8, 16: 16, 32, 24, 8, 1 entries in <span class="ans">5</span> columns (n + 1 in general).</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P22</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>A PI chart column for minterm 6 has ×s in rows P2, P5; the column for minterm 14 has ×s in rows P2, P5, P7. Which reduction is valid?</p>
+  <ol class="opts"><li>delete column 6</li><li>delete column 14</li><li>delete rows P2 and P5</li><li>P7 is essential</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Column 14 dominates column 6 (its row set contains 6's): whatever covers 6 also covers 14, so delete column 14.
+  <span class="ans">B</span>.</p></div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="revision">
+<h2>Traps and quick revision</h2>
+
+<div class="callout trap">
+  <div class="callout-title">Traps that cost marks</div>
+  <ul>
+    <li>Terms combine only if dash positions match <em>and</em> exactly one other bit differs; never within a group or across two groups.</li>
+    <li>Don't-cares go into the grouping but not into the chart; a PI of don't-cares only is not counted.</li>
+    <li>A duplicate term formed from two different pairs is listed once (and both pairs are ticked).</li>
+    <li>"Prime" ≠ "in the answer": non-essential PIs may or may not be used; redundant PIs are never needed.</li>
+    <li>Row dominance deletes the smaller row; column dominance deletes the larger column.</li>
+    <li>Decimal method: b − a must be a positive power of 2 and the term with more 1s must be the larger one.</li>
+    <li>Literal count = n − (number of dashes); minterm count = 2<sup>dashes</sup>.</li>
+    <li>When counting minimal covers, multiply independent choices (W7: 2 × 2 = 4).</li>
+  </ul>
+</div>
+
+<div class="quick-rev">
+  <div class="qr-title">Quick revision</div>
+  <ul>
+    <li>QM = exact two-level minimisation for any n: PIs by merging, cover by chart.</li>
+    <li>Step 1: minterms + don't-cares in binary, grouped by number of 1s.</li>
+    <li>Step 2: merge adjacent groups; differ in one bit, dashes aligned; tick parents.</li>
+    <li>Repeat until no new terms; unticked terms = prime implicants.</li>
+    <li>k dashes → 2<sup>k</sup> minterms, n − k literals; column j holds terms with j − 1 dashes.</li>
+    <li>Decimal: (a, b) combine iff b − a = 2<sup>i</sup> with b in the next group; equal difference lists needed for larger terms.</li>
+    <li>Chart: rows PIs, columns 1-minterms only.</li>
+    <li>EPI: column with a single × (⊗).</li>
+    <li>After EPIs: delete covered columns; row dominance, column dominance; secondary EPIs.</li>
+    <li>Cyclic chart: no EPI, no dominance → Petrick.</li>
+    <li>Petrick: AND over columns of (OR of PIs covering it), multiply out with absorption, pick the cheapest product.</li>
+    <li>Σm(0,1,2,5,6,7): 6 PIs, 0 EPIs, 2 minimal covers (hexagon).</li>
+    <li>Parity functions: no merging, every minterm a PI and essential.</li>
+    <li>Minimal POS: run QM on the zeros, complement the result.</li>
+    <li>F = 1 in n variables: n + 1 columns.</li>
+    <li>Set cover is NP-hard; number of PIs can be ~3<sup>n</sup>/n.</li>
+    <li>Use K-maps for ≤ 4 variables in the exam; QM ideas for counting and table questions.</li>
+    <li>Minimal forms need not be unique: count them by independent choices.</li>
+  </ul>
+</div>
+</section>

@@ -1,0 +1,1386 @@
+<header class="chapter-hero">
+  <div class="eyebrow">Chapter 08 · Synchronous sequential circuits</div>
+  <h1>Sequential Circuit Analysis &amp; Design</h1>
+  <p class="lede">A synchronous sequential circuit is combinational logic plus a register of flip-flops that all change on the same clock edge.
+  This chapter reads such circuits (FF input equations → next-state equations → state table → state diagram → behaviour) and writes them
+  (word problem → state diagram → minimal state table → state assignment → excitation table → K-maps → circuit). Along the way it covers
+  the two machine models (Mealy and Moore), sequence detectors, state minimisation by partitions and implication charts, counting states
+  and flip-flops, unused states and self-starting, and the classic serial adder, parity checker and divisibility machines.</p>
+  <div class="meta-row">
+    <span class="chip c1"><b>Syllabus</b> Design of sequential circuits</span>
+    <span class="chip c4"><b>GATE weight</b> ≈ 1–2 marks per paper (with ch 07 and 09)</span>
+    <span class="chip c2"><b>Reading</b> ~2.5 h</span>
+  </div>
+</header>
+
+<div class="radar">
+  <div class="radar-title">🎯 Exam radar: how GATE tests this chapter</div>
+  <ul>
+    <li><span class="r-topic">Analyse a given circuit</span><span class="r-bar" style="--v:90%"></span><span class="r-note">"The output sequence for input … starting from 00 is", "the state after k clocks", next-state equations from a D / JK / T circuit.</span></li>
+    <li><span class="r-topic">Minimum number of states</span><span class="r-bar" style="--v:75%"></span><span class="r-note">Sequence detectors (Mealy L, Moore L + 1), divisibility machines, "how many flip-flops are needed".</span></li>
+    <li><span class="r-topic">State minimisation</span><span class="r-bar" style="--v:50%"></span><span class="r-note">"The number of states in the minimal equivalent machine", which states are equivalent (partition method).</span></li>
+    <li><span class="r-topic">Mealy vs Moore</span><span class="r-bar" style="--v:45%"></span><span class="r-note">Output timing, conversion and its state count, "which statement is true".</span></li>
+    <li><span class="r-topic">Unused states / self-starting</span><span class="r-bar" style="--v:35%"></span><span class="r-note">Circuits with feedback: cycle length, lock-out, where an unused state goes.</span></li>
+    <li><span class="r-topic">Design equations</span><span class="r-bar" style="--v:30%"></span><span class="r-note">Excitation table → D / JK / T input equations for a small state table.</span></li>
+  </ul>
+</div>
+
+<!-- ============================================================ -->
+<section id="models">
+<h2>The sequential circuit model: Mealy and Moore</h2>
+
+<div class="callout def">
+  <div class="callout-title">Synchronous sequential circuit (finite-state machine)</div>
+  <p>A <strong>synchronous sequential circuit</strong> has n flip-flops (the <em>state register</em>) clocked by one common clock, and
+  combinational logic that computes (i) the <strong>next state</strong> from the present state and the inputs, and (ii) the
+  <strong>outputs</strong>. The register can hold 2<sup>n</sup> bit patterns, so the circuit is a finite-state machine with at most
+  2<sup>n</sup> states. Formally M = (S, I, O, δ, λ, s<sub>0</sub>) with next-state function δ : S × I → S.</p>
+  <ul>
+    <li><strong>Mealy machine</strong>: output λ : S × I → O depends on the present state <em>and</em> the present input.</li>
+    <li><strong>Moore machine</strong>: output λ : S → O depends on the present state only.</li>
+  </ul>
+</div>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 210" role="img" aria-label="Block diagrams of Mealy and Moore machines">
+  <g transform="translate(6,8)">
+    <text class="txt bold mid" x="180" y="14">Mealy machine</text>
+    <text class="txt mono small" x="0" y="60">x</text>
+    <line class="wire" x1="12" y1="65" x2="30" y2="65" marker-end="url(#arr)"/>
+    <rect class="box c1" x="30" y="40" width="90" height="50" rx="6"/>
+    <text class="txt small mid" x="75" y="61">next-state</text><text class="txt small mid" x="75" y="76">logic δ</text>
+    <line class="wire" x1="120" y1="65" x2="150" y2="65" marker-end="url(#arr)"/>
+    <rect class="box c3" x="150" y="40" width="80" height="50" rx="6"/>
+    <text class="txt small mid" x="190" y="61">state</text><text class="txt small mid" x="190" y="76">register</text>
+    <line class="wire" x1="190" y1="112" x2="190" y2="90" marker-end="url(#arr)"/><text class="txt tiny mid muted" x="190" y="124">clk</text>
+    <line class="wire" x1="230" y1="65" x2="265" y2="65" marker-end="url(#arr)"/>
+    <circle class="dot" cx="245" cy="65" r="3"/>
+    <polyline class="wire" points="245,65 245,140 75,140 75,90" marker-end="url(#arr)"/>
+    <rect class="box c4" x="265" y="40" width="75" height="50" rx="6"/>
+    <text class="txt small mid" x="302" y="61">output</text><text class="txt small mid" x="302" y="76">logic λ</text>
+    <line class="wire" x1="340" y1="65" x2="364" y2="65" marker-end="url(#arr)"/><text class="txt mono small" x="350" y="56">z</text>
+    <circle class="dot" cx="20" cy="65" r="3"/>
+    <polyline class="ln c2 dash" points="20,65 20,160 302,160 302,90" marker-end="url(#arr-c2)"/>
+    <text class="txt tiny c2" x="100" y="175">input goes straight to the output logic</text>
+    <text class="txt tiny mid muted" x="160" y="134">present state</text>
+    <text class="txt small mid" x="180" y="198">z = λ(state, x): changes as soon as x changes</text>
+  </g>
+  <g transform="translate(392,8)">
+    <text class="txt bold mid" x="180" y="14">Moore machine</text>
+    <text class="txt mono small" x="0" y="60">x</text>
+    <line class="wire" x1="12" y1="65" x2="30" y2="65" marker-end="url(#arr)"/>
+    <rect class="box c1" x="30" y="40" width="90" height="50" rx="6"/>
+    <text class="txt small mid" x="75" y="61">next-state</text><text class="txt small mid" x="75" y="76">logic δ</text>
+    <line class="wire" x1="120" y1="65" x2="150" y2="65" marker-end="url(#arr)"/>
+    <rect class="box c3" x="150" y="40" width="80" height="50" rx="6"/>
+    <text class="txt small mid" x="190" y="61">state</text><text class="txt small mid" x="190" y="76">register</text>
+    <line class="wire" x1="190" y1="112" x2="190" y2="90" marker-end="url(#arr)"/><text class="txt tiny mid muted" x="190" y="124">clk</text>
+    <line class="wire" x1="230" y1="65" x2="265" y2="65" marker-end="url(#arr)"/>
+    <circle class="dot" cx="245" cy="65" r="3"/>
+    <polyline class="wire" points="245,65 245,140 75,140 75,90" marker-end="url(#arr)"/>
+    <rect class="box c4" x="265" y="40" width="75" height="50" rx="6"/>
+    <text class="txt small mid" x="302" y="61">output</text><text class="txt small mid" x="302" y="76">logic λ</text>
+    <line class="wire" x1="340" y1="65" x2="364" y2="65" marker-end="url(#arr)"/><text class="txt mono small" x="350" y="56">z</text>
+    <text class="txt tiny mid muted" x="160" y="134">present state</text>
+    <text class="txt tiny muted" x="100" y="175">no path from x to the output logic</text>
+    <text class="txt small mid" x="180" y="198">z = λ(state): changes only after a clock edge</text>
+  </g>
+</svg>
+<figcaption>The two models differ in one wire: in a Mealy machine the input also feeds the output logic (dashed).</figcaption>
+</figure>
+
+<h3>Output timing</h3>
+<p>Take a detector that outputs 1 when the last three input bits are 101 (overlapping). Feed it x = 1 0 1 0 1 1 0 1 0, one bit per clock
+period. The Mealy output is 1 <em>during</em> the period in which the completing bit is on the input line (it is sampled at the next edge);
+the Moore output becomes 1 only <em>after</em> that edge has moved the machine into the "101 seen" state, and stays 1 for a whole period.</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 232" role="img" aria-label="Timing of Mealy and Moore outputs for the 101 detector">
+  <text class="txt small bold" x="8" y="34">clk</text>
+  <text class="txt small bold" x="8" y="84">x</text>
+  <text class="txt small bold c2" x="8" y="134">Mealy z</text>
+  <text class="txt small bold c4" x="8" y="184">Moore z</text>
+  <text class="txt tiny muted" x="8" y="218">Moore state</text>
+<line class="edge-mark" x1="100" y1="10" x2="100" y2="200"/>
+<line class="edge-mark" x1="170" y1="10" x2="170" y2="200"/>
+<line class="edge-mark" x1="240" y1="10" x2="240" y2="200"/>
+<line class="edge-mark" x1="310" y1="10" x2="310" y2="200"/>
+<line class="edge-mark" x1="380" y1="10" x2="380" y2="200"/>
+<line class="edge-mark" x1="450" y1="10" x2="450" y2="200"/>
+<line class="edge-mark" x1="520" y1="10" x2="520" y2="200"/>
+<line class="edge-mark" x1="590" y1="10" x2="590" y2="200"/>
+<line class="edge-mark" x1="660" y1="10" x2="660" y2="200"/>
+<line class="edge-mark" x1="730" y1="10" x2="730" y2="200"/>
+<polyline class="wave c6" points="100,42 100,18 135,18 135,42 170,42 170,18 205,18 205,42 240,42 240,18 275,18 275,42 310,42 310,18 345,18 345,42 380,42 380,18 415,18 415,42 450,42 450,18 485,18 485,42 520,42 520,18 555,18 555,42 590,42 590,18 625,18 625,42 660,42 660,18 695,18 695,42 730,42"/>
+<polyline class="wave" points="100,68 170,68 170,92 240,92 240,68 310,68 310,92 380,92 380,68 520,68 520,92 590,92 590,68 660,68 660,92 730,92"/>
+<polyline class="wave c2" points="100,142 240,142 240,118 310,118 310,142 380,142 380,118 450,118 450,142 590,142 590,118 660,118 660,142 730,142"/>
+<polyline class="wave c4" points="100,192 310,192 310,168 380,168 380,192 450,192 450,168 520,168 520,192 660,192 660,168 730,168"/>
+<text class="txt mono small mid" x="135" y="84">1</text>
+<text class="txt mono small mid muted" x="135" y="134">0</text>
+<text class="txt mono small mid muted" x="135" y="184">0</text>
+<text class="txt mono tiny mid muted" x="135" y="218">S0</text>
+<text class="txt mono small mid" x="205" y="84">0</text>
+<text class="txt mono small mid muted" x="205" y="134">0</text>
+<text class="txt mono small mid muted" x="205" y="184">0</text>
+<text class="txt mono tiny mid muted" x="205" y="218">S1</text>
+<text class="txt mono small mid" x="275" y="84">1</text>
+<text class="txt mono small mid bold c2" x="275" y="134">1</text>
+<text class="txt mono small mid muted" x="275" y="184">0</text>
+<text class="txt mono tiny mid muted" x="275" y="218">S2</text>
+<text class="txt mono small mid" x="345" y="84">0</text>
+<text class="txt mono small mid muted" x="345" y="134">0</text>
+<text class="txt mono small mid bold c4" x="345" y="184">1</text>
+<text class="txt mono tiny mid muted" x="345" y="218">S3</text>
+<text class="txt mono small mid" x="415" y="84">1</text>
+<text class="txt mono small mid bold c2" x="415" y="134">1</text>
+<text class="txt mono small mid muted" x="415" y="184">0</text>
+<text class="txt mono tiny mid muted" x="415" y="218">S2</text>
+<text class="txt mono small mid" x="485" y="84">1</text>
+<text class="txt mono small mid muted" x="485" y="134">0</text>
+<text class="txt mono small mid bold c4" x="485" y="184">1</text>
+<text class="txt mono tiny mid muted" x="485" y="218">S3</text>
+<text class="txt mono small mid" x="555" y="84">0</text>
+<text class="txt mono small mid muted" x="555" y="134">0</text>
+<text class="txt mono small mid muted" x="555" y="184">0</text>
+<text class="txt mono tiny mid muted" x="555" y="218">S1</text>
+<text class="txt mono small mid" x="625" y="84">1</text>
+<text class="txt mono small mid bold c2" x="625" y="134">1</text>
+<text class="txt mono small mid muted" x="625" y="184">0</text>
+<text class="txt mono tiny mid muted" x="625" y="218">S2</text>
+<text class="txt mono small mid" x="695" y="84">0</text>
+<text class="txt mono small mid muted" x="695" y="134">0</text>
+<text class="txt mono small mid bold c4" x="695" y="184">1</text>
+<text class="txt mono tiny mid muted" x="695" y="218">S3</text>
+</svg>
+<figcaption>Mealy output (101 detector, 3 states) is 1 in periods 3, 5, 8; the Moore output (4 states) is the same sequence one clock later
+(periods 4, 6, 9). Dashed lines are the rising clock edges.</figcaption>
+</figure>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th></th><th>Mealy</th><th>Moore</th></tr></thead>
+<tbody>
+<tr><td>Output depends on</td><td>present state and present input</td><td>present state only</td></tr>
+<tr><td>Where the output is written</td><td>on the transition arrow: <span class="fx">x / z</span></td><td>inside the state circle: <span class="fx">S / z</span></td></tr>
+<tr><td>Output reacts to an input change</td><td>immediately (same clock period)</td><td>after the next active clock edge</td></tr>
+<tr><td>States for the same behaviour</td><td>fewer or equal</td><td>greater or equal (often one more for a detector)</td></tr>
+<tr><td>Glitches on the output</td><td>input glitches pass to the output (asynchronous path)</td><td>output is synchronised to the clock</td></tr>
+<tr><td>Outputs for an input string of length n</td><td>n (one per transition)</td><td>n + 1 if the initial state's output is counted</td></tr>
+</tbody></table></div>
+
+<div class="callout remember">
+  <div class="callout-title">Mealy ↔ Moore at a glance</div>
+  <ul>
+    <li><strong>Moore → Mealy</strong>: put on every transition the output of its destination state. Same number of states (sometimes fewer
+    after minimisation); the Mealy output appears one clock earlier.</li>
+    <li><strong>Mealy → Moore</strong>: split every state into one copy per distinct output on its <em>incoming</em> arrows. A Mealy machine
+    with s states and p output values needs at most s·p Moore states (plus possibly a separate start state if the reset state has no incoming
+    arrow that fixes its output).</li>
+  </ul>
+</div>
+
+<div class="drill" data-options="Mealy|Moore|Both" data-title="Drill: Mealy, Moore or both?">
+  <div class="drill-item" data-a="Moore" data-why="An output written inside the state circle depends on the state alone.">The state diagram shows outputs inside the circles, e.g. S2/1.</div>
+  <div class="drill-item" data-a="Mealy" data-why="An output function with the input in it is a Mealy output.">The output equation is z = A x′.</div>
+  <div class="drill-item" data-a="Moore" data-why="z = AB uses only flip-flop outputs.">The output equation is z = AB.</div>
+  <div class="drill-item" data-a="Mealy" data-why="Only a Mealy output can change in mid-period with the input.">The output can change between two clock edges when the input changes.</div>
+  <div class="drill-item" data-a="Both" data-why="Both are deterministic FSMs with a clocked state register; only the output function differs.">The next state is a function of the present state and the input.</div>
+  <div class="drill-item" data-a="Mealy" data-why="Mealy detector for a length-L pattern: L states; Moore: L + 1.">An overlapping detector for 1011 with 4 states.</div>
+  <div class="drill-item" data-a="Moore" data-why="Moore: L + 1 = 5 states for L = 4.">An overlapping detector for 1011 with 5 states and the output tied to S4.</div>
+  <div class="drill-item" data-a="Both" data-why="Either model can be built from any FF type; the FF choice changes only the excitation logic.">The machine is built from JK flip-flops.</div>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="analysis">
+<h2>Analysis of a clocked sequential circuit</h2>
+
+<ol class="steps">
+  <li><b>FF input equations</b>: read each flip-flop's inputs off the circuit (D<sub>A</sub>, J<sub>A</sub>, K<sub>A</sub>, T<sub>B</sub>, …) and the output equations.</li>
+  <li><b>Next-state equations</b>: substitute into the characteristic equation of the FF type:
+  D: Q⁺ = D · T: Q⁺ = T ⊕ Q · JK: Q⁺ = JQ′ + K′Q · SR: Q⁺ = S + R′Q.</li>
+  <li><b>State table</b>: one row per present state (ascending binary, first FF = MSB), one column per input value; each entry is
+  next state (and output). For JK / T circuits it is often quicker to evaluate the FF inputs per row and apply the FF's behaviour
+  (JK = 00 hold, 01 reset, 10 set, 11 toggle; T = 1 toggle).</li>
+  <li><b>State diagram</b>: one circle per state, one arrow per table entry.</li>
+  <li><b>Behaviour</b>: trace an input sequence; for a circuit without inputs list the cycle, its length (the modulus) and where every unused
+  state goes.</li>
+</ol>
+
+<h3>Example 1: D flip-flops, one input, Mealy output</h3>
+<p>Circuit: <span class="fx">D<sub>A</sub> = Ax + Bx</span>, <span class="fx">D<sub>B</sub> = A′x</span>, output
+<span class="fx">y = (A + B)x′</span>. With D flip-flops the next-state equations are the input equations:
+<span class="fx">A⁺ = Ax + Bx</span>, <span class="fx">B⁺ = A′x</span>.</p>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th rowspan="2">Present AB</th><th colspan="2">Next AB</th><th colspan="2">Output y</th></tr>
+<tr><th>x = 0</th><th>x = 1</th><th>x = 0</th><th>x = 1</th></tr></thead>
+<tbody>
+<tr><td>00</td><td>00</td><td>01</td><td>0</td><td>0</td></tr>
+<tr><td>01</td><td>00</td><td>11</td><td>1</td><td>0</td></tr>
+<tr><td>10</td><td>00</td><td>10</td><td>1</td><td>0</td></tr>
+<tr><td>11</td><td>00</td><td>10</td><td>1</td><td>0</td></tr>
+</tbody></table></div>
+
+<p>Behaviour: any 0 sends the machine to 00 and outputs 1 unless it was already in 00; a 1 moves 00 → 01 → 11 → 10 → 10. So y = 1 exactly
+when a 0 arrives after at least one 1: the circuit flags the end of every block of 1s. For x = 0110110 from 00 the states are
+00, 00, 01, 11, 00, 01, 11 → 00 and the output is <span class="mono">0001001</span>.</p>
+
+<div class="seq-sim" data-start="00" data-in="0110110" data-show="eq table diagram run" data-title="Example 1: D flip-flop Mealy circuit (input 0110110)">input x
+ff A: D = A x + B x
+ff B: D = A' x
+out y = (A + B) x'</div>
+
+<h3>Example 2: JK flip-flops</h3>
+<p><span class="fx">J<sub>A</sub> = B</span>, <span class="fx">K<sub>A</sub> = Bx′</span>, <span class="fx">J<sub>B</sub> = x′</span>,
+<span class="fx">K<sub>B</sub> = A ⊕ x</span>. Substituting into Q⁺ = JQ′ + K′Q:</p>
+<ul>
+  <li><span class="fx">A⁺ = BA′ + (Bx′)′A = A′B + (B′ + x)A = A′B + AB′ + Ax</span>. The last term only has to cover the cell ABx, so
+  Bx works equally well: <span class="fx">A⁺ = AB′ + A′B + Bx</span> (the form the widget prints).</li>
+  <li><span class="fx">B⁺ = x′B′ + (A ⊕ x)′B = B′x′ + A′Bx′ + ABx = A′x′ + B′x′ + ABx</span>.</li>
+</ul>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th rowspan="2">Present AB</th><th colspan="2">FF inputs J<sub>A</sub>K<sub>A</sub> J<sub>B</sub>K<sub>B</sub></th><th colspan="2">Next AB</th></tr>
+<tr><th>x = 0</th><th>x = 1</th><th>x = 0</th><th>x = 1</th></tr></thead>
+<tbody>
+<tr><td>00</td><td>00 10</td><td>00 01</td><td>01</td><td>00</td></tr>
+<tr><td>01</td><td>11 10</td><td>10 01</td><td>11</td><td>10</td></tr>
+<tr><td>10</td><td>00 11</td><td>00 00</td><td>11</td><td>10</td></tr>
+<tr><td>11</td><td>11 11</td><td>10 00</td><td>00</td><td>11</td></tr>
+</tbody></table></div>
+<p>Read the FF inputs row by row: in state 01 with x = 0, J<sub>A</sub>K<sub>A</sub> = 11 toggles A to 1 and J<sub>B</sub>K<sub>B</sub> = 10 sets B → 11.
+This row-wise method avoids algebra and is the fastest in the exam.</p>
+
+<div class="seq-sim" data-start="00" data-in="1001" data-show="eq table diagram run" data-title="Example 2: JK flip-flop circuit (no output)">input x
+ff A: JK J = B, K = B x'
+ff B: JK J = x', K = A ^ x</div>
+
+<h3>Example 3: T flip-flops, Moore output</h3>
+<p><span class="fx">T<sub>A</sub> = Bx</span>, <span class="fx">T<sub>B</sub> = x</span>, <span class="fx">y = AB</span>. With x = 0 nothing toggles
+(hold); with x = 1 B toggles every clock and A toggles when B = 1: AB counts 00 → 01 → 10 → 11 → 00. So the circuit counts the 1s on x
+modulo 4, and y = 1 (a Moore output, no x in it) while the count is 3. Next-state equations: <span class="fx">B⁺ = B ⊕ x</span>,
+<span class="fx">A⁺ = A ⊕ Bx = AB′ + Ax′ + A′Bx</span>.</p>
+
+<div class="seq-sim" data-start="00" data-in="11011101" data-show="eq table diagram run" data-title="Example 3: T flip-flop counter of 1s with Moore output y = AB">input x
+ff A: T = B x
+ff B: T = x
+out y = A B</div>
+
+<p class="w-note">In the run the Moore output is listed for the <em>present</em> state of each clock: for x = 11011101 the states are
+00, 01, 10, 10, 11, 00, 01, 01 (→ 10) and y = <span class="mono">00001000</span>. y = 1 in the fifth period because three 1s have arrived.</p>
+
+<h3>Example 4: a circuit with no input (D flip-flops)</h3>
+<p><span class="fx">D<sub>A</sub> = B</span>, <span class="fx">D<sub>B</sub> = A′C′</span>, <span class="fx">D<sub>C</sub> = A</span>. With no input each state
+has a single successor, so the diagram is a set of chains feeding cycles.</p>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>ABC</th><th>000</th><th>001</th><th>010</th><th>011</th><th>100</th><th>101</th><th>110</th><th>111</th></tr></thead>
+<tbody><tr><td>next</td><td>010</td><td>000</td><td>110</td><td>100</td><td>001</td><td>001</td><td>101</td><td>101</td></tr></tbody>
+</table></div>
+<p>From 000: 000 → 010 → 110 → 101 → 001 → 000, a cycle of <b>5 states</b> (a MOD-5 counter in an unusual code). Unused states:
+011 → 100 → 001 (enters the cycle in two clocks), 100 → 001, 111 → 101. Every unused state reaches the main cycle, so the circuit is
+<strong>self-starting</strong>.</p>
+
+<div class="seq-sim" data-start="000" data-steps="8" data-show="eq table diagram run" data-title="Example 4: D flip-flops, no input: MOD-5 cycle, self-starting">ff A: D = B
+ff B: D = A' C'
+ff C: D = A</div>
+
+<h3>Example 5: JK flip-flops, no input, lock-out</h3>
+<p><span class="fx">J<sub>A</sub> = K<sub>A</sub> = B</span> (so A toggles when B = 1), <span class="fx">J<sub>B</sub> = C′, K<sub>B</sub> = C</span>
+(J = K′ makes the JK act as a D FF: B⁺ = C′), <span class="fx">J<sub>C</sub> = K<sub>C</sub> = B′</span> (C toggles when B = 0).</p>
+<p>From 000: 000 → 011 → 101 → 100 → 111 → 001 → 000, a 6-state cycle. The remaining states 010 and 110 form a second cycle
+010 → 110 → 010. A circuit that powers up in 010 or 110 never reaches the intended count: it is <strong>not self-starting</strong>
+(this is called <em>lock-out</em>). The fix is to redesign with those states given specified transitions instead of don't-cares, or to add a
+reset.</p>
+
+<div class="seq-sim" data-start="000" data-steps="8" data-show="eq table diagram run" data-title="Example 5: JK flip-flops, 6-state cycle plus a 2-state lock-out loop">ff A: JK J = B, K = B
+ff B: JK J = C', K = C
+ff C: JK J = B', K = B'</div>
+
+<div class="callout tip">
+  <div class="callout-title">JK shortcuts that save time</div>
+  <ul>
+    <li>J = K = T makes a JK a T flip-flop: Q⁺ = T ⊕ Q.</li>
+    <li>K = J′ makes a JK a D flip-flop: Q⁺ = J.</li>
+    <li>J = 1, K = 0 sets; J = 0, K = 1 resets; J = K = 0 holds; J = K = 1 toggles.</li>
+  </ul>
+</div>
+
+<div class="callout trap">
+  <div class="callout-title">Analysis traps</div>
+  <ul>
+    <li>All FFs sample their inputs at the same edge using the <em>old</em> state: compute every FF's next value from the present state before
+    updating any of them.</li>
+    <li>"Output sequence" for a Moore circuit: be clear whether the question lists the output of the present state each clock (starting
+    with the initial state's output) or the output after each clock.</li>
+    <li>The number of states of a counter is the length of the cycle reached from the given start, not 2<sup>n</sup>.</li>
+  </ul>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="design">
+<h2>The design procedure</h2>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 196" role="img" aria-label="Flowchart of the synchronous sequential design procedure">
+  <rect class="box c1" x="8" y="20" width="136" height="54" rx="7"/><text class="txt small bold mid" x="76" y="42">1 · Word problem</text><text class="txt tiny mid muted" x="76" y="60">inputs, outputs, model</text>
+  <rect class="box c1" x="160" y="20" width="136" height="54" rx="7"/><text class="txt small bold mid" x="228" y="42">2 · State diagram</text><text class="txt tiny mid muted" x="228" y="60">what each state remembers</text>
+  <rect class="box c1" x="312" y="20" width="136" height="54" rx="7"/><text class="txt small bold mid" x="380" y="42">3 · State table</text><text class="txt tiny mid muted" x="380" y="60">next state / output</text>
+  <rect class="box c2" x="464" y="20" width="136" height="54" rx="7"/><text class="txt small bold mid" x="532" y="42">4 · Minimise states</text><text class="txt tiny mid muted" x="532" y="60">partitions / implication chart</text>
+  <rect class="box c2" x="616" y="20" width="136" height="54" rx="7"/><text class="txt small bold mid" x="684" y="42">5 · Assign codes</text><text class="txt tiny mid muted" x="684" y="60">⌈log₂ s⌉ FFs: binary, Gray, one-hot</text>
+  <line class="ln" x1="144" y1="47" x2="160" y2="47" marker-end="url(#arr)"/>
+  <line class="ln" x1="296" y1="47" x2="312" y2="47" marker-end="url(#arr)"/>
+  <line class="ln" x1="448" y1="47" x2="464" y2="47" marker-end="url(#arr)"/>
+  <line class="ln" x1="600" y1="47" x2="616" y2="47" marker-end="url(#arr)"/>
+  <polyline class="ln" points="684,74 684,94 76,94 76,112" marker-end="url(#arr)"/>
+  <rect class="box c4" x="8" y="112" width="136" height="54" rx="7"/><text class="txt small bold mid" x="76" y="134">6 · Excitation table</text><text class="txt tiny mid muted" x="76" y="152">pick D / JK / T / SR</text>
+  <rect class="box c4" x="160" y="112" width="136" height="54" rx="7"/><text class="txt small bold mid" x="228" y="134">7 · K-maps</text><text class="txt tiny mid muted" x="228" y="152">unused codes = don't care</text>
+  <rect class="box c4" x="312" y="112" width="136" height="54" rx="7"/><text class="txt small bold mid" x="380" y="134">8 · Circuit</text><text class="txt tiny mid muted" x="380" y="152">FF inputs + output logic</text>
+  <rect class="box c5" x="464" y="112" width="136" height="54" rx="7"/><text class="txt small bold mid" x="532" y="134">9 · Unused states</text><text class="txt tiny mid muted" x="532" y="152">self-starting? lock-out?</text>
+  <rect class="box c6" x="616" y="112" width="136" height="54" rx="7"/><text class="txt small bold mid" x="684" y="134">10 · Verify</text><text class="txt tiny mid muted" x="684" y="152">re-analyse, simulate</text>
+  <line class="ln" x1="144" y1="139" x2="160" y2="139" marker-end="url(#arr)"/>
+  <line class="ln" x1="296" y1="139" x2="312" y2="139" marker-end="url(#arr)"/>
+  <line class="ln" x1="448" y1="139" x2="464" y2="139" marker-end="url(#arr)"/>
+  <line class="ln" x1="600" y1="139" x2="616" y2="139" marker-end="url(#arr)"/>
+  <text class="txt tiny mid muted" x="380" y="188">steps 1–5 are about the machine (abstract); steps 6–10 are about the hardware</text>
+</svg>
+<figcaption>Synchronous sequential design: from a word problem to a verified circuit.</figcaption>
+</figure>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Transition Q → Q⁺</th><th>D</th><th>T</th><th>J K</th><th>S R</th></tr></thead>
+<tbody>
+<tr><td>0 → 0</td><td>0</td><td>0</td><td>0 X</td><td>0 X</td></tr>
+<tr><td>0 → 1</td><td>1</td><td>1</td><td>1 X</td><td>1 0</td></tr>
+<tr><td>1 → 0</td><td>0</td><td>1</td><td>X 1</td><td>0 1</td></tr>
+<tr><td>1 → 1</td><td>1</td><td>0</td><td>X 0</td><td>X 0</td></tr>
+</tbody></table></div>
+<p>The excitation table (derived in ch 07) gives the FF inputs that cause each transition. D = Q⁺ (simplest design, most logic in the
+next-state equation); T = Q ⊕ Q⁺; JK has the most don't-cares (usually the cheapest gates).</p>
+
+<h3>State assignment</h3>
+<div class="callout def">
+  <div class="callout-title">Codes for s states</div>
+  <ul>
+    <li><strong>Binary</strong>: S<sub>i</sub> gets i in binary; n = ⌈log<sub>2</sub> s⌉ flip-flops; 2<sup>n</sup> − s codes are unused (don't cares).</li>
+    <li><strong>Gray</strong>: consecutive states get codes that differ in one bit; good when the machine mostly moves along a chain
+    (fewer FF changes, often simpler K-map groups).</li>
+    <li><strong>One-hot</strong>: s flip-flops, exactly one is 1 (S<sub>i</sub> ↔ Q<sub>i</sub> = 1). More FFs, but each next-state equation is read
+    straight from the diagram: Q<sub>j</sub>⁺ = OR over the arrows into S<sub>j</sub> of (Q<sub>i</sub> · input condition). Popular in FPGAs.</li>
+  </ul>
+</div>
+
+<div class="formula">
+  <div class="f-name">Number of state assignments</div>
+  <div class="f-expr">total = 2<sup>n</sup>! / (2<sup>n</sup> − s)! &nbsp;&nbsp;·&nbsp;&nbsp; distinct = (2<sup>n</sup> − 1)! / ((2<sup>n</sup> − s)! · n!)</div>
+  <div class="f-where">s states, n = ⌈log<sub>2</sub> s⌉ flip-flops. "Distinct" (McCluskey–Unger) counts assignments that are not just a permutation of the
+  flip-flops or a complement of some flip-flop outputs, since those give the same cost. s = 3 or 4 with n = 2: 24 total, <b>3</b> distinct;
+  s = 5, n = 3: 6720 total, <b>140</b> distinct; s = 8, n = 3: 40320 total, <b>840</b> distinct.</div>
+</div>
+
+<h3>Design 1: overlapping 101 detector (Mealy) with D flip-flops</h3>
+<p><b>Word problem.</b> One input x, one output z; z = 1 when the last three bits received are 1, 0, 1 (overlap allowed).
+<b>States</b>: S0 = nothing useful seen, S1 = "1" seen, S2 = "10" seen. Three states, so 2 flip-flops A B with S0 = 00, S1 = 01, S2 = 10 and
+11 unused.</p>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Present AB</th><th>x</th><th>Next AB</th><th>z</th><th>D<sub>A</sub></th><th>D<sub>B</sub></th></tr></thead>
+<tbody>
+<tr><td>00 (S0)</td><td>0</td><td>00</td><td>0</td><td>0</td><td>0</td></tr>
+<tr><td>00 (S0)</td><td>1</td><td>01</td><td>0</td><td>0</td><td>1</td></tr>
+<tr><td>01 (S1)</td><td>0</td><td>10</td><td>0</td><td>1</td><td>0</td></tr>
+<tr><td>01 (S1)</td><td>1</td><td>01</td><td>0</td><td>0</td><td>1</td></tr>
+<tr><td>10 (S2)</td><td>0</td><td>00</td><td>0</td><td>0</td><td>0</td></tr>
+<tr><td>10 (S2)</td><td>1</td><td>01</td><td>1</td><td>0</td><td>1</td></tr>
+<tr><td>11</td><td>–</td><td>XX</td><td>X</td><td>X</td><td>X</td></tr>
+</tbody></table></div>
+
+<p>K-maps over (A, B, x) with m6, m7 as don't cares: D<sub>A</sub> = Σm(2) + d(6, 7) → <span class="fx">D<sub>A</sub> = Bx′</span>;
+D<sub>B</sub> = Σm(1, 3, 5) + d(6, 7) → <span class="fx">D<sub>B</sub> = x</span>; z = Σm(5) + d(6, 7) → <span class="fx">z = Ax</span>.</p>
+
+<div class="grid-2">
+<div class="kmap" data-static="1" data-edit="0" data-show="groups" data-title="D_A = Bx′" data-vars="A B x">F = Σm(2) + d(6,7)</div>
+<div class="kmap" data-static="1" data-edit="0" data-show="groups" data-title="z = Ax" data-vars="A B x">F = Σm(5) + d(6,7)</div>
+</div>
+
+<figure class="diagram">
+<svg viewBox="0 0 660 300" role="img" aria-label="Circuit of the 101 detector with two D flip-flops">
+  <text class="txt mono small bold" x="8" y="44">x</text>
+  <polyline class="wire" points="22,40 500,40 500,62 520,62"/>
+  <circle class="dot" cx="70" cy="40" r="3"/><polyline class="wire" points="70,40 70,92 90,92"/>
+  <use href="#g-not" x="90" y="77" width="40" height="30"/>
+  <text class="txt mono tiny muted" x="140" y="86">x′</text>
+  <line class="wire" x1="130" y1="92" x2="200" y2="92"/>
+  <use href="#g-and" x="200" y="80" width="60" height="40"/>
+  <line class="wire" x1="260" y1="100" x2="320" y2="100"/>
+  <circle class="dot" cx="300" cy="40" r="3"/><polyline class="wire" points="300,40 300,200 320,200"/>
+  <rect class="box c3" x="320" y="70" width="70" height="60" rx="4"/>
+  <text class="txt small" x="326" y="104">D</text><text class="txt small end" x="384" y="90">Q</text><text class="txt bold mid" x="355" y="66">A</text>
+  <polyline class="ln thin" points="320,114 328,120 320,126"/>
+  <rect class="box c3" x="320" y="170" width="70" height="60" rx="4"/>
+  <text class="txt small" x="326" y="204">D</text><text class="txt small end" x="384" y="190">Q</text><text class="txt bold mid" x="355" y="166">B</text>
+  <polyline class="ln thin" points="320,214 328,220 320,226"/>
+  <polyline class="wire" points="390,85 480,85 480,78 520,78"/>
+  <polyline class="wire" points="390,185 410,185 410,252 180,252 180,108 200,108"/>
+  <use href="#g-and" x="520" y="50" width="60" height="40"/>
+  <line class="wire" x1="580" y1="70" x2="620" y2="70" marker-end="url(#arr)"/><text class="txt mono small bold" x="626" y="74">z</text>
+  <polyline class="wire" points="310,120 320,120"/><polyline class="wire" points="310,220 320,220"/>
+  <polyline class="wire" points="310,120 310,282"/><text class="txt tiny muted" x="318" y="286">clk</text>
+  <text class="txt tiny mono c1" x="234" y="76">D_A = Bx′</text>
+  <text class="txt tiny mono c1" x="250" y="194">D_B = x</text>
+  <text class="txt tiny mono c4" x="560" y="104">z = Ax</text>
+</svg>
+<figcaption>Design 1 built: two D flip-flops, one inverter and two AND gates. (Wires that cross without a dot are not connected.)</figcaption>
+</figure>
+
+<p><b>Unused state.</b> 11 goes to 10 on x = 0 and to 01 on x = 1 (both valid states), so the circuit is self-correcting in one clock; in 11
+with x = 1 it would output a spurious 1, which matters only if 11 can be entered (it cannot, after a reset). Check: re-analyse the circuit
+and run it on x = 1010110101. The detector widget for the same pattern and input must give the same output.</p>
+
+<div class="seq-sim" data-start="00" data-in="1010110101" data-show="eq table diagram run" data-title="Design 1 re-analysed: D_A = Bx′, D_B = x, z = Ax">input x
+ff A: D = B x'
+ff B: D = x
+out z = A x</div>
+<div class="seq-detect" data-pattern="101" data-type="mealy" data-overlap="1" data-in="1010110101" data-title="Reference: 101 Mealy detector, overlapping"></div>
+<p>Both give z = <span class="mono">0010100101</span> (detections after bits 3, 5, 8 and 10).</p>
+
+<h3>Design 2: overlapping 110 detector (Mealy) with JK flip-flops</h3>
+<p>States S0 (nothing), S1 ("1"), S2 ("11"). Table: S0: 0 → S0/0, 1 → S1/0; S1: 0 → S0/0, 1 → S2/0; S2: 0 → S0/<b>1</b>, 1 → S2/0
+(in S2 a further 1 keeps "11"). Use the chain-friendly assignment S0 = 00, S1 = 01, S2 = 11 (10 unused).</p>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>AB</th><th>x</th><th>A⁺B⁺</th><th>z</th><th>J<sub>A</sub> K<sub>A</sub></th><th>J<sub>B</sub> K<sub>B</sub></th></tr></thead>
+<tbody>
+<tr><td>00</td><td>0</td><td>00</td><td>0</td><td>0 X</td><td>0 X</td></tr>
+<tr><td>00</td><td>1</td><td>01</td><td>0</td><td>0 X</td><td>1 X</td></tr>
+<tr><td>01</td><td>0</td><td>00</td><td>0</td><td>0 X</td><td>X 1</td></tr>
+<tr><td>01</td><td>1</td><td>11</td><td>0</td><td>1 X</td><td>X 0</td></tr>
+<tr><td>11</td><td>0</td><td>00</td><td>1</td><td>X 1</td><td>X 1</td></tr>
+<tr><td>11</td><td>1</td><td>11</td><td>0</td><td>X 0</td><td>X 0</td></tr>
+<tr><td>10</td><td>–</td><td>XX</td><td>X</td><td>X X</td><td>X X</td></tr>
+</tbody></table></div>
+<p>K-maps (A, B, x; m4, m5 don't care): <span class="fx">J<sub>A</sub> = Bx</span>, <span class="fx">K<sub>A</sub> = x′</span>,
+<span class="fx">J<sub>B</sub> = x</span>, <span class="fx">K<sub>B</sub> = x′</span>, <span class="fx">z = Ax′</span>. With the plain binary
+assignment (S2 = 10) the result is J<sub>A</sub> = Bx, K<sub>A</sub> = x′, J<sub>B</sub> = A′x, K<sub>B</sub> = 1, z = Ax′: the assignment changes the logic.
+Unused 10: x = 0 → 00 (with z = 1, a false output), x = 1 → 11; it leaves in one clock.</p>
+
+<div class="seq-sim" data-start="00" data-in="0111011010" data-show="eq table run" data-title="Design 2 re-analysed: JK flip-flops, z = Ax′">input x
+ff A: JK J = B x, K = x'
+ff B: JK J = x, K = x'
+out z = A x'</div>
+<div class="seq-detect" data-pattern="110" data-type="mealy" data-overlap="1" data-in="0111011010" data-title="Reference: 110 Mealy detector"></div>
+<p>Both give <span class="mono">0000100100</span> for x = 0111011010 (detections after bits 5 and 8).</p>
+
+<h3>Design 3: a Moore machine (overlapping 101 detector) with D flip-flops</h3>
+<p>Moore needs a state in which the output is 1, so four states: S0, S1 ("1"), S2 ("10"), S3 ("101", output 1). From S3 a 0 gives "1010",
+whose longest useful suffix is "10" → S2; a 1 gives "1011" → S1. Assign S0..S3 = 00, 01, 10, 11 (no unused codes).</p>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>State</th><th>AB</th><th>x = 0</th><th>x = 1</th><th>z</th></tr></thead>
+<tbody>
+<tr><td>S0</td><td>00</td><td>00</td><td>01</td><td>0</td></tr>
+<tr><td>S1</td><td>01</td><td>10</td><td>01</td><td>0</td></tr>
+<tr><td>S2</td><td>10</td><td>00</td><td>11</td><td>0</td></tr>
+<tr><td>S3</td><td>11</td><td>10</td><td>01</td><td>1</td></tr>
+</tbody></table></div>
+<p>D<sub>A</sub> = Σm(2, 5, 6) → <span class="fx">D<sub>A</sub> = Bx′ + AB′x</span>; D<sub>B</sub> = Σm(1, 3, 5, 7) → <span class="fx">D<sub>B</sub> = x</span>;
+<span class="fx">z = AB</span> (Moore: no x). Compared with Design 1, the Moore version needs no extra FF here (4 states still fit in 2 FFs) but
+D<sub>A</sub> is larger because there are no don't cares.</p>
+
+<div class="seq-sim" data-start="00" data-in="1010110101" data-show="eq table diagram run" data-title="Design 3 re-analysed: Moore 101 detector, z = AB">input x
+ff A: D = A B' x + B x'
+ff B: D = x
+out z = A B</div>
+<p class="w-note">The run lists the Moore output of the present state: <span class="mono">0001010010</span>, which is the Mealy answer
+0010100101 delayed by one clock (the final detection shows up in state 11 after the last edge).</p>
+
+<h3>One-hot versus binary for the same machine</h3>
+<figure class="diagram">
+<svg viewBox="0 0 760 214" role="img" aria-label="Three state assignments for the 101 Mealy detector">
+  <g transform="translate(6,6)">
+    <rect class="box c1" x="0" y="0" width="240" height="196" rx="8"/>
+    <text class="txt bold mid" x="120" y="22">Binary · 2 FFs (A B)</text>
+    <text class="txt mono small" x="20" y="50">S0 = 00   S1 = 01</text>
+    <text class="txt mono small" x="20" y="70">S2 = 10   11 unused</text>
+    <text class="txt mono small c1" x="20" y="104">D_A = Bx′</text>
+    <text class="txt mono small c1" x="20" y="124">D_B = x</text>
+    <text class="txt mono small c4" x="20" y="144">z   = Ax</text>
+    <text class="txt tiny muted" x="20" y="176">3 gates + inverter: cheapest here</text>
+  </g>
+  <g transform="translate(260,6)">
+    <rect class="box c2" x="0" y="0" width="240" height="196" rx="8"/>
+    <text class="txt bold mid" x="120" y="22">Gray-style · 2 FFs</text>
+    <text class="txt mono small" x="20" y="50">S0 = 00   S1 = 01</text>
+    <text class="txt mono small" x="20" y="70">S2 = 11   10 unused</text>
+    <text class="txt mono small c1" x="20" y="104">D_A = A′Bx′</text>
+    <text class="txt mono small c1" x="20" y="124">D_B = A′B + x</text>
+    <text class="txt mono small c4" x="20" y="144">z   = Ax</text>
+    <text class="txt tiny muted" x="20" y="176">same machine, more logic</text>
+  </g>
+  <g transform="translate(514,6)">
+    <rect class="box c4" x="0" y="0" width="240" height="196" rx="8"/>
+    <text class="txt bold mid" x="120" y="22">One-hot · 3 FFs (Y2 Y1 Y0)</text>
+    <text class="txt mono small" x="20" y="50">S0 = 001  S1 = 010</text>
+    <text class="txt mono small" x="20" y="70">S2 = 100</text>
+    <text class="txt mono small c1" x="20" y="104">D_Y0 = x′(Y0 + Y2)</text>
+    <text class="txt mono small c1" x="20" y="124">D_Y1 = x</text>
+    <text class="txt mono small c1" x="20" y="144">D_Y2 = Y1 x′</text>
+    <text class="txt mono small c4" x="20" y="164">z    = Y2 x</text>
+    <text class="txt tiny muted" x="20" y="186">read off the arrows into each state</text>
+  </g>
+</svg>
+<figcaption>The same 3-state machine under three assignments. One-hot equations need no K-map: S0 is entered on x = 0 from S0 or S2, S1 on
+any 1, S2 on 0 from S1.</figcaption>
+</figure>
+
+<div class="seq-sim" data-start="001" data-in="1010110101" data-show="eq run" data-title="One-hot version (start in S0 = 001): same output 0010100101">input x
+ff Y2: D = Y1 x'
+ff Y1: D = x
+ff Y0: D = x' Y0 + x' Y2
+out z = Y2 x</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="detectors">
+<h2>Sequence detectors</h2>
+
+<div class="callout def">
+  <div class="callout-title">Sequence detector for a pattern p of length L</div>
+  <p>One serial input x, one output z. z = 1 when the most recent bits equal p. State S<sub>k</sub> (k = 0 … L − 1) means "the last k bits are the
+  first k bits of p" (the longest such k). On input c in S<sub>k</sub> the machine goes to S<sub>j</sub>, where j is the length of the longest
+  suffix of p<sub>1…k</sub>c that is also a prefix of p (the same "failure function" as in KMP string matching).</p>
+  <ul>
+    <li><strong>Overlapping</strong>: after a detection keep the longest proper suffix of p that is a prefix of p (for 1011: "1", so continue in S1).
+    In 1011011 the pattern is found twice (bits 1–4 and 4–7).</li>
+    <li><strong>Non-overlapping</strong>: after a detection start again from S0; bits used in one detection are not reused.</li>
+  </ul>
+</div>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Minimum states, pattern length L</th><th>Overlapping</th><th>Non-overlapping</th></tr></thead>
+<tbody>
+<tr><td>Mealy</td><td><b>L</b></td><td><b>L</b></td></tr>
+<tr><td>Moore</td><td><b>L + 1</b></td><td><b>L + 1</b></td></tr>
+<tr><td>Flip-flops (binary)</td><td colspan="2">⌈log<sub>2</sub> L⌉ (Mealy), ⌈log<sub>2</sub>(L + 1)⌉ (Moore)</td></tr>
+</tbody></table></div>
+<p>Overlapping and non-overlapping detectors have the same number of states; they differ only in where the arrows leaving the "almost done"
+state go. Moore needs one more state because the output 1 must belong to a state ("pattern just seen") that no other prefix state can share.
+All entries were checked with the engine for 11, 101, 110, 111, 1001, 1010, 1011, 1101, 0110, 11011 (both models, both modes).</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 760 206" role="img" aria-label="Overlapping and non-overlapping detection of 1011 in 1011011011">
+  <text class="txt small bold" x="8" y="93">input x</text>
+  <text class="txt small c1" x="8" y="56">overlapping</text>
+  <text class="txt small c4" x="8" y="136">non-overlapping</text>
+  <text class="txt small c1" x="8" y="168">z (overlap)</text>
+  <text class="txt small c4" x="8" y="192">z (non-overlap)</text>
+<rect class="box plain" x="140" y="72" width="44" height="32" rx="4"/>
+<text class="txt mono mid" x="162" y="93">1</text>
+<text class="txt tiny mid muted" x="162" y="118">1</text>
+<text class="txt mono small mid muted" x="162" y="168">0</text>
+<text class="txt mono small mid muted" x="162" y="192">0</text>
+<rect class="box plain" x="192" y="72" width="44" height="32" rx="4"/>
+<text class="txt mono mid" x="214" y="93">0</text>
+<text class="txt tiny mid muted" x="214" y="118">2</text>
+<text class="txt mono small mid muted" x="214" y="168">0</text>
+<text class="txt mono small mid muted" x="214" y="192">0</text>
+<rect class="box plain" x="244" y="72" width="44" height="32" rx="4"/>
+<text class="txt mono mid" x="266" y="93">1</text>
+<text class="txt tiny mid muted" x="266" y="118">3</text>
+<text class="txt mono small mid muted" x="266" y="168">0</text>
+<text class="txt mono small mid muted" x="266" y="192">0</text>
+<rect class="box plain" x="296" y="72" width="44" height="32" rx="4"/>
+<text class="txt mono mid" x="318" y="93">1</text>
+<text class="txt tiny mid muted" x="318" y="118">4</text>
+<text class="txt mono small mid bold c1" x="318" y="168">1</text>
+<text class="txt mono small mid bold c4" x="318" y="192">1</text>
+<rect class="box plain" x="348" y="72" width="44" height="32" rx="4"/>
+<text class="txt mono mid" x="370" y="93">0</text>
+<text class="txt tiny mid muted" x="370" y="118">5</text>
+<text class="txt mono small mid muted" x="370" y="168">0</text>
+<text class="txt mono small mid muted" x="370" y="192">0</text>
+<rect class="box plain" x="400" y="72" width="44" height="32" rx="4"/>
+<text class="txt mono mid" x="422" y="93">1</text>
+<text class="txt tiny mid muted" x="422" y="118">6</text>
+<text class="txt mono small mid muted" x="422" y="168">0</text>
+<text class="txt mono small mid muted" x="422" y="192">0</text>
+<rect class="box plain" x="452" y="72" width="44" height="32" rx="4"/>
+<text class="txt mono mid" x="474" y="93">1</text>
+<text class="txt tiny mid muted" x="474" y="118">7</text>
+<text class="txt mono small mid bold c1" x="474" y="168">1</text>
+<text class="txt mono small mid muted" x="474" y="192">0</text>
+<rect class="box plain" x="504" y="72" width="44" height="32" rx="4"/>
+<text class="txt mono mid" x="526" y="93">0</text>
+<text class="txt tiny mid muted" x="526" y="118">8</text>
+<text class="txt mono small mid muted" x="526" y="168">0</text>
+<text class="txt mono small mid muted" x="526" y="192">0</text>
+<rect class="box plain" x="556" y="72" width="44" height="32" rx="4"/>
+<text class="txt mono mid" x="578" y="93">1</text>
+<text class="txt tiny mid muted" x="578" y="118">9</text>
+<text class="txt mono small mid muted" x="578" y="168">0</text>
+<text class="txt mono small mid muted" x="578" y="192">0</text>
+<rect class="box plain" x="608" y="72" width="44" height="32" rx="4"/>
+<text class="txt mono mid" x="630" y="93">1</text>
+<text class="txt tiny mid muted" x="630" y="118">10</text>
+<text class="txt mono small mid bold c1" x="630" y="168">1</text>
+<text class="txt mono small mid bold c4" x="630" y="192">1</text>
+<polyline class="ln c1" points="142,67 142,60 338,60 338,67"/>
+<polyline class="ln c1" points="298,51 298,44 494,44 494,51"/>
+<polyline class="ln c1" points="454,67 454,60 650,60 650,67"/>
+<polyline class="ln c4" points="142,125 142,132 338,132 338,125"/>
+<polyline class="ln c4" points="454,125 454,132 650,132 650,125"/>
+  <text class="txt small c1" x="664" y="168">3 detections</text>
+  <text class="txt small c4" x="664" y="192">2 detections</text>
+</svg>
+<figcaption>Pattern 1011 in x = 1011011011 (Mealy outputs). Overlapping windows (top) share their boundary 1; non-overlapping windows (bottom)
+never share a bit, so the window 4–7 is lost.</figcaption>
+</figure>
+
+<h3>Worked diagram: overlapping 1011 detector (Mealy, 4 states)</h3>
+<figure class="diagram">
+<svg viewBox="0 0 700 240" role="img" aria-label="State diagram of the overlapping Mealy 1011 detector">
+  <path class="ge" d="M 68,115 C 48,70 112,70 92,115" marker-end="url(#arr)"/><text class="txt small mono mid" x="80" y="72">0/0</text>
+  <line class="ge" x1="108" y1="140" x2="230" y2="140" marker-end="url(#arr)"/><text class="txt small mono mid" x="170" y="132">1/0</text>
+  <path class="ge" d="M 234,130 C 196,118 212,78 246,116" marker-end="url(#arr)"/><text class="txt small mono mid" x="204" y="92">1/0</text>
+  <line class="ge" x1="288" y1="140" x2="410" y2="140" marker-end="url(#arr)"/><text class="txt small mono mid" x="350" y="132">0/0</text>
+  <line class="ge" x1="468" y1="140" x2="590" y2="140" marker-end="url(#arr)"/><text class="txt small mono mid" x="530" y="132">1/0</text>
+  <path class="ge c4" d="M 600,120 Q 440,20 280,120" marker-end="url(#arr-c4)"/><text class="txt small mono mid bold c4" x="440" y="62">1/1 (overlap → S1)</text>
+  <path class="ge" d="M 428,165 Q 260,250 92,165" marker-end="url(#arr)"/><text class="txt small mono mid" x="260" y="200">0/0</text>
+  <path class="ge" d="M 606,164 Q 530,205 454,164" marker-end="url(#arr)"/><text class="txt small mono mid" x="530" y="202">0/0</text>
+  <circle class="gv c1" cx="80" cy="140" r="28"/><text class="txt bold mid" x="80" y="138">S0</text><text class="txt tiny mono mid muted" x="80" y="153">ε</text>
+  <circle class="gv c1" cx="260" cy="140" r="28"/><text class="txt bold mid" x="260" y="138">S1</text><text class="txt tiny mono mid muted" x="260" y="153">1</text>
+  <circle class="gv c1" cx="440" cy="140" r="28"/><text class="txt bold mid" x="440" y="138">S2</text><text class="txt tiny mono mid muted" x="440" y="153">10</text>
+  <circle class="gv c4" cx="620" cy="140" r="28"/><text class="txt bold mid" x="620" y="138">S3</text><text class="txt tiny mono mid muted" x="620" y="153">101</text>
+  <text class="txt tiny muted" x="8" y="232">S2 on 0: "100" has no useful suffix → S0 · S3 on 0: "1010" ends in "10" → S2 · S3 on 1: "1011" detected, keep "1" → S1</text>
+</svg>
+<figcaption>The four states remember the longest prefix of 1011 seen at the end of the input. For the non-overlapping version only the
+highlighted arrow changes: S3 —1/1→ S0.</figcaption>
+</figure>
+
+<p>Check each arrow with the rule "longest suffix that is a prefix": S1 on 1 → "11" → suffix "1" → S1; S2 on 0 → "100" → S0. Now try the
+widgets: change the pattern, the model and overlap, and watch the state count and the run.</p>
+
+<div class="seq-detect" data-pattern="1011" data-type="mealy" data-overlap="1" data-in="1011011011" data-title="1011, Mealy, overlapping: 3 detections"></div>
+<div class="seq-detect" data-pattern="1011" data-type="mealy" data-overlap="0" data-in="1011011011" data-title="1011, Mealy, non-overlapping: 2 detections"></div>
+<div class="seq-detect" data-pattern="1011" data-type="moore" data-overlap="1" data-in="1011011011" data-title="1011, Moore, overlapping: 5 states"></div>
+<div class="seq-detect" data-pattern="101" data-type="moore" data-overlap="0" data-in="10101" data-title="101, Moore, non-overlapping: 4 states"></div>
+<div class="seq-detect" data-pattern="1001" data-type="moore" data-overlap="1" data-in="100100110010" data-title="1001, Moore, overlapping"></div>
+<div class="seq-detect" data-pattern="0110" data-type="mealy" data-overlap="1" data-in="0110110" data-title="0110, Mealy, overlapping"></div>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Pattern</th><th>Model / mode</th><th>States</th><th>Input</th><th>Output (after each bit)</th></tr></thead>
+<tbody>
+<tr><td>1011</td><td>Mealy, overlap</td><td>4</td><td class="mono">1011011011</td><td class="mono">0001001001</td></tr>
+<tr><td>1011</td><td>Mealy, non-overlap</td><td>4</td><td class="mono">1011011011</td><td class="mono">0001000001</td></tr>
+<tr><td>1011</td><td>Moore, overlap</td><td>5</td><td class="mono">1011011011</td><td class="mono">0001001001</td></tr>
+<tr><td>101</td><td>Moore, non-overlap</td><td>4</td><td class="mono">10101</td><td class="mono">00100</td></tr>
+<tr><td>1001</td><td>Moore, overlap</td><td>5</td><td class="mono">100100110010</td><td class="mono">000100100010</td></tr>
+<tr><td>0110</td><td>Mealy, overlap</td><td>4</td><td class="mono">0110110</td><td class="mono">0001001</td></tr>
+</tbody></table></div>
+<p class="w-note">The detector widget prints a Moore output "after each bit", i.e. the output of the state entered; on a real Moore circuit that
+value is seen during the next clock period (see the timing figure).</p>
+
+<div class="drill" data-options="2|3|4|5|6" data-title="Drill: minimum number of states">
+  <div class="drill-item" data-a="3" data-why="Mealy: L = 3.">Mealy, overlapping, pattern 110</div>
+  <div class="drill-item" data-a="4" data-why="Moore: L + 1 = 4.">Moore, overlapping, pattern 110</div>
+  <div class="drill-item" data-a="4" data-why="Mealy: L = 4; overlap does not change the count.">Mealy, non-overlapping, pattern 1001</div>
+  <div class="drill-item" data-a="6" data-why="Moore: L + 1 = 6.">Moore, overlapping, pattern 10110</div>
+  <div class="drill-item" data-a="5" data-why="Mealy: L = 5.">Mealy, overlapping, pattern 11011</div>
+  <div class="drill-item" data-a="3" data-why="Moore: L + 1 = 3.">Moore, detect two consecutive 1s (11)</div>
+  <div class="drill-item" data-a="3" data-why="MSB-first remainders mod 3: 3 states, all distinguishable.">Accept binary numbers divisible by 3 (MSB first)</div>
+  <div class="drill-item" data-a="3" data-why="Remainders mod 4 give 4 states, but remainders 1 and 3 are equivalent: 3 states.">Accept binary numbers divisible by 4 (MSB first)</div>
+  <div class="drill-item" data-a="2" data-why="Odd/even number of 1s seen so far.">Parity checker (output 1 if the number of 1s so far is odd)</div>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="conversion">
+<h2>Mealy ↔ Moore conversion</h2>
+
+<h3>Moore → Mealy</h3>
+<p>Copy the states and the arrows; label each arrow with the output of the state it enters. The Mealy machine produces the same output sequence
+one clock earlier. It may then have equivalent states. Example: the Moore 101 detector S0[0]: S0 S1; S1[0]: S2 S1; S2[0]: S0 S3;
+S3[1]: S2 S1 becomes S0: S0/0 S1/0; S1: S2/0 S1/0; S2: S0/0 S3/<b>1</b>; S3: S2/0 S1/0. Now S1 and S3 have identical rows, so they
+merge and the result is the 3-state Mealy 101 detector.</p>
+<div class="fsm-min" data-show="partition" data-title="Moore 101 detector rewritten as Mealy: 4 → 3 states">S0: S0/0 S1/0
+S1: S2/0 S1/0
+S2: S0/0 S3/1
+S3: S2/0 S1/0</div>
+
+<h3>Mealy → Moore</h3>
+<ol class="steps">
+  <li>For each state list the outputs on its incoming arrows.</li>
+  <li>A state with one incoming output value k becomes one Moore state S<sub>k</sub> with output k; a state reached with outputs 0 and 1 is split
+  into S<sub>0</sub> and S<sub>1</sub>.</li>
+  <li>Each copy inherits all outgoing arrows of the original; an arrow X —x/k→ Y now goes to the copy Y<sub>k</sub>.</li>
+</ol>
+<p>Example. Mealy: A: A/0 B/1 · B: C/0 A/1 · C: B/1 C/0. Incoming outputs: A ← {A/0, B/1} → split into A0, A1; B ← {A/1, C/1} → only B1;
+C ← {B/0, C/0} → only C0. Moore machine (4 states): A0[0]: A0 B1 · A1[1]: A0 B1 · B1[1]: C0 A1 · C0[0]: B1 C0 (start in A0). The
+minimiser confirms that all four are needed (A0 and A1 differ in output; B1 and A1 differ after one input).</p>
+<div class="fsm-min" data-show="partition" data-title="Mealy A/B/C converted to Moore: 4 states, already minimal">A0 [0]: A0 B1
+A1 [1]: A0 B1
+B1 [1]: C0 A1
+C0 [0]: B1 C0</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="minimisation">
+<h2>State minimisation</h2>
+
+<div class="callout def">
+  <div class="callout-title">Equivalent states</div>
+  <p>States p and q of a completely specified machine are <strong>equivalent</strong> (p ≡ q) if every input sequence produces the same output
+  sequence from p as from q. They are <strong>k-equivalent</strong> if this holds for all input sequences of length ≤ k. Two states are
+  equivalent iff, for every input, they give the same output and their next states are equivalent. Equivalence is reflexive, symmetric
+  and transitive, so it partitions the states into classes; the <strong>minimal machine</strong> has one state per class and is unique up
+  to renaming.</p>
+</div>
+
+<h3>Partition (Moore / Mealy) method</h3>
+<ol class="steps">
+  <li><b>First partition</b>: group states with the same output. Moore: by the state output (0-equivalence, P<sub>0</sub>). Mealy: by the whole
+  output row (1-equivalence, P<sub>1</sub>).</li>
+  <li><b>Refine</b>: P<sub>k+1</sub> splits a block of P<sub>k</sub> whenever two of its states, for some input, go to different blocks of P<sub>k</sub>.</li>
+  <li><b>Stop</b> when P<sub>k+1</sub> = P<sub>k</sub>. The blocks are the equivalence classes. For s states at most s − 2 refinements are needed.</li>
+</ol>
+
+<p><b>Example (Mano's 7-state table).</b> a: a/0 b/0 · b: c/0 d/0 · c: a/0 d/0 · d: e/0 f/1 · e: a/0 f/1 · f: g/0 f/1 · g: a/0 f/1.</p>
+<ul>
+  <li>P<sub>1</sub> (outputs 00 vs 01): {a, b, c} {d, e, f, g}.</li>
+  <li>P<sub>2</sub>: in {a, b, c}, on x = 1 a → b (block 1) but b, c → d (block 2): split {a} {b, c}. In {d, e, f, g}, on x = 0 d, f → e, g
+  (block 2) but e, g → a (block 1): split {d, f} {e, g}. P<sub>2</sub> = {a} {b, c} {d, f} {e, g}.</li>
+  <li>P<sub>3</sub>: b → c but c → a on x = 0 and c, a are now in different blocks: split. P<sub>3</sub> = {a} {b} {c} {d, f} {e, g}.</li>
+  <li>P<sub>4</sub> = P<sub>3</sub>. <b>5 states</b>: f merges into d, g into e.</li>
+</ul>
+
+<div class="fsm-min" data-show="partition chart" data-title="Mano's table: 7 → 5 states (d ≡ f, e ≡ g)">a: a/0 b/0
+b: c/0 d/0
+c: a/0 d/0
+d: e/0 f/1
+e: a/0 f/1
+f: g/0 f/1
+g: a/0 f/1</div>
+
+<h3>Implication chart (pair table) method</h3>
+<p>Draw a staircase with one cell per pair of states. (1) Cross (✗) every pair whose outputs differ. (2) In every other cell write the pairs
+of next states it implies (a pair is equivalent only if all its implied pairs are). (3) Pass after pass, cross any cell that lists an
+already crossed pair. (4) When a pass crosses nothing, the uncrossed cells are the equivalent pairs.</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 780 260" role="img" aria-label="Implication chart for Mano's seven-state table">
+<text class="txt bold mid" x="52" y="37">b</text>
+<rect class="box c5" x="70" y="14" width="80" height="36"/>
+<text class="txt small mid c5" x="110" y="36">✗1 (a–c, b–d)</text>
+<text class="txt bold mid" x="52" y="73">c</text>
+<rect class="box c5" x="70" y="50" width="80" height="36"/>
+<text class="txt small mid c5" x="110" y="72">✗1 (b–d)</text>
+<rect class="box c5" x="150" y="50" width="80" height="36"/>
+<text class="txt small mid c5" x="190" y="72">✗2 (a–c)</text>
+<text class="txt bold mid" x="52" y="109">d</text>
+<rect class="box plain" x="70" y="86" width="80" height="36"/>
+<text class="txt mid muted" x="110" y="109">✗</text>
+<rect class="box plain" x="150" y="86" width="80" height="36"/>
+<text class="txt mid muted" x="190" y="109">✗</text>
+<rect class="box plain" x="230" y="86" width="80" height="36"/>
+<text class="txt mid muted" x="270" y="109">✗</text>
+<text class="txt bold mid" x="52" y="145">e</text>
+<rect class="box plain" x="70" y="122" width="80" height="36"/>
+<text class="txt mid muted" x="110" y="145">✗</text>
+<rect class="box plain" x="150" y="122" width="80" height="36"/>
+<text class="txt mid muted" x="190" y="145">✗</text>
+<rect class="box plain" x="230" y="122" width="80" height="36"/>
+<text class="txt mid muted" x="270" y="145">✗</text>
+<rect class="box c5" x="310" y="122" width="80" height="36"/>
+<text class="txt small mid c5" x="350" y="144">✗1 (a–e)</text>
+<text class="txt bold mid" x="52" y="181">f</text>
+<rect class="box plain" x="70" y="158" width="80" height="36"/>
+<text class="txt mid muted" x="110" y="181">✗</text>
+<rect class="box plain" x="150" y="158" width="80" height="36"/>
+<text class="txt mid muted" x="190" y="181">✗</text>
+<rect class="box plain" x="230" y="158" width="80" height="36"/>
+<text class="txt mid muted" x="270" y="181">✗</text>
+<rect class="box c2" x="310" y="158" width="80" height="36"/>
+<text class="txt small mid bold c2" x="350" y="180">✓ e–g</text>
+<rect class="box c5" x="390" y="158" width="80" height="36"/>
+<text class="txt small mid c5" x="430" y="180">✗1 (a–g)</text>
+<text class="txt bold mid" x="52" y="217">g</text>
+<rect class="box plain" x="70" y="194" width="80" height="36"/>
+<text class="txt mid muted" x="110" y="217">✗</text>
+<rect class="box plain" x="150" y="194" width="80" height="36"/>
+<text class="txt mid muted" x="190" y="217">✗</text>
+<rect class="box plain" x="230" y="194" width="80" height="36"/>
+<text class="txt mid muted" x="270" y="217">✗</text>
+<rect class="box c5" x="310" y="194" width="80" height="36"/>
+<text class="txt small mid c5" x="350" y="216">✗1 (a–e)</text>
+<rect class="box c2" x="390" y="194" width="80" height="36"/>
+<text class="txt small mid bold c2" x="430" y="216">✓</text>
+<rect class="box c5" x="470" y="194" width="80" height="36"/>
+<text class="txt small mid c5" x="510" y="216">✗1 (a–g)</text>
+<text class="txt bold mid" x="110" y="250">a</text>
+<text class="txt bold mid" x="190" y="250">b</text>
+<text class="txt bold mid" x="270" y="250">c</text>
+<text class="txt bold mid" x="350" y="250">d</text>
+<text class="txt bold mid" x="430" y="250">e</text>
+<text class="txt bold mid" x="510" y="250">f</text>
+  <rect class="box plain" x="572" y="30" width="18" height="14"/><text class="txt tiny" x="596" y="41">outputs differ</text>
+  <rect class="box c5" x="572" y="54" width="18" height="14"/><text class="txt tiny" x="596" y="65">✗k: crossed in pass k</text>
+  <rect class="box c2" x="572" y="78" width="18" height="14"/><text class="txt tiny" x="596" y="89">✓: equivalent</text>
+  <text class="txt small" x="572" y="124">d ≡ f needs e ≡ g;</text>
+  <text class="txt small" x="572" y="142">e ≡ g needs nothing</text>
+  <text class="txt small" x="572" y="160">(identical rows).</text>
+  <text class="txt small bold" x="572" y="186">Classes: {a} {b} {c}</text>
+  <text class="txt small bold" x="572" y="204">{d, f} {e, g} → 5 states</text>
+</svg>
+<figcaption>Implication chart for the same table. In pass 1, a–b (needs b–d), a–c (b–d), d–e, d–g (a–e) and e–f, f–g (a–g) are crossed;
+in pass 2, b–c (needs a–c) is crossed; pass 3 crosses nothing.</figcaption>
+</figure>
+
+<p><b>Example (Kohavi-style 6-state table, three refinements).</b> A: E/0 D/1 · B: F/0 D/0 · C: E/0 B/1 · D: F/0 B/0 · E: C/0 F/1 ·
+F: B/0 C/0. P<sub>1</sub> = {A, C, E} {B, D, F}; F → C on x = 1 leaves block 2, so P<sub>2</sub> = {A, C, E} {B, D} {F}; E → F on x = 1, so
+P<sub>3</sub> = {A, C} {B, D} {E} {F} = P<sub>4</sub>. <b>4 states</b> (A ≡ C, B ≡ D).</p>
+<div class="fsm-min" data-show="partition chart" data-title="Six states → 4 (A ≡ C, B ≡ D)">A: E/0 D/1
+B: F/0 D/0
+C: E/0 B/1
+D: F/0 B/0
+E: C/0 F/1
+F: B/0 C/0</div>
+
+<p><b>Example (Moore table).</b> A[0]: B C · B[0]: D E · C[0]: E D · D[1]: A A · E[1]: A A. P<sub>0</sub> = {A, B, C} {D, E};
+A goes to {B, C} (block 1) but B, C go to block 2: P<sub>1</sub> = {A} {B, C} {D, E} = P<sub>2</sub>. <b>3 states</b>.</p>
+<div class="fsm-min" data-show="partition chart" data-title="Moore table: 5 → 3 states">A [0]: B C
+B [0]: D E
+C [0]: E D
+D [1]: A A
+E [1]: A A</div>
+
+<div class="callout note">
+  <div class="callout-title">Incompletely specified machines</div>
+  <p>If some next states or outputs are don't cares, "equivalence" is replaced by <strong>compatibility</strong>: p and q are compatible if their
+  outputs agree wherever both are specified and their implied next-state pairs are compatible. Compatibility is <em>not</em> transitive
+  (a ~ b and b ~ c do not give a ~ c), so the classes may overlap. Minimisation finds the maximal compatibles (e.g. with the same implication
+  chart), then chooses a smallest collection that covers every state and is closed (every implied pair lies inside some chosen class).
+  The minimal machine need not be unique, and the partition method cannot be used directly. (The widgets here accept completely specified
+  tables only.)</p>
+</div>
+
+<div class="callout trap">
+  <div class="callout-title">Minimisation traps</div>
+  <ul>
+    <li>Same next states but different outputs: <em>not</em> equivalent. Same outputs and same next states: equivalent at once.</li>
+    <li>For a Mealy machine compare the whole output row (all inputs), not one column.</li>
+    <li>Equivalent states can point to each other (A → B, B → A); that is allowed: assume equivalence unless an implied pair is crossed.</li>
+    <li>Unreachable states are removed separately: minimisation merges equivalent states, it does not delete states that cannot be reached
+    from the start state.</li>
+  </ul>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="counting">
+<h2>Counting states, flip-flops and assignments; unused states</h2>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Quantity</th><th>Formula</th><th>Example</th></tr></thead>
+<tbody>
+<tr><td>Flip-flops for s states (binary / Gray)</td><td>⌈log<sub>2</sub> s⌉</td><td>s = 5 → 3; s = 9 → 4; s = 16 → 4</td></tr>
+<tr><td>Flip-flops, one-hot</td><td>s</td><td>s = 5 → 5</td></tr>
+<tr><td>Maximum states with n FFs</td><td>2<sup>n</sup></td><td>n = 3 → 8</td></tr>
+<tr><td>Unused codes (binary)</td><td>2<sup>⌈log₂ s⌉</sup> − s</td><td>s = 5 → 3 unused codes</td></tr>
+<tr><td>Assignments (total)</td><td>2<sup>n</sup>! / (2<sup>n</sup> − s)!</td><td>s = 4, n = 2 → 24</td></tr>
+<tr><td>Distinct assignments</td><td>(2<sup>n</sup> − 1)! / ((2<sup>n</sup> − s)! n!)</td><td>s = 4, n = 2 → 3; s = 5, n = 3 → 140</td></tr>
+<tr><td>Detector, pattern length L</td><td>Mealy L, Moore L + 1</td><td>1011 → 4 / 5</td></tr>
+<tr><td>Divisibility by k (MSB first)</td><td>k states suffice; minimal = k for odd k</td><td>k = 5 → 5; k = 4 → 3; k = 6 → 4</td></tr>
+<tr><td>Machines with s states, 1 binary input, binary Moore output</td><td>s<sup>2s</sup> · 2<sup>s</sup> (labelled, fixed start)</td><td>s = 2 → 2<sup>4</sup> · 4 = 64</td></tr>
+</tbody></table></div>
+
+<div class="callout def">
+  <div class="callout-title">Unused states, self-starting, lock-out</div>
+  <p>With n flip-flops and s &lt; 2<sup>n</sup> states, 2<sup>n</sup> − s codes are <strong>unused</strong>. At power-up the register may hold any
+  code. A design is <strong>self-starting</strong> (self-correcting) if from every unused state the machine reaches the intended state set
+  within a few clocks. If some unused states only lead among themselves (a separate cycle, as 010 ↔ 110 in Example 5), the machine suffers
+  <strong>lock-out</strong>. Treating unused codes as don't cares gives the cheapest logic, but you must then re-analyse to see where they go;
+  if that is unacceptable, assign their next state explicitly (for example to the reset state) and redo the K-maps.</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="classic">
+<h2>Classic machines: serial adder, parity checker, divisibility</h2>
+
+<h3>Serial adder (Mealy, 2 states)</h3>
+<p>Two numbers arrive one bit pair per clock, LSB first. The only thing to remember is the carry, so the machine has two states (carry 0,
+carry 1) held in one D flip-flop: <span class="fx">s = a ⊕ b ⊕ C</span> (Mealy output), <span class="fx">C⁺ = ab + aC + bC</span>.</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 720 260" role="img" aria-label="Serial adder: full adder plus carry flip-flop">
+  <rect class="box c1" x="10" y="38" width="170" height="36" rx="5"/><text class="txt small mid" x="95" y="61">shift register A (LSB first)</text>
+  <rect class="box c1" x="10" y="92" width="170" height="36" rx="5"/><text class="txt small mid" x="95" y="115">shift register B (LSB first)</text>
+  <polyline class="wire" points="180,56 240,56 240,72 300,72" marker-end="url(#arr)"/><text class="txt mono small" x="270" y="66">a</text>
+  <line class="wire" x1="180" y1="110" x2="300" y2="110" marker-end="url(#arr)"/><text class="txt mono small" x="270" y="104">b</text>
+  <rect class="box c3" x="300" y="50" width="100" height="110" rx="6"/>
+  <text class="txt bold mid" x="350" y="98">full</text><text class="txt bold mid" x="350" y="116">adder</text>
+  <text class="txt tiny" x="306" y="146">cin</text>
+  <line class="wire" x1="400" y1="80" x2="520" y2="80" marker-end="url(#arr)"/><text class="txt mono small" x="440" y="73">s = a ⊕ b ⊕ C</text>
+  <rect class="box c4" x="520" y="62" width="180" height="36" rx="5"/><text class="txt small mid" x="610" y="85">sum shift register</text>
+  <polyline class="wire" points="400,130 420,130 420,190 440,190" marker-end="url(#arr)"/><text class="txt mono tiny" x="426" y="150">cout</text>
+  <rect class="box c2" x="440" y="165" width="60" height="50" rx="4"/>
+  <text class="txt small" x="446" y="194">D</text><text class="txt small end" x="494" y="182">Q</text><text class="txt bold mid" x="470" y="160">C</text>
+  <polyline class="ln thin" points="440,202 447,207 440,212"/>
+  <polyline class="wire" points="500,178 520,178 520,240 280,240 280,144 300,144" marker-end="url(#arr)"/>
+  <text class="txt tiny muted" x="300" y="234">carry fed back to cin</text>
+  <polyline class="wire" points="425,207 440,207"/><text class="txt tiny muted" x="396" y="211">clk</text>
+</svg>
+<figcaption>Serial adder: one full adder and one flip-flop replace an n-bit ripple adder; addition takes n clocks.</figcaption>
+</figure>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>C</th><th>ab = 00</th><th>01</th><th>10</th><th>11</th></tr></thead>
+<tbody>
+<tr><td>0</td><td>0 / 0</td><td>0 / 1</td><td>0 / 1</td><td>1 / 0</td></tr>
+<tr><td>1</td><td>0 / 1</td><td>1 / 0</td><td>1 / 0</td><td>1 / 1</td></tr>
+</tbody></table></div>
+<p>Entries are C⁺ / s. Example: 6 + 7 with a = 0110, b = 0111 fed LSB first as ab = 01, 11, 11, 00 gives s = 1, 0, 1, 1 (LSB first) =
+1101<sub>2</sub> = 13 and final carry 0.</p>
+<div class="seq-sim" data-start="0" data-in="01 11 11 00" data-show="eq table run" data-title="Serial adder: 6 + 7, bit pairs ab LSB first">input a b
+ff C: D = a b + a C + b C
+out s = a ^ b ^ C</div>
+
+<h3>Parity checker (Moore, 2 states)</h3>
+<p>Output 1 when the number of 1s received so far is odd. States E (even, output 0) and O (odd, output 1); a 1 toggles, a 0 holds: one
+T flip-flop with <span class="fx">T = x</span>, <span class="fx">z = P</span>. For x = 1101 the state goes 0 → 1 → 0 → 0 → 1: three 1s,
+odd parity at the end.</p>
+<div class="seq-sim" data-start="0" data-in="1101" data-show="eq table diagram run" data-title="Odd-parity checker: T = x, z = P">input x
+ff P: T = x
+out z = P</div>
+
+<h3>Divisibility machine (number mod k, MSB first)</h3>
+<p>Reading a binary number MSB first, appending bit b to a number N gives 2N + b, so its remainder r becomes
+<span class="fx">r′ = (2r + b) mod k</span>. States R<sub>0</sub> … R<sub>k−1</sub> (Moore), output 1 in R<sub>0</sub>, start in R<sub>0</sub>.</p>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>mod 3</th><th>b = 0</th><th>b = 1</th><th>output</th></tr></thead>
+<tbody>
+<tr><td>R0</td><td>R0</td><td>R1</td><td>1</td></tr>
+<tr><td>R1</td><td>R2</td><td>R0</td><td>0</td></tr>
+<tr><td>R2</td><td>R1</td><td>R2</td><td>0</td></tr>
+</tbody></table></div>
+<p>1001 (= 9): R0 → R1 → R2 → R1 → R0, accepted. 110110 (= 54): R1, R0, R0, R1, R0, R0 → accepted.</p>
+<div class="fsm-min" data-show="partition" data-title="Divisible by 3 (MSB first): 3 states, already minimal">R0 [1]: R0 R1
+R1 [0]: R2 R0
+R2 [0]: R1 R2</div>
+
+<p>The k-state machine is always correct, but not always minimal. For k = 6: R1 goes to (2·1 + b) mod 6 = 2, 3 and R4 goes to
+(8 + b) mod 6 = 2, 3, the same next states with the same output, so R1 ≡ R4; likewise R2 and R5 both go to 4, 5. Result: 4 states.</p>
+<div class="fsm-min" data-show="partition" data-title="Divisible by 6 (MSB first): 6 → 4 states">R0 [1]: R0 R1
+R1 [0]: R2 R3
+R2 [0]: R4 R5
+R3 [0]: R0 R1
+R4 [0]: R2 R3
+R5 [0]: R4 R5</div>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>k</th><th>2</th><th>3</th><th>4</th><th>5</th><th>6</th><th>7</th><th>8</th><th>10</th><th>12</th></tr></thead>
+<tbody><tr><td>minimal states</td><td>2</td><td>3</td><td>3</td><td>5</td><td>4</td><td>7</td><td>4</td><td>6</td><td>5</td></tr></tbody>
+</table></div>
+<p>Pattern for the k in the table (each checked with the minimiser): for k = 2<sup>m</sup> · q with q odd, the minimum is q + m. Odd k needs all k states; a power of two
+2<sup>m</sup> needs m + 1 (only the last m bits matter).</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="worked">
+<h2>Worked GATE-style problems</h2>
+
+<div class="q nat" data-answer="5">
+  <div class="q-head"><span class="q-num">W1</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>The minimum number of states of a Moore machine that outputs 1 whenever the input sequence 1011 has just been received (overlapping
+  allowed) is ____.</p>
+  <details class="solution"><summary>Solution</summary><div><p>States remember the matched prefix: ε, 1, 10, 101, and a Moore machine needs one
+  more state, "1011 just seen", to carry the output 1. All five are pairwise distinguishable (L + 1 rule). <span class="ans">5</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="3">
+  <div class="q-head"><span class="q-num">W2</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>A Moore machine detects the overlapping sequence 10110. The minimum number of flip-flops needed to implement it is ____.</p>
+  <details class="solution"><summary>Solution</summary><div><p>L = 5, so the Moore machine needs L + 1 = 6 states, and ⌈log<sub>2</sub> 6⌉ = 3 flip-flops.
+  <span class="ans">3</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">W3</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>A circuit has two positive-edge D flip-flops with <span class="fx">D<sub>A</sub> = Ax + Bx</span>, <span class="fx">D<sub>B</sub> = A′x</span> and output
+  <span class="fx">y = (A + B)x′</span>. Starting in AB = 00, the input 1101100 is applied (one bit per clock). The output sequence is</p>
+  <ol class="opts"><li>0010010</li><li>0001001</li><li>0100100</li><li>0010011</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Use the state table of Example 1. 00 —1→ 01 (y 0) —1→ 11 (0) —0→ 00 (y = 1, since A + B = 1 and x = 0)
+  —1→ 01 (0) —1→ 11 (0) —0→ 00 (1) —0→ 00 (0, already in 00). y = 0010010. <span class="ans">A</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">W4</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>JK flip-flops A and B are driven by <span class="fx">J<sub>A</sub> = x</span>, <span class="fx">K<sub>A</sub> = B</span>,
+  <span class="fx">J<sub>B</sub> = Ax′</span>, <span class="fx">K<sub>B</sub> = 1</span>. The next-state equations are</p>
+  <ol class="opts"><li>A⁺ = x + B′, B⁺ = Ax′</li><li>A⁺ = A′x + AB, B⁺ = AB′x′</li><li>A⁺ = A′x + AB′, B⁺ = AB′x′</li><li>A⁺ = Ax + B′, B⁺ = A′x′</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>A⁺ = J<sub>A</sub>A′ + K<sub>A</sub>′A = xA′ + B′A. B⁺ = J<sub>B</sub>B′ + K<sub>B</sub>′B = Ax′B′ + 0 = AB′x′.
+  <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W5</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>For the circuit of W4 with output <span class="fx">z = AB′x′</span>, starting at AB = 00 with input 1101001, the sequence of states visited
+  (including the start) and the output are</p>
+  <ol class="opts"><li>00 10 11 00 00 00 10 11; z = 0010000</li><li>00 10 10 11 00 00 00 10; z = 0010000</li><li>00 10 10 11 00 00 00 10; z = 0100000</li><li>00 10 11 10 00 00 01 10; z = 0010001</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Use A⁺ = A′x + AB′, B⁺ = AB′x′. 00, x = 1 → 10. 10, x = 1 → A⁺ = 0 + 1 = 1, B⁺ = 0 → 10.
+  10, x = 0 → A⁺ = 1, B⁺ = 1 → 11, and z = AB′x′ = 1 on this clock. 11, x = 1 → A⁺ = 0, B⁺ = 0 → 00. 00, x = 0 → 00; 00, x = 0 → 00;
+  00, x = 1 → 10. States 00 10 10 11 00 00 00 10, z = 0010000. (State 01 is never reached from 00.) <span class="ans">B</span>.</p></div></details>
+</div>
+<div class="seq-sim" data-start="00" data-in="1101001" data-show="eq table run" data-title="W4–W5 checked">input x
+ff A: JK J = x, K = B
+ff B: JK J = A x', K = 1
+out z = A B' x'</div>
+
+<div class="q nat" data-answer="4">
+  <div class="q-head"><span class="q-num">W6</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>A Mealy machine has the table (next state/output for x = 0, x = 1): A: E/0 D/1 · B: F/0 D/0 · C: E/0 B/1 · D: F/0 B/0 · E: C/0 F/1 ·
+  F: B/0 C/0. The number of states in the minimal equivalent machine is ____.</p>
+  <details class="solution"><summary>Solution</summary><div><p>P<sub>1</sub> = {A, C, E} {B, D, F}. P<sub>2</sub>: F → C on x = 1 (block 1) while B, D → D, B (block 2): {A, C, E} {B, D} {F}.
+  P<sub>3</sub>: E → F on x = 1 while A, C → D, B: {A, C} {E} {B, D} {F}. P<sub>4</sub> = P<sub>3</sub>. <span class="ans">4</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="3">
+  <div class="q-head"><span class="q-num">W7</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>Minimise the Mealy machine A: B/0 C/1 · B: A/0 D/1 · C: E/0 A/0 · D: E/0 B/0 · E: D/0 A/1. The number of states is ____.</p>
+  <details class="solution"><summary>Solution</summary><div><p>Output rows: A, B, E give (0, 1); C, D give (0, 0). P<sub>1</sub> = {A, B, E} {C, D}.
+  Next-state blocks: A → (B, C) = (1, 2), B → (A, D) = (1, 2), E → (D, A) = (2, 1): split E. P<sub>2</sub> = {A, B} {E} {C, D}; C → (E, A),
+  D → (E, B) stay together, A, B stay together. P<sub>3</sub> = P<sub>2</sub>: A ≡ B, C ≡ D. <span class="ans">3</span>.</p></div></details>
+</div>
+<div class="fsm-min" data-show="partition chart" data-title="W7 checked: 5 → 3">A: B/0 C/1
+B: A/0 D/1
+C: E/0 A/0
+D: E/0 B/0
+E: D/0 A/1</div>
+
+<div class="q nat" data-answer="5">
+  <div class="q-head"><span class="q-num">W8</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>The minimum number of states of a DFA / Moore machine that reads a binary number MSB first and outputs 1 iff the number read so far is
+  divisible by 5 is ____.</p>
+  <details class="solution"><summary>Solution</summary><div><p>Track r = N mod 5 with r′ = (2r + b) mod 5. Appending a bit string w maps r to (2<sup>|w|</sup>r + w) mod 5, a one-to-one map
+  because 2 is invertible mod 5. So two different remainders always stay different: a suffix that takes one of them to 0 takes the other
+  elsewhere, and every pair is distinguishable. All 5 states are needed.
+  <span class="ans">5</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="3">
+  <div class="q-head"><span class="q-num">W9</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Same as W8 but for divisibility by 4. The minimum number of states is ____.</p>
+  <details class="solution"><summary>Solution</summary><div><p>N is divisible by 4 iff its last two bits are 00. The four remainder states R0 … R3 have
+  R1: R2 R3 and R3: (6 mod 4, 7 mod 4) = R2 R3 with the same output 0, so R1 ≡ R3. Minimal: {R0}, {R2}, {R1, R3} (states "ends in 00",
+  "ends in 0 but not 00", "ends in 1"). <span class="ans">3</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="4">
+  <div class="q-head"><span class="q-num">W10</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>The Mealy machine P: Q/0 R/1 · Q: P/1 R/0 · R: R/1 Q/0 is converted to an equivalent Moore machine (ignore the output of the reset
+  state). The minimum number of states of the Moore machine is ____.</p>
+  <details class="solution"><summary>Solution</summary><div><p>Incoming outputs: P ← Q/1 only → P1. Q ← P/0, R/0 → Q0. R ← P/1, R/1, Q/0 → split into R0 and R1.
+  Moore: P1[1]: Q0 R1 · Q0[0]: P1 R0 · R0[0]: R1 Q0 · R1[1]: R1 Q0. Partition: P<sub>0</sub> = {P1, R1} {Q0, R0}; P1 → (Q0, R1) and
+  R1 → (R1, Q0) differ; Q0 → (P1, R0) and R0 → (R1, Q0) differ, so nothing merges. <span class="ans">4</span>.</p></div></details>
+</div>
+<div class="fsm-min" data-show="partition" data-title="W10 checked: the Moore machine is already minimal">P1 [1]: Q0 R1
+Q0 [0]: P1 R0
+R0 [0]: R1 Q0
+R1 [1]: R1 Q0</div>
+
+<div class="q nat" data-answer="5">
+  <div class="q-head"><span class="q-num">W11</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Three D flip-flops with <span class="fx">D<sub>A</sub> = B</span>, <span class="fx">D<sub>B</sub> = A′C′</span>, <span class="fx">D<sub>C</sub> = A</span> start in
+  ABC = 000. The number of distinct states the circuit cycles through is ____.</p>
+  <details class="solution"><summary>Solution</summary><div><p>000 → 010 → 110 → 101 → 001 → 000. <span class="ans">5</span> (see Example 4; the circuit is
+  self-starting).</p></div></details>
+</div>
+
+<div class="q mcq msq" data-answer="A,C,D">
+  <div class="q-head"><span class="q-num">W12</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>JK flip-flops A, B, C have <span class="fx">J<sub>A</sub> = K<sub>A</sub> = B</span>, <span class="fx">J<sub>B</sub> = C′, K<sub>B</sub> = C</span>,
+  <span class="fx">J<sub>C</sub> = K<sub>C</sub> = B′</span>. Which statements are true?</p>
+  <ol class="opts"><li>From 000 the circuit goes through 6 distinct states.</li><li>The circuit is self-starting.</li><li>State 010 goes to 110.</li><li>B⁺ = C′.</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>A⁺ = A ⊕ B, B⁺ = C′ (K = J′), C⁺ = C ⊕ B′. From 000: 011, 101, 100, 111, 001, 000: six states (A true).
+  010: A⁺ = 1, B⁺ = 1, C⁺ = 0 → 110 (C true), and 110 → 010: a lock-out loop, so B is false. D true. <span class="ans">A, C, D</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="140">
+  <div class="q-head"><span class="q-num">W13</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>A 5-state machine is implemented with the minimum number of flip-flops. Counting two assignments as the same if one is obtained from the
+  other by permuting the flip-flops or complementing some of them, the number of distinct state assignments is ____.</p>
+  <details class="solution"><summary>Solution</summary><div><p>n = 3, 2<sup>n</sup> = 8. Distinct = (2<sup>n</sup> − 1)! / ((2<sup>n</sup> − s)! · n!) = 7! / (3! · 3!) = 5040 / 36 =
+  <span class="ans">140</span>. (Total assignments 8!/3! = 6720; dividing by the 2<sup>3</sup> · 3! = 48 symmetries gives 140.)</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">W14</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>T flip-flops A, B with <span class="fx">T<sub>A</sub> = Bx</span>, <span class="fx">T<sub>B</sub> = x</span> and output <span class="fx">y = AB</span>, reset to 00.
+  The circuit</p>
+  <ol class="opts"><li>is a Mealy machine that detects 11</li><li>counts clock pulses modulo 4 regardless of x</li><li>outputs 1 after every fourth 1 on x</li><li>counts the 1s on x modulo 4 and outputs 1 while the count is 3</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>x = 0: no toggles (hold). x = 1: B toggles each clock and A toggles when B = 1, a 2-bit up count.
+  y = AB has no x, so it is a Moore output, 1 in state 11 (count 3). Option C is wrong: the output is 1 after the 3rd, 7th, … one, not the 4th.
+  <span class="ans">D</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">W15</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>A serial adder (full adder + one carry D flip-flop, carry reset to 0) receives a = 1101 and b = 0011, both LSB first over 4 clocks. The sum
+  bits produced (in the order produced) and the final carry are</p>
+  <ol class="opts"><li>0000, carry 0</li><li>1000, carry 1</li><li>0000, carry 1</li><li>0001, carry 1</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>a = 13, b = 3; the bit pairs LSB first are ab = 11, 01, 10, 10. Clock 1: 1 + 1 + 0 = 10 → s = 0, C = 1;
+  clocks 2–4: 1 + 0 + 1 → s = 0, C = 1 each time. Sum bits 0000, carry 1: 13 + 3 = 16 = 1 0000<sub>2</sub>. <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="4">
+  <div class="q-head"><span class="q-num">W16</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>An overlapping Mealy detector for 1010 receives 1010101010. The number of clock cycles in which the output is 1 is ____.</p>
+  <details class="solution"><summary>Solution</summary><div><p>After a detection the machine keeps "10" (the longest proper suffix that is a prefix), so every
+  further "10" completes the pattern: detections after bits 4, 6, 8, 10, output 0001010101. <span class="ans">4</span> (non-overlapping: 2, after
+  bits 4 and 8).</p></div></details>
+</div>
+<div class="seq-detect" data-pattern="1010" data-type="mealy" data-overlap="1" data-in="1010101010" data-title="W16 checked"></div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W17</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>The overlapping Mealy 101 detector is built with D flip-flops A, B using S0 = 00, S1 = 01, S2 = 10 (11 is a don't care). The minimal
+  equations are</p>
+  <ol class="opts"><li>D<sub>A</sub> = Bx, D<sub>B</sub> = x′, z = Ax</li><li>D<sub>A</sub> = Bx′, D<sub>B</sub> = x, z = Ax</li><li>D<sub>A</sub> = A′Bx′, D<sub>B</sub> = x, z = ABx</li><li>D<sub>A</sub> = Bx′, D<sub>B</sub> = A′x, z = Bx</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>A⁺ = 1 only for S1 on 0 (m2) → with d(6, 7), D<sub>A</sub> = Bx′. B⁺ = 1 on every 1 (m1, m3, m5) →
+  D<sub>B</sub> = x. z = 1 only for S2 on 1 (m5) → z = Ax. (Design 1.) <span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">W18</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>The overlapping Mealy 110 detector (S0: S0/0 S1/0 · S1: S0/0 S2/0 · S2: S0/1 S2/0) uses JK flip-flops A, B with S0 = 00, S1 = 01,
+  S2 = 11. The minimal JK input equations are</p>
+  <ol class="opts"><li>J<sub>A</sub> = Bx, K<sub>A</sub> = x′, J<sub>B</sub> = x, K<sub>B</sub> = x′</li><li>J<sub>A</sub> = Bx, K<sub>A</sub> = x, J<sub>B</sub> = x, K<sub>B</sub> = 1</li><li>J<sub>A</sub> = x, K<sub>A</sub> = B′, J<sub>B</sub> = x, K<sub>B</sub> = x′</li><li>J<sub>A</sub> = Bx′, K<sub>A</sub> = x′, J<sub>B</sub> = A′x, K<sub>B</sub> = x′</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Excitation: A goes 0 → 1 only from 01 on x = 1 (J<sub>A</sub> = 1 at m3), 1 → 0 from 11 on x = 0
+  (K<sub>A</sub> = 1 at m6), with 10 (m4, m5) don't care → J<sub>A</sub> = Bx, K<sub>A</sub> = x′. B is set on every 1 and reset on every 0 → J<sub>B</sub> = x,
+  K<sub>B</sub> = x′ (B behaves as a D flip-flop with D = x). Output z = Ax′. (Design 2.) <span class="ans">A</span>.</p></div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="practice">
+<h2>Practice set</h2>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P1</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Which statement is true?</p>
+  <ol class="opts"><li>A Moore output can change between clock edges when the input changes.</li><li>A Mealy output depends only on the present state.</li><li>For the same input–output behaviour a Moore machine never needs fewer states than a Mealy machine.</li><li>A Mealy output appears one clock later than the corresponding Moore output.</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>A, B and D describe the opposite model. Any Moore machine converts to a Mealy machine with the same
+  number of states (or fewer after minimisation), so Moore ≥ Mealy. <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="5">
+  <div class="q-head"><span class="q-num">P2</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Minimum number of states of a Moore machine detecting the overlapping sequence 1101: ____.</p>
+  <details class="solution"><summary>Solution</summary><div><p>L + 1 = 4 + 1 = <span class="ans">5</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="5">
+  <div class="q-head"><span class="q-num">P3</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Minimum number of states of a Mealy machine detecting the overlapping sequence 11011: ____.</p>
+  <details class="solution"><summary>Solution</summary><div><p>Mealy needs one state per proper prefix: ε, 1, 11, 110, 1101 → <span class="ans">5</span>.
+  (After a detection it keeps "11" and continues in S2.)</p></div></details>
+</div>
+
+<div class="q nat" data-answer="4">
+  <div class="q-head"><span class="q-num">P4</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>A minimal machine has 11 states. The minimum number of flip-flops needed is ____.</p>
+  <details class="solution"><summary>Solution</summary><div><p>2<sup>3</sup> = 8 &lt; 11 ≤ 16 = 2<sup>4</sup> → <span class="ans">4</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="5">
+  <div class="q-head"><span class="q-num">P5</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>A Mealy machine outputs 1 whenever the last two inputs were 11 (overlapping). For input 0111101110 the number of 1s in the output is ____.</p>
+  <details class="solution"><summary>Solution</summary><div><p>Every 1 that follows a 1 gives z = 1: output 0011100110 → <span class="ans">5</span>.
+  (Non-overlapping would give 0010100100, three 1s.)</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P6</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>A <em>non-overlapping</em> Mealy 101 detector receives 10101. Its output sequence is</p>
+  <ol class="opts"><li>00101</li><li>00100</li><li>00001</li><li>01010</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Detection at bit 3; the machine restarts in S0, so bits 4–5 ("01") cannot complete a new 101.
+  Overlapping would give 00101. <span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="3">
+  <div class="q-head"><span class="q-num">P7</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>Moore machine: A[0]: B C · B[0]: D A · C[0]: E A · D[1]: A B · E[1]: A C (next states for x = 0, 1). The number of states after
+  minimisation is ____.</p>
+  <details class="solution"><summary>Solution</summary><div><p>P<sub>0</sub> = {A, B, C} {D, E}. A → (B, C) stays in block 1 for both inputs; B → (D, A), C → (E, A)
+  go to (2, 1): split A off. P<sub>1</sub> = {A} {B, C} {D, E}; D → (A, B), E → (A, C) and B, C are now one block, so no further split.
+  <span class="ans">3</span> (B ≡ C, D ≡ E).</p></div></details>
+</div>
+<div class="fsm-min" data-show="partition" data-title="P7 checked">A [0]: B C
+B [0]: D A
+C [0]: E A
+D [1]: A B
+E [1]: A C</div>
+
+<div class="q nat" data-answer="5">
+  <div class="q-head"><span class="q-num">P8</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>The minimum number of states of a machine that reads a binary number MSB first and accepts iff it is divisible by 12 is ____.</p>
+  <details class="solution"><summary>Solution</summary><div><p>12 = 2<sup>2</sup> · 3: the number must end in 00 and be divisible by 3. Minimum = q + m = 3 + 2 =
+  <span class="ans">5</span> (the 12 remainder states merge into 5 classes; checked with the minimiser).</p></div></details>
+</div>
+
+<div class="q nat" data-answer="3">
+  <div class="q-head"><span class="q-num">P9</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>The mod-5 machine (r′ = (2r + b) mod 5, start r = 0) reads 10111 MSB first. The final state is R<sub>r</sub> with r = ____.</p>
+  <details class="solution"><summary>Solution</summary><div><p>r: 1, 2, 5 mod 5 = 0, 1, 3. Check: 10111<sub>2</sub> = 23 = 4·5 + 3. <span class="ans">3</span>.</p></div></details>
+</div>
+
+<div class="q mcq msq" data-answer="A,C,D">
+  <div class="q-head"><span class="q-num">P10</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>For a completely specified machine, which statements are true?</p>
+  <ol class="opts"><li>States that are k-equivalent for every k are equivalent.</li><li>Two states with identical next-state entries are always equivalent.</li><li>State equivalence is transitive.</li><li>If p ≡ q, then for every input their next states are equivalent.</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>B fails when the outputs differ. A is the definition, C makes equivalence classes possible, D is
+  the recursive characterisation used by the implication chart. <span class="ans">A, C, D</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P11</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>T flip-flops A, B: <span class="fx">T<sub>A</sub> = A′x + B</span>, <span class="fx">T<sub>B</sub> = Ax′</span>, output <span class="fx">z = A ⊕ B ⊕ x</span>
+  (Mealy). From AB = 00 with input 1011 the output sequence is</p>
+  <ol class="opts"><li>1110</li><li>1011</li><li>1100</li><li>0110</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>00, x = 1: z = 1; T<sub>A</sub> = 1, T<sub>B</sub> = 0 → 10. 10, x = 0: z = 1; T<sub>A</sub> = 0, T<sub>B</sub> = 1 → 11.
+  11, x = 1: z = 1; T<sub>A</sub> = 1, T<sub>B</sub> = 0 → 01. 01, x = 1: z = 0 ⊕ 1 ⊕ 1 = 0; T<sub>A</sub> = 1, T<sub>B</sub> = 0 → 11. z = 1110.
+  <span class="ans">A</span>.</p></div></details>
+</div>
+<div class="seq-sim" data-start="00" data-in="1011" data-show="eq table run" data-title="P11 checked">input x
+ff A: T = A' x + B
+ff B: T = A x'
+out z = A ^ B ^ x</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">P12</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>A T flip-flop A has <span class="fx">T<sub>A</sub> = Bx</span>. Its next-state equation is</p>
+  <ol class="opts"><li>A⁺ = Bx</li><li>A⁺ = A + Bx</li><li>A⁺ = A′Bx</li><li>A⁺ = AB′ + Ax′ + A′Bx</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>A⁺ = T ⊕ A = A ⊕ Bx = A(Bx)′ + A′Bx = AB′ + Ax′ + A′Bx. <span class="ans">D</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="4">
+  <div class="q-head"><span class="q-num">P13</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>A 7-state controller is built once with one-hot encoding and once with binary encoding. One-hot uses ____ more flip-flops.</p>
+  <details class="solution"><summary>Solution</summary><div><p>One-hot: 7; binary: ⌈log<sub>2</sub> 7⌉ = 3. Difference <span class="ans">4</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P14</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>For the circuit of W4 (A⁺ = A′x + AB′, B⁺ = AB′x′) started in 00, which state can never be reached?</p>
+  <ol class="opts"><li>10</li><li>01</li><li>11</li><li>every state is reachable</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>B⁺ = 1 needs A = 1 and B = 0, and then A⁺ = AB′ = 1 as well, so B becomes 1 only together with A
+  (state 11). 01 is unreachable. <span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P15</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>An odd-parity checker (T flip-flop with T = x, output z = Q, reset to 0) receives 1101. The output after each of the four clocks is</p>
+  <ol class="opts"><li>1101</li><li>0100</li><li>1001</li><li>1011</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Q toggles on each 1: after the clocks Q = 1, 0, 0, 1 (1s seen: 1, 2, 2, 3). 0100 is the output
+  of the present state before each clock. <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q mcq msq" data-answer="A,B,D">
+  <div class="q-head"><span class="q-num">P16</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>For <span class="fx">D<sub>A</sub> = B</span>, <span class="fx">D<sub>B</sub> = A′C′</span>, <span class="fx">D<sub>C</sub> = A</span>, which are true?</p>
+  <ol class="opts"><li>The main cycle has 5 states.</li><li>From 011 the cycle is entered after two clocks.</li><li>The circuit has a lock-out state.</li><li>111 goes to 101.</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Cycle 000 → 010 → 110 → 101 → 001 (A). 011 → 100 → 001 (B: 100 is not in the cycle, 001 is).
+  All unused states reach the cycle, so no lock-out (C false). 111: A⁺ = 1, B⁺ = 0, C⁺ = 1 (D). <span class="ans">A, B, D</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="3">
+  <div class="q-head"><span class="q-num">P17</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Number of distinct state assignments (up to permuting and complementing flip-flops) for a 3-state machine with 2 flip-flops: ____.</p>
+  <details class="solution"><summary>Solution</summary><div><p>(2<sup>2</sup> − 1)! / ((4 − 3)! · 2!) = 6 / 2 = <span class="ans">3</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P18</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>A minimal Moore machine with s states is converted to an equivalent Mealy machine and minimised. The Mealy machine has</p>
+  <ol class="opts"><li>at most s states</li><li>exactly s states</li><li>at least s states</li><li>exactly s + 1 states</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>The conversion keeps s states; minimisation can merge states whose rows become equal (Moore 101: 4 → 3).
+  <span class="ans">A</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="6">
+  <div class="q-head"><span class="q-num">P19</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>A Mealy machine has 3 states and a single binary output. The largest number of states its equivalent Moore machine can need (ignoring a
+  separate reset state) is ____.</p>
+  <details class="solution"><summary>Solution</summary><div><p>Each state splits into at most one copy per output value: 3 × 2 = <span class="ans">6</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">P20</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>In Mano's table a: a/0 b/0 · b: c/0 d/0 · c: a/0 d/0 · d: e/0 f/1 · e: a/0 f/1 · f: g/0 f/1 · g: a/0 f/1, the equivalent pairs are</p>
+  <ol class="opts"><li>(b, c) and (d, f)</li><li>(e, g) only</li><li>(a, c), (d, f), (e, g)</li><li>(d, f) and (e, g)</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>e and g have identical rows; d ≡ f needs only e ≡ g. b–c needs a–c, which needs b–d (outputs differ), so
+  both fall. <span class="ans">D</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="3">
+  <div class="q-head"><span class="q-num">P21</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>The Moore circuit <span class="fx">D<sub>A</sub> = Bx′ + AB′x</span>, <span class="fx">D<sub>B</sub> = x</span>, <span class="fx">z = AB</span> starts in 00 and receives
+  1010110101. Counting the output of the present state in each of the 10 clock periods, z is 1 in ____ periods.</p>
+  <details class="solution"><summary>Solution</summary><div><p>States: 00, 01, 10, 11, 10, 11, 01, 10, 11, 10 (→ 11). z = AB = 0001010010: three 1s.
+  The fourth detection (after bit 10) shows only in the 11th period. <span class="ans">3</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P22</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>A Mealy machine has S0: S0/0 S1/0 · S1: S0/0 S2/0 · S2: S0/1 S2/0 (x = 0, x = 1), start S0. It outputs 1 exactly when the input
+  ends with</p>
+  <ol class="opts"><li>011</li><li>110</li><li>100</li><li>111</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>S1 = one 1 seen, S2 = at least two 1s seen (a 1 in S2 stays in S2); a 0 in S2 outputs 1. The input ends
+  in 110 (overlapping detector, Design 2). <span class="ans">B</span>.</p></div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="revision">
+<h2>Traps and quick revision</h2>
+
+<div class="callout trap">
+  <div class="callout-title">Traps that cost marks</div>
+  <ul>
+    <li>Moore detectors need L + 1 states, Mealy L; overlap does not change the count, only the arrows after a detection.</li>
+    <li>A Moore output listed "per clock" starts with the initial state's output: the sequence is the Mealy one shifted right by one.</li>
+    <li>Compute every flip-flop's next value from the old state; never use an already updated FF in the same clock.</li>
+    <li>JK: J = K = 1 toggles, not "invalid" (that is SR with S = R = 1).</li>
+    <li>Number of states of a circuit = states in the cycle reached from the start, not 2<sup>n</sup>; check unused states for lock-out.</li>
+    <li>Divisibility by k needs k states only for odd k: by 4 needs 3, by 6 needs 4, by 8 needs 4.</li>
+    <li>Equal next states but different outputs → not equivalent. For Mealy compare the full output row.</li>
+    <li>Minimisation merges equivalent states; unreachable states are a separate issue.</li>
+    <li>"Distinct state assignments" divides out FF permutations and complements: 3 for 3 or 4 states on 2 FFs, not 24.</li>
+    <li>Mealy → Moore: split by the outputs on <em>incoming</em> arrows (not outgoing).</li>
+  </ul>
+</div>
+
+<div class="quick-rev">
+  <div class="qr-title">Quick revision</div>
+  <ul>
+    <li>Mealy z = λ(S, x) on arrows; Moore z = λ(S) in circles; Moore output lags one clock.</li>
+    <li>Analysis: FF inputs → Q⁺ (D: D; T: T ⊕ Q; JK: JQ′ + K′Q; SR: S + R′Q) → state table → diagram → behaviour.</li>
+    <li>JK row rule: 00 hold, 01 reset, 10 set, 11 toggle. J = K → T FF; K = J′ → D FF.</li>
+    <li>Design: word problem → diagram → table → minimise → assign → excitation → K-maps → circuit → check unused states.</li>
+    <li>Excitation JK: 0→0 0X, 0→1 1X, 1→0 X1, 1→1 X0. T = Q ⊕ Q⁺. D = Q⁺.</li>
+    <li>FFs: ⌈log<sub>2</sub> s⌉ (binary/Gray), s (one-hot); unused codes 2<sup>n</sup> − s become don't cares.</li>
+    <li>Distinct assignments (2<sup>n</sup> − 1)! / ((2<sup>n</sup> − s)! n!): 3 (s = 3, 4; n = 2), 140 (s = 5), 840 (s = 8).</li>
+    <li>Detector for length-L pattern: Mealy L states, Moore L + 1, overlapping or not.</li>
+    <li>Next state of S<sub>k</sub> on c: longest suffix of p<sub>1..k</sub>c that is a prefix of p.</li>
+    <li>Overlapping: after detection go to the longest proper border of p; non-overlapping: back to S0.</li>
+    <li>Equivalent states: same outputs for every input sequence; partition P<sub>0</sub>/P<sub>1</sub> → refine → stop when unchanged.</li>
+    <li>Implication chart: cross output-different pairs, then cross pairs implying crossed pairs, repeat.</li>
+    <li>Incompletely specified: compatibility (not transitive), closed covers, minimal machine may not be unique.</li>
+    <li>Moore → Mealy: label arrows with the destination's output; ≤ s states.</li>
+    <li>Mealy → Moore: split states by incoming output; ≤ s·p states.</li>
+    <li>Self-starting: every unused state reaches the main cycle; otherwise lock-out.</li>
+    <li>Serial adder: 2 states (carry), s = a ⊕ b ⊕ C, C⁺ = ab + aC + bC; n clocks for n bits.</li>
+    <li>Parity checker: 2 states, T FF with T = x.</li>
+    <li>Divisible by k, MSB first: r′ = (2r + b) mod k; minimum k (odd k), m + 1 (k = 2<sup>m</sup>), q + m (k = 2<sup>m</sup>q).</li>
+    <li>Gray-style assignment for chains, one-hot for speed/FPGAs, binary for fewest FFs.</li>
+  </ul>
+</div>
+</section>

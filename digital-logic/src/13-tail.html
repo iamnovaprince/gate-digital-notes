@@ -1,0 +1,197 @@
+<script>
+(function () {
+  var sec = document.getElementById("mock-test"); if (!sec) return;
+  var qs = Array.prototype.slice.call(sec.querySelectorAll(".mq"));
+  /* The mock questions carry the standard q mcq / q nat classes so the page checker counts them; the mock grades them itself,
+     so drop those classes before dl-core.js binds its click-to-check handlers on DOMContentLoaded. */
+  qs.forEach(function (q) { q.classList.remove("mcq", "nat", "msq"); });
+  var N = qs.length, DUR = 90 * 60, KEY = "dl-mock-v1";
+  var CH = { "01": ["Boolean algebra", "01-boolean-algebra.html"], "02": ["Logic gates & circuit analysis", "02-logic-gates.html"],
+    "03": ["Karnaugh maps", "03-karnaugh-maps.html"], "04": ["Tabular method", "04-tabular-method.html"],
+    "05": ["Arithmetic circuits", "05-arithmetic-circuits.html"], "06": ["MUX, decoders & PLDs", "06-mux-decoders-pld.html"],
+    "07": ["Latches & flip-flops", "07-latches-flip-flops.html"], "08": ["Sequential design", "08-sequential-design.html"],
+    "09": ["Counters & registers", "09-counters-registers.html"], "10": ["Number systems & codes", "10-number-systems-codes.html"],
+    "11": ["Signed & fixed point", "11-signed-fixed-point.html"], "12": ["Floating point", "12-floating-point.html"] };
+  var $ = function (id) { return document.getElementById(id); };
+  var timerEl = $("mk-timer"), countEl = $("mk-count"), pal = $("mk-pal"), negEl = $("mk-neg"), resEl = $("mk-result");
+  var startBtn = $("mk-start"), pauseBtn = $("mk-pause"), submitBtn = $("mk-submit"), resetBtn = $("mk-reset");
+  function fresh() { return { started: false, paused: false, submitted: false, elapsed: 0, ans: {}, rev: {}, neg: true }; }
+  var st = fresh();
+  try { var saved = JSON.parse(localStorage.getItem(KEY) || "null"); if (saved && typeof saved === "object") st = Object.assign(fresh(), saved); } catch (e) {}
+  if (st.started && !st.submitted) st.paused = true;   // never run the clock while the page was closed
+  function save() { try { localStorage.setItem(KEY, JSON.stringify(st)); } catch (e) {} }
+  function letter(j) { return String.fromCharCode(65 + j); }
+  function typeOf(q) { return q.getAttribute("data-type"); }
+  function key(q) { return (q.getAttribute("data-answer") || "").replace(/[\s,]/g, "").split("").sort().join(""); }
+  function fmt(s) { s = Math.max(0, Math.round(s)); var m = Math.floor(s / 60), r = s % 60; return (m < 10 ? "0" : "") + m + ":" + (r < 10 ? "0" : "") + r; }
+  function marks(v) { var r = Math.round(v * 100) / 100; return (r > 0 ? "+" : r < 0 ? "−" : "") + String(Math.abs(r)); }
+  function live() { return st.started && !st.paused && !st.submitted; }
+
+  /* per-question controls and palette */
+  var natInputs = {};
+  qs.forEach(function (q, i) {
+    q.id = "mq" + (i + 1);
+    var head = q.querySelector(".q-head");
+    var rv = document.createElement("button"); rv.type = "button"; rv.className = "chip-btn mk-rev"; rv.textContent = "Mark for review";
+    head.appendChild(rv);
+    rv.addEventListener("click", function () { if (!live()) return; st.rev[i] = !st.rev[i]; if (!st.rev[i]) delete st.rev[i]; save(); paint(); });
+    var v = document.createElement("span"); v.className = "mk-v"; v.hidden = true; head.appendChild(v);
+    if (typeOf(q) === "nat") {
+      var box = document.createElement("div"); box.className = "nat-input";
+      box.innerHTML = '<input type="text" inputmode="decimal" placeholder="Your answer" aria-label="Numerical answer for question ' + (i + 1) + '">' +
+        '<button class="btn sm" type="button">Clear</button><span class="verdict"></span>';
+      q.insertBefore(box, q.querySelector("details.msol"));
+      var inp = box.querySelector("input"); natInputs[i] = inp;
+      inp.addEventListener("input", function () {
+        if (!live()) { inp.value = st.ans[i] || ""; return; }
+        var t = inp.value.trim(); if (t) st.ans[i] = t; else delete st.ans[i]; save(); paint();
+      });
+      box.querySelector("button").addEventListener("click", function () { if (!live()) return; inp.value = ""; delete st.ans[i]; save(); paint(); });
+    } else {
+      q.querySelectorAll("ol.opts > li").forEach(function (li, j) {
+        li.addEventListener("click", function () {
+          if (!live()) return;
+          var L = letter(j);
+          if (typeOf(q) === "mcq") { if (st.ans[i] === L) delete st.ans[i]; else st.ans[i] = L; }
+          else {
+            var cur = (st.ans[i] || "").split("").filter(Boolean), k = cur.indexOf(L);
+            if (k >= 0) cur.splice(k, 1); else cur.push(L);
+            cur.sort(); if (cur.length) st.ans[i] = cur.join(""); else delete st.ans[i];
+          }
+          save(); paint();
+        });
+      });
+    }
+    var b = document.createElement("button"); b.type = "button"; b.textContent = i + 1; b.title = "Go to question " + (i + 1);
+    b.addEventListener("click", function () { q.scrollIntoView({ behavior: "smooth", block: "center" }); });
+    pal.appendChild(b);
+  });
+
+  /* grading */
+  function grade() {
+    var R = { score: 0, max: 0, ok: 0, bad: 0, skip: 0, lost: 0, per: [], ch: {} };
+    qs.forEach(function (q, i) {
+      var t = typeOf(q), m = +q.getAttribute("data-marks"), a = st.ans[i], s, got = 0, ch = q.getAttribute("data-ch");
+      if (a == null || a === "") s = "skip";
+      else if (t === "nat") {
+        var p = q.getAttribute("data-answer").split(","), lo = parseFloat(p[0]), hi = p.length > 1 ? parseFloat(p[1]) : lo;
+        var x = parseFloat(String(a).replace(/−/g, "-").replace(/\s/g, ""));
+        s = !isNaN(x) && x >= lo - 1e-9 && x <= hi + 1e-9 ? "ok" : "bad";
+      } else s = a === key(q) ? "ok" : "bad";
+      if (s === "ok") got = m;
+      else if (s === "bad" && t === "mcq" && st.neg) { got = -m / 3; R.lost += m / 3; }
+      R[s]++; R.score += got; R.max += m; R.per.push({ s: s, got: got });
+      var c = R.ch[ch] || (R.ch[ch] = { got: 0, max: 0, wrong: [] });
+      c.got += got; c.max += m; if (s !== "ok") c.wrong.push(i + 1);
+    });
+    return R;
+  }
+
+  /* paint the whole state */
+  function paint() {
+    sec.classList.toggle("started", st.started);
+    sec.classList.toggle("paused", st.paused && !st.submitted);
+    sec.classList.toggle("submitted", st.submitted);
+    negEl.checked = st.neg; negEl.disabled = st.started;
+    startBtn.hidden = st.started && !st.paused || st.submitted;
+    startBtn.textContent = st.started ? "Resume" : "Start the mock";
+    pauseBtn.disabled = !live();
+    submitBtn.disabled = !st.started || st.submitted;
+    var left = DUR - st.elapsed;
+    timerEl.textContent = st.submitted ? "time used " + fmt(Math.min(st.elapsed, DUR)) : fmt(left);
+    timerEl.classList.toggle("low", !st.submitted && left <= 300);
+    var answered = Object.keys(st.ans).length;
+    countEl.textContent = answered + " / " + N + " answered" + (Object.keys(st.rev).length ? " · " + Object.keys(st.rev).length + " for review" : "");
+    var R = st.submitted ? grade() : null;
+    qs.forEach(function (q, i) {
+      var a = st.ans[i] || "", t = typeOf(q), b = pal.children[i];
+      q.querySelectorAll("ol.opts > li").forEach(function (li, j) {
+        var L = letter(j), inKey = key(q).indexOf(L) >= 0, picked = a.indexOf(L) >= 0;
+        li.classList.toggle("sel", !st.submitted && picked);
+        li.classList.toggle("correct", !!R && inKey);
+        li.classList.toggle("wrong", !!R && picked && !inKey);
+      });
+      if (t === "nat" && document.activeElement !== natInputs[i]) natInputs[i].value = a;
+      if (t === "nat") {
+        natInputs[i].disabled = !!R;
+        var vv = q.querySelector(".nat-input .verdict");
+        if (R) { var p = q.getAttribute("data-answer").split(","); vv.textContent = "accepted: " + (p.length > 1 ? p[0] + " to " + p[1] : p[0]); vv.className = "verdict " + (R.per[i].s === "ok" ? "ok" : "bad"); }
+        else { vv.textContent = ""; vv.className = "verdict"; }
+      }
+      var rv = q.querySelector(".mk-rev"), v = q.querySelector(".mk-v");
+      rv.hidden = !!R; rv.classList.toggle("active", !!st.rev[i]); rv.textContent = st.rev[i] ? "Marked for review" : "Mark for review";
+      v.hidden = !R;
+      if (R) {
+        var pr = R.per[i];
+        v.className = "mk-v " + pr.s;
+        v.textContent = pr.s === "ok" ? "✓ " + marks(pr.got) : pr.s === "bad" ? "✗ " + (pr.got ? marks(pr.got) : "0") : "not attempted · 0";
+        var d = q.querySelector("details.msol"); if (d && pr.s !== "ok" && !d.dataset.auto) { d.open = true; d.dataset.auto = "1"; }
+      }
+      b.className = R ? R.per[i].s : (a ? "ans" : "") + (st.rev[i] ? " rev" : "");
+    });
+    if (R) showResult(R); else resEl.innerHTML = "";
+  }
+
+  function showResult(R) {
+    var pct = R.score / R.max * 100, att = R.ok + R.bad;
+    var verdict = pct >= 70 ? ["ok", "Strong: this is a top-scorer's level on Digital Logic. Keep it sharp with the traps list."]
+      : pct >= 50 ? ["warn", "Decent. Revisit the chapters in the table below with lost marks, redo their worked problems, then retake the mock in a few days."]
+      : ["bad", "Below target. Re-read the chapters below in order, do their practice sets, and use the formula sheet before retaking."];
+    var rows = Object.keys(R.ch).sort().map(function (c) {
+      var x = R.ch[c], info = CH[c] || [c, "#"];
+      return "<tr><td><a href=\"" + info[1] + "\">" + c + " · " + info[0] + "</a></td><td>" + String(Math.round(x.got * 100) / 100).replace("-", "−") + " / " + x.max + "</td><td>" +
+        (x.wrong.length ? x.wrong.map(function (n) { return '<a href="#mq' + n + '">Q' + n + "</a>"; }).join(", ") : "—") + "</td></tr>";
+    }).join("");
+    resEl.innerHTML = '<div class="callout ' + (verdict[0] === "ok" ? "tip" : verdict[0] === "warn" ? "note" : "trap") + '"><div class="callout-title">Your result</div>' +
+      '<div class="mk-score">' +
+      "<div><b>" + String(Math.round(R.score * 100) / 100).replace("-", "−") + " / " + R.max + "</b><span>score (" + Math.round(pct) + "%)</span></div>" +
+      "<div><b>" + R.ok + "</b><span>correct</span></div>" +
+      "<div><b>" + R.bad + "</b><span>wrong" + (R.lost ? " (−" + (Math.round(R.lost * 100) / 100) + " negative)" : "") + "</span></div>" +
+      "<div><b>" + R.skip + "</b><span>not attempted</span></div>" +
+      "<div><b>" + (att ? Math.round(R.ok / att * 100) : 0) + "%</b><span>accuracy on attempted</span></div>" +
+      "<div><b>" + fmt(Math.min(st.elapsed, DUR)) + "</b><span>time used of " + fmt(DUR) + "</span></div></div>" +
+      '<p style="margin:6px 0 10px">' + verdict[1] + (st.neg ? "" : " (Scored without negative marking.)") + "</p>" +
+      '<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Chapter</th><th>Marks</th><th>Questions to revisit</th></tr></thead><tbody>' + rows + "</tbody></table></div>" +
+      '<p class="small muted" style="margin:8px 0 0">Every solution is now visible below; the ones you missed are open. Press Reset to take the mock again.</p></div>';
+  }
+
+  /* clock */
+  var last = Date.now();
+  setInterval(function () {
+    var now = Date.now(), dt = (now - last) / 1000; last = now;
+    if (!live()) return;
+    st.elapsed += Math.min(dt, 5);
+    if (st.elapsed >= DUR) { st.elapsed = DUR; submit(); return; }
+    var left = DUR - st.elapsed;
+    timerEl.textContent = fmt(left); timerEl.classList.toggle("low", left <= 300);
+    if (Math.floor(st.elapsed) % 5 === 0) save();
+  }, 1000);
+
+  function submit() { st.submitted = true; st.paused = false; save(); paint(); resEl.scrollIntoView({ behavior: "smooth", block: "start" }); }
+  startBtn.addEventListener("click", function () { st.started = true; st.paused = false; last = Date.now(); save(); paint(); });
+  pauseBtn.addEventListener("click", function () { if (!live()) return; st.paused = true; save(); paint(); });
+  negEl.addEventListener("change", function () { if (!st.started) { st.neg = negEl.checked; save(); } });
+  var armSubmit = null;
+  submitBtn.addEventListener("click", function () {
+    if (!st.started || st.submitted) return;
+    var left = N - Object.keys(st.ans).length;
+    if (!armSubmit && left > 0) {
+      submitBtn.textContent = left + " unanswered · click again to submit";
+      armSubmit = setTimeout(function () { armSubmit = null; submitBtn.textContent = "Submit"; }, 4000); return;
+    }
+    clearTimeout(armSubmit); armSubmit = null; submitBtn.textContent = "Submit"; submit();
+  });
+  var armReset = null;
+  resetBtn.addEventListener("click", function () {
+    if (!armReset && (st.started || Object.keys(st.ans).length)) {
+      resetBtn.textContent = "Click again to erase";
+      armReset = setTimeout(function () { armReset = null; resetBtn.textContent = "Reset"; }, 4000); return;
+    }
+    clearTimeout(armReset); armReset = null; resetBtn.textContent = "Reset";
+    st = fresh(); save();
+    qs.forEach(function (q) { var d = q.querySelector("details.msol"); if (d) { d.open = false; delete d.dataset.auto; } });
+    paint(); sec.scrollIntoView({ behavior: "smooth", block: "start" });
+  });
+  paint();
+})();
+</script>

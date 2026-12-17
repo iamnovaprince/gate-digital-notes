@@ -1,0 +1,927 @@
+<header class="chapter-hero">
+  <div class="eyebrow">Chapter 05 · Combinational circuits</div>
+  <h1>Arithmetic Circuits</h1>
+  <p class="lede">Adders are the most examined combinational circuits. This chapter builds them from gates: the half and full adder, subtractors,
+  the n-bit ripple-carry adder and its delay, the carry-lookahead adder that removes the ripple, the adder–subtractor with overflow detection,
+  the BCD adder with its +6 correction, magnitude comparators, array multipliers and parity circuits. Delay questions are the GATE favourite,
+  so every delay result here states its gate-delay model explicitly.</p>
+  <div class="meta-row">
+    <span class="chip c1"><b>Syllabus</b> Design of combinational circuits (arithmetic)</span>
+    <span class="chip c4"><b>GATE weight</b> ≈ 1–2 marks per paper</span>
+    <span class="chip c2"><b>Reading</b> ~2 h</span>
+  </div>
+</header>
+
+<div class="radar">
+  <div class="radar-title">🎯 Exam radar: how GATE tests this chapter</div>
+  <ul>
+    <li><span class="r-topic">Adder delay</span><span class="r-bar" style="--v:85%"></span><span class="r-note">Ripple-carry worst case (n − 1)·t<sub>carry</sub> + t<sub>sum</sub>; carry-lookahead in a fixed number of gate levels; Θ(n) vs Θ(log n).</span></li>
+    <li><span class="r-topic">Overflow detection</span><span class="r-bar" style="--v:65%"></span><span class="r-note">V = C<sub>n</sub> ⊕ C<sub>n−1</sub>, or the sign-bit rule A′B′S + ABS′; which additions overflow.</span></li>
+    <li><span class="r-topic">Full adder logic</span><span class="r-bar" style="--v:55%"></span><span class="r-note">Sum and carry expressions, majority function, full adder from half adders / NAND gates / MUXes, gate counts.</span></li>
+    <li><span class="r-topic">CLA equations</span><span class="r-bar" style="--v:45%"></span><span class="r-note">Expand C<sub>i</sub> in G and P; number of gates and fan-in of the lookahead unit.</span></li>
+    <li><span class="r-topic">BCD adder, comparators, multipliers</span><span class="r-bar" style="--v:30%"></span><span class="r-note">+6 correction condition, comparator equations, number of AND gates / adders in an array multiplier.</span></li>
+  </ul>
+</div>
+
+<!-- ============================================================ -->
+<section id="half-adder">
+<h2>Half adder and full adder</h2>
+
+<div class="callout def">
+  <div class="callout-title">Half adder (HA)</div>
+  <p>Adds two bits A and B. Outputs: sum <span class="fx">S = A ⊕ B</span> and carry <span class="fx">C = AB</span>. It has no carry input, so it
+  can only serve the least significant position (or be combined into a full adder).</p>
+</div>
+
+<div class="grid-2">
+<div class="tbl-wrap"><table class="tbl tt">
+<thead><tr><th>A</th><th>B</th><th class="res">C</th><th>S</th></tr></thead>
+<tbody>
+<tr><td class="b0">0</td><td class="b0">0</td><td class="b0 res">0</td><td class="b0">0</td></tr>
+<tr><td class="b0">0</td><td class="b1">1</td><td class="b0 res">0</td><td class="b1">1</td></tr>
+<tr><td class="b1">1</td><td class="b0">0</td><td class="b0 res">0</td><td class="b1">1</td></tr>
+<tr><td class="b1">1</td><td class="b1">1</td><td class="b1 res">1</td><td class="b0">0</td></tr>
+</tbody></table></div>
+<figure class="diagram">
+<svg viewBox="0 0 330 140" role="img" aria-label="Half adder: XOR gate for the sum, AND gate for the carry">
+  <use href="#g-xor" x="170" y="20" width="60" height="40"/>
+  <use href="#g-and" x="170" y="80" width="60" height="40"/>
+  <path class="wire" d="M30,32 H170 M110,32 V92 H170 M30,108 H170 M140,108 V48 H170 M230,40 H270 M230,100 H270"/>
+  <circle class="dot" cx="110" cy="32" r="3"/><circle class="dot" cx="140" cy="108" r="3"/>
+  <text class="txt small bold" x="14" y="36">A</text><text class="txt small bold" x="14" y="112">B</text>
+  <text class="txt small" x="274" y="44">S = A ⊕ B</text><text class="txt small" x="274" y="104">C = AB</text>
+</svg>
+<figcaption>Half adder: one XOR and one AND.</figcaption>
+</figure>
+</div>
+
+<div class="callout def">
+  <div class="callout-title">Full adder (FA)</div>
+  <p>Adds three bits A, B and the carry in C<sub>in</sub>:</p>
+  <p><span class="fx">S = A ⊕ B ⊕ C<sub>in</sub></span> (odd parity: S = Σm(1, 2, 4, 7)) and
+  <span class="fx">C<sub>out</sub> = AB + BC<sub>in</sub> + AC<sub>in</sub> = AB + C<sub>in</sub>(A ⊕ B)</span> (majority: Σm(3, 5, 6, 7)).</p>
+</div>
+
+<div class="tbl-wrap"><table class="tbl tt">
+<thead><tr><th>#</th><th>A</th><th>B</th><th>C<sub>in</sub></th><th class="res">C<sub>out</sub></th><th>S</th><th>meaning</th></tr></thead>
+<tbody>
+<tr><td>0</td><td class="b0">0</td><td class="b0">0</td><td class="b0">0</td><td class="b0 res">0</td><td class="b0">0</td><td>0</td></tr>
+<tr><td>1</td><td class="b0">0</td><td class="b0">0</td><td class="b1">1</td><td class="b0 res">0</td><td class="b1">1</td><td>1</td></tr>
+<tr><td>2</td><td class="b0">0</td><td class="b1">1</td><td class="b0">0</td><td class="b0 res">0</td><td class="b1">1</td><td>1</td></tr>
+<tr><td>3</td><td class="b0">0</td><td class="b1">1</td><td class="b1">1</td><td class="b1 res">1</td><td class="b0">0</td><td>2</td></tr>
+<tr><td>4</td><td class="b1">1</td><td class="b0">0</td><td class="b0">0</td><td class="b0 res">0</td><td class="b1">1</td><td>1</td></tr>
+<tr><td>5</td><td class="b1">1</td><td class="b0">0</td><td class="b1">1</td><td class="b1 res">1</td><td class="b0">0</td><td>2</td></tr>
+<tr><td>6</td><td class="b1">1</td><td class="b1">1</td><td class="b0">0</td><td class="b1 res">1</td><td class="b0">0</td><td>2</td></tr>
+<tr><td>7</td><td class="b1">1</td><td class="b1">1</td><td class="b1">1</td><td class="b1 res">1</td><td class="b1">1</td><td>3</td></tr>
+</tbody></table></div>
+
+<h3>Full adder from two half adders</h3>
+<figure class="diagram">
+<svg viewBox="0 0 600 190" role="img" aria-label="Full adder built from two half adders and an OR gate">
+  <rect class="box plain" x="128" y="16" width="86" height="122" rx="8" style="stroke-dasharray:5 4"/>
+  <rect class="box plain" x="288" y="24" width="86" height="138" rx="8" style="stroke-dasharray:5 4"/>
+  <text class="txt tiny muted mid" x="171" y="11">half adder 1</text>
+  <text class="txt tiny muted mid" x="331" y="176">half adder 2</text>
+  <use href="#g-xor" x="140" y="30" width="60" height="40"/>
+  <use href="#g-and" x="140" y="90" width="60" height="40"/>
+  <use href="#g-xor" x="300" y="38" width="60" height="40"/>
+  <use href="#g-and" x="300" y="120" width="60" height="40"/>
+  <use href="#g-or" x="440" y="100" width="60" height="40"/>
+  <path class="wire" d="M30,42 H140 M100,42 V102 H140 M30,58 H140 M120,58 V118 H140"/>
+  <path class="wire" d="M200,50 H300 M260,50 V132 H300"/>
+  <path class="wire" d="M30,148 H300 M280,148 V66 H300"/>
+  <path class="wire" d="M200,110 H410 V112 H440 M360,140 H425 V128 H440"/>
+  <path class="wire" d="M360,58 H540 M500,120 H540"/>
+  <circle class="dot" cx="100" cy="42" r="3"/><circle class="dot" cx="120" cy="58" r="3"/>
+  <circle class="dot" cx="260" cy="50" r="3"/><circle class="dot" cx="280" cy="148" r="3"/>
+  <text class="txt small bold" x="12" y="46">A</text><text class="txt small bold" x="12" y="62">B</text><text class="txt small bold" x="6" y="152">C<tspan class="tiny" dy="3">in</tspan></text>
+  <text class="txt tiny c4" x="216" y="44">P = A ⊕ B</text>
+  <text class="txt tiny c4" x="216" y="104">G = AB</text>
+  <text class="txt small" x="544" y="62">S</text>
+  <text class="txt small" x="544" y="124">C<tspan class="tiny" dy="3">out</tspan></text>
+</svg>
+<figcaption>FA = two half adders + OR: S = P ⊕ C<sub>in</sub>, C<sub>out</sub> = G + P·C<sub>in</sub> (P = propagate, G = generate). The OR could be an XOR,
+because G and P·C<sub>in</sub> are never 1 together.</figcaption>
+</figure>
+
+<div class="circuit" data-title="Full adder from two half adders (unit gate delays)">p = XOR(A, B)
+S = XOR(p, Cin)
+g = AND(A, B)
+h = AND(p, Cin)
+Cout = OR(g, h)
+outputs: S Cout</div>
+
+<div class="callout remember">
+  <div class="callout-title">Gate counts worth knowing</div>
+  <ul>
+    <li>Half adder: 1 XOR + 1 AND; with 2-input NAND gates only: <b>5</b> (4 for the XOR, one more to invert its first NAND into AB).</li>
+    <li>Full adder: 2 XOR + 2 AND + 1 OR (two-level SOP alternative: carry = 3 AND + 1 OR, sum = 4 AND + 1 OR on complemented inputs);
+    with 2-input NAND gates only: <b>9</b> (two NAND-XORs = 8, carry = NAND of the two "first" NANDs = 1).</li>
+    <li>Full adder from MUXes (selects A, B): S = MUX(C, C′, C′, C), C<sub>out</sub> = MUX(0, C, C, 1) with C = C<sub>in</sub>.</li>
+  </ul>
+</div>
+
+<div class="circuit" data-show="draw table delay nodes" data-title="Full adder with nine 2-input NAND gates">n1 = NAND(A, B)
+n2 = NAND(A, n1)
+n3 = NAND(B, n1)
+s1 = NAND(n2, n3)
+n4 = NAND(s1, Cin)
+n5 = NAND(s1, n4)
+n6 = NAND(Cin, n4)
+S = NAND(n5, n6)
+Cout = NAND(n1, n4)
+outputs: S Cout</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="subtractors">
+<h2>Half and full subtractors</h2>
+
+<div class="grid-2">
+<div class="card">
+<h4>Half subtractor (A − B)</h4>
+<p>Difference <span class="fx">D = A ⊕ B</span>, borrow <span class="fx">B<sub>out</sub> = A′B</span> (borrow only for 0 − 1).</p>
+</div>
+<div class="card">
+<h4>Full subtractor (A − B − B<sub>in</sub>)</h4>
+<p><span class="fx">D = A ⊕ B ⊕ B<sub>in</sub></span> (same as the full-adder sum) and
+<span class="fx">B<sub>out</sub> = A′B + A′B<sub>in</sub> + BB<sub>in</sub> = A′B + (A ⊙ B)B<sub>in</sub></span> = Σm(1, 2, 3, 7).</p>
+</div>
+</div>
+
+<div class="tbl-wrap"><table class="tbl tt">
+<thead><tr><th>A</th><th>B</th><th>B<sub>in</sub></th><th class="res">B<sub>out</sub></th><th>D</th></tr></thead>
+<tbody>
+<tr><td class="b0">0</td><td class="b0">0</td><td class="b0">0</td><td class="b0 res">0</td><td class="b0">0</td></tr>
+<tr><td class="b0">0</td><td class="b0">0</td><td class="b1">1</td><td class="b1 res">1</td><td class="b1">1</td></tr>
+<tr><td class="b0">0</td><td class="b1">1</td><td class="b0">0</td><td class="b1 res">1</td><td class="b1">1</td></tr>
+<tr><td class="b0">0</td><td class="b1">1</td><td class="b1">1</td><td class="b1 res">1</td><td class="b0">0</td></tr>
+<tr><td class="b1">1</td><td class="b0">0</td><td class="b0">0</td><td class="b0 res">0</td><td class="b1">1</td></tr>
+<tr><td class="b1">1</td><td class="b0">0</td><td class="b1">1</td><td class="b0 res">0</td><td class="b0">0</td></tr>
+<tr><td class="b1">1</td><td class="b1">1</td><td class="b0">0</td><td class="b0 res">0</td><td class="b0">0</td></tr>
+<tr><td class="b1">1</td><td class="b1">1</td><td class="b1">1</td><td class="b1 res">1</td><td class="b1">1</td></tr>
+</tbody></table></div>
+
+<div class="callout trap">
+  <div class="callout-title">Adder vs subtractor: the only difference is a complement</div>
+  <p>Carry = AB + C(A ⊕ B); borrow = A′B + B<sub>in</sub>(A ⊕ B)′. The borrow uses A′ (the minuend complemented) and XNOR instead of XOR.
+  In practice nobody builds subtractors: A − B = A + B′ + 1 on an adder (next sections).</p>
+</div>
+
+<div class="circuit" data-title="Half subtractor">D = XOR(A, B)
+an = NOT(A)
+Bout = AND(an, B)
+outputs: D Bout</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="ripple">
+<h2>The ripple-carry adder and its delay</h2>
+
+<p>An n-bit <b>ripple-carry adder</b> (RCA) chains n full adders; the carry out of stage i is the carry in of stage i + 1. It needs n FAs
+(or n − 1 FAs and one HA when C<sub>0</sub> = 0).</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 720 190" role="img" aria-label="Four-bit ripple-carry adder: four full adders with the carry chain">
+  <g>
+    <rect class="box c4" x="40" y="60" width="110" height="70" rx="8"/><text class="txt mid bold" x="95" y="100">FA3</text>
+    <rect class="box c4" x="200" y="60" width="110" height="70" rx="8"/><text class="txt mid bold" x="255" y="100">FA2</text>
+    <rect class="box c4" x="360" y="60" width="110" height="70" rx="8"/><text class="txt mid bold" x="415" y="100">FA1</text>
+    <rect class="box c4" x="520" y="60" width="110" height="70" rx="8"/><text class="txt mid bold" x="575" y="100">FA0</text>
+  </g>
+  <path class="wire" d="M75,28 V60 M115,28 V60 M235,28 V60 M275,28 V60 M395,28 V60 M435,28 V60 M555,28 V60 M595,28 V60"/>
+  <path class="wire" d="M95,130 V158 M255,130 V158 M415,130 V158 M575,130 V158"/>
+  <text class="txt small mid" x="75" y="22">A3</text><text class="txt small mid" x="115" y="22">B3</text>
+  <text class="txt small mid" x="235" y="22">A2</text><text class="txt small mid" x="275" y="22">B2</text>
+  <text class="txt small mid" x="395" y="22">A1</text><text class="txt small mid" x="435" y="22">B1</text>
+  <text class="txt small mid" x="555" y="22">A0</text><text class="txt small mid" x="595" y="22">B0</text>
+  <text class="txt small mid" x="95" y="174">S3</text><text class="txt small mid" x="255" y="174">S2</text>
+  <text class="txt small mid" x="415" y="174">S1</text><text class="txt small mid" x="575" y="174">S0</text>
+  <line class="ln c5 thick" x1="520" y1="95" x2="473" y2="95" marker-end="url(#arr-c5)"/>
+  <line class="ln c5 thick" x1="360" y1="95" x2="313" y2="95" marker-end="url(#arr-c5)"/>
+  <line class="ln c5 thick" x1="200" y1="95" x2="153" y2="95" marker-end="url(#arr-c5)"/>
+  <line class="ln c5 thick" x1="40" y1="95" x2="10" y2="95" marker-end="url(#arr-c5)"/>
+  <line class="ln" x1="690" y1="95" x2="633" y2="95" marker-end="url(#arr)"/>
+  <text class="txt small c5 mid" x="496" y="88">C1</text><text class="txt small c5 mid" x="336" y="88">C2</text>
+  <text class="txt small c5 mid" x="176" y="88">C3</text><text class="txt small c5 mid" x="22" y="88">C4</text>
+  <text class="txt small mid" x="668" y="88">C0</text>
+</svg>
+<figcaption>Every stage waits for the carry from its right neighbour: the carry chain (red) is the critical path.</figcaption>
+</figure>
+
+<div class="formula">
+  <div class="f-name">Worst-case delay of an n-bit ripple-carry adder</div>
+  <div class="f-expr">T<sub>RCA</sub> = (n − 1)·t<sub>carry</sub> + max(t<sub>sum</sub>, t<sub>carry</sub>)</div>
+  <div class="f-where">t<sub>carry</sub> = delay from C<sub>in</sub> to C<sub>out</sub> of one FA, t<sub>sum</sub> = delay from C<sub>in</sub> to S. The last sum S<sub>n−1</sub> needs
+  C<sub>n−1</sub>, ready after (n − 1)·t<sub>carry</sub>; then one more sum delay. If the question also wants C<sub>n</sub>, compare with n·t<sub>carry</sub>.
+  The delay is <b>Θ(n)</b>. Worst-case input: a carry generated at bit 0 that propagates through every stage, e.g. 0111…1 + 0000…1.</div>
+</div>
+
+<div class="callout exam">
+  <div class="callout-title">The gate-level model used by the widgets</div>
+  <p>Unless a question states its own numbers, the widgets use: P<sub>i</sub> = A<sub>i</sub> ⊕ B<sub>i</sub> and G<sub>i</sub> = A<sub>i</sub>B<sub>i</sub> ready
+  at t = 1, each carry C<sub>i+1</sub> = G<sub>i</sub> + P<sub>i</sub>C<sub>i</sub> costs one AND + one OR = 2 gate delays, and S<sub>i</sub> = P<sub>i</sub> ⊕ C<sub>i</sub>
+  one XOR after C<sub>i</sub>. So C<sub>i</sub> settles at t = 2i + 1, S<sub>i</sub> at 2i + 2, and an n-bit RCA finishes at <b>2n + 1</b> gate delays
+  (C<sub>1</sub> … C<sub>4</sub> at 3, 5, 7, 9 for 4 bits). Delays per gate type can be changed with <code>data-delay</code>.</p>
+</div>
+
+<div class="adder-sim" data-mode="ripple" data-bits="4" data-title="Ripple-carry adder: 1011 + 0110 (try 0111 + 0001)">A = 1011, B = 0110, cin = 0</div>
+
+<div class="adder-sim" data-mode="ripple" data-bits="4" data-delay="xor=2 and=1 or=1" data-title="Same adder, slower XOR (XOR = 2, AND = OR = 1)">A = 1111, B = 0001, cin = 0</div>
+
+<div class="callout tip">
+  <div class="callout-title">Counting adders</div>
+  <p>Adding two n-bit numbers with no carry in needs <b>n − 1 full adders + 1 half adder</b> (bit 0 has only two inputs), or n full adders with
+  C<sub>0</sub> = 0. Adding three or more numbers: use carry-save adders (below) or a chain of RCAs.</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="cla">
+<h2>Carry-lookahead adder</h2>
+
+<p>Write the carry recurrence with <b>generate</b> G<sub>i</sub> = A<sub>i</sub>B<sub>i</sub> (stage i makes a carry by itself) and <b>propagate</b>
+P<sub>i</sub> = A<sub>i</sub> ⊕ B<sub>i</sub> (stage i passes an incoming carry on):</p>
+<div class="formula">
+  <div class="f-name">Lookahead carries (unrolling C<sub>i+1</sub> = G<sub>i</sub> + P<sub>i</sub>C<sub>i</sub>)</div>
+  <div class="f-expr">C<sub>1</sub> = G<sub>0</sub> + P<sub>0</sub>C<sub>0</sub><br>
+  C<sub>2</sub> = G<sub>1</sub> + P<sub>1</sub>G<sub>0</sub> + P<sub>1</sub>P<sub>0</sub>C<sub>0</sub><br>
+  C<sub>3</sub> = G<sub>2</sub> + P<sub>2</sub>G<sub>1</sub> + P<sub>2</sub>P<sub>1</sub>G<sub>0</sub> + P<sub>2</sub>P<sub>1</sub>P<sub>0</sub>C<sub>0</sub><br>
+  C<sub>4</sub> = G<sub>3</sub> + P<sub>3</sub>G<sub>2</sub> + P<sub>3</sub>P<sub>2</sub>G<sub>1</sub> + P<sub>3</sub>P<sub>2</sub>P<sub>1</sub>G<sub>0</sub> + P<sub>3</sub>P<sub>2</sub>P<sub>1</sub>P<sub>0</sub>C<sub>0</sub></div>
+  <div class="f-where">Each carry is a two-level AND–OR of P, G and C<sub>0</sub>: no carry waits for another carry. S<sub>i</sub> = P<sub>i</sub> ⊕ C<sub>i</sub>.
+  For the carries only, P<sub>i</sub> = A<sub>i</sub> + B<sub>i</sub> works too (the sum still needs the XOR form).</div>
+</div>
+
+<figure class="diagram">
+<svg viewBox="0 0 720 200" role="img" aria-label="Block diagram of a carry-lookahead adder">
+  <rect class="box c1" x="20" y="60" width="170" height="80" rx="8"/>
+  <text class="txt mid bold" x="105" y="92">P / G generator</text><text class="txt mid small" x="105" y="112">P<tspan class="tiny" dy="3">i</tspan><tspan dy="-3"> = A</tspan><tspan class="tiny" dy="3">i</tspan><tspan dy="-3"> ⊕ B</tspan><tspan class="tiny" dy="3">i</tspan><tspan dy="-3">, G</tspan><tspan class="tiny" dy="3">i</tspan><tspan dy="-3"> = A</tspan><tspan class="tiny" dy="3">i</tspan><tspan dy="-3">B</tspan><tspan class="tiny" dy="3">i</tspan></text>
+  <rect class="box c4" x="270" y="60" width="190" height="80" rx="8"/>
+  <text class="txt mid bold" x="365" y="92">Carry lookahead unit</text><text class="txt mid small" x="365" y="112">two-level AND–OR per carry</text>
+  <rect class="box c2" x="540" y="60" width="160" height="80" rx="8"/>
+  <text class="txt mid bold" x="620" y="92">Sum XORs</text><text class="txt mid small" x="620" y="112">S<tspan class="tiny" dy="3">i</tspan><tspan dy="-3"> = P</tspan><tspan class="tiny" dy="3">i</tspan><tspan dy="-3"> ⊕ C</tspan><tspan class="tiny" dy="3">i</tspan></text>
+  <line class="ln" x1="105" y1="20" x2="105" y2="57" marker-end="url(#arr)"/><text class="txt small" x="114" y="32">A, B</text>
+  <line class="ln" x1="190" y1="100" x2="267" y2="100" marker-end="url(#arr)"/><text class="txt small mid" x="228" y="92">P, G</text>
+  <line class="ln" x1="365" y1="20" x2="365" y2="57" marker-end="url(#arr)"/><text class="txt small" x="374" y="32">C<tspan class="tiny" dy="3">0</tspan></text>
+  <line class="ln" x1="460" y1="100" x2="537" y2="100" marker-end="url(#arr)"/><text class="txt small mid" x="498" y="92">C<tspan class="tiny" dy="3">1</tspan><tspan dy="-3">…C</tspan><tspan class="tiny" dy="3">n−1</tspan></text>
+  <path class="ln" d="M150,140 V170 H600 V143" marker-end="url(#arr)" style="fill:none"/><text class="txt small mid" x="380" y="164">P (to the sum XORs)</text>
+  <line class="ln" x1="460" y1="80" x2="500" y2="40" marker-end="url(#arr)"/><text class="txt small" x="504" y="40">C<tspan class="tiny" dy="3">n</tspan></text>
+  <line class="ln" x1="620" y1="140" x2="620" y2="160" style="display:none"/>
+  <text class="txt tiny muted mid" x="105" y="196">1 gate delay</text>
+  <text class="txt tiny muted mid" x="365" y="196">+2 gate delays</text>
+  <text class="txt tiny muted mid" x="620" y="196">+1 gate delay</text>
+</svg>
+<figcaption>With unit gate delays: P, G at t = 1, all carries at t = 3, all sums at t = 4 — whatever n is (fan-in permitting).</figcaption>
+</figure>
+
+<figure class="diagram">
+<svg viewBox="0 0 640 210" role="img" aria-label="When each carry and sum settles in a ripple and a lookahead adder">
+  <text class="txt small bold" x="10" y="20">Settling time (unit gate delays), 4-bit adders</text>
+  <g class="txt tiny muted">
+    <line class="tick" x1="110" y1="30" x2="110" y2="190"/><line class="tick" x1="160" y1="30" x2="160" y2="190"/><line class="tick" x1="210" y1="30" x2="210" y2="190"/>
+    <line class="tick" x1="260" y1="30" x2="260" y2="190"/><line class="tick" x1="310" y1="30" x2="310" y2="190"/><line class="tick" x1="360" y1="30" x2="360" y2="190"/>
+    <line class="tick" x1="410" y1="30" x2="410" y2="190"/><line class="tick" x1="460" y1="30" x2="460" y2="190"/><line class="tick" x1="510" y1="30" x2="510" y2="190"/>
+    <line class="tick" x1="560" y1="30" x2="560" y2="190"/>
+  </g>
+  <text class="txt tiny mid" x="110" y="204">0</text><text class="txt tiny mid" x="210" y="204">2</text><text class="txt tiny mid" x="310" y="204">4</text>
+  <text class="txt tiny mid" x="410" y="204">6</text><text class="txt tiny mid" x="510" y="204">8</text><text class="txt tiny mid" x="560" y="204">9</text>
+  <text class="txt small" x="10" y="48">ripple C1</text><rect class="box c5" x="110" y="38" width="150" height="12"/>
+  <text class="txt small" x="10" y="66">ripple C2</text><rect class="box c5" x="110" y="56" width="250" height="12"/>
+  <text class="txt small" x="10" y="84">ripple C3</text><rect class="box c5" x="110" y="74" width="350" height="12"/>
+  <text class="txt small" x="10" y="102">ripple C4</text><rect class="box c5" x="110" y="92" width="450" height="12"/>
+  <text class="txt small" x="10" y="130">CLA C1…C4</text><rect class="box c2" x="110" y="120" width="150" height="12"/>
+  <text class="txt small" x="10" y="148">CLA sums</text><rect class="box c2" x="110" y="138" width="200" height="12"/>
+  <text class="txt small" x="10" y="176">ripple S3</text><rect class="box c5" x="110" y="166" width="400" height="12"/>
+  <text class="txt tiny" x="566" y="102">t = 9</text><text class="txt tiny" x="266" y="130">t = 3</text><text class="txt tiny" x="316" y="148">t = 4</text><text class="txt tiny" x="516" y="176">t = 8</text>
+</svg>
+<figcaption>Ripple carries settle one after another (2i + 1); lookahead carries all settle at t = 3.</figcaption>
+</figure>
+
+<div class="adder-sim" data-mode="cla" data-bits="4" data-title="Carry-lookahead adder: same inputs, carries all ready at t = 3">A = 1011, B = 0110, cin = 0</div>
+
+<h3>Cost and scaling</h3>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Quantity (n-bit, single-level CLA, carries C<sub>1</sub>…C<sub>n</sub>)</th><th>Value</th><th>n = 4</th></tr></thead>
+<tbody>
+<tr><td>AND gates in the carry unit</td><td>1 + 2 + … + n = n(n + 1)/2</td><td>10</td></tr>
+<tr><td>OR gates in the carry unit</td><td>n</td><td>4</td></tr>
+<tr><td>Largest AND fan-in (P<sub>n−1</sub>…P<sub>0</sub>C<sub>0</sub>)</td><td>n + 1</td><td>5</td></tr>
+<tr><td>Largest OR fan-in (for C<sub>n</sub>)</td><td>n + 1</td><td>5</td></tr>
+<tr><td>Delay (unbounded fan-in)</td><td>constant: 1 (P, G) + 2 (carries) + 1 (sum) = 4 levels</td><td>4</td></tr>
+</tbody></table></div>
+<p>Because fan-in grows with n, real adders use 4-bit CLA blocks with block generate / propagate
+(<span class="fx">G* = G<sub>3</sub> + P<sub>3</sub>G<sub>2</sub> + P<sub>3</sub>P<sub>2</sub>G<sub>1</sub> + P<sub>3</sub>P<sub>2</sub>P<sub>1</sub>G<sub>0</sub></span>,
+<span class="fx">P* = P<sub>3</sub>P<sub>2</sub>P<sub>1</sub>P<sub>0</sub></span>) and a second lookahead level. With gates of bounded fan-in (say 2) the
+lookahead network is a prefix tree and the addition takes <b>Θ(log n)</b> time, against Θ(n) for ripple carry.</p>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Adder</th><th>Delay</th><th>Idea</th></tr></thead>
+<tbody>
+<tr><td>Ripple-carry</td><td>Θ(n)</td><td>carries in series; cheapest</td></tr>
+<tr><td>Carry-lookahead (bounded fan-in, tree)</td><td>Θ(log n)</td><td>compute all carries from G, P in parallel</td></tr>
+<tr><td>Carry-select</td><td>≈ Θ(√n) with variable block sizes</td><td>each block computes both results (carry-in 0 and 1); a MUX picks one when the real carry arrives</td></tr>
+<tr><td>Carry-skip (bypass)</td><td>≈ Θ(√n)</td><td>if all P in a block are 1, the incoming carry skips the block</td></tr>
+<tr><td>Carry-save (CSA)</td><td>one FA delay per level, independent of n</td><td>adds three numbers into a sum vector and a carry vector (no propagation); used in multipliers; a final RCA / CLA adds the two vectors</td></tr>
+</tbody></table></div>
+</section>
+
+<!-- ============================================================ -->
+<section id="addsub">
+<h2>Adder–subtractor and overflow</h2>
+
+<p>In 2's complement, A − B = A + B′ + 1. An XOR on every B input acts as a controlled inverter (B ⊕ M), and the same mode bit M feeds C<sub>0</sub>:
+M = 0 adds, M = 1 subtracts.</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 800 250" role="img" aria-label="Four-bit adder-subtractor with XOR gates and overflow detection">
+  <rect class="box c4" x="140" y="120" width="110" height="60" rx="8"/><text class="txt mid bold" x="195" y="155">FA3</text>
+  <rect class="box c4" x="300" y="120" width="110" height="60" rx="8"/><text class="txt mid bold" x="355" y="155">FA2</text>
+  <rect class="box c4" x="460" y="120" width="110" height="60" rx="8"/><text class="txt mid bold" x="515" y="155">FA1</text>
+  <rect class="box c4" x="620" y="120" width="110" height="60" rx="8"/><text class="txt mid bold" x="675" y="155">FA0</text>
+  <use href="#g-xor" x="150" y="40" width="48" height="32"/>
+  <use href="#g-xor" x="310" y="40" width="48" height="32"/>
+  <use href="#g-xor" x="470" y="40" width="48" height="32"/>
+  <use href="#g-xor" x="630" y="40" width="48" height="32"/>
+  <path class="wire" d="M128,49.6 H150 M288,49.6 H310 M448,49.6 H470 M608,49.6 H630"/>
+  <path class="wire" d="M198,56 H220 V120 M358,56 H380 V120 M518,56 H540 V120 M678,56 H700 V120"/>
+  <path class="wire" d="M170,92 V120 M330,92 V120 M490,92 V120 M650,92 V120"/>
+  <path class="wire" d="M780,100 H138 V62.4 H150 M298,100 V62.4 H310 M458,100 V62.4 H470 M618,100 V62.4 H630"/>
+  <circle class="dot" cx="298" cy="100" r="3"/><circle class="dot" cx="458" cy="100" r="3"/><circle class="dot" cx="618" cy="100" r="3"/>
+  <path class="wire" d="M760,100 V150 H730"/><circle class="dot" cx="760" cy="100" r="3"/>
+  <text class="txt small bold" x="784" y="104">M</text>
+  <text class="txt tiny" x="740" y="144">C0 = M</text>
+  <text class="txt small" x="108" y="54">B3</text><text class="txt small" x="268" y="54">B2</text><text class="txt small" x="428" y="54">B1</text><text class="txt small" x="588" y="54">B0</text>
+  <text class="txt small mid" x="170" y="88">A3</text><text class="txt small mid" x="330" y="88">A2</text><text class="txt small mid" x="490" y="88">A1</text><text class="txt small mid" x="650" y="88">A0</text>
+  <line class="ln c5" x1="620" y1="150" x2="573" y2="150" marker-end="url(#arr-c5)"/>
+  <line class="ln c5" x1="460" y1="150" x2="413" y2="150" marker-end="url(#arr-c5)"/>
+  <line class="ln c5" x1="300" y1="150" x2="253" y2="150" marker-end="url(#arr-c5)"/>
+  <text class="txt tiny c5 mid" x="597" y="144">C1</text><text class="txt tiny c5 mid" x="437" y="144">C2</text><text class="txt tiny c5 mid" x="277" y="144">C3</text>
+  <path class="wire" d="M195,180 V200 M355,180 V200 M515,180 V200 M675,180 V200"/>
+  <text class="txt small mid" x="195" y="214">S3</text><text class="txt small mid" x="355" y="214">S2</text><text class="txt small mid" x="515" y="214">S1</text><text class="txt small mid" x="675" y="214">S0</text>
+  <use href="#g-xor" x="40" y="170" width="48" height="32"/>
+  <path class="wire" d="M140,150 H22 V179.6 H40 M277,150 V236 H28 V192.4 H40 M88,186 H118"/>
+  <circle class="dot" cx="277" cy="150" r="3"/>
+  <text class="txt small c5" x="96" y="144">C4</text>
+  <text class="txt small bold" x="98" y="200">V</text>
+</svg>
+<figcaption>Adder–subtractor: B<sub>i</sub> ⊕ M feeds each FA and M is the carry in. The XOR of C<sub>4</sub> and C<sub>3</sub> flags signed overflow V.</figcaption>
+</figure>
+
+<div class="formula">
+  <div class="f-name">Signed (2's complement) overflow</div>
+  <div class="f-expr">V = C<sub>n</sub> ⊕ C<sub>n−1</sub> = A<sub>n−1</sub>B<sub>n−1</sub>S′<sub>n−1</sub> + A′<sub>n−1</sub>B′<sub>n−1</sub>S<sub>n−1</sub></div>
+  <div class="f-where">Overflow happens only when both operands (as added, i.e. after the B ⊕ M inversion) have the same sign and the sum has the other
+  sign. Adding numbers of opposite signs never overflows. For unsigned numbers the overflow indicator is the carry out C<sub>n</sub> (for
+  subtraction, C<sub>n</sub> = 0 means a borrow, A &lt; B).</div>
+</div>
+
+<div class="grid-2">
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>4-bit addition</th><th>Result</th><th>C<sub>4</sub> C<sub>3</sub></th><th>V</th></tr></thead>
+<tbody>
+<tr><td>0101 + 0100 (5 + 4)</td><td>1001 (−7)</td><td>0 1</td><td class="no">1</td></tr>
+<tr><td>0111 + 0001 (7 + 1)</td><td>1000 (−8)</td><td>0 1</td><td class="no">1</td></tr>
+<tr><td>1000 + 1000 (−8 + −8)</td><td>0000 (0)</td><td>1 0</td><td class="no">1</td></tr>
+<tr><td>1111 + 0001 (−1 + 1)</td><td>0000 (0)</td><td>1 1</td><td class="yes">0</td></tr>
+<tr><td>1011 + 0110 (−5 + 6)</td><td>0001 (1)</td><td>1 1</td><td class="yes">0</td></tr>
+</tbody></table></div>
+<div class="callout trap" style="margin:0">
+  <div class="callout-title">Carry out ≠ overflow</div>
+  <p>A carry out of the MSB is <b>normal</b> in 2's complement (−1 + 1 = 0 with C<sub>4</sub> = 1). Signed overflow needs the carries into and out of the
+  sign bit to <b>differ</b>. Unsigned overflow is the carry out itself.</p>
+</div>
+</div>
+
+<div class="adder-sim" data-mode="sub" data-bits="4" data-title="Adder–subtractor: 5 − 7 (M = 1)">A = 5, B = 7</div>
+
+<div class="adder-sim" data-mode="ripple" data-bits="8" data-title="8-bit overflow: 100 + 50">A = 100, B = 50, cin = 0</div>
+
+<div class="drill" data-options="Overflow|No overflow" data-title="Drill: 4-bit 2's complement addition — does it overflow?">
+  <div class="drill-item" data-a="Overflow" data-why="5 + 4 = 9 > 7: the result 1001 reads as −7.">0101 + 0100</div>
+  <div class="drill-item" data-a="No overflow" data-why="Opposite signs never overflow: −5 + 6 = 1.">1011 + 0110</div>
+  <div class="drill-item" data-a="Overflow" data-why="−8 + −8 = −16 < −8; C4 = 1, C3 = 0.">1000 + 1000</div>
+  <div class="drill-item" data-a="No overflow" data-why="−1 + 1 = 0; the carry out is ignored, C4 = C3 = 1.">1111 + 0001</div>
+  <div class="drill-item" data-a="No overflow" data-why="−4 + −3 = −7 fits: 1100 + 1101 = 1001.">1100 + 1101</div>
+  <div class="drill-item" data-a="Overflow" data-why="−6 + −5 = −11: result 0101 is positive.">1010 + 1011</div>
+  <div class="drill-item" data-a="No overflow" data-why="3 + 4 = 7 is the largest value: 0111.">0011 + 0100</div>
+  <div class="drill-item" data-a="Overflow" data-why="6 + 6 = 12: 1100 reads as −4.">0110 + 0110</div>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="bcd">
+<h2>BCD adder</h2>
+
+<p>A BCD digit is 0000–1001. Adding two BCD digits (plus a carry) in a 4-bit binary adder gives K Z<sub>8</sub>Z<sub>4</sub>Z<sub>2</sub>Z<sub>1</sub> in the range 0–19.
+When the binary sum exceeds 9 it is not a BCD digit: <b>add 6 (0110)</b> to skip the six unused codes and produce the decimal carry.</p>
+
+<div class="formula">
+  <div class="f-name">BCD correction / decimal carry</div>
+  <div class="f-expr">C = K + Z<sub>8</sub>Z<sub>4</sub> + Z<sub>8</sub>Z<sub>2</sub></div>
+  <div class="f-where">K = carry out of the first adder (sums 16–19); Z<sub>8</sub>Z<sub>4</sub> and Z<sub>8</sub>Z<sub>2</sub> detect 12–15 and 10–11. When C = 1 the second
+  adder adds 0 C C 0 = 0110 and C becomes the carry into the next decimal digit.</div>
+</div>
+
+<figure class="diagram">
+<svg viewBox="0 0 640 290" role="img" aria-label="BCD adder with correction logic">
+  <rect class="box c4" x="220" y="40" width="240" height="56" rx="8"/><text class="txt mid bold" x="340" y="64">4-bit binary adder 1</text><text class="txt mid tiny" x="340" y="82">Z = A + B + C<tspan class="tiny" dy="3">in</tspan></text>
+  <rect class="box c4" x="220" y="190" width="240" height="56" rx="8"/><text class="txt mid bold" x="340" y="214">4-bit binary adder 2</text><text class="txt mid tiny" x="340" y="232">S = Z + 0 C C 0</text>
+  <rect class="box c3" x="20" y="110" width="170" height="50" rx="8"/><text class="txt mid small bold" x="105" y="130">correction logic</text><text class="txt mid tiny" x="105" y="148">C = K + Z<tspan class="tiny" dy="3">8</tspan><tspan dy="-3">Z</tspan><tspan class="tiny" dy="3">4</tspan><tspan dy="-3"> + Z</tspan><tspan class="tiny" dy="3">8</tspan><tspan dy="-3">Z</tspan><tspan class="tiny" dy="3">2</tspan></text>
+  <line class="ln" x1="290" y1="10" x2="290" y2="37" marker-end="url(#arr)"/><text class="txt small" x="298" y="22">A (4 bits)</text>
+  <line class="ln" x1="400" y1="10" x2="400" y2="37" marker-end="url(#arr)"/><text class="txt small" x="408" y="22">B (4 bits)</text>
+  <line class="ln" x1="510" y1="68" x2="463" y2="68" marker-end="url(#arr)"/><text class="txt small" x="516" y="72">C<tspan class="tiny" dy="3">in</tspan></text>
+  <path class="ln" d="M220,68 H105 V107" marker-end="url(#arr)" style="fill:none"/><text class="txt small" x="150" y="62">K</text>
+  <line class="ln" x1="340" y1="96" x2="340" y2="187" marker-end="url(#arr)"/>
+  <text class="txt small" x="348" y="170">Z<tspan class="tiny" dy="3">8</tspan><tspan dy="-3">Z</tspan><tspan class="tiny" dy="3">4</tspan><tspan dy="-3">Z</tspan><tspan class="tiny" dy="3">2</tspan><tspan dy="-3">Z</tspan><tspan class="tiny" dy="3">1</tspan></text>
+  <line class="ln" x1="340" y1="135" x2="193" y2="135" marker-end="url(#arr)"/><circle class="dot" cx="340" cy="135" r="3"/>
+  <text class="txt tiny" x="232" y="128">Z<tspan class="tiny" dy="3">8</tspan><tspan dy="-3">, Z</tspan><tspan class="tiny" dy="3">4</tspan><tspan dy="-3">, Z</tspan><tspan class="tiny" dy="3">2</tspan></text>
+  <path class="ln c5" d="M105,160 V218 H217" marker-end="url(#arr-c5)" style="fill:none"/><circle class="dot" cx="105" cy="218" r="3"/>
+  <text class="txt tiny c5" x="132" y="211">adds 0 C C 0</text>
+  <line class="ln c5" x1="105" y1="218" x2="105" y2="274" marker-end="url(#arr-c5)"/>
+  <text class="txt small bold c5" x="113" y="272">C<tspan class="tiny" dy="3">out</tspan><tspan dy="-3"> = C (decimal carry)</tspan></text>
+  <line class="ln" x1="340" y1="246" x2="340" y2="274" marker-end="url(#arr)"/><text class="txt small" x="348" y="272">BCD sum digit</text>
+  <text class="txt tiny muted" x="466" y="222">carry out ignored</text>
+</svg>
+<figcaption>One BCD digit stage: two 4-bit adders and the correction logic C = K + Z<sub>8</sub>Z<sub>4</sub> + Z<sub>8</sub>Z<sub>2</sub>; C drives bits 2 and 1 of the second adder's
+other input and is also the carry to the next digit.</figcaption>
+</figure>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Digits</th><th>Binary sum K Z</th><th>C</th><th>Corrected</th><th>BCD result</th></tr></thead>
+<tbody>
+<tr><td>5 + 4</td><td>0 1001 (9)</td><td>0</td><td>1001</td><td>0000 1001 = 09</td></tr>
+<tr><td>6 + 4</td><td>0 1010 (10)</td><td>1 (Z<sub>8</sub>Z<sub>2</sub>)</td><td>1010 + 0110 = 1 0000</td><td>0001 0000 = 10</td></tr>
+<tr><td>8 + 7</td><td>0 1111 (15)</td><td>1 (Z<sub>8</sub>Z<sub>4</sub>)</td><td>1111 + 0110 = 1 0101</td><td>0001 0101 = 15</td></tr>
+<tr><td>9 + 9</td><td>1 0010 (18)</td><td>1 (K)</td><td>0010 + 0110 = 1000</td><td>0001 1000 = 18</td></tr>
+</tbody></table></div>
+
+<div class="adder-sim" data-mode="bcd" data-title="BCD adder (try 47 + 38 or 9 + 9)">A = 8, B = 7</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="comparator">
+<h2>Magnitude comparators</h2>
+
+<div class="grid-2">
+<div class="card">
+<h4>1-bit comparator</h4>
+<p>(A &gt; B) = AB′ · (A &lt; B) = A′B · (A = B) = A ⊙ B = (AB′ + A′B)′. Three outputs, exactly one is 1.</p>
+</div>
+<div class="card">
+<h4>n-bit comparator (MSB first)</h4>
+<p>Let x<sub>i</sub> = A<sub>i</sub> ⊙ B<sub>i</sub> (bit i equal). Then for 4 bits:</p>
+<p><span class="fx">(A = B) = x<sub>3</sub>x<sub>2</sub>x<sub>1</sub>x<sub>0</sub></span></p>
+<p><span class="fx">(A &gt; B) = A<sub>3</sub>B′<sub>3</sub> + x<sub>3</sub>A<sub>2</sub>B′<sub>2</sub> + x<sub>3</sub>x<sub>2</sub>A<sub>1</sub>B′<sub>1</sub> + x<sub>3</sub>x<sub>2</sub>x<sub>1</sub>A<sub>0</sub>B′<sub>0</sub></span></p>
+<p>(A &lt; B) is the same with A and B swapped, or (A &lt; B) = ((A &gt; B) + (A = B))′.</p>
+</div>
+</div>
+
+<figure class="diagram">
+<svg viewBox="0 0 520 200" role="img" aria-label="Equality comparator: four XNOR gates and an AND tree">
+  <use href="#g-xnor" x="60" y="10" width="60" height="40"/>
+  <use href="#g-xnor" x="60" y="56" width="60" height="40"/>
+  <use href="#g-xnor" x="60" y="102" width="60" height="40"/>
+  <use href="#g-xnor" x="60" y="148" width="60" height="40"/>
+  <use href="#g-and" x="220" y="30" width="60" height="40"/>
+  <use href="#g-and" x="220" y="122" width="60" height="40"/>
+  <use href="#g-and" x="360" y="76" width="60" height="40"/>
+  <path class="wire" d="M36,22 H60 M36,38 H60 M36,68 H60 M36,84 H60 M36,114 H60 M36,130 H60 M36,160 H60 M36,176 H60"/>
+  <path class="wire" d="M120,30 H170 V42 H220 M120,76 H170 V58 H220 M120,122 H170 V134 H220 M120,168 H170 V150 H220"/>
+  <path class="wire" d="M280,50 H320 V88 H360 M280,142 H320 V104 H360 M420,96 H450"/>
+  <text class="txt tiny" x="6" y="26">A3</text><text class="txt tiny" x="6" y="42">B3</text>
+  <text class="txt tiny" x="6" y="72">A2</text><text class="txt tiny" x="6" y="88">B2</text>
+  <text class="txt tiny" x="6" y="118">A1</text><text class="txt tiny" x="6" y="134">B1</text>
+  <text class="txt tiny" x="6" y="164">A0</text><text class="txt tiny" x="6" y="180">B0</text>
+  <text class="txt tiny c4" x="126" y="26">x3</text><text class="txt tiny c4" x="126" y="72">x2</text><text class="txt tiny c4" x="126" y="118">x1</text><text class="txt tiny c4" x="126" y="164">x0</text>
+  <text class="txt small bold" x="456" y="100">(A = B)</text>
+</svg>
+<figcaption>Equality of two 4-bit words: four XNORs (x<sub>i</sub>) and an AND of all four. The A &gt; B output reuses the x<sub>i</sub> as "higher bits equal" enables.</figcaption>
+</figure>
+
+<div class="circuit" data-show="draw table expr" data-title="2-bit comparator: G = (A > B), E = (A = B), L = (A < B)">x1 = XNOR(A1, B1)
+x0 = XNOR(A0, B0)
+E = AND(x1, x0)
+b1 = NOT(B1)
+b0 = NOT(B0)
+g1 = AND(A1, b1)
+g0 = AND(x1, A0, b0)
+G = OR(g1, g0)
+L = NOR(G, E)
+inputs: A1 A0 B1 B0
+outputs: G E L</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="multiplier">
+<h2>Array multipliers, incrementers and parity</h2>
+
+<p>Binary multiplication is shift-and-add: the partial product of A by bit b<sub>j</sub> is A·b<sub>j</sub> (an AND gate per bit), shifted j places.
+A combinational <b>array multiplier</b> forms all partial products with AND gates and adds them with rows of adders.</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 560 230" role="img" aria-label="Two-by-two array multiplier with four AND gates and two half adders">
+  <use href="#g-and" x="40" y="10" width="54" height="36"/>
+  <use href="#g-and" x="40" y="62" width="54" height="36"/>
+  <use href="#g-and" x="40" y="114" width="54" height="36"/>
+  <use href="#g-and" x="40" y="166" width="54" height="36"/>
+  <text class="txt tiny" x="4" y="24">a0 b0</text><text class="txt tiny" x="4" y="76">a1 b0</text>
+  <text class="txt tiny" x="4" y="128">a0 b1</text><text class="txt tiny" x="4" y="180">a1 b1</text>
+  <path class="wire" d="M30,20.8 H40 M30,36 H40 M30,72.8 H40 M30,88 H40 M30,124.8 H40 M30,140 H40 M30,176.8 H40 M30,192 H40"/>
+  <rect class="box c4" x="200" y="66" width="110" height="80" rx="8"/><text class="txt mid bold" x="255" y="110">HA</text>
+  <rect class="box c4" x="370" y="140" width="110" height="80" rx="8"/><text class="txt mid bold" x="425" y="184">HA</text>
+  <path class="wire" d="M94,28 H480"/>
+  <path class="wire" d="M94,80 H200 M94,132 H150 V120 H200"/>
+  <path class="wire" d="M310,90 H480 M310,128 H340 V160 H370 M94,184 H150 V200 H370"/>
+  <path class="wire" d="M480,160 H520 M480,200 H520"/>
+  <text class="txt small bold" x="486" y="32">P0</text>
+  <text class="txt small bold" x="486" y="94">P1</text>
+  <text class="txt small bold" x="524" y="164">P2</text>
+  <text class="txt small bold" x="524" y="204">P3</text>
+  <text class="txt tiny muted" x="316" y="86">sum</text><text class="txt tiny muted" x="316" y="124">carry</text>
+</svg>
+<figcaption>2 × 2 multiplier: 4 AND gates and 2 half adders produce the 4-bit product P<sub>3</sub>P<sub>2</sub>P<sub>1</sub>P<sub>0</sub>.</figcaption>
+</figure>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Array multiplier, n-bit × m-bit</th><th>Count</th><th>4 × 4</th></tr></thead>
+<tbody>
+<tr><td>AND gates (partial-product bits)</td><td>n·m</td><td>16</td></tr>
+<tr><td>Adders</td><td>(m − 1) adders of n bits each</td><td>three 4-bit adders</td></tr>
+<tr><td>Product width</td><td>n + m bits</td><td>8 bits</td></tr>
+<tr><td>Equivalent ROM (lookup table)</td><td>2<sup>n+m</sup> words × (n + m) bits</td><td>256 × 8</td></tr>
+</tbody></table></div>
+
+<div class="grid-2">
+<div class="card">
+<h4>Incrementer / decrementer</h4>
+<p>A + 1 needs only half adders: n HAs with the constant 1 into bit 0 (S<sub>i</sub> = A<sub>i</sub> ⊕ C<sub>i</sub>, C<sub>i+1</sub> = A<sub>i</sub>C<sub>i</sub>, C<sub>0</sub> = 1).
+A − 1 adds 11…1 (all ones), i.e. the 2's complement of 1.</p>
+</div>
+<div class="card">
+<h4>Parity generator / checker</h4>
+<p>Even-parity bit for n data bits = XOR of the bits (n − 1 two-input XORs; a balanced tree has depth ⌈log<sub>2</sub> n⌉). The checker XORs data and
+parity: output 1 = error (odd number of bit flips detected).</p>
+</div>
+</div>
+
+<div class="drill" data-options="Θ(n)|Θ(log n)|Θ(1) levels|n − 1" data-title="Drill: delays and counts">
+  <div class="drill-item" data-a="Θ(n)" data-why="Carries ripple through every stage.">Delay of an n-bit ripple-carry adder</div>
+  <div class="drill-item" data-a="Θ(log n)" data-why="With bounded fan-in the lookahead becomes a prefix tree.">Delay of an n-bit CLA built from 2-input gates</div>
+  <div class="drill-item" data-a="Θ(1) levels" data-why="P/G (1) + carries (2) + sum (1) when fan-in is unlimited.">Gate levels of a single-level CLA with unlimited fan-in</div>
+  <div class="drill-item" data-a="n − 1" data-why="Bit 0 uses a half adder when there is no carry in.">Full adders needed (with one half adder) to add two n-bit numbers</div>
+  <div class="drill-item" data-a="n − 1" data-why="A chain or tree of 2-input XORs.">2-input XOR gates for an n-bit parity generator</div>
+  <div class="drill-item" data-a="Θ(1) levels" data-why="A carry-save level is one full-adder delay whatever n is.">Delay of one carry-save adder level</div>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="worked">
+<h2>Worked GATE-style problems</h2>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W1</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>The carry output of a full adder with inputs A, B, C is</p>
+  <ol class="opts"><li>A ⊕ B ⊕ C</li><li>AB + BC + CA</li><li>ABC</li><li>A + B + C</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>C<sub>out</sub> = 1 when at least two inputs are 1: the majority function AB + BC + CA = Σm(3, 5, 6, 7). Option A is the sum.
+  <span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q mcq msq" data-answer="A,C,D">
+  <div class="q-head"><span class="q-num">W2</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>Which expressions equal the carry out of a full adder (inputs A, B, C)?</p>
+  <ol class="opts"><li>AB + C(A ⊕ B)</li><li>AB + C(A ⊙ B)</li><li>AB + C(A + B)</li><li>(A + B)(B + C)(C + A)</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>A: G + P·C. C: AB + AC + BC. D: the majority function is self-dual, so its POS is the dual of AB + BC + CA. B is wrong:
+  at A = 0, B = 0, C = 1 it gives 1 but the carry is 0. <span class="ans">A, C, D</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="9">
+  <div class="q-head"><span class="q-num">W3</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>The minimum number of 2-input NAND gates needed to build a full adder (complemented inputs not available) is ____.</p>
+  <details class="solution"><summary>Solution</summary><div><p>Build P = A ⊕ B with 4 NANDs (n1 = (AB)′ plus three more), S = P ⊕ C with 4 more (n4 = (PC)′ plus three).
+  The carry AB + PC = ((AB)′(PC)′)′ = NAND(n1, n4): 1 gate. Total <span class="ans">9</span> (the netlist widget above checks it).</p></div></details>
+</div>
+
+<div class="q nat" data-answer="195">
+  <div class="q-head"><span class="q-num">W4</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>A 16-bit ripple-carry adder is built from 16 identical full adders. Each full adder has a carry-propagation delay (C<sub>in</sub> → C<sub>out</sub>)
+  of 12 ns and a sum delay (C<sub>in</sub> → S) of 15 ns. The worst-case delay of the adder (all sum bits valid) in ns is ____.</p>
+  <details class="solution"><summary>Solution</summary><div><p>S<sub>15</sub> needs C<sub>15</sub>, which is valid after 15 carry delays = 180 ns, then one sum delay: 180 + 15 = 195 ns.
+  (C<sub>16</sub> is valid at 16 × 12 = 192 ns, earlier.) <span class="ans">195</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">W5</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>In a carry-lookahead adder with G<sub>i</sub> = A<sub>i</sub>B<sub>i</sub> and P<sub>i</sub> = A<sub>i</sub> ⊕ B<sub>i</sub>, the carry C<sub>3</sub> is</p>
+  <ol class="opts"><li>G<sub>2</sub> + P<sub>2</sub>C<sub>2</sub>G<sub>1</sub></li><li>G<sub>2</sub>G<sub>1</sub>G<sub>0</sub> + P<sub>2</sub>P<sub>1</sub>P<sub>0</sub>C<sub>0</sub></li>
+  <li>G<sub>2</sub> + P<sub>2</sub>G<sub>1</sub> + P<sub>2</sub>P<sub>1</sub>G<sub>0</sub> + P<sub>2</sub>P<sub>1</sub>P<sub>0</sub>C<sub>0</sub></li><li>P<sub>2</sub> + G<sub>2</sub>P<sub>1</sub> + G<sub>2</sub>G<sub>1</sub>P<sub>0</sub></li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Unroll C<sub>3</sub> = G<sub>2</sub> + P<sub>2</sub>C<sub>2</sub> with C<sub>2</sub> = G<sub>1</sub> + P<sub>1</sub>(G<sub>0</sub> + P<sub>0</sub>C<sub>0</sub>).
+  A carry reaches position 3 if stage 2 generates it, or stage 1 generates and 2 propagates, and so on. <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="6">
+  <div class="q-head"><span class="q-num">W6</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>A 4-bit carry-lookahead adder is built from AND, OR, NAND, NOR and NOT gates only (no XOR gates). Every input is available in true and
+  complemented form, every gate has unit delay, and the carry network is two-level AND–OR. The overall propagation delay of the adder (all sum
+  bits valid) is ____ gate delays.</p>
+  <details class="solution"><summary>Solution</summary><div><p>Without XOR gates, P<sub>i</sub> = A<sub>i</sub>B′<sub>i</sub> + A′<sub>i</sub>B<sub>i</sub> takes 2 levels (G<sub>i</sub> takes 1).
+  The carries take 2 more levels → t = 4. Each sum S<sub>i</sub> = P<sub>i</sub> ⊕ C<sub>i</sub> is again a 2-level AND–OR (complements of P and C come for free from
+  NAND/NOR versions of the same levels) → t = <span class="ans">6</span>. (With a real XOR gate of unit delay the same adder takes 1 + 2 + 1 = 4.)</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W7</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>A carry-lookahead adder for two n-bit numbers is built from gates of fan-in at most 2. The time to add is</p>
+  <ol class="opts"><li>Θ(1)</li><li>Θ(log n)</li><li>Θ(√n)</li><li>Θ(n)</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>A product of n propagate signals with 2-input gates needs a tree of depth log<sub>2</sub> n; the whole carry network is a parallel-prefix
+  tree of logarithmic depth. <span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q mcq msq" data-answer="A,C">
+  <div class="q-head"><span class="q-num">W8</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>Two 8-bit 2's complement numbers A<sub>7</sub>…A<sub>0</sub> and B<sub>7</sub>…B<sub>0</sub> are added to give S<sub>7</sub>…S<sub>0</sub>; c<sub>7</sub> is the carry into bit 7
+  and c<sub>8</sub> the carry out. Which expressions are 1 exactly when the addition overflows?</p>
+  <ol class="opts"><li>c<sub>8</sub> ⊕ c<sub>7</sub></li><li>c<sub>8</sub></li><li>A<sub>7</sub>B<sub>7</sub>S′<sub>7</sub> + A′<sub>7</sub>B′<sub>7</sub>S<sub>7</sub></li><li>A<sub>7</sub> ⊕ B<sub>7</sub> ⊕ S<sub>7</sub></li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>A and C are the two standard overflow conditions. B is unsigned overflow. D = c<sub>7</sub> (the sum bit equation solved for the carry in),
+  not overflow. <span class="ans">A, C</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">W9</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>The 4-bit 2's complement addition 0101 + 0100 gives</p>
+  <ol class="opts"><li>1001 with carry out 1, no overflow</li><li>1001, no overflow</li><li>0001 with carry out 1</li><li>1001 with overflow</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>5 + 4 = 9 does not fit in −8 … 7. The result 1001 has C<sub>4</sub> = 0, C<sub>3</sub> = 1, so V = 1. <span class="ans">D</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">W10</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>A 4-bit adder–subtractor (B inputs XORed with M, C<sub>0</sub> = M) computes 0101 − 0111 with M = 1. The output and carry out are</p>
+  <ol class="opts"><li>1110, C<sub>4</sub> = 0</li><li>1110, C<sub>4</sub> = 1</li><li>0010, C<sub>4</sub> = 0</li><li>0010, C<sub>4</sub> = 1</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>0101 + 1000 + 1 = 1110 (= −2) with no carry out. For unsigned subtraction C<sub>4</sub> = 0 signals a borrow (5 &lt; 7).
+  <span class="ans">A</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="1">
+  <div class="q-head"><span class="q-num">W11</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>The two-digit BCD numbers 47 and 38 are added with a two-stage BCD adder. In how many digit stages is the +6 correction applied?</p>
+  <details class="solution"><summary>Solution</summary><div><p>Units: 7 + 8 = 15 = 1111 → Z<sub>8</sub>Z<sub>4</sub> = 1, correct to 0101 with carry 1. Tens: 4 + 3 + 1 = 8 = 1000 → no correction.
+  Result 1000 0101 = 85. <span class="ans">1</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">W12</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>In a BCD adder, K is the carry out of the first 4-bit adder and Z<sub>8</sub>Z<sub>4</sub>Z<sub>2</sub>Z<sub>1</sub> its sum. The correction (decimal carry) signal is</p>
+  <ol class="opts"><li>K + Z<sub>8</sub>Z<sub>1</sub></li><li>Z<sub>8</sub>(Z<sub>4</sub> + Z<sub>2</sub>)</li><li>K + Z<sub>8</sub>Z<sub>4</sub> + Z<sub>8</sub>Z<sub>2</sub></li><li>K + Z<sub>4</sub>Z<sub>2</sub></li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Correct when the sum is 10–15 (Z<sub>8</sub> = 1 and Z<sub>4</sub> or Z<sub>2</sub> = 1) or 16–19 (K = 1). B misses 16–19.
+  <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W13</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>For 2-bit numbers A = A<sub>1</sub>A<sub>0</sub> and B = B<sub>1</sub>B<sub>0</sub>, which expression is 1 exactly when A &gt; B?</p>
+  <ol class="opts"><li>A<sub>1</sub>B′<sub>1</sub> + A<sub>0</sub>B′<sub>0</sub></li><li>A<sub>1</sub>B′<sub>1</sub> + (A<sub>1</sub> ⊙ B<sub>1</sub>)A<sub>0</sub>B′<sub>0</sub></li><li>(A<sub>1</sub> ⊕ B<sub>1</sub>) + A<sub>0</sub>B′<sub>0</sub></li><li>A<sub>1</sub>A<sub>0</sub>B′<sub>1</sub>B′<sub>0</sub></li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>A is bigger if its MSB is bigger, or the MSBs are equal and its LSB is bigger. A is wrong for A = 01, B = 10 (gives 1).
+  <span class="ans">B</span> (checked over all 16 cases).</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">W14</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>The borrow output of a full subtractor computing A − B − B<sub>in</sub> is</p>
+  <ol class="opts"><li>A′B + A′B<sub>in</sub> + BB<sub>in</sub></li><li>AB′ + AB<sub>in</sub> + B′B<sub>in</sub></li><li>A ⊕ B ⊕ B<sub>in</sub></li><li>AB + BB<sub>in</sub> + AB<sub>in</sub></li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>A borrow is needed when B + B<sub>in</sub> &gt; A: rows 001, 010, 011, 111 = Σm(1, 2, 3, 7) = A′B + A′B<sub>in</sub> + BB<sub>in</sub>.
+  <span class="ans">A</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="17">
+  <div class="q-head"><span class="q-num">W15</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>An 8-bit ripple-carry adder uses P<sub>i</sub> = A<sub>i</sub> ⊕ B<sub>i</sub>, G<sub>i</sub> = A<sub>i</sub>B<sub>i</sub>, C<sub>i+1</sub> = G<sub>i</sub> + P<sub>i</sub>C<sub>i</sub> (one AND, one OR),
+  S<sub>i</sub> = P<sub>i</sub> ⊕ C<sub>i</sub>; every gate has unit delay and C<sub>0</sub> is valid at t = 0. The time at which every output, including C<sub>8</sub>, is valid is ____.</p>
+  <details class="solution"><summary>Solution</summary><div><p>P, G at 1; C<sub>1</sub> = max(1, 1 + 1) + 1 = 3, and each later carry adds 2: C<sub>i</sub> = 2i + 1, so C<sub>8</sub> = 17. S<sub>7</sub> = C<sub>7</sub> + 1 = 16.
+  All outputs valid at <span class="ans">17</span> (the 8-bit widget gives the same).</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">W16</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>A full adder is built from one 4:1 MUX per output, with A, B as select lines (A = MSB). The data inputs (I<sub>0</sub>, I<sub>1</sub>, I<sub>2</sub>, I<sub>3</sub>) of the
+  carry MUX are</p>
+  <ol class="opts"><li>C, C′, C′, C</li><li>0, C′, C′, 1</li><li>0, C, C, 1</li><li>C, 1, 1, 0</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Carry with AB = 00: 0; 01 or 10: C<sub>in</sub>; 11: 1. Option A is the sum MUX. <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="16">
+  <div class="q-head"><span class="q-num">W17</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>A combinational array multiplier for two 4-bit unsigned numbers uses ____ two-input AND gates.</p>
+  <details class="solution"><summary>Solution</summary><div><p>One AND gate per partial-product bit a<sub>i</sub>b<sub>j</sub>: 4 × 4 = <span class="ans">16</span> (plus three 4-bit adders).</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">W18</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>To add two 16-bit unsigned numbers (no carry in) with the fewest components, one needs</p>
+  <ol class="opts"><li>16 half adders</li><li>16 full adders and 1 half adder</li><li>8 full adders and 8 half adders</li><li>15 full adders and 1 half adder</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Bit 0 has two inputs (half adder); each of the other 15 bits has three (full adder). <span class="ans">D</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W19</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>For the 4-bit CLA, the number of AND gates (any fan-in) in the two-level carry unit producing C<sub>1</sub>…C<sub>4</sub>, and the largest AND fan-in, are</p>
+  <ol class="opts"><li>4 and 4</li><li>10 and 5</li><li>10 and 4</li><li>14 and 5</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>C<sub>i</sub> has i product terms (besides the lone G): 1 + 2 + 3 + 4 = 10 ANDs; the term P<sub>3</sub>P<sub>2</sub>P<sub>1</sub>P<sub>0</sub>C<sub>0</sub> has 5 inputs.
+  <span class="ans">B</span>.</p></div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="practice">
+<h2>Practice set</h2>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">P1</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>A full adder with A = B = C<sub>in</sub> = 1 outputs (C<sub>out</sub>, S) =</p>
+  <ol class="opts"><li>(0, 1)</li><li>(1, 0)</li><li>(0, 0)</li><li>(1, 1)</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>1 + 1 + 1 = 3 = 11<sub>2</sub>. <span class="ans">D</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="2">
+  <div class="q-head"><span class="q-num">P2</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>How many half adders (together with one OR gate) make a full adder?</p>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">2</span>: the first adds A and B, the second adds C<sub>in</sub>; the OR combines the two carries.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="65">
+  <div class="q-head"><span class="q-num">P3</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>A 32-bit ripple-carry adder uses full adders with carry delay 2 ns and sum delay 3 ns (both measured from C<sub>in</sub>). The worst-case time for all sum
+  bits, in ns, is ____.</p>
+  <details class="solution"><summary>Solution</summary><div><p>31 × 2 + 3 = <span class="ans">65</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P4</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>The sum output of a full adder is 1 when</p>
+  <ol class="opts"><li>an odd number of inputs are 1</li><li>an even number of inputs are 1</li><li>at least two inputs are 1</li><li>all inputs are equal</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>S = A ⊕ B ⊕ C: odd parity. <span class="ans">A</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P5</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>The 4-bit 2's complement sum 0111 + 0001 is</p>
+  <ol class="opts"><li>1000, correct (= 8)</li><li>0000 with carry</li><li>1000 with overflow</li><li>1000, no overflow (= −8)</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>7 + 1 = 8 exceeds 7; C<sub>4</sub> = 0, C<sub>3</sub> = 1 → V = 1. <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q mcq msq" data-answer="A,B">
+  <div class="q-head"><span class="q-num">P6</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>For 1000 + 1000 in a 4-bit 2's complement adder, which statements are true?</p>
+  <ol class="opts"><li>The 4-bit result is 0000</li><li>Signed overflow occurs</li><li>No carry out of the MSB</li><li>C<sub>4</sub> = C<sub>3</sub></li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>1000 + 1000 = 1 0000: C<sub>4</sub> = 1, C<sub>3</sub> = 0, V = 1 (−8 + −8 = −16). <span class="ans">A, B</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P7</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>In a BCD adder, adding the digits 6 and 4 gives</p>
+  <ol class="opts"><li>1010, no correction</li><li>0001 0000 after adding 0110</li><li>0000 1010</li><li>0001 0110</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>1010 &gt; 9 (Z<sub>8</sub>Z<sub>2</sub> = 1): 1010 + 0110 = 1 0000 → digits 1 and 0. <span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">P8</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>The lookahead carry C<sub>2</sub> is</p>
+  <ol class="opts"><li>G<sub>1</sub> + P<sub>1</sub></li><li>G<sub>1</sub>G<sub>0</sub> + P<sub>1</sub>C<sub>0</sub></li><li>P<sub>1</sub>G<sub>0</sub> + C<sub>0</sub></li><li>G<sub>1</sub> + P<sub>1</sub>G<sub>0</sub> + P<sub>1</sub>P<sub>0</sub>C<sub>0</sub></li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>C<sub>2</sub> = G<sub>1</sub> + P<sub>1</sub>C<sub>1</sub> with C<sub>1</sub> = G<sub>0</sub> + P<sub>0</sub>C<sub>0</sub>. <span class="ans">D</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="4">
+  <div class="q-head"><span class="q-num">P9</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>A single-level 4-bit CLA has XOR, AND and OR gates of unit delay (unlimited fan-in). All sum bits are valid after ____ gate delays.</p>
+  <details class="solution"><summary>Solution</summary><div><p>P, G: 1; carries: 1 + 2 = 3; sums: 3 + 1 = <span class="ans">4</span> (the CLA widget shows t = 4).</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P10</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>The borrow output of a half subtractor (A − B) is</p>
+  <ol class="opts"><li>A′B</li><li>AB′</li><li>AB</li><li>A ⊕ B</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>A borrow occurs only for 0 − 1. <span class="ans">A</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P11</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>In an adder–subtractor, the mode signal M is connected to</p>
+  <ol class="opts"><li>XOR gates on the A inputs only</li><li>the carry in only</li><li>XOR gates on the B inputs and the carry in</li><li>XOR gates on the sum outputs</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>A − B = A + B′ + 1: invert B (B ⊕ 1 = B′) and add 1 through C<sub>0</sub>. <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="2">
+  <div class="q-head"><span class="q-num">P12</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>One BCD-digit adder stage uses how many 4-bit binary adders?</p>
+  <details class="solution"><summary>Solution</summary><div><p>One for the binary sum, one to add the correction 0110: <span class="ans">2</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P13</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>For 1-bit inputs, the "A &lt; B" output of a comparator is</p>
+  <ol class="opts"><li>AB′</li><li>A′B</li><li>A ⊙ B</li><li>A ⊕ B</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Only A = 0, B = 1. <span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="16">
+  <div class="q-head"><span class="q-num">P14</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>The product of an 8-bit and an 8-bit unsigned number needs ____ bits.</p>
+  <details class="solution"><summary>Solution</summary><div><p>(2<sup>8</sup> − 1)<sup>2</sup> &lt; 2<sup>16</sup>: n + m = <span class="ans">16</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P15</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>The 8-bit 2's complement addition 01100100 + 00110010 (100 + 50) gives</p>
+  <ol class="opts"><li>10010110 = 150, no overflow</li><li>00010110 with carry out</li><li>10010110 with overflow (reads as −106)</li><li>01111111 (saturated)</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>150 &gt; 127. The pattern 10010110 is −106 in 2's complement; C<sub>8</sub> = 0, C<sub>7</sub> = 1 → V = 1. <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="10">
+  <div class="q-head"><span class="q-num">P16</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>A 4-bit ripple-carry adder uses P<sub>i</sub> = A<sub>i</sub> ⊕ B<sub>i</sub>, G<sub>i</sub> = A<sub>i</sub>B<sub>i</sub>, C<sub>i+1</sub> = G<sub>i</sub> + P<sub>i</sub>C<sub>i</sub>, S<sub>i</sub> = P<sub>i</sub> ⊕ C<sub>i</sub>. XOR gates have
+  delay 2, AND and OR gates delay 1; C<sub>0</sub> is valid at 0. All outputs (S<sub>3</sub>…S<sub>0</sub>, C<sub>4</sub>) are valid at time ____.</p>
+  <details class="solution"><summary>Solution</summary><div><p>P at 2, G at 1. C<sub>1</sub> = max(G = 1, P·C<sub>0</sub> = 2 + 1) + 1 = 4; then +2 per stage: C<sub>2</sub> = 6, C<sub>3</sub> = 8, C<sub>4</sub> = 10.
+  S<sub>3</sub> = C<sub>3</sub> + 2 = 10. Answer <span class="ans">10</span> (second ripple widget).</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P17</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>The difference output of a full subtractor equals</p>
+  <ol class="opts"><li>the sum output of a full adder</li><li>the carry output of a full adder</li><li>A′B</li><li>(A ⊕ B)′</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>D = A ⊕ B ⊕ B<sub>in</sub>, identical to S. <span class="ans">A</span>.</p></div></details>
+</div>
+
+<div class="q mcq msq" data-answer="B,D">
+  <div class="q-head"><span class="q-num">P18</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>Which 4-bit 2's complement additions overflow?</p>
+  <ol class="opts"><li>1100 + 1101</li><li>0110 + 0110</li><li>1111 + 0111</li><li>1010 + 1011</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>A: −4 − 3 = −7 fits. B: 6 + 6 = 12. C: −1 + 7 = 6 fits (opposite signs). D: −6 − 5 = −11. <span class="ans">B, D</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P19</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>A carry-save adder</p>
+  <ol class="opts"><li>adds two numbers in Θ(log n) time</li><li>uses a lookahead network</li><li>reduces three numbers to two (sum and carry vectors) in one full-adder delay</li><li>is a ripple adder with saved carries in flip-flops</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Each bit position is an independent full adder; no carry propagates within the level. <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="5">
+  <div class="q-head"><span class="q-num">P20</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>The minimum number of 2-input NAND gates for a half adder (sum and carry) is ____.</p>
+  <details class="solution"><summary>Solution</summary><div><p>XOR with 4 NANDs, whose first gate is (AB)′; one more NAND used as an inverter gives AB: <span class="ans">5</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="7">
+  <div class="q-head"><span class="q-num">P21</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>The number of 2-input XOR gates in an even-parity generator for 8 data bits is ____.</p>
+  <details class="solution"><summary>Solution</summary><div><p>Each 2-input XOR reduces the number of signals by one: 8 → 1 needs <span class="ans">7</span> (tree depth 3).</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P22</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>An n-bit incrementer (computes A + 1) can be built from</p>
+  <ol class="opts"><li>n full adders only</li><li>n half adders with 1 into the lowest carry</li><li>n XOR gates only</li><li>a single carry-lookahead block of n XORs</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Adding a constant 1 leaves two inputs per stage: A<sub>i</sub> and C<sub>i</sub> (C<sub>0</sub> = 1). <span class="ans">B</span>.</p></div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="revision">
+<h2>Traps and quick revision</h2>
+
+<div class="callout trap">
+  <div class="callout-title">Traps that cost marks</div>
+  <ul>
+    <li>Ripple delay is (n − 1)·t<sub>carry</sub> + t<sub>sum</sub>, not n·t<sub>sum</sub> or n·(t<sub>carry</sub> + t<sub>sum</sub>); check whether the question wants C<sub>n</sub> too.</li>
+    <li>Read the delay model: is t<sub>carry</sub> measured from C<sub>in</sub> or from the data inputs? Are inverters free? Is XOR one gate or two levels?</li>
+    <li>A carry out of the sign bit is not overflow in 2's complement; V = C<sub>n</sub> ⊕ C<sub>n−1</sub>.</li>
+    <li>In subtraction the overflow rule applies to A and B′ (the operands actually added): A − B overflows when A and B have <b>different</b> signs and the result's sign differs from A's.</li>
+    <li>For unsigned subtraction with an adder, C<sub>n</sub> = 1 means no borrow (A ≥ B).</li>
+    <li>BCD correction is needed for sums 10–19, including 16–19 where the binary sum looks small (K = 1).</li>
+    <li>CLA is constant-depth only with unlimited fan-in; with bounded fan-in it is Θ(log n).</li>
+    <li>For carries, P<sub>i</sub> = A<sub>i</sub> + B<sub>i</sub> is fine, but the sum needs P<sub>i</sub> = A<sub>i</sub> ⊕ B<sub>i</sub>.</li>
+  </ul>
+</div>
+
+<div class="quick-rev">
+  <div class="qr-title">Quick revision</div>
+  <ul>
+    <li>HA: S = A ⊕ B, C = AB. FA: S = A ⊕ B ⊕ C<sub>in</sub>, C<sub>out</sub> = AB + BC<sub>in</sub> + AC<sub>in</sub> = AB + C<sub>in</sub>(A ⊕ B).</li>
+    <li>FA = 2 HA + OR; 2-input NAND counts: HA 5, FA 9.</li>
+    <li>HS: D = A ⊕ B, B<sub>out</sub> = A′B. FS: D = A ⊕ B ⊕ B<sub>in</sub>, B<sub>out</sub> = A′B + A′B<sub>in</sub> + BB<sub>in</sub>.</li>
+    <li>n-bit addition without carry in: n − 1 FAs + 1 HA.</li>
+    <li>RCA worst case: (n − 1)t<sub>carry</sub> + t<sub>sum</sub>; Θ(n). Unit-gate model: C<sub>i</sub> at 2i + 1, done at 2n + 1.</li>
+    <li>G<sub>i</sub> = A<sub>i</sub>B<sub>i</sub>, P<sub>i</sub> = A<sub>i</sub> ⊕ B<sub>i</sub>, C<sub>i+1</sub> = G<sub>i</sub> + P<sub>i</sub>C<sub>i</sub>; S<sub>i</sub> = P<sub>i</sub> ⊕ C<sub>i</sub>.</li>
+    <li>CLA: P/G 1 level, carries 2 levels, sums 1 level → 4 gate delays (6 if XOR must be built as AND–OR).</li>
+    <li>4-bit CLA carry unit: 10 ANDs, 4 ORs, max fan-in 5; n-bit: n(n + 1)/2 ANDs.</li>
+    <li>Bounded fan-in CLA: Θ(log n). Carry-select / skip ≈ Θ(√n). Carry-save: Θ(1) per level.</li>
+    <li>Adder–subtractor: B ⊕ M, C<sub>0</sub> = M.</li>
+    <li>Overflow V = C<sub>n</sub> ⊕ C<sub>n−1</sub> = A′B′S + ABS′ (sign bits); opposite-sign addition never overflows.</li>
+    <li>Unsigned overflow on addition = carry out.</li>
+    <li>BCD: correct (+0110) when C = K + Z<sub>8</sub>Z<sub>4</sub> + Z<sub>8</sub>Z<sub>2</sub>; C is also the decimal carry.</li>
+    <li>Comparator: x<sub>i</sub> = A<sub>i</sub> ⊙ B<sub>i</sub>; (A = B) = Πx<sub>i</sub>; (A &gt; B) = A<sub>3</sub>B′<sub>3</sub> + x<sub>3</sub>A<sub>2</sub>B′<sub>2</sub> + ….</li>
+    <li>n × m array multiplier: nm ANDs, (m − 1) n-bit adders, n + m product bits.</li>
+    <li>Incrementer: n half adders. Parity of n bits: n − 1 XORs, depth ⌈log<sub>2</sub> n⌉.</li>
+    <li>Full adder via 4:1 MUX (selects A, B): S = (C, C′, C′, C), C<sub>out</sub> = (0, C, C, 1).</li>
+    <li>Worst-case RCA input: a carry that propagates through every stage (e.g. 0111…1 + 0…01).</li>
+  </ul>
+</div>
+</section>

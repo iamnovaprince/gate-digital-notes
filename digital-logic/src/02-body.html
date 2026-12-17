@@ -1,0 +1,1001 @@
+<header class="chapter-hero">
+  <div class="eyebrow">Chapter 02 · Boolean algebra &amp; minimisation</div>
+  <h1>Logic Gates, Universal Gates &amp; Hazards</h1>
+  <p class="lede">Gates are Boolean operators in hardware. This chapter turns the algebra of chapter 01 into circuits: the eight standard gates, why
+  NAND and NOR alone can build anything (and how many gates each construction costs), two-level NAND–NAND and NOR–NOR forms by bubble pushing,
+  which sets of operations are functionally complete (Post's theorem), how to read a given circuit back into an expression, propagation delay and
+  the critical path, and the glitches (hazards) that appear when signals race through paths of different length.</p>
+  <div class="meta-row">
+    <span class="chip c1"><b>Syllabus</b> Boolean algebra · design of combinational circuits</span>
+    <span class="chip c4"><b>GATE weight</b> ≈ 1–2 marks per paper</span>
+    <span class="chip c2"><b>Reading</b> ~2.5 h</span>
+  </div>
+</header>
+
+<div class="radar">
+  <div class="radar-title">🎯 Exam radar: how GATE tests this chapter</div>
+  <ul>
+    <li><span class="r-topic">What does this circuit compute?</span><span class="r-bar" style="--v:90%"></span><span class="r-note">A small NAND / NOR / XOR circuit is drawn; write the expression gate by gate and simplify. The most common pattern.</span></li>
+    <li><span class="r-topic">Minimum number of NAND / NOR gates</span><span class="r-bar" style="--v:70%"></span><span class="r-note">Two-input gates only, complements usually not available; know the standard counts (XOR = 4 NAND, 5 NOR).</span></li>
+    <li><span class="r-topic">Functional completeness</span><span class="r-bar" style="--v:45%"></span><span class="r-note">"Which set of gates / operators is functionally complete?" Use Post's five classes.</span></li>
+    <li><span class="r-topic">Propagation delay</span><span class="r-bar" style="--v:40%"></span><span class="r-note">Gate delays given; find the worst-case delay (critical path) or when an output settles.</span></li>
+    <li><span class="r-topic">Hazards</span><span class="r-bar" style="--v:25%"></span><span class="r-note">Which input change causes a glitch, which term removes a static-1 hazard.</span></li>
+  </ul>
+</div>
+
+<!-- ============================================================ -->
+<section id="gates">
+<h2>The standard gates</h2>
+
+<figure class="diagram">
+<svg viewBox="0 0 800 250" role="img" aria-label="Symbols of the eight standard logic gates">
+  <g transform="translate(20,20)">
+    <text class="txt tiny" x="18" y="35">A</text><path class="wire" d="M28,32 H40"/>
+    <use href="#g-not" x="40" y="12" width="60" height="40"/><path class="wire" d="M100,32 H116"/><text class="txt tiny" x="120" y="35">A′</text>
+    <text class="txt mid small bold" x="75" y="78">NOT</text><text class="txt mid tiny muted" x="75" y="94">F = A′</text>
+  </g>
+  <g transform="translate(210,20)">
+    <text class="txt tiny" x="18" y="35">A</text><path class="wire" d="M28,32 H40"/>
+    <use href="#g-buf" x="40" y="12" width="60" height="40"/><path class="wire" d="M100,32 H116"/><text class="txt tiny" x="120" y="35">A</text>
+    <text class="txt mid small bold" x="75" y="78">BUF</text><text class="txt mid tiny muted" x="75" y="94">F = A (drive / delay)</text>
+  </g>
+  <g transform="translate(400,20)">
+    <text class="txt tiny" x="18" y="27">A</text><text class="txt tiny" x="18" y="43">B</text><path class="wire" d="M28,24 H40 M28,40 H40"/>
+    <use href="#g-and" x="40" y="12" width="60" height="40"/><path class="wire" d="M100,32 H116"/><text class="txt tiny" x="120" y="35">AB</text>
+    <text class="txt mid small bold" x="75" y="78">AND</text><text class="txt mid tiny muted" x="75" y="94">1 iff all inputs 1</text>
+  </g>
+  <g transform="translate(590,20)">
+    <text class="txt tiny" x="18" y="27">A</text><text class="txt tiny" x="18" y="43">B</text><path class="wire" d="M28,24 H40 M28,40 H40"/>
+    <use href="#g-or" x="40" y="12" width="60" height="40"/><path class="wire" d="M100,32 H116"/><text class="txt tiny" x="120" y="35">A + B</text>
+    <text class="txt mid small bold" x="75" y="78">OR</text><text class="txt mid tiny muted" x="75" y="94">1 iff some input 1</text>
+  </g>
+  <g transform="translate(20,130)">
+    <text class="txt tiny" x="18" y="27">A</text><text class="txt tiny" x="18" y="43">B</text><path class="wire" d="M28,24 H40 M28,40 H40"/>
+    <use href="#g-nand" x="40" y="12" width="60" height="40" class="c1"/><path class="wire" d="M100,32 H116"/><text class="txt tiny" x="120" y="35">(AB)′</text>
+    <text class="txt mid small bold" x="75" y="78">NAND</text><text class="txt mid tiny muted" x="75" y="94">0 iff all inputs 1</text>
+  </g>
+  <g transform="translate(210,130)">
+    <text class="txt tiny" x="18" y="27">A</text><text class="txt tiny" x="18" y="43">B</text><path class="wire" d="M28,24 H40 M28,40 H40"/>
+    <use href="#g-nor" x="40" y="12" width="60" height="40" class="c1"/><path class="wire" d="M100,32 H116"/><text class="txt tiny" x="120" y="35">(A + B)′</text>
+    <text class="txt mid small bold" x="75" y="78">NOR</text><text class="txt mid tiny muted" x="75" y="94">1 iff all inputs 0</text>
+  </g>
+  <g transform="translate(400,130)">
+    <text class="txt tiny" x="18" y="27">A</text><text class="txt tiny" x="18" y="43">B</text><path class="wire" d="M28,24 H40 M28,40 H40"/>
+    <use href="#g-xor" x="40" y="12" width="60" height="40" class="c4"/><path class="wire" d="M100,32 H116"/><text class="txt tiny" x="120" y="35">A ⊕ B</text>
+    <text class="txt mid small bold" x="75" y="78">XOR</text><text class="txt mid tiny muted" x="75" y="94">1 iff odd number of 1s</text>
+  </g>
+  <g transform="translate(590,130)">
+    <text class="txt tiny" x="18" y="27">A</text><text class="txt tiny" x="18" y="43">B</text><path class="wire" d="M28,24 H40 M28,40 H40"/>
+    <use href="#g-xnor" x="40" y="12" width="60" height="40" class="c4"/><path class="wire" d="M100,32 H116"/><text class="txt tiny" x="120" y="35">A ⊙ B</text>
+    <text class="txt mid small bold" x="75" y="78">XNOR</text><text class="txt mid tiny muted" x="75" y="94">1 iff inputs equal (2-input)</text>
+  </g>
+</svg>
+<figcaption>The eight standard gates (ANSI distinctive shapes). A bubble on an output (or input) means complement. The universal gates NAND and NOR, and the parity gates XOR and XNOR, are highlighted in colour.</figcaption>
+</figure>
+
+<div class="tbl-wrap"><table class="tbl tt">
+<thead><tr><th>A</th><th>B</th><th class="res">AND</th><th>OR</th><th>NAND</th><th>NOR</th><th>XOR</th><th>XNOR</th></tr></thead>
+<tbody>
+<tr><td class="b0">0</td><td class="b0">0</td><td class="b0 res">0</td><td class="b0">0</td><td class="b1">1</td><td class="b1">1</td><td class="b0">0</td><td class="b1">1</td></tr>
+<tr><td class="b0">0</td><td class="b1">1</td><td class="b0 res">0</td><td class="b1">1</td><td class="b1">1</td><td class="b0">0</td><td class="b1">1</td><td class="b0">0</td></tr>
+<tr><td class="b1">1</td><td class="b0">0</td><td class="b0 res">0</td><td class="b1">1</td><td class="b1">1</td><td class="b0">0</td><td class="b1">1</td><td class="b0">0</td></tr>
+<tr><td class="b1">1</td><td class="b1">1</td><td class="b1 res">1</td><td class="b1">1</td><td class="b0">0</td><td class="b0">0</td><td class="b0">0</td><td class="b1">1</td></tr>
+</tbody></table></div>
+
+<div class="callout remember">
+  <div class="callout-title">Controlling values (the fastest way to read a gate)</div>
+  <p>An input of <b>0 forces AND to 0</b> (NAND to 1); an input of <b>1 forces OR to 1</b> (NOR to 0). With the other input at the
+  non-controlling value the gate just passes (AND, OR) or inverts (NAND, NOR) the signal: NAND(A, 1) = A′, NOR(A, 0) = A′, XOR(A, 1) = A′,
+  XOR(A, 0) = A, XNOR(A, 0) = A′. XOR has no controlling value, which is why it is the "controlled inverter".</p>
+</div>
+
+<h3>Multi-input gates</h3>
+<ul>
+  <li>AND, OR, NAND, NOR extend to k inputs directly: k-input NAND = (A₁A₂…A<sub>k</sub>)′. But NAND and NOR are <b>not associative</b>:
+  NAND(NAND(A, B), C) = ((AB)′C)′ = AB + C′ ≠ (ABC)′. A 3-input NAND is built from 2-input gates as NAND(AND(A, B), C), not by chaining NANDs.</li>
+  <li>XOR and XNOR are associative; a k-input XOR is 1 iff an odd number of inputs are 1 (parity). A "k-input XNOR" in most books is the complement
+  of that, but a <em>chain</em> of 2-input XNORs gives XOR when the number of XNORs is even (chapter 01).</li>
+  <li>An n-input parity function needs n − 1 two-input XOR gates; a balanced tree has depth ⌈log₂ n⌉, a chain depth n − 1.</li>
+</ul>
+
+<h3>The 16 functions of two variables</h3>
+<p>Two inputs have 4 rows, so there are 2⁴ = 16 possible two-input "gates". Index F<sub>i</sub> by reading the output column from row 00 to row 11 as
+a binary number:</p>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>F</th><th>Column (00 01 10 11)</th><th>Expression</th><th>Name</th><th>F</th><th>Column</th><th>Expression</th><th>Name</th></tr></thead>
+<tbody>
+<tr><td>F<sub>0</sub></td><td class="mono">0000</td><td>0</td><td>null</td><td>F<sub>8</sub></td><td class="mono">1000</td><td>(x + y)′</td><td>NOR</td></tr>
+<tr><td>F<sub>1</sub></td><td class="mono">0001</td><td>xy</td><td>AND</td><td>F<sub>9</sub></td><td class="mono">1001</td><td>xy + x′y′</td><td>XNOR (equivalence)</td></tr>
+<tr><td>F<sub>2</sub></td><td class="mono">0010</td><td>xy′</td><td>inhibition (x but not y)</td><td>F<sub>10</sub></td><td class="mono">1010</td><td>y′</td><td>complement</td></tr>
+<tr><td>F<sub>3</sub></td><td class="mono">0011</td><td>x</td><td>transfer</td><td>F<sub>11</sub></td><td class="mono">1011</td><td>x + y′</td><td>implication y → x</td></tr>
+<tr><td>F<sub>4</sub></td><td class="mono">0100</td><td>x′y</td><td>inhibition (y but not x)</td><td>F<sub>12</sub></td><td class="mono">1100</td><td>x′</td><td>complement</td></tr>
+<tr><td>F<sub>5</sub></td><td class="mono">0101</td><td>y</td><td>transfer</td><td>F<sub>13</sub></td><td class="mono">1101</td><td>x′ + y</td><td>implication x → y</td></tr>
+<tr><td>F<sub>6</sub></td><td class="mono">0110</td><td>x ⊕ y</td><td>XOR</td><td>F<sub>14</sub></td><td class="mono">1110</td><td>(xy)′</td><td>NAND</td></tr>
+<tr><td>F<sub>7</sub></td><td class="mono">0111</td><td>x + y</td><td>OR</td><td>F<sub>15</sub></td><td class="mono">1111</td><td>1</td><td>identity (constant 1)</td></tr>
+</tbody></table></div>
+<p>Six of them (0, 1, x, x′, y, y′) do not depend on both inputs, so 10 are "genuine" two-input functions. Eight of the 16 have F(0, 0) = 0.
+Only F<sub>8</sub> (NOR) and F<sub>14</sub> (NAND) are functionally complete on their own.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="universal">
+<h2>Universal gates: everything from NAND or NOR</h2>
+
+<p>A gate is <strong>universal</strong> if NOT, AND and OR (hence every function) can be built from copies of it alone. NAND and NOR are universal
+because each gives NOT by tying its inputs together (or tying one input to the non-controlling constant).</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 800 170" role="img" aria-label="NOT, AND and OR built from NAND gates">
+  <g transform="translate(10,40)">
+    <text class="txt small" x="0" y="24">A</text>
+    <path class="wire" d="M14,20 H30 M30,12 V28 M30,12 H40 M30,28 H40 M100,20 H120"/><circle class="dot" cx="30" cy="20" r="2.5"/>
+    <use href="#g-nand" x="40" y="0" width="60" height="40" class="c1"/>
+    <text class="txt small" x="124" y="24">A′</text>
+    <text class="txt mid small bold" x="70" y="80">NOT = 1 NAND</text>
+  </g>
+  <g transform="translate(220,40)">
+    <text class="txt small" x="0" y="16">A</text><text class="txt small" x="0" y="34">B</text>
+    <path class="wire" d="M12,12 H30 M12,28 H30 M90,20 H105 M105,12 V28 M105,12 H115 M105,28 H115 M175,20 H190"/><circle class="dot" cx="105" cy="20" r="2.5"/>
+    <use href="#g-nand" x="30" y="0" width="60" height="40" class="c1"/>
+    <use href="#g-nand" x="115" y="0" width="60" height="40" class="c1"/>
+    <text class="txt tiny muted" x="84" y="-4">(AB)′</text>
+    <text class="txt small" x="194" y="24">AB</text>
+    <text class="txt mid small bold" x="110" y="80">AND = 2 NAND</text>
+  </g>
+  <g transform="translate(500,10)">
+    <text class="txt small" x="0" y="24">A</text><text class="txt small" x="0" y="84">B</text>
+    <path class="wire" d="M12,20 H25 M25,12 V28 M25,12 H35 M25,28 H35"/><circle class="dot" cx="25" cy="20" r="2.5"/>
+    <path class="wire" d="M12,80 H25 M25,72 V88 M25,72 H35 M25,88 H35"/><circle class="dot" cx="25" cy="80" r="2.5"/>
+    <use href="#g-nand" x="35" y="0" width="60" height="40" class="c1"/>
+    <use href="#g-nand" x="35" y="60" width="60" height="40" class="c1"/>
+    <use href="#g-nand" x="140" y="30" width="60" height="40" class="c1"/>
+    <path class="wire" d="M95,20 H115 V42 H140 M95,80 H115 V58 H140 M200,50 H215"/>
+    <text class="txt tiny muted" x="98" y="14">A′</text><text class="txt tiny muted" x="98" y="96">B′</text>
+    <text class="txt small" x="219" y="54">A + B</text>
+    <text class="txt mid small bold" x="120" y="140">OR = 3 NAND  ((A′B′)′ = A + B)</text>
+  </g>
+</svg>
+<figcaption>NAND-only constructions. Every NAND drawn with its inputs tied together is just an inverter.</figcaption>
+</figure>
+
+<figure class="diagram">
+<svg viewBox="0 0 800 170" role="img" aria-label="NOT, OR and AND built from NOR gates">
+  <g transform="translate(10,40)">
+    <text class="txt small" x="0" y="24">A</text>
+    <path class="wire" d="M14,20 H30 M30,12 V28 M30,12 H40 M30,28 H40 M100,20 H120"/><circle class="dot" cx="30" cy="20" r="2.5"/>
+    <use href="#g-nor" x="40" y="0" width="60" height="40" class="c2"/>
+    <text class="txt small" x="124" y="24">A′</text>
+    <text class="txt mid small bold" x="70" y="80">NOT = 1 NOR</text>
+  </g>
+  <g transform="translate(220,40)">
+    <text class="txt small" x="0" y="16">A</text><text class="txt small" x="0" y="34">B</text>
+    <path class="wire" d="M12,12 H30 M12,28 H30 M90,20 H105 M105,12 V28 M105,12 H115 M105,28 H115 M175,20 H190"/><circle class="dot" cx="105" cy="20" r="2.5"/>
+    <use href="#g-nor" x="30" y="0" width="60" height="40" class="c2"/>
+    <use href="#g-nor" x="115" y="0" width="60" height="40" class="c2"/>
+    <text class="txt tiny muted" x="80" y="-4">(A+B)′</text>
+    <text class="txt small" x="194" y="24">A + B</text>
+    <text class="txt mid small bold" x="110" y="80">OR = 2 NOR</text>
+  </g>
+  <g transform="translate(500,10)">
+    <text class="txt small" x="0" y="24">A</text><text class="txt small" x="0" y="84">B</text>
+    <path class="wire" d="M12,20 H25 M25,12 V28 M25,12 H35 M25,28 H35"/><circle class="dot" cx="25" cy="20" r="2.5"/>
+    <path class="wire" d="M12,80 H25 M25,72 V88 M25,72 H35 M25,88 H35"/><circle class="dot" cx="25" cy="80" r="2.5"/>
+    <use href="#g-nor" x="35" y="0" width="60" height="40" class="c2"/>
+    <use href="#g-nor" x="35" y="60" width="60" height="40" class="c2"/>
+    <use href="#g-nor" x="140" y="30" width="60" height="40" class="c2"/>
+    <path class="wire" d="M95,20 H115 V42 H140 M95,80 H115 V58 H140 M200,50 H215"/>
+    <text class="txt tiny muted" x="98" y="14">A′</text><text class="txt tiny muted" x="98" y="96">B′</text>
+    <text class="txt small" x="219" y="54">AB</text>
+    <text class="txt mid small bold" x="120" y="140">AND = 3 NOR  ((A′ + B′)′ = AB)</text>
+  </g>
+</svg>
+<figcaption>NOR-only constructions: the mirror image (dual) of the NAND ones. AND is cheap with NAND, OR is cheap with NOR.</figcaption>
+</figure>
+
+<h3>XOR and XNOR from universal gates</h3>
+<figure class="diagram">
+<svg viewBox="0 0 560 150" role="img" aria-label="XOR built from four NAND gates">
+  <text class="txt small" x="8" y="26">A</text><text class="txt small" x="8" y="122">B</text>
+  <path class="wire" d="M22,22 H260 M80,22 V62 H120 M22,118 H260 M95,118 V78 H120"/>
+  <circle class="dot" cx="80" cy="22" r="2.5"/><circle class="dot" cx="95" cy="118" r="2.5"/>
+  <use href="#g-nand" x="120" y="50" width="60" height="40" class="c1"/>
+  <path class="wire" d="M180,70 H220 M220,38 V102 M220,38 H260 M220,102 H260"/><circle class="dot" cx="220" cy="70" r="2.5"/>
+  <use href="#g-nand" x="260" y="10" width="60" height="40" class="c1"/>
+  <use href="#g-nand" x="260" y="90" width="60" height="40" class="c1"/>
+  <path class="wire" d="M320,30 H360 V62 H400 M320,110 H360 V78 H400 M460,70 H480"/>
+  <use href="#g-nand" x="400" y="50" width="60" height="40" class="c1"/>
+  <text class="txt tiny muted" x="184" y="62">n1 = (AB)′</text>
+  <text class="txt tiny muted" x="326" y="22">(A·n1)′ = A′ + B</text>
+  <text class="txt tiny muted" x="326" y="132">(B·n1)′ = A + B′</text>
+  <text class="txt small bold" x="484" y="74">A ⊕ B</text>
+</svg>
+<figcaption>XOR = 4 NAND gates (the shared gate n1 = (AB)′ is the trick). Output: ((A′ + B)(A + B′))′ = AB′ + A′B. Depth 3 gate delays.</figcaption>
+</figure>
+
+<figure class="diagram">
+<svg viewBox="0 0 640 150" role="img" aria-label="XNOR from four NOR gates and XOR from five">
+  <text class="txt small" x="8" y="26">A</text><text class="txt small" x="8" y="122">B</text>
+  <path class="wire" d="M22,22 H260 M80,22 V62 H120 M22,118 H260 M95,118 V78 H120"/>
+  <circle class="dot" cx="80" cy="22" r="2.5"/><circle class="dot" cx="95" cy="118" r="2.5"/>
+  <use href="#g-nor" x="120" y="50" width="60" height="40" class="c2"/>
+  <path class="wire" d="M180,70 H220 M220,38 V102 M220,38 H260 M220,102 H260"/><circle class="dot" cx="220" cy="70" r="2.5"/>
+  <use href="#g-nor" x="260" y="10" width="60" height="40" class="c2"/>
+  <use href="#g-nor" x="260" y="90" width="60" height="40" class="c2"/>
+  <path class="wire" d="M320,30 H360 V62 H400 M320,110 H360 V78 H400 M460,70 H490 M490,62 V78 M490,62 H500 M490,78 H500 M560,70 H575"/>
+  <circle class="dot" cx="490" cy="70" r="2.5"/>
+  <use href="#g-nor" x="400" y="50" width="60" height="40" class="c2"/>
+  <use href="#g-nor" x="500" y="50" width="60" height="40" class="c5"/>
+  <text class="txt tiny muted" x="184" y="62">(A + B)′</text>
+  <text class="txt tiny muted" x="326" y="22">A′B</text>
+  <text class="txt tiny muted" x="326" y="132">AB′</text>
+  <text class="txt tiny muted" x="440" y="100">A ⊙ B</text>
+  <text class="txt small bold" x="578" y="74">A ⊕ B</text>
+</svg>
+<figcaption>With NOR gates the same pattern gives XNOR in 4 gates (output (A′B + AB′)′); one more NOR as an inverter (red) gives XOR: 5 NOR gates.</figcaption>
+</figure>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Function (2 inputs, complements not available)</th><th>Minimum 2-input NAND gates</th><th>Minimum 2-input NOR gates</th></tr></thead>
+<tbody>
+<tr><td>NOT</td><td>1</td><td>1</td></tr>
+<tr><td>AND</td><td>2</td><td>3</td></tr>
+<tr><td>OR</td><td>3</td><td>2</td></tr>
+<tr><td>NAND</td><td>1</td><td>4</td></tr>
+<tr><td>NOR</td><td>4</td><td>1</td></tr>
+<tr><td>XOR</td><td>4</td><td>5</td></tr>
+<tr><td>XNOR</td><td>5</td><td>4</td></tr>
+<tr><td>Half adder (S and C)</td><td>5</td><td>5</td></tr>
+<tr><td>Full adder (S and C<sub>out</sub>)</td><td>9</td><td>9</td></tr>
+</tbody></table></div>
+<p class="muted">The two columns are mirror images: a NOR circuit is the dual of the NAND circuit, so the NOR count for F equals the NAND count for the dual
+function F<sup>d</sup> (AND ↔ OR, XOR ↔ XNOR).</p>
+
+<div class="circuit" data-show="draw table expr delay nodes" data-title="NAND-only XOR: edit the netlist and watch the truth table">n1 = NAND(A, B)
+n2 = NAND(A, n1)
+n3 = NAND(B, n1)
+F = NAND(n2, n3)</div>
+
+<div class="circuit" data-show="draw table expr delay" data-title="Full adder from 9 NAND gates (two NAND-XORs sharing their first gate with the carry)">inputs: A B Ci
+n1 = NAND(A, B)
+n2 = NAND(A, n1)
+n3 = NAND(B, n1)
+p = NAND(n2, n3)
+m1 = NAND(p, Ci)
+m2 = NAND(p, m1)
+m3 = NAND(Ci, m1)
+S = NAND(m2, m3)
+Co = NAND(n1, m1)</div>
+<p>Why the carry is one gate: C<sub>out</sub> = AB + (A ⊕ B)C<sub>i</sub> = ((AB)′ · ((A ⊕ B)C<sub>i</sub>)′)′ = NAND(n1, m1), and both n1 and m1 already
+exist inside the two XOR blocks. The half adder is the first XOR block plus an inverter on n1 (C = AB): 4 + 1 = 5 NAND gates.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="two-level">
+<h2>Two-level NAND–NAND and NOR–NOR (bubble pushing)</h2>
+
+<div class="callout thm">
+  <div class="callout-title">Rule</div>
+  <p>A <b>sum of products</b> maps directly to <b>NAND–NAND</b>: replace every AND and the final OR by NANDs (single-literal terms enter the second
+  level complemented). A <b>product of sums</b> maps directly to <b>NOR–NOR</b>. Reason (De Morgan): AB + CD = ((AB)′(CD)′)′, and
+  (A + B)(C + D) = ((A + B)′ + (C + D)′)′.</p>
+</div>
+
+<figure class="diagram">
+<svg viewBox="0 0 800 175" role="img" aria-label="Converting AND-OR into NAND-NAND by bubble pushing">
+  <g transform="translate(10,20)">
+    <text class="txt tiny" x="8" y="16">A</text><text class="txt tiny" x="8" y="32">B</text><text class="txt tiny" x="8" y="76">C</text><text class="txt tiny" x="8" y="92">D</text>
+    <path class="wire" d="M20,12 H30 M20,28 H30 M20,72 H30 M20,88 H30"/>
+    <use href="#g-and" x="30" y="0" width="60" height="40"/><use href="#g-and" x="30" y="60" width="60" height="40"/>
+    <use href="#g-or" x="134" y="30" width="60" height="40"/>
+    <path class="wire" d="M90,20 H112 V42 H134 M90,80 H112 V58 H134 M194,50 H210"/>
+    <text class="txt tiny" x="213" y="54">F</text>
+    <text class="txt mid small bold" x="110" y="128">① AND–OR</text>
+  </g>
+  <g transform="translate(270,20)">
+    <text class="txt tiny" x="8" y="16">A</text><text class="txt tiny" x="8" y="32">B</text><text class="txt tiny" x="8" y="76">C</text><text class="txt tiny" x="8" y="92">D</text>
+    <path class="wire" d="M20,12 H30 M20,28 H30 M20,72 H30 M20,88 H30"/>
+    <use href="#g-nand" x="30" y="0" width="60" height="40" class="c1"/><use href="#g-nand" x="30" y="60" width="60" height="40" class="c1"/>
+    <use href="#g-or" x="140" y="30" width="60" height="40" class="c1"/>
+    <circle cx="136" cy="42" r="4" style="fill:var(--surface);stroke:var(--c1);stroke-width:1.6"/>
+    <circle cx="136" cy="58" r="4" style="fill:var(--surface);stroke:var(--c1);stroke-width:1.6"/>
+    <path class="wire" d="M90,20 H112 V42 H132 M90,80 H112 V58 H132 M200,50 H216"/>
+    <text class="txt tiny" x="219" y="54">F</text>
+    <text class="txt mid small bold" x="120" y="128">② add bubble pairs</text>
+    <text class="txt mid tiny muted" x="120" y="144">(double inversion changes nothing)</text>
+  </g>
+  <g transform="translate(540,20)">
+    <text class="txt tiny" x="8" y="16">A</text><text class="txt tiny" x="8" y="32">B</text><text class="txt tiny" x="8" y="76">C</text><text class="txt tiny" x="8" y="92">D</text>
+    <path class="wire" d="M20,12 H30 M20,28 H30 M20,72 H30 M20,88 H30"/>
+    <use href="#g-nand" x="30" y="0" width="60" height="40" class="c1"/><use href="#g-nand" x="30" y="60" width="60" height="40" class="c1"/>
+    <use href="#g-nand" x="134" y="30" width="60" height="40" class="c1"/>
+    <path class="wire" d="M90,20 H112 V42 H134 M90,80 H112 V58 H134 M194,50 H210"/>
+    <text class="txt tiny" x="213" y="54">F</text>
+    <text class="txt mid small bold" x="110" y="128">③ NAND–NAND</text>
+    <text class="txt mid tiny muted" x="110" y="144">bubbled-input OR = NAND</text>
+  </g>
+</svg>
+<figcaption>F = AB + CD: an OR with inverted inputs is a NAND (De Morgan), so the AND–OR circuit becomes 3 NAND gates with the same delay.</figcaption>
+</figure>
+
+<figure class="diagram">
+<svg viewBox="0 0 560 165" role="img" aria-label="Converting OR-AND into NOR-NOR">
+  <g transform="translate(10,20)">
+    <text class="txt tiny" x="8" y="16">A</text><text class="txt tiny" x="8" y="32">B</text><text class="txt tiny" x="8" y="76">C</text><text class="txt tiny" x="8" y="92">D</text>
+    <path class="wire" d="M20,12 H30 M20,28 H30 M20,72 H30 M20,88 H30"/>
+    <use href="#g-or" x="30" y="0" width="60" height="40"/><use href="#g-or" x="30" y="60" width="60" height="40"/>
+    <use href="#g-and" x="134" y="30" width="60" height="40"/>
+    <path class="wire" d="M90,20 H112 V42 H134 M90,80 H112 V58 H134 M194,50 H210"/>
+    <text class="txt tiny" x="213" y="54">F</text>
+    <text class="txt mid small bold" x="110" y="128">OR–AND: (A + B)(C + D)</text>
+  </g>
+  <text class="txt bold mid" x="265" y="74">⇒</text>
+  <g transform="translate(300,20)">
+    <text class="txt tiny" x="8" y="16">A</text><text class="txt tiny" x="8" y="32">B</text><text class="txt tiny" x="8" y="76">C</text><text class="txt tiny" x="8" y="92">D</text>
+    <path class="wire" d="M20,12 H30 M20,28 H30 M20,72 H30 M20,88 H30"/>
+    <use href="#g-nor" x="30" y="0" width="60" height="40" class="c2"/><use href="#g-nor" x="30" y="60" width="60" height="40" class="c2"/>
+    <use href="#g-nor" x="134" y="30" width="60" height="40" class="c2"/>
+    <path class="wire" d="M90,20 H112 V42 H134 M90,80 H112 V58 H134 M194,50 H210"/>
+    <text class="txt tiny" x="213" y="54">F</text>
+    <text class="txt mid small bold" x="110" y="128">NOR–NOR (3 gates)</text>
+  </g>
+</svg>
+<figcaption>POS ⇒ NOR–NOR: ((A + B)′ + (C + D)′)′ = (A + B)(C + D). An AND with inverted inputs is a NOR.</figcaption>
+</figure>
+
+<h3>Bubble pushing in multilevel circuits</h3>
+<ol class="steps">
+  <li>Draw the circuit with AND / OR gates.</li>
+  <li>Replace each AND by a NAND and each OR by a bubbled-input OR (= NAND) <em>alternately by level</em>, starting from the output.</li>
+  <li>Wherever a bubble is left without a partner on the same wire, insert an inverter (a NAND with tied inputs) or complement the input literal.</li>
+  <li>Count gates: two-level SOP with k product terms (all with ≥ 2 literals) costs k + 1 NAND gates, plus one inverter for each literal that
+  appears complemented when complements are not available, plus one for each single-literal term.</li>
+</ol>
+
+<div class="callout tip">
+  <div class="callout-title">AND–OR–INVERT and wired logic</div>
+  <p>An <b>AOI</b> gate computes (AB + CD)′ in one stage, the natural CMOS complex gate. With <b>open-collector / open-drain</b> outputs tied together the
+  wire itself ANDs the outputs ("wired-AND"): two open-collector NANDs tied give (AB)′(CD)′ = (AB + CD)′, an AOI function for free.
+  Ordinary totem-pole outputs must never be tied together.</p>
+</div>
+
+<div class="circuit" data-show="draw table expr delay" data-title="NAND–NAND for F = AB + CD (all gates 10 ns)">delay NAND = 10
+x = NAND(A, B)
+y = NAND(C, D)
+F = NAND(x, y)</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="min-gates">
+<h2>Minimum gate counts: worked examples</h2>
+
+<div class="callout exam">
+  <div class="callout-title">How GATE asks it</div>
+  <p>"The minimum number of 2-input NAND gates required to implement F = … is ___" — assume only uncomplemented inputs are available (each needed
+  complement costs a gate) and every gate counts, including those used as inverters. Strategy: simplify F first (minimal SOP or POS, sometimes
+  a factored form is cheaper), convert to NAND–NAND / NOR–NOR, then share gates.</p>
+</div>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>#</th><th>Target</th><th>Construction</th><th>Count</th></tr></thead>
+<tbody>
+<tr><td>1</td><td>F = AB + CD, NAND</td><td>NAND(NAND(A, B), NAND(C, D))</td><td><b>3</b></td></tr>
+<tr><td>2</td><td>F = A + BC, NOR</td><td>A + BC = (A + B)(A + C) = NOR(NOR(A, B), NOR(A, C))</td><td><b>3</b></td></tr>
+<tr><td>3</td><td>F = A + BC, NAND</td><td>NAND(A′, NAND(B, C)) with A′ = NAND(A, A)</td><td><b>3</b></td></tr>
+<tr><td>4</td><td>F = A′B, NOR</td><td>NOR(A, NOR(A, B)) = (A + A′B′)′ = (A + B′)′ = A′B</td><td><b>2</b></td></tr>
+<tr><td>5</td><td>F = AB′, NAND</td><td>n1 = NAND(A, B); n2 = NAND(A, n1) = (AB′)′; F = NAND(n2, n2)</td><td><b>3</b></td></tr>
+<tr><td>6</td><td>Half adder, NAND</td><td>XOR block (4) + inverter on (AB)′</td><td><b>5</b></td></tr>
+<tr><td>7</td><td>Full adder, NAND</td><td>two XOR blocks (8) + NAND(n1, m1) for the carry</td><td><b>9</b></td></tr>
+<tr><td>8</td><td>F = (A + B)(C + D), NOR</td><td>NOR(NOR(A, B), NOR(C, D))</td><td><b>3</b></td></tr>
+</tbody></table></div>
+
+<div class="circuit" data-show="draw table expr" data-title="Example 4: A′B with two NOR gates and no inverter">x = NOR(A, B)
+F = NOR(A, x)</div>
+
+<div class="drill" data-options="1|2|3|4|5" data-title="Drill: minimum number of 2-input gates (only A, B available, not A′, B′)">
+  <div class="drill-item" data-a="4" data-why="Shared first gate (AB)′, then two NANDs and a final NAND.">XOR from NAND</div>
+  <div class="drill-item" data-a="5" data-why="4 NOR give XNOR; one more NOR inverts.">XOR from NOR</div>
+  <div class="drill-item" data-a="3" data-why="Invert both inputs, then NAND: (A′B′)′ = A + B.">OR from NAND</div>
+  <div class="drill-item" data-a="3" data-why="Invert both inputs, then NOR: (A′ + B′)′ = AB.">AND from NOR</div>
+  <div class="drill-item" data-a="2" data-why="NAND then a NAND inverter.">AND from NAND</div>
+  <div class="drill-item" data-a="2" data-why="NOR then a NOR inverter.">OR from NOR</div>
+  <div class="drill-item" data-a="4" data-why="OR (3) plus an inverter.">NOR from NAND</div>
+  <div class="drill-item" data-a="4" data-why="Mirror of the NAND-XOR circuit.">XNOR from NOR</div>
+  <div class="drill-item" data-a="5" data-why="XOR (4) plus an inverter.">XNOR from NAND</div>
+  <div class="drill-item" data-a="1" data-why="Tie the inputs together.">NOT from NOR</div>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="completeness">
+<h2>Functional completeness (Post's theorem)</h2>
+
+<div class="callout def">
+  <div class="callout-title">Functionally complete set</div>
+  <p>A set S of Boolean operations (gates, possibly with the constants if the question provides them) is <strong>functionally complete</strong> if every
+  Boolean function can be written using only operations from S. {AND, OR, NOT} is complete (canonical SOP). So is any set that can produce
+  {AND, NOT} or {OR, NOT}.</p>
+</div>
+
+<div class="callout thm">
+  <div class="callout-title">Post's theorem (1941)</div>
+  <p>S is complete iff for each of the five classes below, S contains at least one operation <b>outside</b> that class. Each class is closed under
+  composition, so if every member of S lies in one class, everything built from S stays in it.</p>
+</div>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Class</th><th>Definition</th><th>Quick test</th></tr></thead>
+<tbody>
+<tr><td>T<sub>0</sub> (0-preserving)</td><td>f(0, …, 0) = 0</td><td>top row of the truth table is 0</td></tr>
+<tr><td>T<sub>1</sub> (1-preserving)</td><td>f(1, …, 1) = 1</td><td>bottom row is 1</td></tr>
+<tr><td>Self-dual (S)</td><td>f(x′) = f(x)′</td><td>complementary rows get complementary outputs</td></tr>
+<tr><td>Monotone (M)</td><td>x ≤ y ⇒ f(x) ≤ f(y)</td><td>never 1 → 0 when an input rises; expressible without complements</td></tr>
+<tr><td>Linear / affine (L)</td><td>f = c₀ ⊕ c₁x₁ ⊕ … ⊕ c<sub>n</sub>x<sub>n</sub></td><td>its XOR (ring) form has no product terms</td></tr>
+</tbody></table></div>
+
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Operation</th><th>T<sub>0</sub></th><th>T<sub>1</sub></th><th>S</th><th>M</th><th>L</th></tr></thead>
+<tbody>
+<tr><td>AND, OR</td><td class="yes"></td><td class="yes"></td><td class="no"></td><td class="yes"></td><td class="no"></td></tr>
+<tr><td>NOT</td><td class="no"></td><td class="no"></td><td class="yes"></td><td class="no"></td><td class="yes"></td></tr>
+<tr><td>NAND, NOR</td><td class="no"></td><td class="no"></td><td class="no"></td><td class="no"></td><td class="no"></td></tr>
+<tr><td>XOR</td><td class="yes"></td><td class="no"></td><td class="no"></td><td class="no"></td><td class="yes"></td></tr>
+<tr><td>XNOR</td><td class="no"></td><td class="yes"></td><td class="no"></td><td class="no"></td><td class="yes"></td></tr>
+<tr><td>Implication x → y = x′ + y</td><td class="no"></td><td class="yes"></td><td class="no"></td><td class="no"></td><td class="no"></td></tr>
+<tr><td>Inhibition xy′</td><td class="yes"></td><td class="no"></td><td class="no"></td><td class="no"></td><td class="no"></td></tr>
+<tr><td>Majority AB + BC + CA</td><td class="yes"></td><td class="yes"></td><td class="yes"></td><td class="yes"></td><td class="no"></td></tr>
+<tr><td>Constant 0</td><td class="yes"></td><td class="no"></td><td class="no"></td><td class="yes"></td><td class="yes"></td></tr>
+<tr><td>Constant 1</td><td class="no"></td><td class="yes"></td><td class="no"></td><td class="yes"></td><td class="yes"></td></tr>
+</tbody></table></div>
+
+<div class="grid-2">
+<div class="card">
+<h4>Complete</h4>
+<ul>
+  <li>{NAND}, {NOR} (escape all five classes alone)</li>
+  <li>{AND, NOT}, {OR, NOT}</li>
+  <li>{→, 0}: x′ = x → 0, then x′ + y = x → y</li>
+  <li>{XOR, AND, 1}: x′ = x ⊕ 1, then {AND, NOT}</li>
+  <li>{inhibition xy′, 1}: x′ = 1·x′, then x(y′)′ = xy</li>
+  <li>{majority, NOT, 0}</li>
+</ul>
+</div>
+<div class="card">
+<h4>Not complete (and the class that traps it)</h4>
+<ul>
+  <li>{AND, OR}: all monotone (also T<sub>0</sub>, T<sub>1</sub>); NOT impossible</li>
+  <li>{XOR, AND}: both T<sub>0</sub>; cannot output 1 on input 0…0</li>
+  <li>{XOR, XNOR, NOT}: all linear; AND impossible</li>
+  <li>{→}: T<sub>1</sub></li>
+  <li>{majority, NOT}: all self-dual</li>
+  <li>{AND, OR, XOR}: all T<sub>0</sub></li>
+</ul>
+</div>
+</div>
+
+<div class="tt-calc" data-vars="A B" data-show="post" data-title="Post classes of the two-input gates (add your own operation and check)">AND: AB
+OR: A + B
+NAND: (AB)'
+NOR: (A + B)'
+XOR: A ^ B
+XNOR: A ⊙ B
+IMP: A' + B
+NOT: A'</div>
+
+<div class="drill" data-options="Complete|Not complete" data-title="Drill: functionally complete?">
+  <div class="drill-item" data-a="Complete" data-why="NAND alone escapes all five classes.">{NAND}</div>
+  <div class="drill-item" data-a="Not complete" data-why="Both monotone.">{AND, OR}</div>
+  <div class="drill-item" data-a="Complete" data-why="x ⊕ 1 = x′ gives NOT, with AND that is complete.">{XOR, AND, 1}</div>
+  <div class="drill-item" data-a="Not complete" data-why="Both 0-preserving: XOR(0,0) = AND(0,0) = 0.">{XOR, AND}</div>
+  <div class="drill-item" data-a="Not complete" data-why="All linear.">{XOR, NOT}</div>
+  <div class="drill-item" data-a="Complete" data-why="x → 0 = x′, and x′ → y = x + y.">{→, 0}</div>
+  <div class="drill-item" data-a="Not complete" data-why="Implication preserves 1.">{→}</div>
+  <div class="drill-item" data-a="Not complete" data-why="Both self-dual.">{majority, NOT}</div>
+  <div class="drill-item" data-a="Complete" data-why="OR + NOT.">{OR, NOT}</div>
+  <div class="drill-item" data-a="Complete" data-why="NOR alone escapes all five classes.">{NOR}</div>
+  <div class="drill-item" data-a="Not complete" data-why="All three preserve 0.">{AND, OR, XOR}</div>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="analysis">
+<h2>Analysing a given circuit</h2>
+
+<ol class="steps">
+  <li>Label every gate output (n1, n2, …) from the inputs towards the output.</li>
+  <li>Write each label's expression in terms of earlier labels; do not expand too early.</li>
+  <li>Substitute and simplify with chapter 01 laws, or fill in a truth table column per label (fast for ≤ 3 inputs).</li>
+  <li>Check the answer options on two or three rows; one row where they differ is enough to eliminate an option.</li>
+</ol>
+
+<h3>Worked: a NAND chain</h3>
+<p>x = NAND(A, B), y = NAND(x, C), F = NAND(y, D). Then x = (AB)′, y = ((AB)′C)′ = AB + C′, F = ((AB + C′)D)′ = (AB + C′)′ + D′ =
+(A′ + B′)C + D′ = <span class="fx">A′C + B′C + D′</span>. Note how a NAND chain alternates between "AND-like" and "OR-like" levels.</p>
+<div class="circuit" data-show="draw table expr nodes" data-title="NAND chain: check the expression">x = NAND(A, B)
+y = NAND(x, C)
+F = NAND(y, D)</div>
+
+<h3>Worked: XOR / XNOR mixtures</h3>
+<p>p = XOR(A, B), q = XNOR(p, C), F = XNOR(q, D). Each XNOR is an XOR with an extra ⊕ 1; two of them cancel, so F = A ⊕ B ⊕ C ⊕ D (odd parity,
+8 minterms, no two adjacent).</p>
+<div class="tt-calc" data-vars="A B C D" data-show="table equiv" data-title="XOR chain vs parity">F: ((A ^ B) ⊙ C) ⊙ D
+P: A ^ B ^ C ^ D</div>
+
+<h3>Positive and negative logic</h3>
+<p>In <b>positive logic</b> the higher voltage H means 1; in <b>negative logic</b> H means 0. The same physical gate therefore computes dual
+functions: a gate that is AND in positive logic (output H only when both inputs are H) is OR in negative logic, and a positive-logic NAND is a
+negative-logic NOR. In general a circuit computing F in positive logic computes F<sup>d</sup> in negative logic.</p>
+<div class="tbl-wrap"><table class="tbl">
+<thead><tr><th>Voltage table (x, y → F)</th><th>Read in positive logic</th><th>Read in negative logic</th></tr></thead>
+<tbody>
+<tr><td>F = H only when x = y = H</td><td>AND</td><td>OR</td></tr>
+<tr><td>F = L only when x = y = H</td><td>NAND</td><td>NOR</td></tr>
+<tr><td>F = H when x ≠ y</td><td>XOR</td><td>XNOR</td></tr>
+</tbody></table></div>
+
+<div class="callout note">
+  <div class="callout-title">Fan-in and fan-out</div>
+  <p><b>Fan-in</b> is the number of inputs of a gate; large fan-in gates are slow, so wide functions are built as trees. <b>Fan-out</b> is the number
+  of gate inputs one output can drive while keeping valid logic levels (for a TTL family, fan-out = min(I<sub>OL</sub>/I<sub>IL</sub>, I<sub>OH</sub>/I<sub>IH</sub>)).
+  Every extra load adds capacitance and therefore delay.</p>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="delay">
+<h2>Propagation delay and the critical path</h2>
+
+<div class="callout def">
+  <div class="callout-title">Propagation delay</div>
+  <p>A gate's output changes a time t<sub>pd</sub> after its input changes (t<sub>PLH</sub> and t<sub>PHL</sub> for the two directions; GATE usually gives one
+  number). The delay of a path is the sum of the gate delays along it; the <strong>circuit delay</strong> is the largest path delay from any input to
+  any output: the <strong>critical path</strong>. Inverters are gates and count.</p>
+</div>
+
+<ol class="steps">
+  <li>Give each primary input arrival time 0.</li>
+  <li>Process gates in topological order: arrival(gate) = max(arrival of its inputs) + delay(gate).</li>
+  <li>The critical path is traced back from the latest output through the input that arrived last at each gate.</li>
+</ol>
+
+<div class="circuit" data-show="draw expr delay" data-title="Critical path with mixed delays (NOT 1, AND 2, OR 2, XOR 3)">delay NOT = 1
+delay AND = 2
+delay OR = 2
+delay XOR = 3
+a1 = NOT(A)
+p = AND(a1, B)
+q = XOR(B, C)
+r = AND(q, D)
+F = OR(p, r)</div>
+<p>Arrivals: a1 = 1, p = max(1, 0) + 2 = 3, q = 3, r = 3 + 2 = 5, F = max(3, 5) + 2 = <b>7</b>; critical path B → q → r → F. The path through the
+inverter (A → a1 → p → F) takes only 5.</p>
+
+<div class="callout trap">
+  <div class="callout-title">Logic depth ≠ delay, and delay ≠ what the function needs</div>
+  <p>The structural critical path counts even if the function could be simplified: F = ((AB′C + D)E) + A has a long path B → NOT → AND → AND →
+  OR → AND → OR, although F = A + DE. GATE asks for the delay of the circuit as drawn unless it says "minimum delay realisation". Two-level
+  SOP / POS gives delay 2 (plus 1 if inverters are needed on inputs).</p>
+</div>
+
+<div class="circuit" data-show="draw expr delay" data-title="A long path through a function that simplifies to A + DE">delay AND = 3
+delay OR = 2
+delay NOT = 1
+b1 = NOT(B)
+x = AND(A, b1)
+y = AND(x, C)
+z = OR(y, D)
+w = AND(z, E)
+F = OR(w, A)</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="hazards">
+<h2>Hazards and glitches</h2>
+
+<div class="callout def">
+  <div class="callout-title">Hazard</div>
+  <p>A <strong>hazard</strong> is a possibility of a momentary wrong output (a <strong>glitch</strong>) when a single input changes, caused by unequal path
+  delays. <b>Static-1 hazard</b>: the output should stay 1 but dips to 0 (typical of SOP / AND–OR). <b>Static-0 hazard</b>: should stay 0 but pulses to 1
+  (typical of POS / OR–AND). <b>Dynamic hazard</b>: the output should change once but changes three or more times (1 → 0 → 1 → 0); it needs three or
+  more paths of different delay, so it arises in multilevel circuits. A <em>function hazard</em> (two inputs changing together) cannot be removed by
+  adding gates; the hazards here are <em>logic hazards</em> of a particular realisation.</p>
+</div>
+
+<h3>The classic static-1 hazard: F = AB + A′C</h3>
+<p>Hold B = C = 1. Then F = A + A′ = 1 in theory. When A falls, the term AB turns off one gate delay after A, but A′C turns on only after the inverter
+<em>and</em> its AND gate: for one gate delay neither term is 1 and F glitches to 0.</p>
+
+<figure class="diagram">
+<svg viewBox="0 0 720 300" role="img" aria-label="Timing diagram of a static-1 hazard">
+  <line class="tick" x1="280" y1="10" x2="280" y2="262"/><line class="tick" x1="330" y1="10" x2="330" y2="262"/>
+  <line class="tick" x1="380" y1="10" x2="380" y2="262"/><line class="tick" x1="430" y1="10" x2="430" y2="262"/>
+  <text class="txt tiny mid muted" x="280" y="280">t₀</text><text class="txt tiny mid muted" x="330" y="280">t₀ + 1</text>
+  <text class="txt tiny mid muted" x="380" y="280">t₀ + 2</text><text class="txt tiny mid muted" x="430" y="280">t₀ + 3</text>
+  <text class="txt tiny muted" x="560" y="280">(unit gate delays)</text>
+  <text class="txt small bold" x="6" y="34">A</text>
+  <polyline class="wave c1" points="80,20 280,20 280,44 690,44"/>
+  <text class="txt small bold" x="6" y="84">A′</text>
+  <polyline class="wave c4" points="80,94 330,94 330,70 690,70"/>
+  <text class="txt small bold" x="6" y="134">X = AB</text>
+  <polyline class="wave c2" points="80,120 330,120 330,144 690,144"/>
+  <text class="txt small bold" x="6" y="184">Y = A′C</text>
+  <polyline class="wave c6" points="80,194 380,194 380,170 690,170"/>
+  <text class="txt small bold" x="6" y="234">F = X + Y</text>
+  <rect class="wave-x" x="380" y="216" width="50" height="30"/>
+  <polyline class="wave c5" points="80,220 380,220 380,244 430,244 430,220 690,220"/>
+  <text class="txt tiny c5" x="440" y="242">glitch: F = 0 for one gate delay</text>
+</svg>
+<figcaption>B = C = 1, A falls at t₀. X falls at t₀ + 1 (AND), A′ rises at t₀ + 1 (NOT), Y rises at t₀ + 2, so F (OR, one more delay) is 0 from t₀ + 2 to t₀ + 3.</figcaption>
+</figure>
+
+<div class="circuit" data-show="draw wave" data-title="Simulate it: A falls at t = 20 while B = C = 1 (unit delays)">a1 = NOT(A)
+x = AND(A, B)
+y = AND(a1, C)
+F = OR(x, y)
+wave: A=1100 B=1111 C=1111 step 10</div>
+
+<h3>Detecting and removing static hazards on the K-map</h3>
+<div class="callout thm">
+  <div class="callout-title">Rule</div>
+  <p>A two-level SOP realisation has a static-1 hazard iff some pair of <b>adjacent 1-cells</b> is not covered by a common product term. Remove it by
+  adding the product term that covers both cells — the <b>consensus term</b> (for AB + A′C it is BC). The result is a hazard-free but no longer
+  minimal cover. Dually, a POS realisation has a static-0 hazard iff two adjacent 0-cells are not inside a common sum term.</p>
+</div>
+
+<div class="circuit" data-show="draw wave expr" data-title="Hazard-free: add the consensus term BC (same stimulus, no glitch)">inputs: A B C
+a1 = NOT(A)
+x = AND(A, B)
+y = AND(a1, C)
+z = AND(B, C)
+F = OR(x, y, z)
+wave: A=1100 B=1111 C=1111 step 10</div>
+
+<div class="kmap" data-vars="A B C D" data-show="groups pis hazard" data-title="K-map hazard check: F = Σm(0,1,4,5,6,7,14,15)">F = Σm(0,1,4,5,6,7,14,15)</div>
+<p>The minimal SOP is A′C′ + BC. Cells 4 ↔ 6 and 5 ↔ 7 (A = 0, B = 1, only C changes) lie in different groups, so the circuit glitches when C changes
+while A = 0, B = 1. Adding the consensus term A′B covers both pairs.</p>
+
+<div class="circuit" data-show="draw wave" data-title="Static-0 hazard in POS: F = (A + B)(A′ + C), B = C = 0, A rises at t = 20">a1 = NOT(A)
+x = OR(A, B)
+y = OR(a1, C)
+F = AND(x, y)
+wave: A=0011 B=0000 C=0000 step 10</div>
+<p>Here F = A·A′ = 0 in theory, but for one gate delay both sum terms are 1 and F pulses to 1. The fix is the consensus sum term (B + C).</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="worked">
+<h2>Worked GATE-style problems</h2>
+
+<div class="q nat" data-answer="4">
+  <div class="q-head"><span class="q-num">W1</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>The minimum number of 2-input NAND gates needed to implement the 2-input XOR function (only A and B available) is ____.</p>
+  <details class="solution"><summary>Solution</summary><div><p>n1 = (AB)′, n2 = (A·n1)′ = A′ + B, n3 = (B·n1)′ = A + B′, F = (n2·n3)′ = AB′ + A′B. No 3-gate NAND circuit
+  computes XOR (exhaustive search), so the minimum is <span class="ans">4</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="3">
+  <div class="q-head"><span class="q-num">W2</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>The minimum number of 2-input NOR gates required to realise F = AB (complements not available) is ____.</p>
+  <details class="solution"><summary>Solution</summary><div><p>AB = (A′ + B′)′ = NOR(A′, B′), with A′ = NOR(A, A) and B′ = NOR(B, B). <span class="ans">3</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W3</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>In a circuit, x = NAND(A, B), y = NAND(C, D) and F = NAND(x, y). F equals</p>
+  <ol class="opts"><li>(A + B)(C + D)</li><li>AB + CD</li><li>(AB + CD)′</li><li>ABCD</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>F = ((AB)′(CD)′)′ = AB + CD (De Morgan): NAND–NAND is SOP. <span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">W4</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>x = NOR(A, B), y = NOR(A, C), F = NOR(x, y). Then F is</p>
+  <ol class="opts"><li>A + B + C</li><li>A(B + C)</li><li>A + BC</li><li>(A + B)′(A + C)′</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>F = (x + y)′ = x′y′ = (A + B)(A + C) = A + BC. <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">W5</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>The output of NOR(A, NOR(A, B)) is</p>
+  <ol class="opts"><li>A + B</li><li>AB′</li><li>A′ + B</li><li>A′B</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>(A + (A + B)′)′ = (A + A′B′)′ = (A + B′)′ = A′B. Two NOR gates give A′B with no separate inverter. <span class="ans">D</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">W6</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>x = NAND(A, B), y = NAND(x, C), F = NAND(y, D). F simplifies to</p>
+  <ol class="opts"><li>A′C + B′C + D′</li><li>ABCD</li><li>(AB + C)D</li><li>AB + C′ + D</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>y = ((AB)′C)′ = AB + C′; F = (yD)′ = y′ + D′ = (A′ + B′)C + D′. Check row A = B = C = D = 1: F = 0, options
+  B and D give 1. <span class="ans">A</span>.</p></div></details>
+</div>
+
+<div class="q mcq msq" data-answer="A,C">
+  <div class="q-head"><span class="q-num">W7</span><span class="q-tag msq">MSQ</span><span class="q-marks">2 marks</span></div>
+  <p>Which of the following sets are functionally complete (constants available only when listed)?</p>
+  <ol class="opts"><li>{NAND}</li><li>{AND, OR}</li><li>{XOR, AND, 1}</li><li>{majority, NOT}</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>B: all monotone. D: majority and NOT are both self-dual, so everything built is self-dual (AND is not).
+  C: x ⊕ 1 = x′ gives NOT; with AND that is complete. <span class="ans">A, C</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="2">
+  <div class="q-head"><span class="q-num">W8</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Of the 16 Boolean functions of two variables, how many are functionally complete by themselves (no constants)?</p>
+  <details class="solution"><summary>Solution</summary><div><p>A complete single function must escape T<sub>0</sub> (f(0,0) = 1) and T<sub>1</sub> (f(1,1) = 0), leaving 4 functions with
+  columns 1xx0: 1000 NOR, 1010 y′, 1100 x′, 1110 NAND. y′ and x′ are self-dual (and linear), so only NAND and NOR remain. <span class="ans">2</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="7">
+  <div class="q-head"><span class="q-num">W9</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>Gate delays: NOT 1 ns, AND 2 ns, OR 2 ns, XOR 3 ns. The circuit is a1 = NOT(A), p = AND(a1, B), q = XOR(B, C), r = AND(q, D), F = OR(p, r).
+  The worst-case propagation delay of F (ns) is ____.</p>
+  <details class="solution"><summary>Solution</summary><div><p>Arrivals: a1 = 1, p = 3, q = 3, r = 5, F = max(3, 5) + 2 = 7, along B → q → r → F. <span class="ans">7</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="14">
+  <div class="q-head"><span class="q-num">W10</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>With NOT = 1, AND = 3, OR = 2 time units, the circuit b1 = NOT(B), x = AND(A, b1), y = AND(x, C), z = OR(y, D), w = AND(z, E),
+  F = OR(w, A) has worst-case delay ____.</p>
+  <details class="solution"><summary>Solution</summary><div><p>B → b1 (1) → x (4) → y (7) → z (9) → w (12) → F (14). The function equals A + DE, but the question is about this
+  realisation. <span class="ans">14</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">W11</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>F = AB + A′C is realised as a two-level AND–OR circuit. A static-1 hazard can occur, and it is removed by adding the term</p>
+  <ol class="opts"><li>AC</li><li>A′B</li><li>BC</li><li>ABC</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>The hazard is at B = C = 1 when A changes (cells 011 and 111 lie in different groups). The consensus term BC covers
+  both. <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W12</span><span class="q-tag">MCQ</span><span class="q-marks">2 marks</span></div>
+  <p>F(A, B, C, D) = Σm(1, 3, 5, 7, 8, 9, 12, 13) has the minimal SOP AC′ + A′D. Which term must be added to make the AND–OR circuit free of
+  static-1 hazards?</p>
+  <ol class="opts"><li>A′C′</li><li>C′D</li><li>AD</li><li>BD</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>AC′ covers 8, 9, 12, 13; A′D covers 1, 3, 5, 7. Adjacent pairs 1–9 and 5–13 (only A changes, C = 0, D = 1) are in
+  different groups. The consensus of AC′ and A′D is C′D, covering 1, 5, 9, 13. <span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">W13</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>A gate behaves as NAND in positive logic. In negative logic it behaves as</p>
+  <ol class="opts"><li>NOR</li><li>NAND</li><li>AND</li><li>XNOR</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Negative logic swaps 0 and 1 on every terminal, giving the dual: NAND ↔ NOR. <span class="ans">A</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="15">
+  <div class="q-head"><span class="q-num">W14</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>The number of 2-input XOR gates needed to compute the parity of a 16-bit word is ____.</p>
+  <details class="solution"><summary>Solution</summary><div><p>Each 2-input XOR reduces the number of signals by one: 16 → 1 needs 15 gates (in a balanced tree of depth 4).
+  <span class="ans">15</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="5">
+  <div class="q-head"><span class="q-num">W15</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>The minimum number of 2-input NAND gates needed for a half adder (both S and C) is ____.</p>
+  <details class="solution"><summary>Solution</summary><div><p>The NAND-XOR already computes n1 = (AB)′; C = AB = NAND(n1, n1). 4 + 1 = <span class="ans">5</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">W16</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>x = XOR(A, B), y = AND(x, C), z = AND(A, B), F = OR(y, z). F is</p>
+  <ol class="opts"><li>A ⊕ B ⊕ C</li><li>ABC</li><li>A + B + C</li><li>AB + BC + CA</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>(A ⊕ B)C + AB = AB′C + A′BC + AB = AB + AC + BC (the full-adder carry, the majority function).
+  <span class="ans">D</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">W17</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>p = XOR(A, B), q = XNOR(p, C), F = XNOR(q, D). F is 1 exactly when</p>
+  <ol class="opts"><li>an even number of inputs are 1</li><li>an odd number of inputs are 1</li><li>all inputs are equal</li><li>A = B and C = D</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Two XNORs contribute ⊕ 1 ⊕ 1 = 0, so F = A ⊕ B ⊕ C ⊕ D. <span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">W18</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>A dynamic hazard is</p>
+  <ol class="opts"><li>an output that should stay 1 but momentarily goes to 0</li><li>an output that should stay 0 but momentarily goes to 1</li>
+  <li>an output that should change once but changes three or more times</li><li>a glitch caused by two inputs changing together</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>A and B are static-1 and static-0 hazards; D is a function hazard. <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="9">
+  <div class="q-head"><span class="q-num">W19</span><span class="q-tag nat">NAT</span><span class="q-marks">2 marks</span></div>
+  <p>The minimum number of 2-input NAND gates to build a full adder (outputs S and C<sub>out</sub>) is ____.</p>
+  <details class="solution"><summary>Solution</summary><div><p>Two 4-gate NAND XORs compute S = A ⊕ B ⊕ C<sub>in</sub>; their first gates are n1 = (AB)′ and m1 = ((A ⊕ B)C<sub>in</sub>)′, and
+  C<sub>out</sub> = NAND(n1, m1). 8 + 1 = <span class="ans">9</span>.</p></div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="practice">
+<h2>Practice set</h2>
+
+<div class="q nat" data-answer="3">
+  <div class="q-head"><span class="q-num">P1</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Minimum number of 2-input NAND gates to realise A + B (complements not available): ____</p>
+  <details class="solution"><summary>Solution</summary><div><p>(A′B′)′ with two inverters: <span class="ans">3</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="4">
+  <div class="q-head"><span class="q-num">P2</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Minimum number of 2-input NOR gates to realise a 2-input NAND: ____</p>
+  <details class="solution"><summary>Solution</summary><div><p>AND costs 3 NOR gates, plus one inverter: <span class="ans">4</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="5">
+  <div class="q-head"><span class="q-num">P3</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Minimum number of 2-input NAND gates to realise XNOR: ____</p>
+  <details class="solution"><summary>Solution</summary><div><p>XOR (4) followed by an inverter: <span class="ans">5</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P4</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>A two-level NOR–NOR circuit directly realises a function given in</p>
+  <ol class="opts"><li>SOP form</li><li>POS form</li><li>XOR form</li><li>canonical SOP only</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>((A + B)′ + (C + D)′)′ = (A + B)(C + D). <span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P5</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>A 2-input NAND gate has inputs A and A′. Its output is</p>
+  <ol class="opts"><li>0</li><li>A</li><li>1</li><li>A′</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>(A·A′)′ = 0′ = 1. <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q mcq msq" data-answer="A,B">
+  <div class="q-head"><span class="q-num">P6</span><span class="q-tag msq">MSQ</span><span class="q-marks">1 mark</span></div>
+  <p>Which gates are universal on their own?</p>
+  <ol class="opts"><li>NAND</li><li>NOR</li><li>XOR</li><li>AND</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>XOR is linear and 0-preserving; AND is monotone. <span class="ans">A, B</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="16">
+  <div class="q-head"><span class="q-num">P7</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>How many distinct 2-input logic gates (Boolean functions of two inputs) exist?</p>
+  <details class="solution"><summary>Solution</summary><div><p>2<sup>2²</sup> = <span class="ans">16</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">P8</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Which set is functionally complete?</p>
+  <ol class="opts"><li>{→}</li><li>{AND, OR, XOR}</li><li>{XOR, NOT}</li><li>{→, 0}</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>x → 0 = x′, and x′ → y = x + y gives {OR, NOT}. A is T<sub>1</sub>, B is T<sub>0</sub>, C is linear. <span class="ans">D</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P9</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>The set {majority(x, y, z), NOT} is not functionally complete because every function it builds is</p>
+  <ol class="opts"><li>self-dual</li><li>monotone</li><li>linear</li><li>0-preserving</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>NOT is not monotone or 0-preserving, majority is not linear, but both are self-dual. <span class="ans">A</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="20">
+  <div class="q-head"><span class="q-num">P10</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>F = AB + CD is built as a NAND–NAND circuit with 10 ns gates. The worst-case delay (ns) is ____.</p>
+  <details class="solution"><summary>Solution</summary><div><p>Two gate levels: <span class="ans">20</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="3">
+  <div class="q-head"><span class="q-num">P11</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>The 4-NAND XOR circuit has a logic depth of ____ gate delays.</p>
+  <details class="solution"><summary>Solution</summary><div><p>A → n1 → n2 → F: <span class="ans">3</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P12</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>Static-0 hazards are characteristic of</p>
+  <ol class="opts"><li>AND–OR (SOP) realisations</li><li>OR–AND (POS) realisations</li><li>single-gate circuits</li><li>circuits without inverters</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Adjacent 0-cells in different sum terms let the output pulse to 1. <span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P13</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>F = Σm(0, 1, 4, 5, 6, 7, 14, 15) with minimal SOP A′C′ + BC. The term that removes its static-1 hazards is</p>
+  <ol class="opts"><li>AB</li><li>B′C′</li><li>A′B</li><li>ABD</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Consensus of A′C′ and BC (on C) is A′B, covering cells 4, 5, 6, 7. <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="3">
+  <div class="q-head"><span class="q-num">P14</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>The minimum depth (in gate levels) of a tree of 2-input XOR gates computing the parity of 8 bits is ____.</p>
+  <details class="solution"><summary>Solution</summary><div><p>⌈log₂ 8⌉ = <span class="ans">3</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P15</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>The outputs of two open-collector NAND gates, (AB)′ and (CD)′, are tied together with a pull-up. The wire carries</p>
+  <ol class="opts"><li>(AB + CD)′</li><li>AB + CD</li><li>(ABCD)′</li><li>(AB)′ + (CD)′</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>Wired-AND: (AB)′(CD)′ = (AB + CD)′, an AND–OR–INVERT function. <span class="ans">A</span>.</p></div></details>
+</div>
+
+<div class="q mcq msq" data-answer="A,C,D">
+  <div class="q-head"><span class="q-num">P16</span><span class="q-tag msq">MSQ</span><span class="q-marks">1 mark</span></div>
+  <p>Which of the following act as an inverter for input A?</p>
+  <ol class="opts"><li>NAND(A, 1)</li><li>NOR(A, 1)</li><li>XOR(A, 1)</li><li>XNOR(A, 0)</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>NOR(A, 1) = 0 always (1 is NOR's controlling value). <span class="ans">A, C, D</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="8">
+  <div class="q-head"><span class="q-num">P17</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>How many of the 16 two-input Boolean functions are 0-preserving (f(0, 0) = 0)?</p>
+  <details class="solution"><summary>Solution</summary><div><p>One row fixed, three free: 2³ = <span class="ans">8</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="B">
+  <div class="q-head"><span class="q-num">P18</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>x = NAND(A, B), y = NAND(A, x), z = NAND(B, x), F = NAND(y, z), G = NOT(x). The pair (F, G) is</p>
+  <ol class="opts"><li>(A ⊙ B, AB)</li><li>(A ⊕ B, AB)</li><li>(A ⊕ B, A + B)</li><li>(AB, A ⊕ B)</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>F is the NAND-XOR, G = ((AB)′)′ = AB: a half adder. <span class="ans">B</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="C">
+  <div class="q-head"><span class="q-num">P19</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>x = NOR(A, B), y = AND(A, B), F = NOR(x, y). F equals</p>
+  <ol class="opts"><li>A ⊙ B</li><li>A + B</li><li>A ⊕ B</li><li>AB</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>F = (x + y)′ = (A′B′ + AB)′ = (A ⊙ B)′ = A ⊕ B. <span class="ans">C</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="D">
+  <div class="q-head"><span class="q-num">P20</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>A 3-input NAND function (ABC)′ is to be built from 2-input NAND gates. Which is correct?</p>
+  <ol class="opts"><li>NAND(NAND(A, B), C)</li><li>NAND(A, NAND(B, C))</li><li>NAND(NAND(A, B), NAND(B, C))</li><li>NAND(NOT(NAND(A, B)), C) with NOT = NAND with tied inputs</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p>NAND is not associative: NAND(NAND(A, B), C) = AB + C′. Restore AB with an inverter first: 3 gates. <span class="ans">D</span>.</p></div></details>
+</div>
+
+<div class="q nat" data-answer="2">
+  <div class="q-head"><span class="q-num">P21</span><span class="q-tag nat">NAT</span><span class="q-marks">1 mark</span></div>
+  <p>Minimum number of 2-input NOR gates to realise F = A′B (complements not available): ____</p>
+  <details class="solution"><summary>Solution</summary><div><p>NOR(A, NOR(A, B)) = A′B: <span class="ans">2</span>.</p></div></details>
+</div>
+
+<div class="q mcq" data-answer="A">
+  <div class="q-head"><span class="q-num">P22</span><span class="q-tag">MCQ</span><span class="q-marks">1 mark</span></div>
+  <p>The maximum number of gate inputs that one gate output can drive reliably is called its</p>
+  <ol class="opts"><li>fan-out</li><li>fan-in</li><li>noise margin</li><li>propagation delay</li></ol>
+  <details class="solution"><summary>Solution</summary><div><p><span class="ans">A</span>. Fan-in is the number of inputs of a gate.</p></div></details>
+</div>
+</section>
+
+<!-- ============================================================ -->
+<section id="revision">
+<h2>Traps and quick revision</h2>
+
+<div class="callout trap">
+  <div class="callout-title">Traps that cost marks</div>
+  <ul>
+    <li>Counting gates: inverters made from NAND / NOR count; complemented inputs are not free unless the question says so.</li>
+    <li>NAND and NOR are not associative: chaining 2-input NANDs does not give a 3-input NAND.</li>
+    <li>XOR costs 4 NAND but 5 NOR; XNOR costs 5 NAND but 4 NOR — do not swap them.</li>
+    <li>{XOR, AND} is not complete without the constant 1 (both preserve 0).</li>
+    <li>{majority, NOT} is not complete: everything stays self-dual.</li>
+    <li>Delay is the longest path in the circuit as drawn, even if the function simplifies.</li>
+    <li>A static hazard needs a single-input change between two adjacent 1-cells (or 0-cells) in different groups; two inputs changing is a function hazard.</li>
+    <li>Adding the consensus term removes the hazard but makes the SOP non-minimal; "minimal" and "hazard-free" are different requirements.</li>
+    <li>Positive-logic AND is negative-logic OR (dual), not NAND.</li>
+  </ul>
+</div>
+
+<div class="quick-rev">
+  <div class="qr-title">Quick revision</div>
+  <ul>
+    <li>Controlling values: 0 for AND / NAND, 1 for OR / NOR; XOR has none.</li>
+    <li>NAND(A, 1) = NOR(A, 0) = XOR(A, 1) = XNOR(A, 0) = A′.</li>
+    <li>16 two-input functions; 10 depend on both inputs; 2 (NAND, NOR) are complete alone.</li>
+    <li>NAND counts: NOT 1, AND 2, OR 3, NOR 4, XOR 4, XNOR 5, half adder 5, full adder 9.</li>
+    <li>NOR counts: NOT 1, OR 2, AND 3, NAND 4, XNOR 4, XOR 5.</li>
+    <li>SOP → NAND–NAND; POS → NOR–NOR; bubbled-input OR = NAND, bubbled-input AND = NOR.</li>
+    <li>NOR(A, NOR(A, B)) = A′B; NAND(A, NAND(A, B)) = (AB′)′ = A′ + B.</li>
+    <li>Post: complete ⇔ escapes T<sub>0</sub>, T<sub>1</sub>, self-dual, monotone, linear.</li>
+    <li>Complete: {NAND}, {NOR}, {AND, NOT}, {OR, NOT}, {→, 0}, {XOR, AND, 1}.</li>
+    <li>Not complete: {AND, OR}, {XOR, AND}, {XOR, NOT}, {→}, {majority, NOT}.</li>
+    <li>n-bit parity: n − 1 two-input XORs, tree depth ⌈log₂ n⌉.</li>
+    <li>Arrival(gate) = max(arrival of inputs) + delay; circuit delay = latest output.</li>
+    <li>Two-level SOP delay = 2 gate delays (+1 for input inverters).</li>
+    <li>Static-1 hazard ⇔ adjacent 1-cells in different product terms; fix with the consensus term.</li>
+    <li>F = AB + A′C glitches when A changes with B = C = 1; fix BC.</li>
+    <li>Static-0 dual for POS; dynamic hazards need ≥ 3 paths (multilevel).</li>
+    <li>Positive ↔ negative logic gives the dual function.</li>
+    <li>Wired-AND of open-collector NANDs = AOI (AB + CD)′.</li>
+    <li>Fan-in = inputs per gate; fan-out = loads one output can drive.</li>
+  </ul>
+</div>
+</section>
